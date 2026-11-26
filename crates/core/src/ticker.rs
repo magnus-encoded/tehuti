@@ -228,11 +228,7 @@ pub fn action_text(action: &Action) -> String {
         Action::ToggleTicker => "Ticker".into(),
         Action::UndoDictation => "Undo".into(),
         Action::CycleInfo => "Info".into(),
-        Action::Sequence { steps } => steps
-            .iter()
-            .map(sequence_step_text)
-            .collect::<Vec<_>>()
-            .join(" "),
+        Action::Sequence { steps } => steps.iter().map(sequence_step_text).collect::<Vec<_>>().join(" "),
     }
 }
 
