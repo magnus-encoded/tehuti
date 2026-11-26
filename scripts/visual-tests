@@ -14,7 +14,7 @@ from PIL import Image, ImageChops, ImageEnhance
 ROOT = Path(__file__).resolve().parent.parent
 GOLDENS = ROOT / "tests/visual/goldens"
 PENDING = {"launcher-empty", "launcher-window"}  # #379 owns launcher layout.
-REVIEW = {"menu", "settings-display", "settings-display-font", "settings-input", "settings-input-options", "settings-input-options-end", "settings-input-mics", "settings-input-mics-end", "settings-input-relay", "settings-input-remote"}  # Captured for review in the artefact; no golden yet.
+REVIEW = {"menu", "settings-display", "settings-display-font", "settings-input", "settings-input-options", "settings-input-options-end", "settings-input-mics", "settings-input-mics-end", "settings-input-relay", "settings-input-remote", "settings-toggles", "bar-toggles"}  # Captured for review in the artefact; no golden yet.
 
 
 # The settings page prints the commit it was built from; ignore that line.
@@ -187,7 +187,22 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
             tap("dpad_down")
             capture("settings-input-remote", lambda s: s["overlays"]["settings"])
             tap("B")
+            tap("dpad_down")
+            tap("dpad_down")
+            tap("A")
+            drive("fixture", "toggles")
+            time.sleep(0.5)
+            capture("settings-toggles", lambda s: s["overlays"]["settings"])
             tap("B")
+            tap("B")
+            tap("guide")
+            tap("dpad_down")
+            capture("bar-toggles", lambda s: "Stay awake" in s["bar"])
+            tap("B")
+            tap("guide")
+            drive("say", "stay awake off")
+            drive("say", "night light off")
+            drive("clock", "advance", "5000")
             drive("say", "keyboard")
             drive("wait-for", "/overlays/keyboard", "true")
             capture("keyboard", lambda s: s["keyboard"])

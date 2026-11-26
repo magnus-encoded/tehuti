@@ -137,7 +137,7 @@ mod toggles {
         ]);
 
         say(&mut compositor, "ping");
-        assert_eq!(compositor.visible_notice_text(), Some("HELLO"));
+        assert_eq!(compositor.visible_notice_text().as_deref(), Some("HELLO"));
         say(&mut compositor, "do not disturb on");
         assert!(compositor.do_not_disturb(), "do not disturb active");
         assert_eq!(compositor.visible_notice_text(), None);
@@ -173,7 +173,7 @@ mod toggles {
             "chip disappears once turned off"
         );
         say(&mut compositor, "ping");
-        assert_eq!(compositor.visible_notice_text(), Some("HELLO"));
+        assert_eq!(compositor.visible_notice_text().as_deref(), Some("HELLO"));
     }
 
     #[test]
