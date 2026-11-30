@@ -931,7 +931,7 @@ impl Compositor {
                 crate::modality_log::FileSink::DEFAULT_CAP_BYTES,
             ) {
                 Ok(sink) => {
-                    self.set_modality_log(crate::modality_log::Recorder::start(sink, self.modality_stamp()))
+                    self.set_modality_log(crate::modality_log::Recorder::start(sink, self.modality_stamp()));
                 }
                 Err(error) => tracing::warn!(%error, "modality log not started"),
             }
