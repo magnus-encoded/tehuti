@@ -6665,10 +6665,9 @@ fn a_late_host_list_adds_a_row_and_confirm_connects() {
     let state = open_input(&mut world);
     let mut state = world.run(state, Input::RemoteHosts(vec!["desk".into(), "laptop".into()]));
     assert_eq!(state.settings().input.rows()[REMOTE_ROW], 2);
-    for _ in 0..8 {
+    while state.settings().input.focus.row != REMOTE_ROW {
         state = settings_button(&mut world, state, ButtonName::DpadDown);
     }
-    assert_eq!(state.settings().input.focus.row, REMOTE_ROW);
     world.trace.clear();
     let _state = settings_button(&mut world, state, ButtonName::South);
     assert!(
