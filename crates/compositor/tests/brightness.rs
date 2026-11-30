@@ -167,7 +167,11 @@ mod tests {
                 "missing hardware must not open a brightness gauge for {phrase}"
             );
             assert!(
-                !compositor.voice_bar().segments().iter().any(|segment| segment.text.starts_with("brightness ")),
+                !compositor
+                    .voice_bar()
+                    .segments()
+                    .iter()
+                    .any(|segment| segment.text.starts_with("brightness ")),
                 "missing hardware must not claim a brightness level"
             );
         }
@@ -181,10 +185,8 @@ mod tests {
             let path = sysfs.path().join("panel0/brightness");
             fs::remove_file(&path).unwrap();
             fs::create_dir(&path).unwrap();
-            let backend = Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), |_| {
-                Err(Error::NoDevice)
-            })
-            .unwrap();
+            let backend =
+                Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), |_| Err(Error::NoDevice)).unwrap();
             let display = Display::<Compositor>::new().unwrap();
             let mut compositor = Compositor::new(&display.handle()).unwrap();
             compositor.set_brightness_backend(backend);
@@ -201,12 +203,23 @@ mod tests {
             while compositor.visible_notice_text().as_deref() != Some("BRIGHTNESS UNAVAILABLE")
                 && std::time::Instant::now() < deadline
             {
-                compositor.handle(&Event::Tick { elapsed: Duration::ZERO });
+                compositor.handle(&Event::Tick {
+                    elapsed: Duration::ZERO,
+                });
                 std::thread::yield_now();
             }
-            assert_eq!(compositor.visible_notice_text().as_deref(), Some("BRIGHTNESS UNAVAILABLE"));
+            assert_eq!(
+                compositor.visible_notice_text().as_deref(),
+                Some("BRIGHTNESS UNAVAILABLE")
+            );
             assert!(compositor.adjuster().is_none());
-            assert!(!compositor.voice_bar().segments().iter().any(|segment| segment.text.starts_with("brightness ")));
+            assert!(
+                !compositor
+                    .voice_bar()
+                    .segments()
+                    .iter()
+                    .any(|segment| segment.text.starts_with("brightness "))
+            );
         }
     }
 
