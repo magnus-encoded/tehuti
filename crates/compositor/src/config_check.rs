@@ -328,10 +328,6 @@ fn report_shadowing(report: &mut Report, loaded: &[(PathBuf, tehuti_protocol::Co
             .then(|| "core owns this reserved unit verb \"scratch that\"".to_owned())
     });
     report_unreachable_speech(report, loaded, |phrase| {
-        tehuti_core::quick_info::from_phrase(phrase)
-            .map(|item| format!("core owns this reserved info phrase {:?}", item.voice_name()))
-    });
-    report_unreachable_speech(report, loaded, |phrase| {
         tehuti_core::invoke::slash_command(phrase, [])
             .map(|_| "the built-in invoke verb types it as a slash command".to_owned())
     });

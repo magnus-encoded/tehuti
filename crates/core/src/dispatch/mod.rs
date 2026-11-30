@@ -1743,6 +1743,9 @@ fn quick_info_phrase(state: &mut State, event: &Event, dictation: bool, effects:
     let Event::Speech { text } = event else {
         return false;
     };
+    if !crate::quick_info_default(&state.core, text.as_str()) {
+        return false;
+    }
     let Some(item) = crate::quick_info::from_phrase(text.as_str()) else {
         return false;
     };

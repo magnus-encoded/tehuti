@@ -4,7 +4,7 @@ mod quick_info {
 
     use smithay::reexports::wayland_server::Display;
     use tehuti::{
-        config_check::{Severity, check},
+        config_check::check,
         notice::notice_buffer,
         quick_info::{Source, read_battery},
         state::Compositor,
@@ -36,7 +36,7 @@ mod quick_info {
     fn compositor_with(power_supply: &Path) -> (Display<Compositor>, Compositor) {
         let display = Display::<Compositor>::new().unwrap();
         let mut compositor = Compositor::new(&display.handle()).unwrap();
-        let global = parse_context("app_id = '*'\n[buttons]\nwest = { info = 'cycle' }\n").unwrap();
+        let global = parse_context("app_id = '*'\n[buttons]\nwest = { quick_info = 'cycle' }\n").unwrap();
         compositor.set_contexts(vec![global]);
         compositor.set_quick_info_source(Source::with_paths_and_clock(power_supply.to_path_buf(), || {
             ("14:35".into(), "Wed 2026-11-25".into())
@@ -207,24 +207,17 @@ mod quick_info {
     }
 
     #[test]
-    fn config_check_warns_about_reserved_quick_info_speech_phrases() {
+    fn config_check_accepts_context_overrides_for_quick_info_phrases() {
         let directory = tempfile::tempdir().unwrap();
         write_file(
             directory.path(),
             "global/context.toml",
             "app_id = '*'\n[speech]\n'What time is it?' = { key = 'enter' }\n\
-             'battery' = { key = 'space' }\n",
+             'battery' = { key = 'space' }\n\
+             'date' = { key = 'enter' }\n",
         );
         let report = check(directory.path());
         assert!(!report.has_errors(), "{report}");
-        assert_eq!(report.findings.len(), 2, "{report}");
-        for finding in &report.findings {
-            assert_eq!(finding.severity, Severity::Warning);
-            assert!(
-                finding.message.contains("reserved info phrase"),
-                "unexpected warning: {}",
-                finding.message
-            );
-        }
+        assert!(report.findings.is_empty(), "{report}");
     }
 }

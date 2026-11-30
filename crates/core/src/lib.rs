@@ -808,7 +808,7 @@ const NO_MAPPING_NOTICE: &str = "NO SPEECH MAPPING";
 /// mapping, built-in or fuzzy match takes the phrase.
 #[must_use]
 pub fn unmatched_speech_commands(state: &State, phrase: &str) -> Option<Vec<String>> {
-    if phrase.trim().is_empty() || quick_info::from_phrase(phrase).is_some() {
+    if phrase.trim().is_empty() || quick_info_default(state, phrase) {
         return None;
     }
     let focused = focused_context(state);
@@ -880,6 +880,14 @@ fn maps_phrase(context: &Context, phrase: &str) -> bool {
     context.mapped_speech_action(phrase).is_some()
         || context.folded_speech_action(phrase).is_some()
         || context.plural_speech_action(phrase).is_some()
+}
+
+fn quick_info_default(state: &State, phrase: &str) -> bool {
+    quick_info::from_phrase(phrase).is_some()
+        && ![focused_context(state), global_context(state)]
+            .into_iter()
+            .flatten()
+            .any(|context| maps_phrase(context, phrase))
 }
 
 fn spoken_key_actions(state: &State, event: &Event) -> Option<Vec<Action>> {
@@ -999,7 +1007,7 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
         }
         let phrase = text.as_str();
         if unit_verbs::launcher_request(phrase).is_some()
-            || quick_info::from_phrase(phrase).is_some()
+            || quick_info_default(state, phrase)
             || matches!(
                 tehuti_protocol::normalize_phrase(phrase).as_str(),
                 "start recording" | "stop recording"

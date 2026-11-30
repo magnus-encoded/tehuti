@@ -1047,7 +1047,7 @@ impl Context {
             | MappingAction::Layout { .. }
             | MappingAction::Ticker { .. }
             | MappingAction::UndoDictation { .. }
-            | MappingAction::Info { .. } => None,
+            | MappingAction::QuickInfo { .. } => None,
         })
     }
 
@@ -1071,7 +1071,7 @@ impl Context {
             | MappingAction::Layout { .. }
             | MappingAction::Ticker { .. }
             | MappingAction::UndoDictation { .. }
-            | MappingAction::Info { .. } => None,
+            | MappingAction::QuickInfo { .. } => None,
         }
     }
 }
@@ -1170,8 +1170,8 @@ enum MappingAction {
     UndoDictation {
         undo_dictation: UndoDictationMapping,
     },
-    Info {
-        info: InfoMapping,
+    QuickInfo {
+        quick_info: QuickInfoMapping,
     },
 }
 
@@ -1226,7 +1226,7 @@ enum TickerMapping {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-enum InfoMapping {
+enum QuickInfoMapping {
     #[serde(rename = "cycle")]
     Cycle,
 }
@@ -1251,7 +1251,7 @@ impl MappingAction {
             Self::Layout { layout } => Action::Layout { action: *layout },
             Self::Ticker { .. } => Action::ToggleTicker,
             Self::UndoDictation { .. } => Action::UndoDictation,
-            Self::Info { .. } => Action::CycleInfo,
+            Self::QuickInfo { .. } => Action::CycleInfo,
         }
     }
 }
@@ -1569,7 +1569,7 @@ fn speech_entry(
             "speech phrase {mapped:?} cannot hold a key; hold is for buttons"
         ));
     }
-    if matches!(entry.action, MappingAction::Info { .. }) {
+    if matches!(entry.action, MappingAction::QuickInfo { .. }) {
         return Err(format!(
             "speech phrase {mapped:?} cannot cycle info; steps belong on the controller"
         ));

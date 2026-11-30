@@ -129,7 +129,7 @@ mod quick_info {
 
     fn with_cycle_button(extra: &str) -> DispatchState {
         let context = parse_context(&format!(
-            "app_id = 'app'\n[buttons]\nwest = {{ info = 'cycle' }}\neast = {{ key = 'escape' }}\n{extra}"
+            "app_id = 'app'\n[buttons]\nwest = {{ quick_info = 'cycle' }}\neast = {{ key = 'escape' }}\n{extra}"
         ))
         .unwrap();
         let state = DispatchState::new(tehuti_core::State::with_contexts(vec![context]));
@@ -281,35 +281,64 @@ mod quick_info {
     }
 
     #[test]
-    fn voice_phrases_outrank_context_mappings_and_work_in_passthrough() {
-        let context = parse_context(
-            "app_id = 'game'\n[pad]\npassthrough = true\n[speech]\nbattery = { text = 'wrong' }\n",
-        )
-        .unwrap();
+    fn context_phrases_override_core_info_in_normal_and_passthrough_modes() {
+        for passthrough in [false, true] {
+            for app_id in ["app", "*"] {
+                let context = parse_context(&format!(
+                    "app_id = '{app_id}'\n[pad]\npassthrough = {passthrough}\n[speech]\n'what time is it' = {{ text = 'mapped time' }}\ndate = {{ text = 'mapped date' }}\nbattery = {{ text = 'mapped battery' }}\n"
+                ))
+                .unwrap();
+                let state = DispatchState::new(tehuti_core::State::with_contexts(vec![context]));
+                let (state, _) = run(
+                    state,
+                    Input::Event {
+                        event: Event::Focus {
+                            app_id: Some("app".into()),
+                            title: String::new(),
+                        },
+                        elapsed: Duration::ZERO,
+                    },
+                );
+                for (phrase, expected) in [
+                    ("What time is it?", "mapped time"),
+                    ("date", "mapped date"),
+                    ("battery", "mapped battery"),
+                ] {
+                    let (_, effects) = say(state.clone(), phrase);
+                    assert!(
+                        effects.contains(&Effect::Apply(Action::Text {
+                            text: Text::new(expected.into()).unwrap(),
+                        })),
+                        "context phrase must win: {phrase}: {effects:?}"
+                    );
+                    assert!(
+                        !effects.iter().any(|effect| matches!(effect, Effect::ShowInfo(_))),
+                        "mapped phrase must not show core info: {effects:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn unmapped_core_info_phrases_work_in_passthrough() {
+        let context = parse_context("app_id = 'app'\n[pad]\npassthrough = true\n").unwrap();
         let state = DispatchState::new(tehuti_core::State::with_contexts(vec![context]));
         let (state, _) = run(
             state,
             Input::Event {
                 event: Event::Focus {
-                    app_id: Some("game".into()),
+                    app_id: Some("app".into()),
                     title: String::new(),
                 },
                 elapsed: Duration::ZERO,
             },
         );
-        let (state, effects) = say(state, "battery");
-        assert!(
-            effects.contains(&Effect::ShowInfo(InfoItem::Battery)),
-            "core owns quick info phrases in passthrough too: {effects:?}"
-        );
-        assert!(
-            !effects.iter().any(|effect| matches!(effect, Effect::Apply(_))),
-            "context mapping must not shadow reserved info phrase: {effects:?}"
-        );
-        assert!(
-            !state.overlay_owns_pad(),
-            "quick info notice must not steal the pad from passthrough"
-        );
+        for item in InfoItem::ALL {
+            let (state, effects) = say(state.clone(), item.voice_name());
+            assert!(effects.contains(&Effect::ShowInfo(item)), "{effects:?}");
+            assert!(!state.overlay_owns_pad());
+        }
     }
 
     #[test]
@@ -331,7 +360,7 @@ mod quick_info {
     }
 
     #[test]
-    fn core_step_and_resolver_skip_reserved_info_phrases() {
+    fn core_step_and_resolver_skip_unmapped_core_info_phrases() {
         let context = parse_context("app_id = 'app'\nunmatched_speech = 'type'\n").unwrap();
         let (core, _) = tehuti_core::step(
             tehuti_core::State::with_contexts(vec![context]),
@@ -350,12 +379,12 @@ mod quick_info {
             );
             assert!(
                 actions.is_empty(),
-                "reserved info phrase must not emit fallback actions: {phrase}: {actions:?}"
+                "unmapped core info phrase must not emit fallback actions: {phrase}: {actions:?}"
             );
             assert_eq!(
                 tehuti_core::unmatched_speech_commands(&core, phrase),
                 None,
-                "speech resolver must not claim reserved info phrase: {phrase}"
+                "speech resolver must not claim unmapped core info phrase: {phrase}"
             );
         }
     }

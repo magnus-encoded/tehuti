@@ -3,10 +3,10 @@ mod quick_info {
     use tehuti_protocol::{Action, ButtonName, Stick, StickDirection, parse_context};
 
     #[test]
-    fn info_cycle_parses_in_buttons_and_sticks() {
+    fn quick_info_cycle_parses_in_buttons_and_sticks() {
         let context = parse_context(
-            "app_id = '*'\n[buttons]\npaddle_1 = { info = 'cycle' }\n\
-             [sticks.right]\nup = { info = 'cycle' }\n",
+            "app_id = '*'\n[buttons]\npaddle_1 = { quick_info = 'cycle' }\n\
+             [sticks.right]\nup = { quick_info = 'cycle' }\n",
         )
         .unwrap();
         assert_eq!(context.action_for(ButtonName::Paddle1), Some(Action::CycleInfo));
@@ -19,8 +19,8 @@ mod quick_info {
     }
 
     #[test]
-    fn info_cycle_is_rejected_in_speech() {
-        let error = parse_context("app_id = '*'\n[speech]\n'next info' = { info = 'cycle' }\n").unwrap_err();
+    fn quick_info_cycle_is_rejected_in_speech() {
+        let error = parse_context("app_id = '*'\n[speech]\n'next info' = { quick_info = 'cycle' }\n").unwrap_err();
         assert!(
             error.contains("steps belong on the controller"),
             "expected ADR 0008 error, got: {error}"
@@ -28,9 +28,14 @@ mod quick_info {
     }
 
     #[test]
-    fn unknown_info_value_is_rejected() {
-        let error = parse_context("app_id = '*'\n[buttons]\nwest = { info = 'show' }\n").unwrap_err();
+    fn unknown_quick_info_value_is_rejected() {
+        let error = parse_context("app_id = '*'\n[buttons]\nwest = { quick_info = 'show' }\n").unwrap_err();
         assert!(!error.is_empty(), "unknown info value must fail parsing");
+    }
+
+    #[test]
+    fn old_info_key_is_rejected() {
+        assert!(parse_context("app_id = '*'\n[buttons]\nwest = { info = 'cycle' }\n").is_err());
     }
 
     #[test]
