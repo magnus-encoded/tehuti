@@ -2607,6 +2607,7 @@ impl Compositor {
             DispatchEffect::NextAudioOutput => self.volume_request(crate::volume::Request::NextOutput),
             DispatchEffect::SelectAudioOutput(query) => {
                 self.volume_request(crate::volume::Request::SelectOutput(query));
+            }
             DispatchEffect::ReadBrightness => self.brightness_request(crate::brightness::Request::Read),
             DispatchEffect::SetBrightness(value) => {
                 self.brightness_request(crate::brightness::Request::Set(value));
