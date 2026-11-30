@@ -4932,6 +4932,7 @@ impl Compositor {
     }
 
     fn show_brightness_error(&mut self, error: &crate::brightness::Error) {
+        let _rejection = self.dispatch(DispatchInput::Brightness(None));
         match error {
             crate::brightness::Error::NoDevice => self.show_notice("NO BACKLIGHT DEVICE"),
             crate::brightness::Error::Failed(_) => self.show_notice("BRIGHTNESS UNAVAILABLE"),

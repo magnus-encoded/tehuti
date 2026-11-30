@@ -457,6 +457,11 @@ impl Bar {
         }
     }
 
+    pub(crate) fn clear_feedback(&mut self) {
+        self.feedback = None;
+        self.remaining = None;
+    }
+
     fn live(&mut self, text: &str) {
         self.feedback = Some(Segment {
             text: text.into(),

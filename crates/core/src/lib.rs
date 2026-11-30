@@ -634,6 +634,10 @@ impl State {
         self.bar.keyboard_feedback(text);
     }
 
+    pub(crate) fn clear_bar_feedback(&mut self) {
+        self.bar.clear_feedback();
+    }
+
     /// Drops a waiting "Transcribing…" or "Resolving…" segment when a core adjuster takes the phrase.
     pub(crate) fn clear_bar_waiting(&mut self) {
         self.bar.clear_waiting();

@@ -38,7 +38,7 @@ pub enum Input {
     /// Closes the session-start invitation once a window exists.
     CloseInvitation,
     Volume(Option<u8>),
-    /// Reply to [`Effect::ReadBrightness`]: the current hardware brightness percentage.
+    /// Hardware brightness reading, or `None` when a read or write fails.
     Brightness(Option<u8>),
     /// Reply to [`Effect::ReadWindowSize`]: the focused window's size in millionths of the screen.
     WindowSize(Option<u32>),
@@ -726,6 +726,16 @@ fn brightness_read(mut state: State, value: Option<u8>) -> State {
         state.pending_read = crate::adjuster::PendingRead::Idle;
         state.adjuster = value.map(crate::adjuster::Gauge::brightness);
         adjustment::seed_stick(&mut state);
+    }
+    if value.is_none() {
+        state.core.clear_bar_feedback();
+        if state
+            .adjuster
+            .as_ref()
+            .is_some_and(crate::adjuster::Gauge::is_brightness)
+        {
+            state.adjuster = None;
+        }
     }
     state
 }

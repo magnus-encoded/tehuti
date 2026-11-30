@@ -27,7 +27,10 @@ wait-for POINTER JSON [MS]    Wait for a JSON pointer to equal a value (default 
 clock advance MS             Advance the manual test clock\n\
 --help                       Show this help\n\
 Every command returns JSON. No default socket: select a test session explicitly.\n\
-start requires a fresh, private runtime directory containing PATH.\n";
+start requires a fresh, private runtime directory containing PATH.\n\
+TEHUTI_TEST_BACKLIGHT_ROOT points --headless at a sysfs backlight fixture root.\n\
+Each device directory has type, max_brightness, actual_brightness and brightness files.\n\
+Only --test-driver reads it; fixture sessions never use DDC or brightnessctl.\n";
 
 fn next(arguments: &mut impl Iterator<Item = String>) -> Result<String, Box<dyn Error>> {
     arguments
