@@ -52,6 +52,9 @@ pub(crate) struct LoopData {
     applications_watch: Option<tehuti::applications_watch::ApplicationsWatch>,
     menu_watch: Option<tehuti::menu_watch::MenuWatch>,
     driver: Option<tehuti::driver::Driver>,
+    control: Option<tehuti::ctl::Server>,
+    control_directory: PathBuf,
+    control_mode: tehuti::output_mode::Temporary<smithay::output::Mode>,
     frames: Frames,
 }
 
@@ -292,6 +295,10 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         let _flag = arguments.next();
     }
     let (context_directory, program, application) = match tehuti::cli::parse(arguments) {
+        Ok(tehuti::cli::Invocation::Ctl(arguments)) => {
+            tehuti::ctl_cli::stdout(arguments)?;
+            return Ok(ExitCode::SUCCESS);
+        }
         Ok(tehuti::cli::Invocation::Help) => return print_usage(),
         Ok(tehuti::cli::Invocation::Version) => return print_version(),
         Ok(tehuti::cli::Invocation::CheckConfig(rest)) => return check_config(rest.into_iter()),
@@ -434,6 +441,9 @@ fn start_session(
         &mut compositor,
     )?;
     compositor.set_launch_socket(socket_name.clone());
+    if driver.is_none() {
+        restore_session(&mut compositor, &event_loop);
+    }
     if driver.is_none()
         && let Err(error) = insert_controller_watch(&event_loop)
     {
@@ -484,6 +494,7 @@ fn start_session(
 
     let applications_watch = insert_applications_watch(&event_loop, &compositor.destination_paths().data);
     let menu_watch = insert_menu_watch(&event_loop);
+    install_speech_resolver(&event_loop, &mut compositor);
     let mut data = LoopData {
         applications_watch,
         menu_watch,
@@ -509,6 +520,15 @@ fn start_session(
             pad_reads_without_input: 0,
             report: tehuti::pacing::Interval::new(tehuti::pacing::STATISTICS_PERIOD),
         },
+        control: match tehuti::ctl::socket_path().and_then(tehuti::ctl::Server::bind) {
+            Ok(server) => Some(server),
+            Err(error) => {
+                warn!(%error, "session control unavailable");
+                None
+            }
+        },
+        control_directory: PathBuf::from(context_directory),
+        control_mode: tehuti::output_mode::Temporary::default(),
         driver,
         frames: if headless {
             Frames::Headless
@@ -521,9 +541,51 @@ fn start_session(
     data.compositor.advance_time();
     let result = run(&mut event_loop, &mut data, child);
     let code = data.exit_code();
+    if data.driver.is_none()
+        && tehuti::session_restore::save_due(
+            result.is_ok(),
+            data.compositor.quit_requested(),
+            tehuti::session_restore::enabled(),
+        )
+    {
+        save_session(&data.compositor);
+    }
     shut_down(event_loop, data);
     result?;
     Ok(code)
+}
+
+fn restore_session(compositor: &mut tehuti::state::Compositor, event_loop: &EventLoop<LoopData>) {
+    use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+    if !tehuti::session_restore::enabled() {
+        return;
+    }
+    let taken = tehuti::session_restore::Store::from_env()
+        .map_err(|error| error.to_string())
+        .and_then(|store| store.take().map_err(|error| error.to_string()));
+    match taken {
+        Ok(Some(saved)) => {
+            compositor.begin_session_restore(&saved);
+            let timer = Timer::from_duration(tehuti::session_restore::PLACEMENT_LIFETIME);
+            let armed = event_loop.handle().insert_source(timer, |_, (), data| {
+                data.compositor.advance_time();
+                TimeoutAction::Drop
+            });
+            if let Err(error) = armed {
+                warn!(%error, "session restore expiry timer unavailable");
+            }
+        }
+        Ok(None) => {}
+        Err(error) => warn!(%error, "session restore skipped"),
+    }
+}
+
+fn save_session(compositor: &tehuti::state::Compositor) {
+    let saved = compositor.session_to_save();
+    let result = tehuti::session_restore::Store::from_env().and_then(|store| store.save(&saved));
+    if let Err(error) = result {
+        warn!(%error, "session not saved");
+    }
 }
 
 fn install_xwayland(
@@ -609,6 +671,18 @@ fn start_watchdog(data: &LoopData) -> Option<tehuti::watchdog::Heartbeat> {
         .ok()
 }
 
+fn poll_test_session(data: &mut LoopData, signal: &calloop::LoopSignal) {
+    if data.driver.is_some() || matches!(data.frames, Frames::Headless) {
+        poll_nested_control(data);
+    }
+    if let Some(driver) = data.driver.as_mut() {
+        driver.poll(&mut data.compositor);
+        if driver.stopped() {
+            signal.stop();
+        }
+    }
+}
+
 fn run(
     event_loop: &mut EventLoop<LoopData>,
     data: &mut LoopData,
@@ -621,12 +695,7 @@ fn run(
     let result = event_loop.run(Some(tehuti::pacing::LOOP_TIMEOUT), data, |data| {
         heartbeat.iter().for_each(tehuti::watchdog::Heartbeat::beat);
         termination.stop_if_requested(&signal);
-        if let Some(driver) = data.driver.as_mut() {
-            driver.poll(&mut data.compositor);
-            if driver.stopped() {
-                signal.stop();
-            }
-        }
+        poll_test_session(data, &signal);
         if matches!(data.frames, Frames::Headless) {
             if let Some(output) = data.compositor.output.as_ref() {
                 for window in data.compositor.space.elements() {
@@ -772,35 +841,24 @@ fn reconnect_controller(data: &mut LoopData, handle: &calloop::LoopHandle<'_, Lo
             retry_at: Duration::ZERO,
         },
     );
-    let (state, effect) = controller::discover(
+    let (state, notification) = controller::scan_discovery(
         state,
-        controller::DiscoveryInput::Poll {
-            now: data.discovery_epoch.elapsed(),
-            rescan: core::mem::take(&mut data.rescan_controller),
+        data.discovery_epoch.elapsed(),
+        core::mem::take(&mut data.rescan_controller),
+        || {
+            insert_controllers(
+                handle,
+                data.virtual_pad.as_deref(),
+                &mut data.controllers,
+                &mut data.controller_tokens,
+            );
+            !data.controllers.is_empty()
         },
     );
     data.discovery = state;
-    if effect == Some(controller::DiscoveryEffect::Scan) {
-        insert_controllers(
-            handle,
-            data.virtual_pad.as_deref(),
-            &mut data.controllers,
-            &mut data.controller_tokens,
-        );
-        if !data.controllers.is_empty() {
-            let searching = core::mem::replace(
-                &mut data.discovery,
-                controller::Discovery::Attached {
-                    retry_at: Duration::ZERO,
-                },
-            );
-            let (attached, notification) = controller::discover(searching, controller::DiscoveryInput::Found);
-            data.discovery = attached;
-            if notification == Some(controller::DiscoveryEffect::Reconnected) {
-                data.compositor
-                    .controller_input(tehuti_core::controller::Input::Reconnected);
-            }
-        }
+    if notification == Some(controller::DiscoveryEffect::Reconnected) {
+        data.compositor
+            .controller_input(tehuti_core::controller::Input::Reconnected);
     }
     sync_controller_names(data);
 }
@@ -963,6 +1021,56 @@ fn insert_applications_watch(
         |error| warn!(%error, "applications watch unavailable; desktop entries reload only on restart"),
     )
     .ok()
+}
+
+/// Starts the speech resolver when a key is set and curl exists. The worker thread posts;
+/// its replies come back through a channel the loop drains.
+fn install_speech_resolver(event_loop: &EventLoop<'static, LoopData>, compositor: &mut Compositor) {
+    use tehuti::speech::{
+        resolver::{ApiKey, Curl, OptIn, Resolver, TurnLog},
+        resolver_worker::{Link, Worker},
+    };
+    let Some(key) = ApiKey::from_env() else {
+        return;
+    };
+    let transport = Curl::default();
+    if !transport.available() {
+        return;
+    }
+    let Ok(opt_in) = OptIn::from_env() else {
+        return;
+    };
+    let (sender, receiver) = calloop::channel::channel();
+    let inserted = event_loop.handle().insert_source(receiver, |event, (), data| {
+        if let calloop::channel::Event::Msg(reply) = event {
+            data.compositor.resolver_replied(&reply);
+            data.pacing.input_arrived = true;
+        }
+    });
+    if let Err(error) = inserted {
+        warn!(%error, "speech resolver unavailable");
+        return;
+    }
+    let sweep = event_loop.handle().insert_source(
+        calloop::timer::Timer::from_duration(Duration::from_millis(250)),
+        |_, (), data| {
+            data.compositor.abandon_stale_resolver(
+                std::time::Instant::now(),
+                tehuti::speech::resolver_worker::HELD_LIMIT,
+            );
+            calloop::timer::TimeoutAction::ToDuration(Duration::from_millis(250))
+        },
+    );
+    if let Err(error) = sweep {
+        warn!(%error, "speech resolver unavailable");
+        return;
+    }
+    match Worker::spawn(Resolver::new(transport, Some(key)), move |reply| {
+        sender.send(reply).is_ok()
+    }) {
+        Ok(worker) => compositor.set_speech_resolver(Link::new(worker, opt_in, TurnLog::from_env().ok())),
+        Err(error) => warn!(%error, "speech resolver unavailable"),
+    }
 }
 
 /// Watches the menu config; a failure leaves the menu loaded until restart.
@@ -1232,6 +1340,47 @@ fn pump_virtual_pads(data: &mut LoopData) {
             }
             controller.watchdog.request_reopen();
         }
+    }
+}
+
+fn poll_nested_control(data: &mut LoopData) {
+    if let Some(mut control) = data.control.take() {
+        control.poll(|command| {
+            if let tehuti::ctl::Command::DisplayMode { mode: value } = command {
+                let request = tehuti::output_mode::Request::parse(&value).ok_or("invalid output mode")?;
+                let output = data.compositor.output.clone().ok_or("no active output")?;
+                let current = output.current_mode().ok_or("no output mode")?;
+                let modes = output.modes();
+                let candidates: Vec<_> = modes
+                    .iter()
+                    .filter_map(|mode| {
+                        Some((
+                            u16::try_from(mode.size.w).ok()?,
+                            u16::try_from(mode.size.h).ok()?,
+                            u32::try_from(mode.refresh).ok()?.checked_div(1000)?,
+                        ))
+                    })
+                    .collect();
+                let target = match request {
+                    tehuti::output_mode::Request::Restore => None,
+                    tehuti::output_mode::Request::Set { .. } => Some(
+                        *request
+                            .closest(&candidates)
+                            .and_then(|index| modes.get(index))
+                            .ok_or("no supported output modes")?,
+                    ),
+                };
+                data.control_mode.apply(current, target, |mode| {
+                    output.change_current_state(Some(mode), None, None, None);
+                    data.compositor.fill_output();
+                    Ok::<_, String>(())
+                })?;
+                Ok(serde_json::json!({}))
+            } else {
+                data.compositor.control(command, &data.control_directory)
+            }
+        });
+        data.control = Some(control);
     }
 }
 

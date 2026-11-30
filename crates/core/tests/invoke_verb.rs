@@ -90,9 +90,9 @@ mod invoke_verb {
 
     #[test]
     fn a_misheard_long_word_snaps_to_the_closest_known_word() {
-        let state = focused("app_id = 'editor'\ninvoke = ['usage', 'chief-of-staff']\n[buttons]");
-        let (state, snapped) = step(state, &speech("Invoke chief of stuff."));
-        assert_eq!(snapped, typed("/chief-of-staff "), "a near miss snaps");
+        let state = focused("app_id = 'editor'\ninvoke = ['usage', 'plugin-reply']\n[buttons]");
+        let (state, snapped) = step(state, &speech("Invoke plugin replay."));
+        assert_eq!(snapped, typed("/plugin-reply "), "a near miss snaps");
         let (_, exact) = step(state, &speech("invoke usage"));
         assert_eq!(exact, typed("/usage "), "an exact word types itself");
     }
@@ -100,7 +100,7 @@ mod invoke_verb {
     #[test]
     fn plugin_words_snap_like_context_words_and_replace_on_each_set() {
         let mut state = focused("app_id = 'editor'\n[buttons]\n");
-        state.set_plugin_invoke_words(vec!["changelog".into()]);
+        state.set_plugin_invoke_words(vec![(0, vec!["changelog".into()])]);
         let (mut state, first) = step(state, &speech("Invoke change log."));
         assert_eq!(first, typed("/changelog "), "a plugin word snaps");
         state.set_plugin_invoke_words(Vec::new());

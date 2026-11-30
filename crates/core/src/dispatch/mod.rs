@@ -393,10 +393,27 @@ impl State {
         &mut self.core
     }
 
+    /// The phrases a model may choose from for a transcript that matches nothing; see
+    /// [`crate::unmatched_speech_commands`].
+    #[must_use]
+    pub fn unmatched_speech_commands(&self, phrase: &str) -> Option<Vec<String>> {
+        crate::unmatched_speech_commands(&self.core, phrase)
+    }
+
     /// The on-screen keyboard, for drawing it.
     #[must_use]
     pub const fn keyboard(&self) -> &crate::keyboard::Keyboard {
         &self.keyboard
+    }
+
+    /// Ends text entry when the desktop session exits.
+    pub fn close_keyboard(&mut self) {
+        self.keyboard.close();
+    }
+
+    /// Drains completed keyboard sessions.
+    pub fn take_keyboard_summaries(&mut self) -> Vec<crate::keyboard::SessionSummary> {
+        self.keyboard.take_summaries()
     }
 
     /// Drains the keyboard's explicit live replacements.
@@ -557,6 +574,7 @@ fn leave_gap(state: &mut State) -> Vec<Effect> {
 /// Holds a passthrough window's pad through a short focus gap to no window.
 fn focus_gap(state: &mut State, input: Input) -> GapStep {
     if input == Input::FocusedWindowClosed {
+        state.keyboard.close();
         if matches!(state.focus_gap, FocusGap::Away(_)) {
             return GapStep::Done(leave_gap(state));
         }
@@ -614,6 +632,15 @@ fn focus_gap(state: &mut State, input: Input) -> GapStep {
 /// Advances routing by one input. Performs no I/O.
 #[must_use]
 pub fn step(mut state: State, input: Input) -> (State, Vec<Effect>) {
+    if matches!(
+        &input,
+        Input::Event {
+            event: Event::Button { .. },
+            ..
+        } | Input::Sticks(_)
+    ) {
+        state.keyboard.record_input();
+    }
     let (input, mut gap) = match focus_gap(&mut state, input) {
         GapStep::Done(effects) => return (state, effects),
         GapStep::Route(input, effects) => (*input, effects),
@@ -1502,6 +1529,9 @@ fn recording_event(event: &Event, effects: &mut Vec<Effect>) -> bool {
 fn route_event(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
     if matches!(event, Event::Focus { .. }) {
         state.tool_pad = ToolPad::Idle;
+        if matches!(event, Event::Focus { app_id: None, .. }) {
+            state.keyboard.close();
+        }
     }
     if launcher_event(state, &event, effects) {
         return;
@@ -1805,8 +1835,9 @@ fn launcher_step(state: &mut State, event: &Event, effects: &mut Vec<Effect>) ->
                 ButtonName::DpadUp,
                 ButtonName::DpadDown,
             ];
-            if launcher.is_invitation() && !own.contains(name) {
-                // The invitation leaves menus, mouse mode and shortcuts working.
+            // View passes through so its double tap toggles mouse mode with the
+            // launcher open; the invitation also leaves menus and shortcuts working.
+            if !own.contains(name) && (launcher.is_invitation() || *name == ButtonName::Select) {
                 return false;
             }
             if *button == ButtonState::Pressed && !state.choice_buttons.contains(name) {
@@ -1950,11 +1981,7 @@ fn passthrough_controller(state: &mut State, event: Event, effects: &mut Vec<Eff
 }
 
 fn passthrough_talk_held(state: &State) -> bool {
-    let (members, _) = state.core.talk_buttons();
-    members != [ButtonName::Select]
-        && members
-            .iter()
-            .all(|member| state.passthrough_buttons.contains(member))
+    state.core.talk_held(&state.passthrough_buttons)
 }
 
 fn controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
