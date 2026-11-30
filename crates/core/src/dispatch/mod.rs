@@ -1977,6 +1977,14 @@ fn passthrough_controller(state: &mut State, event: Event, effects: &mut Vec<Eff
     if tool_word_input(state, &event, effects) {
         return;
     }
+    if let Event::Button { name, state: button } = &event
+        && matches!(
+            crate::ownership::owner(&state.core.ownership_view(false), *name, (*button).into()),
+            crate::ownership::Owner::Talk(_)
+        )
+    {
+        return;
+    }
     route_event(state, event, effects);
 }
 
@@ -2084,6 +2092,13 @@ fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>)
         return;
     };
     match event {
+        Event::Button { name, state: button }
+            if state.core.chord_owner(name, button.into()) == Some(crate::ownership::Why::GuideDpadChord) =>
+        {
+            if let Some(actions) = crate::escape_chord(&mut state.core, &event) {
+                effects.extend(actions.into_iter().map(Effect::Apply));
+            }
+        }
         Event::Button { name, state: button } if state.core.push_to_talk(name) => {
             frame.tasks.push_front(Task::Speech(match button {
                 ButtonState::Pressed => SpeechInput::Press,
