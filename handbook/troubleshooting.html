@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>8. Troubleshooting — Tehuti Handbook</title>
-  <meta name="description" content="Where Tehuti logs live, how to validate configs, fix common controller, speech, display, and app problems, and report bugs.">
+  <meta name="description" content="Where Tehuti logs live, how to validate your config, how to fix common issues, and how to report a bug.">
   <link rel="canonical" href="https://magnus-encoded.github.io/tehuti/handbook/troubleshooting.html">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -40,78 +40,67 @@
     <main id="content">
       <p class="chapter-kicker">Chapter 8</p>
       <h1>Troubleshooting</h1>
-      <p class="lead">Find your logs, check config files for errors, solve common issues, and report bugs when something breaks.</p>
+      <p class="lead">Where Tehuti writes its logs, how to check your configuration files, quick fixes for common problems, and where to file a bug report.</p>
 
       <h2>Where do logs live?</h2>
-      <ul>
-        <li><strong>Session log:</strong> <code>~/.local/state/tehuti/session.log</code>. The session launcher writes here, and Tehuti logs config parse errors, fuzzy speech matches, plugin failures, and optional window-size events here.</li>
-        <li><strong>Window size diagnostics:</strong> To debug window sizing for a specific app, add this to its <code>context.toml</code>:
-          <pre><code>[log]
+      <p>The login session writes its log to:</p>
+      <pre><code>~/.local/state/tehuti/session.log</code></pre>
+      <p>Parse errors in <code>context.toml</code> or <code>menu.toml</code>, dropped duplicate phrases, fuzzy speech matches (<code>speech fuzzy matched</code>), controller discovery warnings, and plugin failures all appear here.</p>
+
+      <h3>Logging window size changes</h3>
+      <p>If an application opens at an unexpected size, turn on size diagnostics in its <code>context.toml</code>:</p>
+      <pre><code>[log]
 window_size = true</code></pre>
-          Each size change records the application id, old and new logical pixel sizes, and source (<code>compositor configure</code>, <code>client commit</code>, or <code>client request</code>) to <code>~/.local/state/tehuti/session.log</code>. No window titles or contents are logged.
-        </li>
-        <li><strong>Config validation:</strong> Check every <code>context.toml</code> and <code>menu.toml</code> without starting Tehuti:
-          <pre><code>tehuti --check-config ~/.config/tehuti</code></pre>
-          Always include the double dash (<code>--check-config</code>). Only errors exit with status <code>1</code>; warnings are advice.
-        </li>
-      </ul>
+      <p>Tehuti logs each size change to <code>~/.local/state/tehuti/session.log</code> with the application id, old and new logical pixel sizes, and source (<code>compositor configure</code>, <code>client commit</code>, or <code>client request</code>). Window titles and content are never logged.</p>
+
+      <h2>How do I check my configuration?</h2>
+      <p>Run the config checker without starting Tehuti:</p>
+      <pre><code>tehuti --check-config ~/.config/tehuti</code></pre>
+      <p>It validates every <code>context.toml</code> and <code>menu.toml</code> using the exact parsers Tehuti runs at startup. Errors exit with code 1; warnings are advice (such as unreachable bindings on Guide, shadowed phrases, or overridden shared fields). Always include the <code>--</code> dashes.</p>
 
       <h2>Common problems</h2>
+      <dl>
+        <dt>My controller is not working</dt>
+        <dd>Check that your user has read permission on <code>/dev/input</code> (usually by being in the <code>input</code> group). If you launch Tehuti before connecting a pad, it logs a warning and keeps checking every 250 ms and whenever <code>/dev/input</code> changes.</dd>
 
-      <h3>My controller is not detected</h3>
-      <ul>
-        <li>Make sure your user has read access to <code>/dev/input</code> (usually by belonging to the <code>input</code> group).</li>
-        <li>Tehuti keeps scanning every 250 ms and on <code>/dev/input</code> changes, so reconnect or wake the controller and check <strong>Pop the hood &rarr; Input &rarr; Controller</strong> to see whether its <strong>Presence</strong> is <code>Connecting</code>, <code>Present</code>, or <code>Gone</code>.</li>
-      </ul>
+        <dt>A context does not apply to my app</dt>
+        <dd>Focus the app and read the left <strong>Chip</strong> on the <strong>Powerline</strong> to confirm the exact <code>app_id</code> (matching is case sensitive). If your context sets a <code>title</code>, it must match the window title character for character. Run <code>tehuti --check-config</code> or check <code>session.log</code> to make sure the file parsed cleanly.</dd>
 
-      <h3>My context.toml does not apply to an app</h3>
-      <ul>
-        <li>Focus the window and check the left <strong>Chip</strong> on the <strong>Powerline</strong>. Your <code>app_id</code> must match it exactly (case-sensitive).</li>
-        <li>If saving showed a notice naming the file, the file failed to load and the previous good version stayed active. Run <code>tehuti --check-config</code> or read <code>~/.local/state/tehuti/session.log</code> for the full error.</li>
-        <li>Remember that mappings on <code>guide</code> never fire, and configured push-to-talk buttons never reach context button mappings.</li>
-      </ul>
+        <dt>Voice commands are not matching or speech is slow</dt>
+        <dd>The first transcription downloads the default <code>small</code> speech model (a few hundred megabytes). Set <code>TEHUTI_SPEECH_DEVICE=cpu</code> to force CPU transcription, <code>TEHUTI_SPEECH_MODEL</code> to pick another model, or <code>TEHUTI_NO_SPEECH=1</code> to run without speech. If a spoken phrase shows &ldquo;No speech mapping&rdquo;, add common mishearings to <code>[speech]</code>, list unusual words in <code>hotwords</code>, or turn on <code>[speech_matching] fuzzy = true</code>.</dd>
 
-      <h3>I am stuck and need to exit Tehuti</h3>
-      <ul>
-        <li>Hold <kbd>Guide</kbd> + <kbd>Start</kbd> together for 3 seconds (<strong>Escape chord</strong>) to quit and release the controller.</li>
-        <li>In a login session, press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Backspace</kbd> to end the login session.</li>
-        <li>From another machine over SSH, run <code>pkill -TERM tehuti</code>.</li>
-      </ul>
+        <dt>Launching an app shows <code>APPLICATION UNAVAILABLE</code></dt>
+        <dd>Verify <code>gtk-launch</code> is installed and the <code>.desktop</code> entry exists under <code>~/.local/share/applications</code>, <code>/usr/local/share/applications</code>, or <code>/usr/share/applications</code>. The desktop-entry cache refreshes every 30 seconds, and at most 16 launches can be pending at once.</dd>
 
-      <h3>Speech is slow, failing, or hearing itself</h3>
-      <ul>
-        <li>The first transcription downloads the default <code>small</code> model (a few hundred megabytes).</li>
-        <li>If GPU transcription does not work on your machine, force CPU with <code>TEHUTI_SPEECH_DEVICE=cpu</code>.</li>
-        <li>To run without speech or its Python dependencies, set <code>TEHUTI_NO_SPEECH=1</code>.</li>
-        <li>If Tehuti hears its own output, open <strong>Pop the hood &rarr; Input &rarr; Microphone</strong> and make sure you selected a local <strong>Microphone</strong> rather than a loopback <strong>Stream</strong>.</li>
-        <li>If spoken commands miss by a letter or two, list common mishearings in <code>[speech]</code>, add <code>hotwords</code>, or turn on <code>[speech_matching] fuzzy = true</code> and check <code>speech fuzzy matched</code> lines in <code>session.log</code>.</li>
-      </ul>
+        <dt>Saying &ldquo;volume&rdquo; shows <code>VOLUME UNAVAILABLE</code></dt>
+        <dd>The built-in volume adjuster uses <code>wpctl</code> to read and adjust your default audio sink. Make sure <code>wpctl</code> is installed and works in your session.</dd>
 
-      <h3>Notices: <code>VOLUME UNAVAILABLE</code> or <code>APPLICATION UNAVAILABLE</code></h3>
-      <ul>
-        <li><code>VOLUME UNAVAILABLE</code>: The volume adjuster calls <code>wpctl</code> to read and adjust the default audio sink. Verify that <code>wpctl</code> is installed and working.</li>
-        <li><code>APPLICATION UNAVAILABLE</code>: Launching desktop entries requires <code>gtk-launch</code>, a valid <code>.desktop</code> id under <code>$XDG_DATA_HOME/applications</code> or <code>$XDG_DATA_DIRS</code>, and fewer than 16 pending launches.</li>
-      </ul>
+        <dt>X11 apps will not start or have the wrong keyboard layout</dt>
+        <dd>Install <code>xwayland-satellite</code> to run X11 applications, and install <code>xkbcomp</code> so their keyboard layout stays in sync with Tehuti.</dd>
 
-      <h3>X11 apps do not launch or have the wrong keyboard layout</h3>
-      <p>X11 apps run through <code>xwayland-satellite</code> when installed. Install <code>xkbcomp</code> as well so their keyboard layout stays in sync with Tehuti.</p>
+        <dt>Everything looks too small or too large</dt>
+        <dd>Set <code>TEHUTI_SCALE=1</code> or <code>TEHUTI_SCALE=2</code> (any positive whole number). Without it, modes wider than 2560 pixels default to scale 2 and others to scale 1. You can also adjust scale in <strong>Pop the hood &rarr; Display</strong>.</dd>
 
-      <h3>Everything looks too small or too large</h3>
-      <p>Adjust scale under <strong>Pop the hood &rarr; Display</strong>, or set an integer scale with <code>TEHUTI_SCALE=2</code> (or another positive whole number).</p>
+        <dt>I am stuck and need to quit Tehuti right now</dt>
+        <dd>Hold <kbd>Guide</kbd> and <kbd>Start</kbd> together for 3 seconds (the <strong>Escape chord</strong>). That works even in mouse mode, the system menu, or pad passthrough. In a login session, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Backspace</kbd> ends the session, or you can stop Tehuti remotely over SSH with <code>pkill -TERM tehuti</code>.</dd>
+      </dl>
 
       <h2>How do I report a bug?</h2>
-      <p>Tehuti is early v0 software and bug reports are welcome on the <a href="https://github.com/magnus-encoded/tehuti/issues">issue tracker</a>.</p>
-      <p>When opening an issue, include:</p>
+      <p>Tehuti is early (v0 &ldquo;Apteribis&rdquo;) and bug reports are welcome. Open an issue on the repository tracker:</p>
+      <div class="callout">
+        <p><a href="https://github.com/magnus-encoded/tehuti/issues">Report a bug on the Tehuti issue tracker</a></p>
+      </div>
+      <p>To help reproduce the problem, include:</p>
       <ul>
-        <li>What you were doing and what happened instead.</li>
-        <li>Whether you ran Tehuti nested or as a login session.</li>
+        <li>Whether you were running <strong>Nested</strong> or in the login session, and which release tag or commit you installed.</li>
         <li>Relevant lines from <code>~/.local/state/tehuti/session.log</code>.</li>
-        <li>The output of <code>tehuti --check-config ~/.config/tehuti</code> if the issue involves a context or menu file.</li>
+        <li>The output of <code>tehuti --check-config</code> if a context or menu file is involved.</li>
+        <li>What you pressed or said, what you expected, and what happened instead. Never paste secret values or personal credentials.</li>
       </ul>
 
       <nav class="pager" aria-label="Chapter navigation">
         <a href="plugins.html">&larr; 7. For plugin authors</a>
-        <a href="index.html">Back to contents</a>
+        <a href="index.html">Back to Contents &rarr;</a>
       </nav>
     </main>
   </div>

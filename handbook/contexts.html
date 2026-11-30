@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>5. Apps and contexts — Tehuti Handbook</title>
-  <meta name="description" content="What a Tehuti context is, how to write and validate a context.toml, share sections, and configure buttons, sticks, ticker hints, and window sizes.">
+  <meta name="description" content="Understand Tehuti contexts and learn how to write, check, share, and reload a context.toml for your applications.">
   <link rel="canonical" href="https://magnus-encoded.github.io/tehuti/handbook/contexts.html">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -40,49 +40,64 @@
     <main id="content">
       <p class="chapter-kicker">Chapter 5</p>
       <h1>Apps and contexts</h1>
-      <p class="lead">Give each application its own controller buttons, spoken phrases, window size, and Powerline hints using plain TOML files that reload on save.</p>
+      <p class="lead">A Context tells Tehuti how your controller buttons, sticks, and spoken phrases behave inside one application. Saving a file reloads it right away.</p>
 
       <h2>What is a context?</h2>
-      <p>A <strong>Context</strong> is a <code>context.toml</code> file that maps buttons, stick directions, speech phrases, and window rules for one application id (and optionally one exact window title).</p>
+      <p>A <strong>Context</strong> is a <code>context.toml</code> file for one application id, optionally narrowed to one exact window title. In a login session, Tehuti reads contexts from <code>~/.config/tehuti</code>, with one subfolder per context (for example, <code>~/.config/tehuti/reader/context.toml</code>).</p>
       <ul>
-        <li>In a login session, contexts live under <code>~/.config/tehuti/</code> &mdash; one folder per application, each containing a <code>context.toml</code>.</li>
-        <li>A context with <code>app_id = "*"</code> is the <strong>Global context</strong>. Its mappings apply wherever the focused application&rsquo;s <strong>Active context</strong> does not map that input.</li>
-        <li>When a window gains focus, Tehuti picks the first exact <code>app_id</code> match (preferring a matching <code>title</code> over an untitled context). If none matches, the window inherits the nearest matching launcher context (parent windows, then parent processes), then falls back to <code>*</code>.</li>
+        <li><strong>Active context:</strong> When you focus a window, Tehuti picks the first context with an exact <code>app_id</code> match (preferring one whose <code>title</code> matches the window title). If no context matches, the window inherits the nearest matching launcher context (XDG parent windows first, then parent processes).</li>
+        <li><strong>Global context:</strong> A context with <code>app_id = "*"</code> supplies fallback button mappings, speech phrases, and defaults wherever the active context maps none.</li>
+        <li><strong>Finding an app&rsquo;s id:</strong> Focus the application and read the left <strong>Chip</strong> on the <strong>Powerline</strong>.</li>
       </ul>
 
-      <h2>How do I write my first context.toml?</h2>
-      <ol>
-        <li><strong>Find the app&rsquo;s id:</strong> Open the app, focus its window, and read the left <strong>Chip</strong> on the <strong>Powerline</strong>.</li>
-        <li><strong>Create a folder and file:</strong> For example, <code>~/.config/tehuti/reader/context.toml</code>:</li>
-      </ol>
-      <pre><code>app_id = "org.example.Reader"
+      <h2>How do I write a simple <code>context.toml</code>?</h2>
+      <p>Create a folder under <code>~/.config/tehuti/</code> and add a <code>context.toml</code> inside it:</p>
+      <pre><code># ~/.config/tehuti/reader/context.toml
+app_id = "org.example.Reader"
 label = "Reader"
+unmatched_speech = "type"
 
 [window]
 width = "2/3"
 
-[buttons]
-east = { key = "tab" }
-dpad_up = { key = "up" }
-dpad_down = { key = "down" }
-left_bumper = { key = "page_up" }
-right_bumper = { key = "page_down" }
+[buttons.east]
+key = "tab"
+
+[buttons.left_bumper]
+key = "tab"
+mods = ["ctrl", "shift"]
+
+[buttons.right_bumper]
+key = "tab"
+mods = ["ctrl"]
+
+[buttons.dpad_up]
+key = "up"
+
+[buttons.dpad_down]
+key = "down"
 
 [speech]
 confirm = { key = "enter" }
 "insert greeting" = { text = "Hello" }
-"save file" = { key = "s", mods = ["ctrl"], icon = "💾" }</code></pre>
-      <ol start="3">
-        <li><strong>Check it before launching:</strong></li>
-      </ol>
+"close window" = { close = "focused" }
+hotwords = ["bookmarks", "chapter"]</code></pre>
+      <p>A few rules to keep in mind:</p>
+      <ul>
+        <li><strong>Top-level fields come first:</strong> Put <code>app_id</code>, optional <code>title</code>, <code>label</code>, <code>unmatched_speech</code>, <code>key_hold_ms</code>, <code>include</code>, <code>invoke</code>, and <code>push_to_talk</code> before any <code>[table]</code> header.</li>
+        <li><strong>Button names:</strong> Use snake case (<code>south</code>, <code>east</code>, <code>north</code>, <code>west</code>, <code>left_bumper</code>, <code>right_bumper</code>, <code>left_trigger</code>, <code>right_trigger</code>, <code>select</code>, <code>record</code>, <code>start</code>, <code>guide</code>, <code>left_stick</code>, <code>right_stick</code>, <code>dpad_up</code>, <code>dpad_down</code>, <code>dpad_left</code>, <code>dpad_right</code>, <code>paddle_1</code>&ndash;<code>paddle_4</code>). Face buttons also accept <code>A</code>, <code>B</code>, <code>Y</code>, and <code>X</code>.</li>
+        <li><strong>Key names:</strong> <code>a</code>&ndash;<code>z</code>, <code>0</code>&ndash;<code>9</code>, <code>f1</code>&ndash;<code>f12</code>, <code>enter</code>, <code>escape</code>, <code>space</code>, <code>tab</code>, <code>backspace</code>, <code>up</code>, <code>down</code>, <code>left</code>, <code>right</code>, <code>home</code>, <code>end</code>, <code>page_up</code>, <code>page_down</code>, <code>insert</code>, <code>delete</code>, plus US punctuation characters or names (<code>minus</code>, <code>equal</code>, <code>left_bracket</code>, <code>right_bracket</code>, <code>semicolon</code>, <code>apostrophe</code>, <code>grave</code>, <code>comma</code>, <code>period</code>, <code>slash</code>, <code>backslash</code>). Lowercase and CamelCase (such as <code>PageUp</code>) are accepted; all-caps like <code>TAB</code> is rejected.</li>
+        <li><strong>Optional tables:</strong> Both <code>[buttons]</code> and <code>[speech]</code> are optional. Unknown fields, buttons, or keys are rejected.</li>
+        <li><strong>Live reload:</strong> Saving any <code>context.toml</code> reloads contexts after edits pause for 300 ms and shows &ldquo;Contexts reloaded&rdquo;. If a file has an error, Tehuti shows a notice and keeps the previous working version active.</li>
+      </ul>
+
+      <h3>Check your config before you rely on it</h3>
+      <p>Validate every <code>context.toml</code> and <code>menu.toml</code> without starting a session:</p>
       <pre><code>tehuti --check-config ~/.config/tehuti</code></pre>
-      <p>Include the double dash (<code>tehuti check-config</code> is treated as a directory path). The command prints <code>N files checked, E errors, W warnings</code>, exits <code>1</code> on any error, and exits <code>0</code> when only warnings remain.</p>
-      <ol start="4">
-        <li><strong>Edit while running:</strong> Save any <code>context.toml</code> and Tehuti reloads all contexts after a 300 ms pause without restarting. A successful reload shows &ldquo;Contexts reloaded&rdquo;. If a file has a syntax or schema error, Tehuti shows a <strong>Notice</strong> naming the file and keeps the last good version active until you fix it.</li>
-      </ol>
+      <p>It prints <code>N files checked, E errors, W warnings</code>. Errors exit with status 1; warnings are advice (for example, shadowed bindings or duplicate <code>app_id</code> entries). Always include the <code>--</code> dashes&mdash;<code>tehuti check-config</code> is read as a folder name.</p>
 
       <h2>What actions can a button or phrase run?</h2>
-      <p>Each entry in <code>[buttons]</code>, <code>[sticks]</code>, or <code>[speech]</code> takes exactly one action:</p>
+      <p>Each button, stick direction, or speech phrase takes one mapping value:</p>
       <div class="table-wrap">
         <table>
           <thead>
@@ -93,8 +108,8 @@ confirm = { key = "enter" }
           </thead>
           <tbody>
             <tr>
-              <td><code>{ key = "tab", mods = ["ctrl"], hold = true }</code></td>
-              <td>Taps a key. <code>mods</code> accepts <code>ctrl</code>, <code>alt</code>, <code>shift</code>, <code>super</code>. <code>hold = true</code> sends a <strong>Held key</strong> while pressed (buttons only; no <code>mods</code>).</td>
+              <td><code>{ key = "tab", mods = ["ctrl"] }</code></td>
+              <td>Taps a key with optional modifiers (<code>ctrl</code>, <code>alt</code>, <code>shift</code>, <code>super</code>). Add <code>hold = true</code> (buttons only, no <code>mods</code>) to keep a <strong>Held key</strong> down until release.</td>
             </tr>
             <tr>
               <td><code>{ text = "Hello" }</code></td>
@@ -102,7 +117,7 @@ confirm = { key = "enter" }
             </tr>
             <tr>
               <td><code>{ launch = "org.example.App.desktop" }</code></td>
-              <td>Launches an installed desktop entry via <code>gtk-launch</code>.</td>
+              <td>Launches an installed desktop entry using <code>gtk-launch</code>.</td>
             </tr>
             <tr>
               <td><code>{ close = "focused" }</code></td>
@@ -110,7 +125,7 @@ confirm = { key = "enter" }
             </tr>
             <tr>
               <td><code>{ restart = true }</code></td>
-              <td>Restarts Tehuti in its session.</td>
+              <td>Restarts the compositor in its session.</td>
             </tr>
             <tr>
               <td><code>{ notify = "Ready" }</code></td>
@@ -118,86 +133,83 @@ confirm = { key = "enter" }
             </tr>
             <tr>
               <td><code>{ layout = "focus-column-left" }</code></td>
-              <td>Runs a tiling action: <code>focus-column-left</code>, <code>focus-column-right</code>, <code>focus-window-up</code>, <code>focus-window-down</code>, <code>move-column-left</code>, <code>move-column-right</code>, <code>switch-preset-column-width</code>, <code>switch-preset-column-width-back</code>, <code>focus-workspace-down</code>, <code>focus-workspace-up</code>, <code>move-column-to-workspace-down</code>, <code>move-column-to-workspace-up</code>, <code>toggle-fullscreen</code>, or <code>maximize-column</code>.</td>
+              <td>Runs a column/window layout action: <code>focus-column-left</code>, <code>focus-column-right</code>, <code>focus-window-up</code>, <code>focus-window-down</code>, <code>move-column-left</code>, <code>move-column-right</code>, <code>switch-preset-column-width</code>, <code>switch-preset-column-width-back</code>, <code>focus-workspace-down</code>, <code>focus-workspace-up</code>, <code>move-column-to-workspace-down</code>, <code>move-column-to-workspace-up</code>, <code>toggle-fullscreen</code>, or <code>maximize-column</code>.</td>
             </tr>
             <tr>
               <td><code>{ ticker = "toggle" }</code></td>
-              <td>Shows or hides the <strong>Mapping ticker</strong>.</td>
+              <td>Shows or hides the <strong>Mapping ticker</strong> on the Powerline.</td>
             </tr>
             <tr>
               <td><code>{ undo_dictation = true }</code></td>
-              <td>Deletes the last dictated phrase; repeats Backspace on later presses or hold.</td>
+              <td>Deletes the last dictated phrase (or sends Backspace when none is pending).</td>
             </tr>
             <tr>
               <td><code>{ secret = { entry = "mail" } }</code></td>
-              <td>Displays a <strong>Secret confirmation notice</strong> and delivers the named secret after a fresh controller press.</td>
+              <td>Prompts for a one-use <strong>Secret confirmation</strong> bound to the current <strong>Secret destination</strong>, then delivers the named secret entry.</td>
             </tr>
           </tbody>
         </table>
       </div>
+      <p>For apps that miss brief key taps, set top-level <code>key_hold_ms</code> (1 to 1000 ms; default 40 ms) to keep each key tap down longer.</p>
 
-      <h3>Valid button and key names</h3>
-      <ul>
-        <li><strong>Buttons:</strong> <code>south</code> (<code>A</code>), <code>east</code> (<code>B</code>), <code>north</code> (<code>Y</code>), <code>west</code> (<code>X</code>), <code>left_bumper</code>, <code>right_bumper</code>, <code>left_trigger</code>, <code>right_trigger</code>, <code>select</code>, <code>record</code>, <code>start</code>, <code>guide</code>, <code>left_stick</code>, <code>right_stick</code>, <code>dpad_up</code>, <code>dpad_down</code>, <code>dpad_left</code>, <code>dpad_right</code>, <code>paddle_1</code>&ndash;<code>paddle_4</code>. (Mappings on <code>guide</code> never fire; <code>south</code> in the global <code>*</code> context keeps Enter.)</li>
-        <li><strong>Keys:</strong> <code>a</code>&ndash;<code>z</code>, <code>0</code>&ndash;<code>9</code>, <code>f1</code>&ndash;<code>f12</code>, <code>enter</code>, <code>escape</code>, <code>space</code>, <code>tab</code>, <code>backspace</code>, <code>up</code>, <code>down</code>, <code>left</code>, <code>right</code>, <code>home</code>, <code>end</code>, <code>page_up</code>, <code>page_down</code>, <code>insert</code>, <code>delete</code>, plus US punctuation characters or names (<code>minus</code>, <code>equal</code>, <code>left_bracket</code>, <code>right_bracket</code>, <code>semicolon</code>, <code>apostrophe</code>, <code>grave</code>, <code>comma</code>, <code>period</code>, <code>slash</code>, <code>backslash</code>). Lowercase or CamelCase (such as <code>PageUp</code>) are accepted; all-caps like <code>TAB</code> are rejected.</li>
-      </ul>
-
-      <h2>How do I tune window size, sticks, ticker hints, and passthrough?</h2>
-
-      <h3>Window title, label, and tap length</h3>
-      <ul>
-        <li><code>title = "Exact Window Title"</code> narrows a context to one window title within an <code>app_id</code> (not inherited by child windows).</li>
-        <li><code>label = "Short Name"</code> sets the text shown on the Powerline chip and at columns level.</li>
-        <li><code>key_hold_ms = 120</code> sets the <strong>Tap hold</strong> length (1&ndash;1000 ms, default 40 ms) for apps that read keyboard taps slowly.</li>
-      </ul>
-
-      <h3>Opening window sizes and fullscreen</h3>
+      <h2>How do I set window size, sticks, ticker, and passthrough?</h2>
+      <h3>Opening size and fullscreen</h3>
+      <p>In an application&rsquo;s context (not the global <code>*</code> context), use <code>[window]</code> to control how new windows open:</p>
       <pre><code>[window]
-open_fullscreen = false
-width = "2/3"       # fractions like "1/2", "2/3", "1", or presets
-height = 0.75       # decimal &gt; 0 and &lt;= 1, or a preset</code></pre>
-      <p>Named presets are <code>"one-third"</code>, <code>"one-half"</code>, <code>"two-thirds"</code>, and <code>"full"</code>. If you write pixels or a decimal for <code>width</code>, Tehuti converts it to the nearest simple fraction on first open and keeps your original value as a comment. Opening rules apply to newly opened windows and are not set by the <code>*</code> context.</p>
+width = "2/3"           # fractions like "1/3", "1/2", "2/3", "1", or presets
+height = 0.75           # decimal &gt; 0 and &lt;= 1, or preset
+# open_fullscreen = true</code></pre>
+      <p><code>width</code> also accepts presets (<code>"one-third"</code>, <code>"one-half"</code>, <code>"two-thirds"</code>, <code>"full"</code>), or pixel/decimal values that Tehuti converts to the nearest simple fraction when the window first opens.</p>
 
       <h3>Stick actions</h3>
-      <p>Map <code>left</code> or <code>right</code> stick directions (<code>up</code>, <code>down</code>, <code>left</code>, <code>right</code>, or diagonals like <code>up-right</code>) under <code>[sticks]</code>. Add <code>with = "north"</code> (or another face button) to create a held-button layer, and <code>repeat = false</code> to fire once per push. Mapping a stick turns off mouse/scroll handling on that stick while the context is focused.</p>
+      <p>Map stick directions under <code>[sticks]</code> using <code>left.&lt;dir&gt;</code> or <code>right.&lt;dir&gt;</code> (<code>up</code>, <code>down</code>, <code>left</code>, <code>right</code>, and diagonals like <code>up-right</code>). Mapping any direction on a stick takes it out of mouse mode while that context has focus. Add <code>with = "north"</code> (or another face button) to gate a stick layer on a held button:</p>
       <pre><code>[sticks]
 left.left = { key = "left" }
 left.up = [{ key = "up" }, { key = "page_up", with = "north" }]</code></pre>
 
-      <h3>Mapping ticker hints</h3>
-      <p>Turn on the scrolling <strong>Mapping ticker</strong> on the Powerline to remind yourself what buttons and phrases do in the current app:</p>
+      <h3>Mapping ticker hints on the Powerline</h3>
+      <p>Turn on the scrolling <strong>Mapping ticker</strong> to see your context&rsquo;s buttons and phrases along the bottom bar:</p>
       <pre><code>[ticker]
 enabled = true
-speech = "icons"     # "all" (default), "icons", "own", or "none"
+speech = "icons"        # "all" (default), "icons", "own", or "none"
 
 [ticker.names]
-enter = "Action"
-"ctrl+s" = "Save"
+escape = "Pause"
 
 [ticker.buttons]
-south = "Primary"    # display-only label; useful in passthrough contexts</code></pre>
+south = "Primary"</code></pre>
+      <p><code>[ticker.names]</code> replaces keycaps with readable names; <code>[ticker.buttons]</code> adds display-only labels (useful in passthrough contexts where Tehuti does not show inherited global buttons). You can also add <code>icon = "💾"</code> inside any speech mapping.</p>
 
-      <h3>Pad passthrough</h3>
-      <p>For apps that read a controller directly, enable passthrough (optionally with a <strong>Virtual pad</strong> for plugins, a custom push-to-talk chord, or a <code>guide</code> forwarding policy of <code>"tehuti"</code>, <code>"both"</code>, or <code>"app"</code>):</p>
+      <h3>Pad passthrough and physical mouse</h3>
+      <p>For apps that read a controller directly, add <code>[pad]</code>. For apps that should accept a physical mouse pointer, add <code>[pointer]</code> (per-app only; off by default):</p>
       <pre><code>[pad]
 passthrough = true
-virtual = true
-push_to_talk = ["left_bumper", "select"]</code></pre>
+virtual = true          # optional: expose a Virtual pad so plugins can override buttons
+guide = "tehuti"        # with virtual = true: "tehuti" (default), "both", or "app"
 
-      <h3>Other useful context tables</h3>
-      <ul>
-        <li><code>[dim]</code>: Controls app-level dimming of unfocused windows (<code>enabled = true</code>, <code>strength = 0.67</code>, <code>fade_ms = 100</code>).</li>
-        <li><code>[pointer] physical = true</code>: Lets a physical mouse move the pointer while that app is focused (default <code>false</code>; per-app only).</li>
-        <li><code>[launcher] auto_pick = true</code> and <code>delay_ms = 5000</code>: Controls automatic selection of a single clear launcher match.</li>
-        <li><code>destinations.toml</code>: Lives beside the top-level <code>context.toml</code> to define custom launcher destination names, <code>extra_names</code>, and routes.</li>
-      </ul>
+[pointer]
+physical = true</code></pre>
 
-      <h2>How do I share settings across apps?</h2>
-      <p>Place reusable sections in <code>~/.config/tehuti/shared/&lt;name&gt;.toml</code> (named after a key convention, such as <code>tabs/ctrl-tab</code>) and opt in from any context with a top-level <code>include</code>:</p>
+      <h2>How do I share mappings across apps?</h2>
+      <p>Put reusable sections in <code>~/.config/tehuti/shared/&lt;name&gt;.toml</code> (named after a convention such as <code>tabs/ctrl-tab</code>) and include them at the top of any context:</p>
       <pre><code>app_id = "org.example.Terminal"
 include = ["tabs/ctrl-tab"]</code></pre>
-      <p>A context&rsquo;s own fields override shared ones; earlier includes win over later ones; shared files reload live when saved. You can also extract sections from an existing context automatically (keeping a <code>.bak</code> backup and never overwriting an existing shared file):</p>
-      <pre><code>tehuti config share reader buttons.left_bumper buttons.right_bumper --as tabs/page-keys</code></pre>
+      <p>Tables merge field by field, and the context&rsquo;s own entries win over included ones (earlier includes win over later ones). You can extract sections from an existing context automatically:</p>
+      <pre><code>tehuti config share &lt;context&gt; buttons.left_bumper buttons.right_bumper --as tabs/ctrl-tab</code></pre>
+      <p>This edits the context in place, keeps comments, saves a <code>context.toml.bak</code> backup, and never overwrites an existing shared file.</p>
+
+      <h2>How do custom launcher destinations work?</h2>
+      <p>Place an optional <code>destinations.toml</code> beside your top-level <code>context.toml</code> to add custom names, alternate speech spellings (<code>extra_names</code>), or multiple routes for the launcher:</p>
+      <pre><code>[[destinations]]
+name = "Library"
+extra_names = ["Books"]
+
+[[destinations.routes]]
+steps = [{ icon = "reader", target = { kind = "desktop", value = "reader.desktop" } }]
+
+[[destinations.routes]]
+steps = [{ icon = "web-browser", target = { kind = "url", value = "https://example.org" } }]</code></pre>
+      <p>You can also save the currently focused app as a destination by voice: say <code>Save this as Library</code>. Tune launcher auto-selection in a context with <code>[launcher] auto_pick = true</code> and <code>delay_ms = 5000</code>.</p>
 
       <nav class="pager" aria-label="Chapter navigation">
         <a href="keyboard.html">&larr; 4. Typing when you must</a>

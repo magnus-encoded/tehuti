@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>4. Typing when you must — Tehuti Handbook</title>
-  <meta name="description" content="How to open, navigate, dictate into, and configure Tehuti's on-screen keyboard, including terminal layout and password mode.">
+  <meta name="description" content="How to open, type, dictate, and submit text with Tehuti's on-screen keyboard, terminal layout, and password mode.">
   <link rel="canonical" href="https://magnus-encoded.github.io/tehuti/handbook/keyboard.html">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -40,40 +40,34 @@
     <main id="content">
       <p class="chapter-kicker">Chapter 4</p>
       <h1>Typing when you must</h1>
-      <p class="lead">When speech is not enough &mdash; for passwords, shell commands, or exact spelling &mdash; use Tehuti&rsquo;s built-in on-screen keyboard.</p>
+      <p class="lead">When you need to type directly, Tehuti provides an On-screen keyboard docked low on the screen. Move a single highlight over the keys with the D-pad, or dictate straight into its Draft.</p>
 
-      <h2>How do I open the on-screen keyboard?</h2>
-      <p>The <strong>On-screen keyboard</strong> never opens automatically when you enter a text field or switch levels. Open it in either of two ways:</p>
+      <h2>How do I open and close the on-screen keyboard?</h2>
+      <p>The <strong>On-screen keyboard</strong> never opens automatically when you enter a text field or switch levels. Open it whenever you want:</p>
       <ul>
-        <li><strong>By voice:</strong> Say <code>keyboard</code>. This works in every application, including passthrough contexts, regardless of context keyboard settings.</li>
-        <li><strong>With the controller:</strong> Press <kbd>Y</kbd> (<code>north</code>), or the button chosen in <code>[keyboard] button</code>.
-          <ul>
-            <li>At <strong>columns level</strong>, <kbd>Y</kbd> always opens the keyboard.</li>
-            <li>At <strong>app level</strong>, <strong>Keyboard intent</strong> decides: by default (<code>on_text_field = "button"</code>), <kbd>Y</kbd> opens the keyboard while a text field is active or in a terminal, and otherwise routes normally to the app.</li>
-          </ul>
-        </li>
+        <li><strong>By voice:</strong> Say <code>keyboard</code>. It is a built-in <strong>Tool word</strong>, so it opens in any application&mdash;even in passthrough contexts&mdash;and keeps the controller while open.</li>
+        <li><strong>With the controller:</strong> Press <kbd>Y</kbd> (the default <strong>Keyboard</strong> <strong>Pad role</strong>). At <strong>app level</strong>, <kbd>Y</kbd> opens the keyboard when a text field is active or in a terminal; otherwise <kbd>Y</kbd> follows the app&rsquo;s normal mapping. At <strong>columns level</strong>, the pad&rsquo;s own <kbd>Y</kbd> button always opens it.</li>
+        <li><strong>Close it:</strong> Press <kbd>B</kbd> (<code>east</code>).</li>
       </ul>
 
-      <h2>How do I move around and send text?</h2>
-      <p>The keyboard docks low on the screen. One highlight moves across the keys with the D-pad, and a one-row <strong>Draft</strong> sits below the keys beside the <strong>Powerline</strong>, showing a window of text around the caret or picked word.</p>
-      <p>A <strong>Draft</strong> is either local (held inside the keyboard until sent) or <strong>Synced</strong> (mirroring and live-editing the application&rsquo;s own text).</p>
-
+      <h2>How do I edit and send text?</h2>
+      <p>The keyboard shows a one-row <strong>Draft</strong> below the keys, beside the <strong>Powerline</strong>, displaying a window of text around the caret or picked word. A draft is either local or <strong>Synced</strong> (mirroring the application&rsquo;s own text and editing it live).</p>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
               <th>Control</th>
-              <th>Action while the keyboard is open</th>
+              <th>What it does while the keyboard is open</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><kbd>D-pad</kbd></td>
-              <td>Moves the key highlight. Holding a direction repeats after 300 ms, ramping from 12 to 30 keys/s over 2 seconds.</td>
+              <td>D-pad</td>
+              <td>Moves the highlight across the keys. Holding a direction repeats after a short delay and ramps up smoothly.</td>
             </tr>
             <tr>
-              <td><kbd>Left stick</kbd></td>
-              <td>A gentle push steps one word in the draft. Pushing deeper than 80% repeats after 350 ms, from 2 up to 10 words/s.</td>
+              <td>Left stick (gentle push)</td>
+              <td>Steps one word in the <strong>Draft</strong>. Pushing deeper repeats word-by-word, faster at a full push.</td>
             </tr>
             <tr>
               <td>Tap <kbd>Y</kbd></td>
@@ -81,63 +75,62 @@
             </tr>
             <tr>
               <td>Hold <kbd>Y</kbd> (300 ms)</td>
-              <td>Dictates into the <strong>Draft</strong> until you release (disabled in password fields).</td>
+              <td>Dictates into the <strong>Draft</strong> until you release. Speech inside the keyboard is always dictation (even phrases like &ldquo;tab left&rdquo; or &ldquo;volume&rdquo;).</td>
             </tr>
             <tr>
               <td><kbd>Menu</kbd> (<code>start</code>)</td>
-              <td>Types the draft, presses Enter, and keeps the keyboard open. With an empty draft, presses only Enter.</td>
+              <td>Types the <strong>Draft</strong>, presses Enter, and keeps the keyboard open. When the draft is empty, presses Enter alone.</td>
             </tr>
             <tr>
               <td><kbd>B</kbd> (<code>east</code>)</td>
-              <td>Closes the keyboard. Discards a local draft unless <code>keep_draft = true</code> is set.</td>
+              <td>Closes the keyboard. Local drafts are discarded unless the context sets <code>keep_draft = true</code>.</td>
             </tr>
           </tbody>
         </table>
       </div>
-
-      <p>When <code>keep_draft = true</code> is set in a context, a local draft stays across keyboard openings in the same field; moving to a different text field still clears it.</p>
+      <p>Even with <code>keep_draft = true</code>, moving to a different text field clears the saved draft.</p>
 
       <h2>How does the terminal layout work?</h2>
-      <p>When an application reports a terminal field purpose, or its context sets <code>terminal = true</code>, the keyboard switches to the <strong>Terminal layout</strong>:</p>
+      <p>When an application reports a terminal text field, or its context sets <code>terminal = true</code> under <code>[keyboard]</code>, Tehuti switches to the <strong>Terminal layout</strong>:</p>
       <ul>
-        <li>Uses a local draft with letters and shell symbols on the base layer.</li>
-        <li>Adds a control strip with <code>Esc</code>, <code>Tab</code>, <code>Ctrl</code>, <code>Alt</code>, arrow keys, and paging keys.</li>
-        <li>Strip keys send your current draft first, then tap the key straight to the terminal. <code>Ctrl</code> and <code>Alt</code> latch for the next key.</li>
-        <li><kbd>Menu</kbd> and send submit the draft with Enter and keep the keyboard open; <kbd>B</kbd> closes it.</li>
-        <li>Dictating into a terminal drops commas and full stops at the end of a word.</li>
+        <li>It uses a local <strong>Draft</strong> with letters and shell symbols on the base layer.</li>
+        <li>An extra strip adds <code>Esc</code>, <code>Tab</code>, <code>Ctrl</code>, <code>Alt</code>, arrow keys, and paging keys.</li>
+        <li>Strip keys send the draft (if any) and then tap the key straight to the terminal, keeping the draft area ready.</li>
+        <li><code>Ctrl</code> and <code>Alt</code> latch for the next key you press.</li>
+        <li><kbd>Menu</kbd> and send submit the draft with Enter and keep the keyboard open. <kbd>B</kbd> closes it.</li>
+        <li>Dictation into a terminal automatically drops trailing commas and full stops at the end of a word.</li>
       </ul>
 
       <h2>How does password mode work?</h2>
-      <p>When an application marks a field as a password, Tehuti enters <strong>Password mode</strong> automatically:</p>
+      <p>When an application marks a field as a password, the keyboard switches to <strong>Password mode</strong>:</p>
       <ul>
         <li>Every character except the last one typed is hidden.</li>
-        <li>Push-to-talk and holding <kbd>Y</kbd> never dictate into a password field (<kbd>Y</kbd> keeps typing a space).</li>
+        <li>Push-to-talk never dictates into a password field.</li>
+        <li>Tapping <kbd>Y</kbd> still types a space.</li>
       </ul>
 
-      <h2>How do I tune keyboard settings?</h2>
-      <p>Add a <code>[keyboard]</code> table to your <strong>Global context</strong> (<code>app_id = "*"</code>) or an application&rsquo;s <code>context.toml</code>. Changes reload on save without restarting Tehuti (there are no Settings sliders for repeat speeds):</p>
+      <h2>How do I customise keyboard behaviour?</h2>
+      <p>Add a <code>[keyboard]</code> table to your global <code>*</code> context or to one application&rsquo;s <code>context.toml</code>. An application&rsquo;s options override the global defaults, and changes reload when you save the file without restarting Tehuti.</p>
       <pre><code>[keyboard]
-on_text_field = "button"   # "button" (default), "open", or "off"
-# button = "north"         # app-level open button (never "guide" or "record")
+# When Y opens the keyboard at app level:
+# "button" (default: active text field or terminal), "open" (anywhere), or "off"
+on_text_field = "button"
+# button = "north"       # custom open button at app level (never guide or record)
 keep_draft = false
 terminal = false
 
-# D-pad key highlight repeat
+# D-pad highlight repeat (no settings slider)
 repeat_delay_ms = 300
-repeat_rate = 12           # 1 to 1000 keys/s
-repeat_max_rate = 30       # 1 to 1000 keys/s
-repeat_ramp_ms = 2000      # at least 1
+repeat_rate = 12         # keys/s (1..1000)
+repeat_max_rate = 30     # keys/s (1..1000)
+repeat_ramp_ms = 2000    # ms to reach max rate (&gt;= 1)
 
-# Left-stick word stepping repeat
-word_repeat_from = 800     # 500 to 1000
+# Left-stick word stepping (no settings slider)
+word_repeat_from = 800   # stick depth out of 1000 (500..1000)
 word_repeat_delay_ms = 350
-word_min_rate = 2          # 1 to 1000 words/s
-word_max_rate = 10         # 1 to 1000 words/s</code></pre>
-      <ul>
-        <li><code>on_text_field = "button"</code> lets <kbd>Y</kbd> open in a text field or terminal.</li>
-        <li><code>on_text_field = "open"</code> lets <kbd>Y</kbd> open even without an active text field.</li>
-        <li><code>on_text_field = "off"</code> passes <kbd>Y</kbd> straight to the application at app level.</li>
-      </ul>
+word_min_rate = 2        # words/s (1..1000)
+word_max_rate = 10       # words/s (1..1000)</code></pre>
+      <p><code>on_text_field</code> controls <strong>Keyboard intent</strong> for the controller button only; saying <code>keyboard</code> always opens the keyboard in every app.</p>
 
       <nav class="pager" aria-label="Chapter navigation">
         <a href="voice.html">&larr; 3. Talking to Tehuti</a>

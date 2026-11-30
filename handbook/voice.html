@@ -61,7 +61,7 @@
       <ul>
         <li><strong>In Settings:</strong> Open <strong>Pop the hood &rarr; Input &rarr; Push to talk</strong> and pick <strong>Share</strong>, <strong>Menu</strong>, or <strong>Context default</strong>. This saves to <code>controller-talk.json</code> in <code>~/.config/tehuti</code> and follows that controller in every context, including passthrough.</li>
         <li><strong>In your Global context (<code>*</code>):</strong> Set top-level <code>push_to_talk = ["start"]</code> (or other button names, including <code>paddle_1</code>&ndash;<code>paddle_4</code>) before any TOML table, or <code>push_to_talk = []</code> to disable controller push-to-talk.</li>
-        <li><strong>In a passthrough context:</strong> A <code>[pad]</code> table can define a <code>push_to_talk</code> chord that replaces the global button while that app is focused.</li>
+        <li><strong>In a passthrough context:</strong> A <code>push_to_talk</code> list defines a chord that replaces the global button while that app is focused.</li>
       </ul>
       <p>Configured push-to-talk buttons never reach context button mappings. <kbd>Guide</kbd>+<kbd>Start</kbd> held for 3 seconds still escapes.</p>
 

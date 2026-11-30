@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>6. Settings and wallpapers — Tehuti Handbook</title>
-  <meta name="description" content="Configure controllers, push-to-talk, microphones, display resolution and scale, bar font, and release wallpapers in Tehuti.">
+  <meta name="description" content="Configure controllers, microphones, display scale, level dimming, and release wallpapers in Tehuti.">
   <link rel="canonical" href="https://magnus-encoded.github.io/tehuti/handbook/settings.html">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -40,48 +40,57 @@
     <main id="content">
       <p class="chapter-kicker">Chapter 6</p>
       <h1>Settings and wallpapers</h1>
-      <p class="lead">Choose your controller, microphone, display scale, bar font, and wallpaper &mdash; all reachable from your pad.</p>
+      <p class="lead">Everything in Settings is built for the controller: pick your pad, push-to-talk button, microphone, display options, and release wallpaper without touching a config file.</p>
 
-      <h2>How do I open and use Settings?</h2>
-      <p>Hold <kbd>Guide</kbd> for 500 ms to open the system menu, then select <strong>Settings</strong> (labelled <strong>Pop the hood</strong>).</p>
+      <h2>How do I open and navigate Settings?</h2>
+      <p>Hold <kbd>Guide</kbd> for 500 ms to open the system menu, then choose <strong>Settings</strong>.</p>
       <ul>
-        <li>Settings rows present choices as <strong>Tiles</strong> (controller, microphone, resolution, refresh rate, scale, font).</li>
-        <li>Moving focus across tiles never changes a setting on its own.</li>
-        <li>Press <kbd>Confirm</kbd> (<kbd>A</kbd>) to apply the focused choice, or <kbd>Back</kbd> (<kbd>B</kbd>) to cancel and return.</li>
-        <li>If a new controller or audio device arrives while Settings is open, its tile joins the end of the row without moving your focus.</li>
+        <li>Settings pages group options (controller, microphone, resolution, refresh rate, scale, and bar font) into rows of equal square <strong>Tiles</strong>.</li>
+        <li>Use the D-pad to move focus. Moving focus never changes a setting on its own.</li>
+        <li>Press <kbd>Confirm</kbd> (<kbd>A</kbd>) to apply the focused tile, or <kbd>Back</kbd> (<kbd>B</kbd>) to cancel and return.</li>
+        <li>If a new controller or microphone connects while Settings is open, its tile joins the end of the row without moving your focus.</li>
       </ul>
-
-      <h2>How do I configure input devices?</h2>
-      <p>Open <strong>Pop the hood &rarr; Input</strong> to configure three items:</p>
-      <ul>
-        <li><strong>Controller:</strong> Move left and right to browse controllers, press <kbd>Confirm</kbd> to select, or <kbd>Back</kbd> to cancel. Each <strong>Pad</strong> tile shows its <strong>Origin</strong> (USB cable, Bluetooth, wireless dongle, streamed, virtual device, or unknown) and <strong>Presence</strong> (<code>Connecting</code>, <code>Present</code>, or <code>Gone</code>). Per-pad <strong>Pad settings</strong> (enabled/disabled and push-to-talk button) are tracked by <strong>Pad id</strong> so they stay across reconnects.</li>
-        <li><strong>Push to talk:</strong> Sets <strong>Share</strong>, <strong>Menu</strong>, or <strong>Context default</strong> for the selected controller (or the last pad used when Controller is set to Auto). Selections are stored in <code>~/.config/tehuti/controller-talk.json</code> by kernel controller name.</li>
-        <li><strong>Microphone:</strong> Lists every <strong>Audio source</strong> sorted by where the sound originates: local <strong>Microphones</strong> (built-in, USB, Bluetooth, or pad headset) and <strong>Streams</strong> (sound coming from elsewhere, such as a phone relay or a loopback monitor). If you choose a loopback <strong>Stream</strong>, the Input page warns you because it can hear Tehuti itself.</li>
-      </ul>
-
-      <h2>How do I adjust display and bar settings?</h2>
-      <p>Display settings let you adjust output resolution, refresh rate, integer scale, and the Powerline bar font from the pad.</p>
 
       <figure>
-        <img src="img/display-settings.png" alt="Tehuti Display settings screen showing Pop the hood, Resolution, Scale, Bar Font, and D-pad, A, and B controls.">
-        <figcaption>The Display settings screen under <strong>Pop the hood</strong>.</figcaption>
+        <img src="img/display-settings.png" alt="Tehuti Display settings under Pop the hood showing Resolution, Scale, and Bar Font options with D-pad Move, A Apply, and B Back hints at the bottom.">
+        <figcaption>The <strong>Display</strong> page under <strong>Pop the hood</strong>, showing resolution, scale, and bar font controls.</figcaption>
       </figure>
 
-      <p>You can also set the integer display scale with the <code>TEHUTI_SCALE</code> environment variable (for example, <code>TEHUTI_SCALE=2</code>). Both the login session and nested windows honour it. When unset, displays wider than 2560 pixels default to scale <code>2</code> and narrower displays default to <code>1</code>. Invalid values (<code>0</code>, negative, or non-integers) log a warning and use that default.</p>
-
-      <h2>How do wallpapers work?</h2>
-      <p>Tehuti includes 13 release wallpapers in codename order from <code>apteribis</code> (v0) to <code>threskiornis</code>. Installed wallpapers appear in Settings, and your chosen wallpaper is saved in <code>$XDG_CONFIG_HOME/tehuti/wallpaper</code> (default <code>~/.config/tehuti/wallpaper</code>).</p>
-
-      <h3>How do I unlock all 13 wallpapers?</h3>
+      <h2>How do I pick my controller and microphone?</h2>
+      <p>Open <strong>Pop the hood &rarr; Input</strong> to configure three items:</p>
       <ul>
-        <li>Say <code>birds of a feather</code>. A 3-second notice confirms the unlock and saves <code>1</code> to <code>~/.config/tehuti/wallpapers-unlocked</code>.</li>
-        <li>Or launch with <code>TEHUTI_ALL_WALLPAPERS=1</code> to show all 13 wallpapers for that session without saving the unlock.</li>
+        <li><strong>Controller:</strong> Browse detected <strong>Pads</strong> with left and right, press <kbd>Confirm</kbd> to apply, or <kbd>Back</kbd> to cancel. Each tile shows the pad&rsquo;s <strong>Origin</strong> (USB cable, Bluetooth, wireless dongle, streamed, another app&rsquo;s virtual device, Tehuti&rsquo;s own virtual pad, or unknown) and tracks its <strong>Presence</strong> (<code>Connecting</code>, <code>Present</code>, or <code>Gone</code>). Each pad keeps a stable <strong>Pad id</strong> across reconnects, with saved <strong>Pad settings</strong> for on/off and its push-to-talk button.</li>
+        <li><strong>Push to talk:</strong> Sets the push-to-talk button for the selected controller (or the last pad used when Controller is set to Auto). Pick <strong>Share</strong>, <strong>Menu</strong>, or <strong>Context default</strong>. Saved to <code>~/.config/tehuti/controller-talk.json</code>.</li>
+        <li><strong>Microphone:</strong> Lists available <strong>Audio sources</strong> sorted by where the sound comes from:
+          <ul>
+            <li><strong>Microphones:</strong> Local devices picking up sound in the room (built-in, USB, Bluetooth, or a pad headset).</li>
+            <li><strong>Streams:</strong> Audio originating elsewhere (such as a phone relay, a monitor or loopback of the machine&rsquo;s own output, a test clip, or a recorded command). Because a loopback <strong>Stream</strong> can hear Tehuti itself, the Input page warns before speech listens to it.</li>
+          </ul>
+        </li>
       </ul>
 
-      <h3>Where does Tehuti load wallpapers from?</h3>
-      <p>Both <code>scripts/install-release</code> and <code>tehuti-update</code> install all 13 wallpapers packed into <code>~/.local/share/tehuti/wallpapers.pak</code>.</p>
-      <p>For each codename, Tehuti searches <code>$XDG_DATA_HOME/tehuti</code> (default <code>~/.local/share/tehuti</code>) first, then each <code>tehuti</code> directory under <code>$XDG_DATA_DIRS</code> (default <code>/usr/local/share:/usr/share</code>). Within each directory, <code>wallpapers.pak</code> takes precedence over loose <code>wallpapers/&lt;codename&gt;.png</code> files. A legacy <code>wallpaper.png</code> serves as a fallback if no saved selection matches.</p>
-      <p>If you build from source and want to generate <code>wallpapers.pak</code> yourself from the repository:</p>
+      <h2>How do I change display scale, font, and dimming?</h2>
+      <ul>
+        <li><strong>Resolution, refresh rate, scale, and bar font:</strong> Available from the controller under <strong>Pop the hood &rarr; Display</strong>.</li>
+        <li><strong>Output scale environment variable:</strong> Set <code>TEHUTI_SCALE</code> to a positive whole number (for example <code>TEHUTI_SCALE=2</code>). When unset, modes wider than 2560 pixels default to scale <code>2</code> and others default to <code>1</code>. Both the login session and nested windows honour <code>TEHUTI_SCALE</code>.</li>
+        <li><strong>Level dimming:</strong> At <strong>app level</strong>, unfocused windows dim slightly while the focused window, Powerline, notices, launcher, settings, and keyboard stay bright. At <strong>columns level</strong>, every window stays bright. Tune dimming in your global <code>*</code> context or per-app context:</li>
+      </ul>
+      <pre><code>[dim]
+enabled = true
+strength = 0.67   # retained colour fraction (0..1)
+fade_ms = 100     # milliseconds to full dim (0..65535)</code></pre>
+
+      <h2>How do I change or unlock wallpapers?</h2>
+      <p>Tehuti includes 13 release wallpapers in codename order from <code>apteribis</code> (v0) to <code>threskiornis</code>. Release installs (<code>install-release</code> and <code>tehuti-update</code>) pack all 13 into <code>~/.local/share/tehuti/wallpapers.pak</code>.</p>
+      <ul>
+        <li><strong>Choose a wallpaper:</strong> Pick any installed wallpaper in <strong>Settings</strong>. Your choice is saved in <code>$XDG_CONFIG_HOME/tehuti/wallpaper</code> (default <code>~/.config/tehuti/wallpaper</code>).</li>
+        <li><strong>Unlock all 13 wallpapers:</strong> Say <code>birds of a feather</code>. A 3-second notice confirms the unlock, and Tehuti saves <code>1</code> in <code>$XDG_CONFIG_HOME/tehuti/wallpapers-unlocked</code>.</li>
+        <li><strong>Temporary unlock:</strong> Start Tehuti with <code>TEHUTI_ALL_WALLPAPERS=1</code> to expose all 13 wallpapers for that session without saving an unlock.</li>
+      </ul>
+
+      <h3>Where Tehuti looks for wallpaper files</h3>
+      <p>Tehuti searches <code>$XDG_DATA_HOME/tehuti</code> (default <code>~/.local/share/tehuti</code>), then each <code>tehuti</code> directory under <code>$XDG_DATA_DIRS</code> (default <code>/usr/local/share:/usr/share</code>). Inside each directory, <code>wallpapers.pak</code> takes precedence over loose <code>wallpapers/&lt;codename&gt;.png</code> images, and a legacy <code>wallpaper.png</code> acts as fallback when no saved selection matches.</p>
+      <p>If you build from source and want to generate <code>wallpapers.pak</code> locally from the repository:</p>
       <pre><code>cargo run -p tehuti --bin pack-wallpapers -- \
   assets/wallpapers \
   "$HOME/.local/share/tehuti/wallpapers.pak"</code></pre>

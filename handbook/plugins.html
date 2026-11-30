@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>7. For plugin authors — Tehuti Handbook</title>
-  <meta name="description" content="Summary of Tehuti's JSON-RPC v0 plugin protocol and pointer to the full protocol documentation and examples.">
+  <meta name="description" content="Summary of Tehuti's JSON-RPC v0 plugin protocol and links to the full specification in the repository.">
   <link rel="canonical" href="https://magnus-encoded.github.io/tehuti/handbook/plugins.html">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -40,62 +40,57 @@
     <main id="content">
       <p class="chapter-kicker">Chapter 7</p>
       <h1>For plugin authors</h1>
-      <p class="lead">When a static <code>context.toml</code> is not enough, write a plugin in any language to handle buttons, speech, custom verbs, gauges, or virtual pad overrides.</p>
+      <p class="lead">When a static <code>context.toml</code> is not enough, write a plugin in any language. Plugins are ordinary executables speaking JSON-RPC 2.0 over stdin and stdout.</p>
 
       <div class="callout">
-        <p><strong>Full specification:</strong> Read the complete wire format, schemas, and example session in <a href="https://github.com/magnus-encoded/tehuti/blob/main/docs/protocol/README.md"><code>docs/protocol/README.md</code></a> in the repository, and see runnable examples under <a href="https://github.com/magnus-encoded/tehuti/tree/main/examples/plugins"><code>examples/plugins/</code></a>.</p>
+        <p><strong>Full specification:</strong> Read the complete <a href="https://github.com/magnus-encoded/tehuti/blob/main/docs/protocol/README.md">Plugin protocol v0 document</a> and <a href="https://github.com/magnus-encoded/tehuti/blob/main/docs/protocol/manifest.schema.json">manifest schema</a> in the repository. The protocol, schemas, and examples are licensed under Apache-2.0, and plugins may use any licence.</p>
       </div>
 
       <h2>How do plugins work?</h2>
-      <p>A Tehuti plugin is a standalone executable program in any language. You do not need a Tehuti library &mdash; only JSON parsing and line-based stdin/stdout.</p>
+      <p>Tehuti starts each plugin with no arguments and connects pipes to its standard input and output. You do not need a Tehuti library&mdash;any language with JSON support works:</p>
       <ul>
-        <li>Tehuti starts the executable with no arguments and connects stdin and stdout to pipes.</li>
-        <li>Messages use <strong>JSON-RPC 2.0</strong> (<code>"jsonrpc":"2.0"</code>), one UTF-8 JSON object per line (max 65,536 bytes per line), flushed after each line. Write diagnostic logs to stderr.</li>
-        <li>Place <code>.json</code> manifest files directly in <code>&lt;context-directory&gt;/plugins/</code> (for the login session, <code>~/.config/tehuti/plugins/</code>). Subdirectories and manifest symlinks are ignored.</li>
+        <li>Send one UTF-8 JSON-RPC 2.0 object (<code>"jsonrpc":"2.0"</code>) per line, ending with a newline, and flush stdout after every line.</li>
+        <li>Write diagnostic logs to stderr.</li>
+        <li>Reply once to the initial <code>initialize</code> request within 2 seconds with <code>protocol_version: 0</code>, <code>encoding: "json"</code>, and the events you subscribe to (<code>button</code>, <code>focus</code>, <code>speech</code>).</li>
       </ul>
 
-      <h2>Two plugin kinds</h2>
-      <ul>
-        <li><strong>Application plugin</strong> (<code>"kind": "application"</code>, default): Serves one or more exact, case-sensitive <code>app_ids</code> while focused. Starts either <code>always</code> or <code>on_focus</code>. Can subscribe to <code>button</code>, <code>focus</code>, and <code>speech</code> events, register up to 32 named controller <code>adjusters</code>, set <code>pad_overrides</code> for <strong>Virtual pad</strong> passthrough, and send <code>speech.hints</code>, <code>speech.language</code>, <code>invoke.words</code>, scoped <code>verbs</code>, and Powerline <code>status</code> notices.</li>
-        <li><strong>Verb plugin</strong> (<code>"kind": "verb"</code>): Extends Tehuti globally for speech starting with one of its declared <code>verbs</code> (up to 16 verbs, optionally with pinned locales and hints). Uses <code>app_ids: []</code>, <code>events: ["speech"]</code>, <code>permissions: ["text"]</code>, and <code>start: "always"</code>.</li>
-      </ul>
+      <h2>Where do I install a plugin?</h2>
+      <p>Place a <code>.json</code> manifest directly inside <code>&lt;context-directory&gt;/plugins/</code> (for the login session, <code>~/.config/tehuti/plugins/</code>). Tehuti does not search subfolders, ignores symlinks, and never loads plugins from a context folder.</p>
+      <pre><code>{"executable":"./east-to-tab.py","app_ids":["test"],"events":["button","focus"],"start":"always","permissions":["key"]}</code></pre>
+      <p>Make the executable script runnable with a shebang (no shell expands the path). To try a working example, copy <code>examples/plugins/east-to-tab.py</code> and <code>examples/plugins/east-to-tab.json</code> from the repository into <code>~/.config/tehuti/plugins/</code> and set <code>app_ids</code> to your target app.</p>
 
-      <h2>Key protocol rules at a glance</h2>
+      <h2>What are the two kinds of plugins?</h2>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Area</th>
-              <th>Rule in protocol v0</th>
+              <th>Kind</th>
+              <th>Purpose and capabilities</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td>Handshake</td>
-              <td>Core sends <code>initialize</code> (protocol version <code>0</code>, encoding <code>json</code>). Reply once within <strong>2 seconds</strong>.</td>
+              <td><code>application</code> (default)</td>
+              <td>Matches windows in its <code>app_ids</code> list. Can subscribe to <code>button</code>, <code>focus</code>, and <code>speech</code>; request <code>key</code>, <code>text</code>, and <code>quit</code> permissions; set <code>start</code> to <code>always</code> or <code>on_focus</code>; send <code>speech.hints</code>, <code>speech.language</code>, <code>invoke.words</code>, scoped <code>verbs</code>, <code>pad_overrides</code> (for virtual pad passthrough), Powerline <code>status</code>, and <code>notice</code>; and register up to 32 named controller adjusters.</td>
             </tr>
             <tr>
-              <td>Decision budgets</td>
-              <td><strong>100 ms</strong> for <code>button</code> requests; <strong>2 seconds</strong> for <code>speech</code> and <code>verb</code> requests.</td>
-            </tr>
-            <tr>
-              <td>Actions &amp; permissions</td>
-              <td>Plugins may emit <code>key</code>, <code>text</code>, and <code>quit</code> actions (each requires its matching manifest permission), plus unsolicited <code>actions</code> and <code>notice</code> notifications. Core-only actions (such as <code>launch</code>, <code>close</code>, <code>layout</code>, and <code>secret_request</code>) are rejected.</td>
-            </tr>
-            <tr>
-              <td>Submission styles</td>
-              <td>Reply directly with an action list (or <code>{"handled":true}</code> for speech) or send a <code>submit_actions</code> request to get explicit <code>-32602</code> rejection errors.</td>
-            </tr>
-            <tr>
-              <td>Supervision</td>
-              <td>Crashed, over-budget, or misbehaving plugins restart with exponential backoff from 100 ms up to 30 seconds (resetting after 30 seconds of healthy initialized operation).</td>
+              <td><code>verb</code></td>
+              <td>Extends Tehuti globally for speech starting with one of its declared <code>verbs</code> (up to 16 verbs, optionally pinning a primary language locale and hints). Must have empty <code>app_ids</code>, no adjusters, only the <code>speech</code> event, only the <code>text</code> permission, and <code>start = "always"</code>.</td>
             </tr>
           </tbody>
         </table>
       </div>
+      <p>If you need both behaviours, ship two separate plugins.</p>
 
-      <h2>Licensing</h2>
-      <p>The plugin protocol, its schemas, and the repository examples are licensed under Apache-2.0. Because plugins run as separate programs, your plugin may use any licence you choose.</p>
+      <h2>What limits and rules should I expect?</h2>
+      <ul>
+        <li><strong>Decision deadlines:</strong> 100 ms for <code>button</code> requests, 2 seconds for <code>speech</code> and <code>verb</code> requests. Returning an empty list <code>[]</code> (or replying late) declines the event cleanly so fallback routing runs.</li>
+        <li><strong>Action submission:</strong> Reply with a plain action list, use <code>submit_actions</code> to get structured validation errors, or send unsolicited <code>actions</code> notices after initialization.</li>
+        <li><strong>Permissions and reserved actions:</strong> Every <code>key</code>, <code>text</code>, and <code>quit</code> action requires its matching manifest permission (note that permissions restrict protocol actions only&mdash;they do not sandbox the OS process). Core-only actions (<code>launch</code>, <code>close</code>, <code>restart</code>, <code>layout</code>, <code>toggle_ticker</code>, <code>undo_dictation</code>, <code>key_down</code>, <code>key_up</code>, and <code>secret_request</code>) are rejected if sent by a plugin.</li>
+        <li><strong>Reserved buttons:</strong> <code>guide</code>, <code>record</code>, and <code>south</code> presses never reach normal button plugins (though <code>south</code> releases can, and <code>pad_overrides</code> can intercept <code>south</code> in virtual pad mode).</li>
+        <li><strong>Supervision and bounds:</strong> Tehuti supervises plugin processes and restarts crashed or unresponsive plugins with exponential backoff (100 ms to 30 s, resetting after 30 s of healthy initialized operation). Lines and queues cap at 65,536 bytes, pending requests at 256, and stdout output at 262,144 bytes per second.</li>
+      </ul>
+      <p>For wire examples, error codes, adjuster notices, virtual pad overrides, and testing without a compositor, see <a href="https://github.com/magnus-encoded/tehuti/blob/main/docs/protocol/README.md">docs/protocol/README.md</a>.</p>
 
       <nav class="pager" aria-label="Chapter navigation">
         <a href="settings.html">&larr; 6. Settings and wallpapers</a>
