@@ -2070,8 +2070,7 @@ fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>)
     };
     match event {
         Event::Button { name, state: button }
-            if state.core.chord_owner(name, button.into())
-                == Some(crate::ownership::Why::GuideDpadChord) =>
+            if state.core.chord_owner(name, button.into()) == Some(crate::ownership::Why::GuideDpadChord) =>
         {
             frame.tasks.push_front(Task::Route(event));
         }
