@@ -171,6 +171,10 @@ mod modality_log {
         settings_press(&mut restarted, ButtonName::DpadDown);
         settings_press(&mut restarted, ButtonName::South);
         settings_press(&mut restarted, ButtonName::DpadDown);
+        assert_eq!(
+            restarted.settings().input.focus.row,
+            tehuti_core::dispatch::InputSettings::MODALITY_LOG_ROW
+        );
         settings_press(&mut restarted, ButtonName::South);
         assert!(restarted.settings().modality_log);
         tap(&mut restarted, KEY_Q);
