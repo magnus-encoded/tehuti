@@ -102,6 +102,8 @@ mod tests {
                     | Effect::TranscriptReceived { .. }
                     | Effect::ReadBrightness
                     | Effect::SetBrightness(_)
+                    | Effect::ShowInfo(_)
+                    | Effect::DismissInfo
                     | Effect::SpeechRouted { .. } => {}
                 }
             }
