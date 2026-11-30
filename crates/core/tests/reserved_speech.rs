@@ -17,6 +17,10 @@ mod reserved_speech {
             "Microphone mute.",
             "Microphone on",
             "Speaker headphones.",
+            "brightness",
+            "Brightness 40",
+            "brightness maximum",
+            "brightness minimum",
         ] {
             let (_, actions) = tehuti_core::step(
                 tehuti_core::State::default(),

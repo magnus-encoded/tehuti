@@ -47,6 +47,8 @@ pub enum Input {
     MicrophoneMuted(Option<bool>),
     /// Reply to [`Effect::NextAudioOutput`] or [`Effect::SelectAudioOutput`].
     AudioOutputSelected(Result<crate::sound::AudioOutput, String>),
+    /// Hardware brightness reading, or `None` when a read or write fails.
+    Brightness(Option<u8>),
     /// Reply to [`Effect::ReadWindowSize`]: the focused window's size in millionths of the screen.
     WindowSize(Option<u32>),
     Adjusters(Vec<(usize, tehuti_protocol::Adjuster)>),
@@ -152,6 +154,8 @@ pub enum Effect {
         finished: bool,
     },
     ReadVolume,
+    /// Query: read hardware brightness percentage. Reply [`Input::Brightness`].
+    ReadBrightness,
     /// Query: read the focused window's size. Reply [`Input::WindowSize`].
     ReadWindowSize(crate::adjuster::SizeAxis),
     /// Sets the focused window's size to a fraction of the screen, in millionths.
@@ -172,6 +176,8 @@ pub enum Effect {
     NextAudioOutput,
     /// Switches to the audio output matching a spoken name ("speaker <name>").
     SelectAudioOutput(String),
+    /// Sets hardware brightness to a clamped percentage.
+    SetBrightness(u8),
     PasswordSpeechIgnored,
     RunMenuCommand(crate::menu::Command),
     SettingsMode(usize),
@@ -351,9 +357,7 @@ pub struct State {
     overlay_stack: Vec<Overlay>,
     secret_prompt: SecretPrompt,
     adjuster: Option<crate::adjuster::Gauge>,
-    volume_pending: crate::adjuster::VolumeRead,
-    /// The axis whose size read is pending; set together with `volume_pending`.
-    size_pending: Option<crate::adjuster::SizeAxis>,
+    pending_read: crate::adjuster::PendingRead,
     adjusters: Vec<(usize, tehuti_protocol::Adjuster)>,
     adjuster_buttons: Vec<ButtonName>,
     /// The left stick's last vertical sample, so a gauge opens already moving.
@@ -385,8 +389,7 @@ impl State {
             overlay_stack: Vec::new(),
             secret_prompt: SecretPrompt::Hidden,
             adjuster: None,
-            volume_pending: crate::adjuster::VolumeRead::Idle,
-            size_pending: None,
+            pending_read: crate::adjuster::PendingRead::Idle,
             adjusters: Vec::new(),
             adjuster_buttons: Vec::new(),
             adjuster_stick: 0,
@@ -396,7 +399,7 @@ impl State {
     #[must_use]
     pub fn overlay_owns_pad(&self) -> bool {
         self.adjuster.is_some()
-            || self.volume_pending == crate::adjuster::VolumeRead::Pending
+            || self.pending_read.is_pending()
             || (self.tool_pad == ToolPad::Held && (self.keyboard.is_open() || self.mouse.active()))
     }
 
@@ -425,6 +428,16 @@ impl State {
     #[must_use]
     pub const fn keyboard(&self) -> &crate::keyboard::Keyboard {
         &self.keyboard
+    }
+
+    /// Ends text entry when the desktop session exits.
+    pub fn close_keyboard(&mut self) {
+        self.keyboard.close();
+    }
+
+    /// Drains completed keyboard sessions.
+    pub fn take_keyboard_summaries(&mut self) -> Vec<crate::keyboard::SessionSummary> {
+        self.keyboard.take_summaries()
     }
 
     /// Drains the keyboard's explicit live replacements.
@@ -585,6 +598,7 @@ fn leave_gap(state: &mut State) -> Vec<Effect> {
 /// Holds a passthrough window's pad through a short focus gap to no window.
 fn focus_gap(state: &mut State, input: Input) -> GapStep {
     if input == Input::FocusedWindowClosed {
+        state.keyboard.close();
         if matches!(state.focus_gap, FocusGap::Away(_)) {
             return GapStep::Done(leave_gap(state));
         }
@@ -642,6 +656,15 @@ fn focus_gap(state: &mut State, input: Input) -> GapStep {
 /// Advances routing by one input. Performs no I/O.
 #[must_use]
 pub fn step(mut state: State, input: Input) -> (State, Vec<Effect>) {
+    if matches!(
+        &input,
+        Input::Event {
+            event: Event::Button { .. },
+            ..
+        } | Input::Sticks(_)
+    ) {
+        state.keyboard.record_input();
+    }
     let (input, mut gap) = match focus_gap(&mut state, input) {
         GapStep::Done(effects) => return (state, effects),
         GapStep::Route(input, effects) => (*input, effects),
@@ -677,8 +700,8 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
             ..
         } | Input::ControllerDisconnected
     ) {
-        if state.volume_pending == crate::adjuster::VolumeRead::Pending {
-            state.volume_pending = crate::adjuster::VolumeRead::Cancelled;
+        if state.pending_read.is_pending() {
+            state.pending_read = crate::adjuster::PendingRead::Idle;
         }
         if let Some(mut gauge) = state.adjuster.take() {
             gauge.revert();
@@ -726,20 +749,39 @@ fn sync_keyboard_config(state: &mut State) {
 
 /// Opens the volume gauge once the pending read arrives.
 fn volume_read(mut state: State, value: Option<u8>) -> State {
-    if core::mem::take(&mut state.volume_pending) == crate::adjuster::VolumeRead::Pending {
+    if state.pending_read == crate::adjuster::PendingRead::Volume {
+        state.pending_read = crate::adjuster::PendingRead::Idle;
         state.adjuster = value.map(crate::adjuster::Gauge::volume);
         adjustment::seed_stick(&mut state);
     }
     state
 }
 
+/// Opens the brightness gauge once the pending read arrives.
+fn brightness_read(mut state: State, value: Option<u8>) -> State {
+    if state.pending_read == crate::adjuster::PendingRead::Brightness {
+        state.pending_read = crate::adjuster::PendingRead::Idle;
+        state.adjuster = value.map(crate::adjuster::Gauge::brightness);
+        adjustment::seed_stick(&mut state);
+    }
+    if value.is_none() {
+        state.core.clear_bar_feedback();
+        if state
+            .adjuster
+            .as_ref()
+            .is_some_and(crate::adjuster::Gauge::is_brightness)
+        {
+            state.adjuster = None;
+        }
+    }
+    state
+}
+
 /// Opens a size stepper once the pending read arrives.
 fn size_read(mut state: State, value: Option<u32>) -> State {
-    let axis = state.size_pending.take();
-    if core::mem::take(&mut state.volume_pending) == crate::adjuster::VolumeRead::Pending {
-        state.adjuster = axis
-            .zip(value)
-            .map(|(axis, current)| crate::adjuster::Gauge::size(axis, current));
+    if let crate::adjuster::PendingRead::Size(axis) = state.pending_read {
+        state.pending_read = crate::adjuster::PendingRead::Idle;
+        state.adjuster = value.map(|current| crate::adjuster::Gauge::size(axis, current));
     }
     state
 }
@@ -778,6 +820,7 @@ fn step_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
             apply_output_selected(&mut state, result);
             (state, Vec::new())
         }
+        Input::Brightness(value) => (brightness_read(state, value), Vec::new()),
         Input::WindowSize(value) => (size_read(state, value), Vec::new()),
         Input::ChoiceList(slots) => {
             state.launcher = None;
@@ -852,6 +895,7 @@ fn frame_input(state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::AudioMuted(_)
         | Input::MicrophoneMuted(_)
         | Input::AudioOutputSelected(_)
+        | Input::Brightness(_)
         | Input::WindowSize(_)
         | Input::ChoiceList(_)
         | Input::DisplayModes { .. }
@@ -915,6 +959,7 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
         | Input::AudioMuted(_)
         | Input::MicrophoneMuted(_)
         | Input::AudioOutputSelected(_)
+        | Input::Brightness(_)
         | Input::WindowSize(_)
         | Input::ChoiceList(_)
         | Input::DisplayModes { .. }
@@ -961,7 +1006,7 @@ fn run_tasks(mut state: State, tasks: Vec<Task>, effects: Vec<Effect>) -> (State
 /// Inputs that only update the settings view.
 #[expect(
     clippy::too_many_lines,
-    reason = "one exhaustive match over every input, updating settings only"
+    reason = "one exhaustive match over every input, handling settings variants"
 )]
 fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
     let mut effects = Vec::new();
@@ -1003,6 +1048,7 @@ fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::AudioMuted(_)
         | Input::MicrophoneMuted(_)
         | Input::AudioOutputSelected(_)
+        | Input::Brightness(_)
         | Input::WindowSize(_)
         | Input::ChoiceList(_)
         | Input::Tick { .. }
@@ -1103,8 +1149,8 @@ fn release_pad(state: &mut State, handoff: Handoff, effects: &mut Vec<Effect>) {
 fn release_layer(state: &mut State, layer: Overlay, handoff: Handoff, effects: &mut Vec<Effect>) {
     match layer {
         Overlay::Adjuster => {
-            if state.volume_pending == crate::adjuster::VolumeRead::Pending {
-                state.volume_pending = crate::adjuster::VolumeRead::Cancelled;
+            if state.pending_read.is_pending() {
+                state.pending_read = crate::adjuster::PendingRead::Idle;
             }
             if let Some(mut gauge) = state.adjuster.take() {
                 gauge.revert();
@@ -1174,9 +1220,7 @@ fn open_overlays(state: &State) -> Vec<Overlay> {
     STACK
         .into_iter()
         .filter(|layer| match layer {
-            Overlay::Adjuster => {
-                state.adjuster.is_some() || state.volume_pending == crate::adjuster::VolumeRead::Pending
-            }
+            Overlay::Adjuster => state.adjuster.is_some() || state.pending_read.is_pending(),
             Overlay::Settings => state.settings.open,
             Overlay::ChoiceList => state.choice_list_open(),
             Overlay::SystemMenu => state.core.menu().is_some(),
@@ -1525,7 +1569,7 @@ fn adjuster_tick(state: &mut State, event: &Event, effects: &mut Vec<Effect>) ->
     let Event::Tick { elapsed } = event else {
         return false;
     };
-    if state.adjuster.is_none() && state.volume_pending != crate::adjuster::VolumeRead::Pending {
+    if state.adjuster.is_none() && !state.pending_read.is_pending() {
         return false;
     }
     if let Some(actions) = crate::escape_chord(&mut state.core, event) {
@@ -1571,6 +1615,9 @@ fn recording_event(event: &Event, effects: &mut Vec<Effect>) -> bool {
 fn route_event(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
     if matches!(event, Event::Focus { .. }) {
         state.tool_pad = ToolPad::Idle;
+        if matches!(event, Event::Focus { app_id: None, .. }) {
+            state.keyboard.close();
+        }
     }
     if launcher_event(state, &event, effects) {
         return;
@@ -1735,6 +1782,11 @@ fn reserved_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -
     } = event
         && (state.choice_buttons.contains(name) || state.adjuster_buttons.contains(name))
     {
+        if state.adjuster_buttons.contains(name)
+            && let Some(gauge) = &mut state.adjuster
+        {
+            gauge.release_button(*name);
+        }
         state.adjuster_buttons.retain(|held| held != name);
         state.choice_buttons.retain(|held| held != name);
         return true;
@@ -2023,6 +2075,14 @@ fn passthrough_controller(state: &mut State, event: Event, effects: &mut Vec<Eff
     if tool_word_input(state, &event, effects) {
         return;
     }
+    if let Event::Button { name, state: button } = &event
+        && matches!(
+            crate::ownership::owner(&state.core.ownership_view(false), *name, (*button).into()),
+            crate::ownership::Owner::Talk(_)
+        )
+    {
+        return;
+    }
     route_event(state, event, effects);
 }
 
@@ -2133,6 +2193,13 @@ fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>)
         return;
     };
     match event {
+        Event::Button { name, state: button }
+            if state.core.chord_owner(name, button.into()) == Some(crate::ownership::Why::GuideDpadChord) =>
+        {
+            if let Some(actions) = crate::escape_chord(&mut state.core, &event) {
+                effects.extend(actions.into_iter().map(Effect::Apply));
+            }
+        }
         Event::Button { name, state: button } if state.core.push_to_talk(name) => {
             frame.tasks.push_front(Task::Speech(match button {
                 ButtonState::Pressed => SpeechInput::Press,
