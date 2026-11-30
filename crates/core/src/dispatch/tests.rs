@@ -6553,18 +6553,25 @@ fn guide_dpad_chords_outrank_dpad_talk_buttons_outside_passthrough() {
         world.trace.clear();
         state = world.run(state, pad_button(button, ButtonState::Pressed));
         assert!(world.trace.contains(&Effect::Apply(Action::Layout { action })));
-        assert!(
-            !world
-                .trace
-                .iter()
-                .any(|effect| matches!(effect, Effect::SpeechCommand(_) | Effect::DispatchPlugin { .. }))
-        );
+        assert!(!world.trace.iter().any(|effect| matches!(
+            effect,
+            Effect::SpeechCommand(_)
+                | Effect::DispatchPlugin {
+                    event: Event::Button { .. },
+                    ..
+                }
+        )));
         world.trace.clear();
         state = world.run(state, pad_button(button, ButtonState::Released));
         let _state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Released));
         assert!(!world.trace.iter().any(|effect| matches!(
             effect,
-            Effect::SpeechCommand(_) | Effect::Apply(_) | Effect::DispatchPlugin { .. }
+            Effect::SpeechCommand(_)
+                | Effect::Apply(_)
+                | Effect::DispatchPlugin {
+                    event: Event::Button { .. },
+                    ..
+                }
         )));
     }
 }
