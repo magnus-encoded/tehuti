@@ -201,10 +201,10 @@ mod tests {
         ] {
             let (state, _) = button(State::default(), ButtonName::Guide, ButtonState::Pressed);
             let (state, mut effects) = button(state, chord_button, ButtonState::Pressed);
-            let (state, released) = button(state, chord_button, ButtonState::Released);
-            effects.extend(released);
-            let (_, released) = button(state, ButtonName::Guide, ButtonState::Released);
-            effects.extend(released);
+            let (state, button_released) = button(state, chord_button, ButtonState::Released);
+            effects.extend(button_released);
+            let (_, guide_released) = button(state, ButtonName::Guide, ButtonState::Released);
+            effects.extend(guide_released);
             assert!(
                 !effects.iter().any(|effect| matches!(
                     effect,
