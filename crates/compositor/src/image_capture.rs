@@ -161,6 +161,11 @@ pub(crate) struct Sessions {
     cursors: Vec<ExtImageCopyCaptureCursorSessionV1>,
 }
 
+/// Most capture sessions one client may hold, including stopped and cursor sessions.
+pub const MAX_SESSIONS_PER_CLIENT: usize = 4;
+/// Most capture sources one client may hold across manager bindings.
+pub const MAX_SOURCES_PER_CLIENT: usize = 16;
+
 impl Sessions {
     fn allow_session(&mut self, client: &Client) -> bool {
         self.sessions.retain(Resource::is_alive);
@@ -175,7 +180,7 @@ impl Sessions {
             .iter()
             .filter(|session| session.client().is_some_and(|owner| owner.id() == client.id()))
             .count();
-        sessions + cursors < 4
+        sessions + cursors < MAX_SESSIONS_PER_CLIENT
     }
 }
 
@@ -237,7 +242,7 @@ impl Dispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Compositor {
                 .iter()
                 .filter(|source| source.client().is_some_and(|owner| owner.id() == client.id()))
                 .count()
-                >= 16
+                >= MAX_SOURCES_PER_CLIENT
             {
                 manager.post_error(0_u32, "capture source limit exceeded");
                 return;
