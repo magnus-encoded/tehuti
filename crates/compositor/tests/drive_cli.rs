@@ -185,21 +185,32 @@ mod tests {
         );
     }
 
-    fn exercise_brightness_fixture(socket: &Path, panel: &Path, shots: &Path) {
-        let wait = |pointer: &str, value: &str| {
-            let reply = drive(socket, &["wait-for", pointer, value]);
+    fn wait_for_device_reply(socket: &Path, pointer: &str, expected: &str) {
+        let expected: Value = serde_json::from_str(expected).unwrap();
+        let deadline = std::time::Instant::now()
+            .checked_add(core::time::Duration::from_secs(5))
+            .unwrap();
+        loop {
+            assert!(drive(socket, &["clock", "advance", "0"]).status.success());
+            let scene: Value = serde_json::from_slice(&drive(socket, &["scene", "--json"]).stdout).unwrap();
+            if scene.pointer(pointer) == Some(&expected) {
+                return;
+            }
             assert!(
-                reply.status.success(),
-                "{}",
-                String::from_utf8_lossy(&reply.stderr)
+                std::time::Instant::now() < deadline,
+                "{pointer} != {expected}: {scene}"
             );
-        };
+            std::thread::sleep(core::time::Duration::from_millis(10));
+        }
+    }
+
+    fn exercise_brightness_fixture(socket: &Path, panel: &Path, shots: &Path) {
         assert!(drive(socket, &["say", "brightness"]).status.success());
-        wait("/bar/1", "\"brightness 40\"");
+        wait_for_device_reply(socket, "/bar/1", "\"brightness 40\"");
         let before = shots.join("pr934-brightness-40.png");
         capture(socket, &before);
         assert!(drive(socket, &["press", "dpad_up"]).status.success());
-        wait("/bar/1", "\"brightness 45\"");
+        wait_for_device_reply(socket, "/bar/1", "\"brightness 45\"");
         let deadline = std::time::Instant::now()
             .checked_add(core::time::Duration::from_secs(2))
             .unwrap();
@@ -216,13 +227,13 @@ mod tests {
         std::fs::remove_file(panel.join("brightness")).unwrap();
         std::fs::create_dir(panel.join("brightness")).unwrap();
         assert!(drive(socket, &["say", "brightness 65"]).status.success());
-        wait("/notice", "\"BRIGHTNESS UNAVAILABLE\"");
+        wait_for_device_reply(socket, "/notice", "\"BRIGHTNESS UNAVAILABLE\"");
         assert_no_brightness_level(socket);
         let failed = shots.join("pr934-brightness-failed.png");
         capture(socket, &failed);
         std::fs::remove_dir_all(panel).unwrap();
         assert!(drive(socket, &["say", "brightness 65"]).status.success());
-        wait("/notice", "\"NO BACKLIGHT DEVICE\"");
+        wait_for_device_reply(socket, "/notice", "\"NO BACKLIGHT DEVICE\"");
         assert_no_brightness_level(socket);
     }
 

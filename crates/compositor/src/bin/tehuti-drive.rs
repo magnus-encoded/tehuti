@@ -24,7 +24,7 @@ fixture NAME                 Fill the Display or Input page with invented hardwa
 shot PATH                    Save a whole-output PNG\n\
 menu-select LABEL            Move the system menu selection to the entry with that label\n\
 wait-for POINTER JSON [MS]    Wait for a JSON pointer to equal a value (default 5000 ms)\n\
-clock advance MS             Advance the manual test clock\n\
+clock advance MS             Advance the manual test clock and poll device replies\n\
 --help                       Show this help\n\
 Every command returns JSON. No default socket: select a test session explicitly.\n\
 start requires a fresh, private runtime directory containing PATH.\n\
