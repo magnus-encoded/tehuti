@@ -2,6 +2,8 @@
 """Capture on core commands; return transcription without delivering input."""
 from difflib import SequenceMatcher
 from pathlib import Path
+import copy
+import queue
 import json
 import os
 import re
@@ -22,6 +24,7 @@ MAX_LINE = 65536
 MAX_AUDIO_SECONDS = 60
 INTERIM_BYTES = 16000 * 2
 SILENCE_PEAK = 64
+GPU_DEADLINE_SECONDS = 3
 MAX_PENDING_FINALS = 4
 INTERIM_WINDOW_BYTES = 16000 * 2 * 5
 DEFAULT_SPEECH_TAIL_MS = 150
@@ -361,6 +364,7 @@ class Take:
         self.interim_abort = threading.Event()
         self.worker = None
         self.stopped = time.monotonic()
+        self.decode_path = None
         self.backend = None  # set only by a session that reached a decoder
         self.queued = 0.0
         self.decoded = 0.0
@@ -379,7 +383,12 @@ def choose(recordings):
 
 
 class Speech:
-    def __init__(self, model, sources=None, remotes=None, clock=time.monotonic):
+    def __init__(self, model, sources=None, remotes=None, clock=time.monotonic,
+                 cpu_factory=None, gpu_deadline=GPU_DEADLINE_SECONDS):
+        self.cpu_factory = cpu_factory
+        self.cpu = None
+        self.cpu_lock = threading.Lock()
+        self.gpu_deadline = gpu_deadline
         self.clock = clock
         self.model = model
         self.remotes = remote_sockets if remotes is None else remotes
@@ -571,11 +580,62 @@ class Speech:
                 self.schedule.notify_all()
 
     def final_decode(self, take, audio, first=None):
+        if self.cpu_factory is None:
+            return self.scheduled_final_decode(take, audio, first)
+        results = queue.Queue()
+        abandoned = threading.Event()
+        hotwords = self.hotwords
+
+        def decode(path):
+            attempt = copy.copy(take)
+            try:
+                decoder = self
+                if path == "cpu":
+                    with self.cpu_lock:
+                        if self.cpu is None:
+                            self.cpu = Speech(self.cpu_factory(), remotes=dict, clock=self.clock)
+                        decoder = self.cpu
+                text = decoder.scheduled_final_decode(attempt, audio, first, abandoned, hotwords)
+                results.put((attempt, text, None, path))
+            except Exception as error:
+                results.put((attempt, None, error, path))
+
+        threading.Thread(target=decode, args=("cuda",), daemon=True).start()
+        remaining = max(0, take.stopped + self.gpu_deadline - self.clock())
+        try:
+            result = results.get(timeout=remaining)
+        except queue.Empty:
+            result = None
+        if result is None or result[2] is not None:
+            threading.Thread(target=decode, args=("cpu",), daemon=True).start()
+            errors = 1 if result is not None else 0
+            while True:
+                result = results.get()
+                if result[2] is None:
+                    break
+                errors += 1
+                if errors == 2:
+                    abandoned.set()
+                    raise result[2]
+        abandoned.set()
+        attempt, text, _, path = result
+        for field in ("backend", "queued", "decoded", "audio_seconds", "retried", "verb_locale"):
+            setattr(take, field, getattr(attempt, field))
+        take.decode_path = path
+        return text
+
+    def scheduled_final_decode(self, take, audio, first=None, abandoned=None, hotwords=None):
         asked = self.clock()
         with self.schedule:
             self.finals_pending += 1
             while self.decoding:
-                self.schedule.wait()
+                if abandoned is not None and abandoned.is_set():
+                    self.finals_pending -= 1
+                    return ""
+                self.schedule.wait(timeout=0.05)
+            if abandoned is not None and abandoned.is_set():
+                self.finals_pending -= 1
+                return ""
             self.decoding = True
         began = self.clock()
         stats = {}
@@ -584,7 +644,7 @@ class Speech:
         take.audio_seconds = len(audio) / 32000
         try:
             text = first if first is not None else self.transcribe_audio(
-                audio, take.prompt, language=take.language, stats=stats)
+                audio, take.prompt, language=take.language, stats=stats, hotwords=hotwords)
             matched = match_verb(text, take.verbs)
             if not matched or isinstance(matched[0], str) or take.cancelled.is_set():
                 return text
@@ -679,6 +739,8 @@ class Speech:
                 detail = (f"backend {take.backend}, audio {take.audio_seconds:.1f}s, "
                           f"queue wait {take.queued:.2f}s, decode {take.decoded:.2f}s, "
                           f"retry {'yes' if take.retried else 'no'}")
+                if take.decode_path:
+                    detail += f", decode path {take.decode_path}"
                 if take.verb_locale:
                     detail += f", verb locale {take.verb_locale}, verb backend local"
             log(f"session {session}: language {take.language}, {detail}, "
@@ -762,7 +824,12 @@ if __name__ == "__main__":
     import device
     device.reexec_with_cuda_libraries()
     choice = device.select(os.environ.get("TEHUTI_SPEECH_MODEL", "small"), log)
-    speech = Speech(choice.model)
+    def cpu_model():
+        from faster_whisper import WhisperModel
+        return WhisperModel(os.environ.get("TEHUTI_SPEECH_MODEL", "small"),
+                            device="cpu", compute_type="int8")
+
+    speech = Speech(choice.model, cpu_factory=cpu_model if choice.device == "cuda" else None)
     speech.warm()
     def terminate(_signal, _frame):
         raise SystemExit(0)
