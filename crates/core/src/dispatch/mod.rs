@@ -2224,6 +2224,25 @@ fn passthrough_view_talk(state: &mut State) {
     }
 }
 
+fn release_overlay_button(state: &mut State, event: &Event) -> bool {
+    if let Event::Button {
+        name,
+        state: ButtonState::Released,
+    } = event
+        && (state.choice_buttons.contains(name) || state.adjuster_buttons.contains(name))
+    {
+        if state.adjuster_buttons.contains(name)
+            && let Some(gauge) = &mut state.adjuster
+        {
+            gauge.release_button(*name);
+        }
+        state.adjuster_buttons.retain(|held| held != name);
+        state.choice_buttons.retain(|held| held != name);
+        return true;
+    }
+    false
+}
+
 fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
     if !password_suppresses(state, &event) && capture_event(state, &event, effects) {
         return;
@@ -2237,19 +2256,7 @@ fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>)
     {
         effects.push(Effect::Apply(release));
     }
-    if let Event::Button {
-        name,
-        state: ButtonState::Released,
-    } = &event
-        && (state.choice_buttons.contains(name) || state.adjuster_buttons.contains(name))
-    {
-        if state.adjuster_buttons.contains(name)
-            && let Some(gauge) = &mut state.adjuster
-        {
-            gauge.release_button(*name);
-        }
-        state.adjuster_buttons.retain(|held| held != name);
-        state.choice_buttons.retain(|held| held != name);
+    if release_overlay_button(state, &event) {
         return;
     }
     if state.core.passthrough() {
