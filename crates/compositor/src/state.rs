@@ -65,6 +65,7 @@ const fn dispatch_elapsed(input: &DispatchInput) -> core::time::Duration {
         | DispatchInput::ClockRead(elapsed) => *elapsed,
         DispatchInput::Menu(_)
         | DispatchInput::Volume(_)
+        | DispatchInput::Brightness(_)
         | DispatchInput::WindowSize(_)
         | DispatchInput::Adjusters(_)
         | DispatchInput::Launcher(_)
@@ -143,6 +144,7 @@ pub struct Compositor {
     recentre_requests: Vec<String>,
     input_choices: Option<crate::input_choice_store::Store>,
     volume: Option<crate::volume::Backend>,
+    brightness: Option<crate::brightness::Backend>,
     remote_host_listing: Option<std::sync::mpsc::Receiver<Vec<String>>>,
     microphone_listing: Option<std::sync::mpsc::Receiver<Vec<tehuti_core::dispatch::Microphone>>>,
     previous_tick: Instant,
@@ -316,6 +318,7 @@ impl Compositor {
             recentre_requests: Vec::new(),
             input_choices: None,
             volume: None,
+            brightness: None,
             remote_host_listing: None,
             microphone_listing: None,
             injected_clock: None,
@@ -804,12 +807,11 @@ impl Compositor {
     }
 
     pub(crate) fn refresh_speech_vocabulary(&mut self) {
-        let invoke_words = self
-            .speech_context
-            .as_deref()
-            .zip(self.plugins.as_ref())
-            .map_or_default(|(app_id, plugins)| plugins.invoke_words(app_id));
-        self.dispatch.core_mut().set_plugin_invoke_words(invoke_words);
+        if let Some(plugins) = &self.plugins {
+            for (plugin, words) in plugins.invoke_words(self.speech_context.as_deref()) {
+                self.dispatch.core_mut().set_plugin_invoke_words(plugin, words);
+            }
+        }
         if self.speech_process.is_some() {
             let words = self.destination_vocabulary();
             if let Some(process) = &mut self.speech_process
@@ -1439,6 +1441,10 @@ impl Compositor {
 
     pub fn set_volume_backend(&mut self, backend: crate::volume::Backend) {
         self.volume = Some(backend);
+    }
+
+    pub fn set_brightness_backend(&mut self, backend: crate::brightness::Backend) {
+        self.brightness = Some(backend);
     }
 
     #[must_use]
@@ -2324,6 +2330,8 @@ impl Compositor {
             | DispatchEffect::OpenLauncher(_)
             | DispatchEffect::ReadVolume
             | DispatchEffect::SetVolume(_)
+            | DispatchEffect::ReadBrightness
+            | DispatchEffect::SetBrightness(_)
             | DispatchEffect::ReadWindowSize(_)
             | DispatchEffect::SetWindowSize { .. }
             | DispatchEffect::AdjusterValue { .. }
@@ -2597,6 +2605,10 @@ impl Compositor {
             }
             DispatchEffect::ReadVolume => self.volume_request(crate::volume::Request::Read),
             DispatchEffect::SetVolume(value) => self.volume_request(crate::volume::Request::Set(value)),
+            DispatchEffect::ReadBrightness => self.brightness_request(crate::brightness::Request::Read),
+            DispatchEffect::SetBrightness(value) => {
+                self.brightness_request(crate::brightness::Request::Set(value));
+            }
             DispatchEffect::ReadWindowSize(axis) => {
                 let size = axis.read(&self.placement.snapshot());
                 let _rejection = self.dispatch(DispatchInput::WindowSize(size));
@@ -2724,6 +2736,7 @@ impl Compositor {
                 self.poll_remote_hosts();
                 self.poll_menu_failures();
                 self.poll_volume();
+                self.poll_brightness();
             }
             DispatchEffect::ConfirmPressed(pressed) => self.confirmation.confirm_pressed(pressed),
             DispatchEffect::ResetSecretFocus => {
@@ -3490,7 +3503,14 @@ impl Compositor {
     }
 
     fn apply_layout(&mut self, action: tehuti_protocol::LayoutAction) {
-        self.apply_layout_command(tehuti_core::layout::command_for(action));
+        let moved = tehuti_core::layout::follows_moved_window(action)
+            .then(|| self.placement.focused().cloned())
+            .flatten();
+        self.placement.apply(tehuti_core::layout::command_for(action));
+        self.place_layout();
+        if moved.is_some() {
+            self.follow_window(moved);
+        }
     }
 
     /// Applies a tiling command and places the mapped windows.
@@ -3670,6 +3690,9 @@ impl Compositor {
 
     fn recording_bar(&self, bar: tehuti_core::bar::Bar) -> tehuti_core::bar::Bar {
         let mut bar = bar.with_recording(self.recording_active());
+        if let Some(gauge) = self.adjuster().filter(|gauge| !gauge.is_stepper()) {
+            bar = bar.with_adjuster(gauge.unit_label());
+        }
         bar.font = self.settings().bar_font;
         bar
     }
@@ -3919,11 +3942,12 @@ impl Compositor {
     /// take the size they are given instead of choosing their own.
     fn set_layout_state(toplevel: &ToplevelSurface, tile: &tehuti_core::layout::TileView, focused: bool) {
         let tiled = !tile.fullscreen_requested;
+        if !tiled {
+            // Fullscreen ends the maximize request for good.
+            set_maximize_request(toplevel, false);
+        }
+        let maximized = tiled && maximize_requested(toplevel);
         toplevel.with_pending_state(|pending| {
-            // A maximize request is answered at the tile size and stays reported
-            // until the client unmaximizes, so it reads every tile configure as
-            // still maximized instead of as a restore to fight.
-            let maximized = tiled && pending.states.contains(xdg_toplevel::State::Maximized);
             pending.size = Some(
                 smithay::utils::Size::<f64, smithay::utils::Logical>::from((
                     tile.requested_client.width,
@@ -3938,7 +3962,6 @@ impl Compositor {
                 (xdg_toplevel::State::TiledRight, tiled),
                 (xdg_toplevel::State::TiledTop, tiled),
                 (xdg_toplevel::State::TiledBottom, tiled),
-                (xdg_toplevel::State::Maximized, maximized),
             ] {
                 if enabled {
                     let _changed = pending.states.set(state);
@@ -3946,6 +3969,7 @@ impl Compositor {
                     let _changed = pending.states.unset(state);
                 }
             }
+            write_maximized(pending, maximized);
         });
     }
 
@@ -3961,13 +3985,9 @@ impl Compositor {
     ) {
         let mapped = self.placement.window(surface.wl_surface()).is_some();
         if let Some(maximized) = maximized {
-            surface.with_pending_state(|pending| {
-                let _changed = if maximized {
-                    pending.states.set(xdg_toplevel::State::Maximized)
-                } else {
-                    pending.states.unset(xdg_toplevel::State::Maximized)
-                };
-            });
+            set_maximize_request(surface, maximized);
+            // A window without a tile yet hears it in the configure this triggers.
+            surface.with_pending_state(|pending| write_maximized(pending, maximized));
         }
         if let Some(fullscreen) = fullscreen
             && let Err(error) = self.placement.fullscreen(surface.wl_surface(), fullscreen)
@@ -4925,6 +4945,59 @@ impl Compositor {
             }
         }
     }
+
+    fn brightness_request(&mut self, request: crate::brightness::Request) {
+        if self.brightness.is_none() {
+            match crate::brightness::Backend::start() {
+                Ok(backend) => self.brightness = Some(backend),
+                Err(error) => {
+                    tracing::warn!(%error, "brightness worker unavailable");
+                    let _rejection = self.dispatch(DispatchInput::Brightness(None));
+                    self.show_notice("BRIGHTNESS UNAVAILABLE");
+                    return;
+                }
+            }
+        }
+        if let Some(backend) = &self.brightness
+            && let Err(error) = backend.request(request)
+        {
+            tracing::warn!(%error, "brightness worker unavailable");
+            self.brightness = None;
+            let _rejection = self.dispatch(DispatchInput::Brightness(None));
+            self.show_notice("BRIGHTNESS UNAVAILABLE");
+        }
+    }
+
+    fn poll_brightness(&mut self) {
+        let replies: Vec<_> = self
+            .brightness
+            .as_ref()
+            .map_or_else(Vec::new, |backend| backend.poll().collect());
+        for reply in replies {
+            match reply {
+                crate::brightness::Reply::Read(result) => {
+                    if let Err(error) = &result {
+                        tracing::warn!(%error, "brightness read failed");
+                        self.show_brightness_error(error);
+                    }
+                    let _rejection = self.dispatch(DispatchInput::Brightness(result.ok()));
+                }
+                crate::brightness::Reply::Set(Err(error)) => {
+                    tracing::warn!(%error, "brightness write failed");
+                    self.show_brightness_error(&error);
+                }
+                crate::brightness::Reply::Set(Ok(())) => {}
+            }
+        }
+    }
+
+    fn show_brightness_error(&mut self, error: &crate::brightness::Error) {
+        let _rejection = self.dispatch(DispatchInput::Brightness(None));
+        match error {
+            crate::brightness::Error::NoDevice => self.show_notice("NO BACKLIGHT DEVICE"),
+            crate::brightness::Error::Failed(_) => self.show_notice("BRIGHTNESS UNAVAILABLE"),
+        }
+    }
 }
 
 /// The `app_id` a toplevel declared, if any.
@@ -5200,4 +5273,41 @@ mod tests {
         compositor.tap_held(smithay::input::keyboard::Keycode::new(9), &[]);
         assert!(compositor.take_release_request().is_some());
     }
+}
+
+/// Whether the client asked to be maximized and has not asked to be restored.
+///
+/// Held in the surface's own data, so it dies with the window. A maximize
+/// request is answered at the tile size until the client unmaximizes or enters
+/// fullscreen.
+#[derive(Debug, Default)]
+struct MaximizeRequest(core::sync::atomic::AtomicBool);
+
+fn maximize_requested(toplevel: &ToplevelSurface) -> bool {
+    smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
+        states
+            .data_map
+            .get::<MaximizeRequest>()
+            .is_some_and(|request| request.0.load(core::sync::atomic::Ordering::Relaxed))
+    })
+}
+
+fn set_maximize_request(toplevel: &ToplevelSurface, maximized: bool) {
+    smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
+        let _inserted = states
+            .data_map
+            .insert_if_missing_threadsafe(MaximizeRequest::default);
+        if let Some(request) = states.data_map.get::<MaximizeRequest>() {
+            request.0.store(maximized, core::sync::atomic::Ordering::Relaxed);
+        }
+    });
+}
+
+/// The only writer of the Maximized state clients hear.
+fn write_maximized(pending: &mut smithay::wayland::shell::xdg::ToplevelState, maximized: bool) {
+    let _changed = if maximized {
+        pending.states.set(xdg_toplevel::State::Maximized)
+    } else {
+        pending.states.unset(xdg_toplevel::State::Maximized)
+    };
 }

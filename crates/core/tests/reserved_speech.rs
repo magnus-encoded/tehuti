@@ -15,6 +15,10 @@ mod reserved_speech {
             "SCREENSHOT WINDOW!",
             "Start recording.",
             "STOP RECORDING!",
+            "brightness",
+            "Brightness 40",
+            "brightness maximum",
+            "brightness minimum",
         ] {
             let (_, actions) = tehuti_core::step(
                 tehuti_core::State::default(),
