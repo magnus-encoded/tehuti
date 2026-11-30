@@ -2072,7 +2072,9 @@ fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>)
         Event::Button { name, state: button }
             if state.core.chord_owner(name, button.into()) == Some(crate::ownership::Why::GuideDpadChord) =>
         {
-            frame.tasks.push_front(Task::Route(event));
+            if let Some(actions) = crate::escape_chord(&mut state.core, &event) {
+                effects.extend(actions.into_iter().map(Effect::Apply));
+            }
         }
         Event::Button { name, state: button } if state.core.push_to_talk(name) => {
             frame.tasks.push_front(Task::Speech(match button {
