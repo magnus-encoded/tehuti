@@ -113,7 +113,8 @@ impl State {
                 | Action::Notice { .. }
                 | Action::Layout { .. }
                 | Action::KeyUp { .. }
-                | Action::ToggleTicker => tracked.push(action),
+                | Action::ToggleTicker
+                | Action::CycleInfo => tracked.push(action),
             }
         }
         tracked
@@ -442,9 +443,18 @@ impl State {
             .collect()
     }
 
-    /// Replaces the extra invoke words application plugins supply for the focused window, per plugin.
-    pub fn set_plugin_invoke_words(&mut self, words: Vec<(usize, Vec<String>)>) {
-        self.plugin_invoke_words = words;
+    /// Replaces one plugin's extra invoke words for the focused window.
+    pub fn set_plugin_invoke_words(&mut self, plugin: usize, words: Vec<String>) {
+        if let Some((_, current)) = self
+            .plugin_invoke_words
+            .iter_mut()
+            .find(|(owner, _)| *owner == plugin)
+        {
+            *current = words;
+        } else if !words.is_empty() {
+            self.plugin_invoke_words.push((plugin, words));
+            self.plugin_invoke_words.sort_by_key(|(owner, _)| *owner);
+        }
     }
 
     /// Supplies each application's desktop entry `Name`, keyed by app id.
@@ -629,6 +639,20 @@ impl State {
         self.bar.keyboard_feedback(text);
     }
 
+    /// Shows a completed spoken adjustment unit on the bar.
+    pub(crate) fn bar_result(&mut self, text: &str) {
+        self.bar.keyboard_feedback(text);
+    }
+
+    pub(crate) fn clear_bar_feedback(&mut self) {
+        self.bar.clear_feedback();
+    }
+
+    /// Drops a waiting "Transcribing…" or "Resolving…" segment when a core adjuster takes the phrase.
+    pub(crate) fn clear_bar_waiting(&mut self) {
+        self.bar.clear_waiting();
+    }
+
     /// What the shoulder buttons currently drive.
     #[must_use]
     pub const fn level(&self) -> Level {
@@ -725,7 +749,10 @@ fn route(mut state: State, event: &Event, plugin_active: bool) -> (State, Vec<Ac
         let _command = menu_input(&mut state, event);
         return (state, Vec::new(), false);
     }
-    if let Some(actions) = shoulder_level(&state, event) {
+    if talk_button(&state, event, plugin_active) {
+        return (state, Vec::new(), false);
+    }
+    if let Some(actions) = columns_level(&state, event) {
         return (state, actions, false);
     }
     if state.passthrough() && matches!(event, Event::Button { .. }) {
@@ -745,7 +772,7 @@ fn route(mut state: State, event: &Event, plugin_active: bool) -> (State, Vec<Ac
     if !plugin_active && let Some(actions) = hold_key(&mut state, event) {
         return (state, actions, false);
     }
-    if let Some(actions) = talk_or_invoke(&state, event, plugin_active) {
+    if let Some(actions) = invoke_speech(&state, event) {
         return (state, actions, false);
     }
     if plugin_active && matches!(event, Event::Button { .. } | Event::Speech { .. }) {
@@ -761,11 +788,10 @@ fn route(mut state: State, event: &Event, plugin_active: bool) -> (State, Vec<Ac
     (state, actions, false)
 }
 
-/// A push-to-talk press does nothing more. Speech meets the built-in `invoke` verb
-/// ahead of plugin verbs and context phrases; its words snap to the focused and
-/// global contexts' invoke words.
-fn talk_or_invoke(state: &State, event: &Event, plugin_active: bool) -> Option<Vec<Action>> {
-    let transcript = match event {
+/// A push-to-talk button stops ahead of the columns level, global layer, stick modifiers and contexts.
+fn talk_button(state: &State, event: &Event, plugin_active: bool) -> bool {
+    matches!(
+        event,
         Event::Button {
             name,
             state: button_state,
@@ -773,15 +799,18 @@ fn talk_or_invoke(state: &State, event: &Event, plugin_active: bool) -> Option<V
             ownership::owner(
                 &state.ownership_view(plugin_active),
                 *name,
-                (*button_state).into()
+                (*button_state).into(),
             ),
             ownership::Owner::Talk(_)
-        ) =>
-        {
-            return Some(Vec::new());
-        }
-        Event::Speech { text } => text,
-        Event::Button { .. } | Event::Focus { .. } | Event::Tick { .. } => return None,
+        )
+    )
+}
+
+/// Speech meets the built-in `invoke` verb ahead of plugin verbs and context phrases;
+/// its words snap to the focused and global contexts' invoke words.
+fn invoke_speech(state: &State, event: &Event) -> Option<Vec<Action>> {
+    let Event::Speech { text: transcript } = event else {
+        return None;
     };
     let known = [focused_context(state), global_context(state)]
         .into_iter()
@@ -801,14 +830,14 @@ fn talk_or_invoke(state: &State, event: &Event, plugin_active: bool) -> Option<V
 
 const NO_MAPPING_NOTICE: &str = "NO SPEECH MAPPING";
 
-/// Whether a phrase maps to nothing in the focused or global context, so it
-/// dictates or shows the no-mapping notice.
+/// The mapped phrases a model may choose from for a phrase that matches nothing.
 ///
-/// A mapping, built-in or fuzzy match takes the phrase; an empty phrase is no utterance.
+/// These are the focused and global contexts' phrases, once each. `None` when a
+/// mapping, built-in or fuzzy match takes the phrase.
 #[must_use]
-pub fn speech_falls_through(state: &State, phrase: &str) -> bool {
-    if phrase.trim().is_empty() {
-        return false;
+pub fn unmatched_speech_commands(state: &State, phrase: &str) -> Option<Vec<String>> {
+    if phrase.trim().is_empty() || quick_info_default(state, phrase) {
+        return None;
     }
     let focused = focused_context(state);
     let global = global_context(state);
@@ -817,32 +846,20 @@ pub fn speech_falls_through(state: &State, phrase: &str) -> bool {
         .flatten()
         .any(|context| maps_phrase(context, phrase))
     {
-        return false;
+        return None;
     }
-    let Some(action) = route_speech(focused, global, phrase) else {
-        return false;
-    };
-    if let Action::Notice { text } = &action {
+    let action = route_speech(focused, global, phrase)?;
+    let fell_through = if let Action::Notice { text } = &action {
         text.as_str() == NO_MAPPING_NOTICE
     } else {
         [focused, global]
             .into_iter()
             .flatten()
             .any(|context| context.unmatched_speech_action(phrase).as_ref() == Some(&action))
-    }
-}
-
-/// The mapped phrases a model may choose from for a phrase that matches nothing.
-///
-/// These are the focused and global contexts' phrases, once each. `None` when a
-/// mapping, built-in or fuzzy match takes the phrase.
-#[must_use]
-pub fn unmatched_speech_commands(state: &State, phrase: &str) -> Option<Vec<String>> {
-    if !speech_falls_through(state, phrase) {
+    };
+    if !fell_through {
         return None;
     }
-    let focused = focused_context(state);
-    let global = global_context(state);
     let mut commands: Vec<String> = Vec::new();
     for context in [focused, global].into_iter().flatten() {
         for (_, candidate) in context.speech_candidates() {
@@ -856,8 +873,8 @@ pub fn unmatched_speech_commands(state: &State, phrase: &str) -> Option<Vec<Stri
     (!commands.is_empty()).then_some(commands)
 }
 
-/// Every exact match in chain order, then the built-in close, then folded
-/// matches, then plurals, then prefix rules, then fuzzy, then unmatched dictation.
+/// Exact matches, built-in close, folded matches, plurals, prefix rules and fuzzy matches
+/// precede default layout phrases and unmatched dictation.
 fn route_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &str) -> Option<Action> {
     focused
         .and_then(|context| context.mapped_speech_action(phrase))
@@ -869,6 +886,7 @@ fn route_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &st
         .or_else(|| global.and_then(|context| context.plural_speech_action(phrase)))
         .or_else(|| prefix_speech_action(focused, global, phrase))
         .or_else(|| fuzzy_speech_match(focused, global, phrase).map(|matched| matched.action))
+        .or_else(|| layout_phrases::parse(phrase).map(|action| Action::Layout { action }))
         .or_else(|| focused.and_then(|context| context.unmatched_speech_action(phrase)))
         .or_else(|| global.and_then(|context| context.unmatched_speech_action(phrase)))
         .or_else(|| {
@@ -891,6 +909,14 @@ fn maps_phrase(context: &Context, phrase: &str) -> bool {
     context.mapped_speech_action(phrase).is_some()
         || context.folded_speech_action(phrase).is_some()
         || context.plural_speech_action(phrase).is_some()
+}
+
+fn quick_info_default(state: &State, phrase: &str) -> bool {
+    quick_info::from_phrase(phrase).is_some()
+        && ![focused_context(state), global_context(state)]
+            .into_iter()
+            .flatten()
+            .any(|context| maps_phrase(context, phrase))
 }
 
 fn spoken_key_actions(state: &State, event: &Event) -> Option<Vec<Action>> {
@@ -1010,6 +1036,8 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
         }
         let phrase = text.as_str();
         if unit_verbs::launcher_request(phrase).is_some()
+            || quick_info_default(state, phrase)
+            || adjuster::parse_brightness_phrase(phrase).is_some()
             || matches!(
                 tehuti_protocol::normalize_phrase(phrase).as_str(),
                 "start recording" | "stop recording"
@@ -1132,16 +1160,43 @@ fn global_context(state: &State) -> Option<&Context> {
         .find(|context| context.app_id() == GLOBAL_APP_ID)
 }
 
-/// In the columns level LB and RB move focus between columns and never reach the app.
-fn shoulder_level(state: &State, event: &Event) -> Option<Vec<Action>> {
+/// The built-in tiling action for a button at the columns level, if any.
+const fn columns_level_action(button: ButtonName) -> Option<LayoutAction> {
+    match button {
+        ButtonName::LeftBumper => Some(LayoutAction::FocusColumnLeft),
+        ButtonName::RightBumper => Some(LayoutAction::FocusColumnRight),
+        ButtonName::LeftTrigger => Some(LayoutAction::FocusWorkspaceUp),
+        ButtonName::RightTrigger => Some(LayoutAction::FocusWorkspaceDown),
+        ButtonName::LeftStick => Some(LayoutAction::MaximizeColumn),
+        ButtonName::RightStick => Some(LayoutAction::ToggleFullscreen),
+        ButtonName::South
+        | ButtonName::East
+        | ButtonName::North
+        | ButtonName::West
+        | ButtonName::Select
+        | ButtonName::Record
+        | ButtonName::Start
+        | ButtonName::Guide
+        | ButtonName::DpadUp
+        | ButtonName::DpadDown
+        | ButtonName::DpadLeft
+        | ButtonName::DpadRight
+        | ButtonName::Paddle1
+        | ButtonName::Paddle2
+        | ButtonName::Paddle3
+        | ButtonName::Paddle4 => None,
+    }
+}
+
+/// At the columns level the shoulders, triggers and stick clicks drive the layout and never reach the app.
+fn columns_level(state: &State, event: &Event) -> Option<Vec<Action>> {
     let Event::Button { name, state: button } = event else {
         return None;
     };
-    let action = match (state.level, name) {
-        (Level::Columns, ButtonName::LeftBumper) => LayoutAction::FocusColumnLeft,
-        (Level::Columns, ButtonName::RightBumper) => LayoutAction::FocusColumnRight,
-        _ => return None,
-    };
+    if state.level != Level::Columns {
+        return None;
+    }
+    let action = columns_level_action(*name)?;
     Some(match button {
         ButtonState::Pressed => vec![Action::Layout { action }],
         ButtonState::Released => Vec::new(),
@@ -1212,19 +1267,45 @@ fn guide_button(state: &mut State, button_state: ButtonState) {
 
 /// Guide with the d-pad: at the app level it focuses the neighbouring column or workspace, at the columns level it moves
 /// the focused column.
+const fn guide_dpad_action(level: Level, name: ButtonName) -> Option<LayoutAction> {
+    match (level, name) {
+        (Level::App, ButtonName::DpadUp) => Some(LayoutAction::FocusWorkspaceUp),
+        (Level::App, ButtonName::DpadDown) => Some(LayoutAction::FocusWorkspaceDown),
+        (Level::App, ButtonName::DpadLeft) => Some(LayoutAction::FocusColumnLeft),
+        (Level::App, ButtonName::DpadRight) => Some(LayoutAction::FocusColumnRight),
+        (Level::Columns, ButtonName::DpadUp) => Some(LayoutAction::MoveColumnToWorkspaceUp),
+        (Level::Columns, ButtonName::DpadDown) => Some(LayoutAction::MoveColumnToWorkspaceDown),
+        (Level::Columns, ButtonName::DpadLeft) => Some(LayoutAction::MoveColumnLeft),
+        (Level::Columns, ButtonName::DpadRight) => Some(LayoutAction::MoveColumnRight),
+        (
+            Level::App | Level::Columns,
+            ButtonName::South
+            | ButtonName::East
+            | ButtonName::North
+            | ButtonName::West
+            | ButtonName::LeftBumper
+            | ButtonName::RightBumper
+            | ButtonName::LeftTrigger
+            | ButtonName::RightTrigger
+            | ButtonName::Select
+            | ButtonName::Record
+            | ButtonName::Start
+            | ButtonName::Guide
+            | ButtonName::LeftStick
+            | ButtonName::RightStick
+            | ButtonName::Paddle1
+            | ButtonName::Paddle2
+            | ButtonName::Paddle3
+            | ButtonName::Paddle4,
+        ) => None,
+    }
+}
+
 fn guide_workspace(level: Level, name: ButtonName) -> Vec<Action> {
-    let action = match (level, name) {
-        (Level::App, ButtonName::DpadUp) => LayoutAction::FocusWorkspaceUp,
-        (Level::App, ButtonName::DpadDown) => LayoutAction::FocusWorkspaceDown,
-        (Level::App, ButtonName::DpadLeft) => LayoutAction::FocusColumnLeft,
-        (Level::App, ButtonName::DpadRight) => LayoutAction::FocusColumnRight,
-        (Level::Columns, ButtonName::DpadUp) => LayoutAction::MoveColumnToWorkspaceUp,
-        (Level::Columns, ButtonName::DpadDown) => LayoutAction::MoveColumnToWorkspaceDown,
-        (Level::Columns, ButtonName::DpadLeft) => LayoutAction::MoveColumnLeft,
-        (Level::Columns, ButtonName::DpadRight) => LayoutAction::MoveColumnRight,
-        _ => return Vec::new(),
-    };
-    vec![Action::Layout { action }]
+    guide_dpad_action(level, name)
+        .map(|action| Action::Layout { action })
+        .into_iter()
+        .collect()
 }
 
 /// A d-pad button in a Guide chord: one move per press, and its release stays in the chord even after Guide is up.
@@ -1319,6 +1400,7 @@ pub mod controller;
 pub mod windows;
 
 pub mod layout;
+pub mod layout_phrases;
 pub mod layout_trace;
 
 pub mod audio_source;
@@ -1326,6 +1408,7 @@ pub mod bar;
 pub mod overlay;
 pub mod ownership;
 pub mod pad;
+pub mod quick_info;
 pub mod ticker;
 pub mod vpad;
 

@@ -27,6 +27,7 @@ pub mod say;
 pub mod speech;
 
 pub mod notice;
+pub mod quick_info;
 
 pub mod secret_confirmation;
 pub mod secret_delivery;
@@ -96,6 +97,7 @@ pub mod launcher_log;
 
 pub mod adjuster;
 pub mod applications_watch;
+pub mod brightness;
 pub mod driver;
 mod driver_shot;
 pub mod menu_watch;

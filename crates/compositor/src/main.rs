@@ -429,6 +429,12 @@ fn start_session(
     }
     let mut display: Display<Compositor> = Display::new()?;
     let mut compositor = Compositor::new(&display.handle())?;
+    if headless && let Some(root) = std::env::var_os("TEHUTI_TEST_BACKLIGHT_ROOT") {
+        compositor.set_brightness_backend(tehuti::brightness::Backend::with_sysfs_and_ddc(
+            root.into(),
+            |_| Err(tehuti::brightness::Error::NoDevice),
+        )?);
+    }
     compositor.set_timeline_level(tehuti::timeline_level::TimelineLevel::load());
     match tehuti::display_mode_store::config_root() {
         Ok(root) => compositor.load_bar_font(tehuti::display_mode_store::Store::new(
