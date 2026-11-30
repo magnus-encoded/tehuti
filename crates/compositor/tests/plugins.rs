@@ -364,6 +364,7 @@ for line in sys.stdin:
             | Effect::SettingsMode(_)
             | Effect::PersistMode(_)
             | Effect::SettingsBarFont(_)
+            | Effect::SettingsModalityLog(_)
             | Effect::SettingsScale(_)
             | Effect::SettingsController(_)
             | Effect::PersistControllerTalk(_, _)

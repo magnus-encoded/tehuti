@@ -249,6 +249,35 @@ impl Canvas {
         self.controller_settings_row(settings, &grid, focus);
         self.microphone_row(settings, &grid, focus);
         self.remote_row(settings, &grid, focus);
+        if let Some(corner) = self.tile_frame(
+            &grid,
+            (tehuti_core::dispatch::InputSettings::MODALITY_LOG_ROW, 0),
+            focus,
+            settings.modality_log,
+        ) {
+            let side = grid.side();
+            self.input_icon(
+                corner,
+                side,
+                if settings.modality_log {
+                    "toggle-on"
+                } else {
+                    "toggle-off"
+                },
+                WHITE,
+            );
+            self.tile_foot(
+                corner,
+                side,
+                if settings.modality_log {
+                    "LOCAL ACTIVITY LOG ON"
+                } else {
+                    "LOCAL ACTIVITY LOG OFF"
+                },
+                8,
+                WHITE,
+            );
+        }
         self.text(760, 58, "SPEECH RUNS ON", 2, WHITE);
         let speech: String = speech.chars().take(26).collect();
         self.text(

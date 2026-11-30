@@ -255,3 +255,16 @@ accepts integers from 1 to 8. A seat modeset refuses an active settings preview.
 `context reload` retains the last good version of broken files and reports a
 failure. `session restart` requests the existing supervisor restart exit status.
 Commands outside phase one return a not-yet error naming their issue.
+
+### Local activity log
+
+Tehuti records input modality locally by default in flat JSONL at
+`$XDG_STATE_HOME/tehuti/modality.jsonl` (otherwise
+`$HOME/.local/state/tehuti/modality.jsonl`). The Local activity log tile in
+Input settings stops or resumes recording immediately and saves the choice.
+Writing `off` to `$XDG_CONFIG_HOME/tehuti/modality-log` (otherwise
+`$HOME/.config/tehuti/modality-log`) also disables logging at startup.
+Records contain input kind, key class and app id, never typed text or transcripts.
+`tehuti --keyboard-report [log-file]` ranks situations that needed the keyboard.
+Nothing leaves the machine by default. OTLP export is separate work in #916
+and stays off until configured.

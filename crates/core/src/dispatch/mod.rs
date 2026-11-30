@@ -61,6 +61,7 @@ pub enum Input {
     WallpaperSaved(usize),
     DisplayScale(core::num::NonZeroU32),
     BarFont(crate::bar::Font),
+    ModalityLog(bool),
     Wallpapers {
         names: Vec<String>,
         locked: Vec<bool>,
@@ -188,6 +189,7 @@ pub enum Effect {
     PersistMode(usize),
     SettingsScale(core::num::NonZeroU32),
     SettingsBarFont(crate::bar::Font),
+    SettingsModalityLog(bool),
     WallpaperPreview(usize),
     WallpaperSave(usize),
     UnlockWallpapers,
@@ -427,6 +429,12 @@ impl State {
 
     pub const fn core_mut(&mut self) -> &mut crate::State {
         &mut self.core
+    }
+
+    /// Whether a transcript maps to nothing; see [`crate::speech_falls_through`].
+    #[must_use]
+    pub fn speech_falls_through(&self, phrase: &str) -> bool {
+        crate::speech_falls_through(&self.core, phrase)
     }
 
     /// The phrases a model may choose from for a transcript that matches nothing; see
@@ -841,6 +849,7 @@ fn step_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         }
         input @ (Input::DisplayModes { .. }
         | Input::BarFont(_)
+        | Input::ModalityLog(_)
         | Input::DisplayScale(_)
         | Input::Wallpapers { .. }
         | Input::WallpaperSaved(_)
@@ -914,6 +923,7 @@ fn frame_input(state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::Wallpapers { .. }
         | Input::WallpaperSaved(_)
         | Input::BarFont(_)
+        | Input::ModalityLog(_)
         | Input::DisplayScale(_)
         | Input::ModeApplied(_)
         | Input::ControllerBindings(_)
@@ -982,6 +992,7 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
         | Input::Wallpapers { .. }
         | Input::WallpaperSaved(_)
         | Input::BarFont(_)
+        | Input::ModalityLog(_)
         | Input::DisplayScale(_)
         | Input::ModeApplied(_)
         | Input::ControllerBindings(_)
@@ -1029,6 +1040,7 @@ fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
     match input {
         Input::DisplayModes { modes, current } => state.settings.configure(modes, current),
         Input::BarFont(font) => state.settings.bar_font = font,
+        Input::ModalityLog(enabled) => state.settings.modality_log = enabled,
         Input::DisplayScale(scale) => state.settings.scale = scale,
         Input::Wallpapers {
             names,
