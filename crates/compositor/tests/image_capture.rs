@@ -7,7 +7,7 @@ mod image_capture {
         io::{Read, Seek, SeekFrom, Write},
         os::{fd::AsFd, unix::net::UnixStream},
         rc::Rc,
-        sync::{Arc, mpsc},
+        sync::{Arc, Barrier, mpsc},
         thread,
         time::Instant,
     };
@@ -34,7 +34,9 @@ mod image_capture {
             wl_buffer::WlBuffer,
             wl_compositor::WlCompositor,
             wl_output::WlOutput,
+            wl_pointer::WlPointer,
             wl_registry::WlRegistry,
+            wl_seat::WlSeat,
             wl_shm::{self, WlShm},
             wl_shm_pool::WlShmPool,
             wl_surface::WlSurface,
@@ -46,6 +48,7 @@ mod image_capture {
             ext_output_image_capture_source_manager_v1::ExtOutputImageCaptureSourceManagerV1,
         },
         image_copy_capture::v1::client::{
+            ext_image_copy_capture_cursor_session_v1::ExtImageCopyCaptureCursorSessionV1,
             ext_image_copy_capture_frame_v1::{self, ExtImageCopyCaptureFrameV1},
             ext_image_copy_capture_manager_v1::{ExtImageCopyCaptureManagerV1, Options},
             ext_image_copy_capture_session_v1::{self, ExtImageCopyCaptureSessionV1},
@@ -216,6 +219,9 @@ mod image_capture {
         }
     }
     delegate_noop!(App: ignore WlOutput);
+    delegate_noop!(App: ignore WlSeat);
+    delegate_noop!(App: ignore WlPointer);
+    delegate_noop!(App: ExtImageCopyCaptureCursorSessionV1);
     delegate_noop!(App: ignore WlShm);
     delegate_noop!(App: ignore WlShmPool);
     delegate_noop!(App: ignore WlBuffer);
@@ -230,11 +236,15 @@ mod image_capture {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum Plan {
         /// Capture into a buffer this many pixels wider and taller than announced.
-        Capture { grow: (u32, u32) },
+        Capture {
+            grow: (u32, u32),
+        },
         /// Map a window, let the compositor raise a secret confirmation, then capture.
         CaptureDuringSecret,
         /// Let the compositor change the output mode, wait for `stopped`, then capture.
         AwaitStop,
+        SourceLimit,
+        SessionLimit,
     }
 
     /// What a capturing client saw: buffer size, formats, outcome, and the first pixel of its buffer.
@@ -246,6 +256,7 @@ mod image_capture {
         ready: bool,
         failed: Option<u32>,
         first_pixel: [u8; 4],
+        limit_refused: bool,
     }
 
     fn shm_file(bytes: i32) -> std::fs::File {
@@ -311,6 +322,7 @@ mod image_capture {
         plan: Plan,
         signal: &mpsc::Sender<()>,
         resume: &mpsc::Receiver<()>,
+        quota_barrier: Option<Arc<Barrier>>,
     ) -> Report {
         let connection = Connection::from_socket(stream).unwrap();
         let (globals, mut queue) = registry_queue_init::<App>(&connection).unwrap();
@@ -327,6 +339,58 @@ mod image_capture {
         let session = manager.create_session(&source, Options::empty(), &handle, ());
         while !app.done {
             let _dispatched = queue.roundtrip(&mut app).unwrap();
+        }
+        if matches!(plan, Plan::SourceLimit | Plan::SessionLimit) {
+            let mut held_sources = Vec::new();
+            let mut held_sessions = Vec::new();
+            let other_sources: ExtOutputImageCaptureSourceManagerV1 =
+                globals.bind(&handle, 1..=1, ()).unwrap();
+            let other_manager: ExtImageCopyCaptureManagerV1 = globals.bind(&handle, 1..=1, ()).unwrap();
+            if plan == Plan::SourceLimit {
+                for _ in 1..16 {
+                    held_sources.push(other_sources.create_source(&output, &handle, ()));
+                }
+                let _dispatched = queue.roundtrip(&mut app).unwrap();
+                held_sources.pop().unwrap().destroy();
+                held_sources.push(sources.create_source(&output, &handle, ()));
+            } else {
+                for _ in 1..4 {
+                    held_sessions.push(other_manager.create_session(&source, Options::empty(), &handle, ()));
+                }
+                let _dispatched = queue.roundtrip(&mut app).unwrap();
+                held_sessions.pop().unwrap().destroy();
+                held_sessions.push(manager.create_session(&source, Options::empty(), &handle, ()));
+            }
+            let _dispatched = queue.roundtrip(&mut app).unwrap();
+            let _cursor = if plan == Plan::SessionLimit {
+                held_sessions.pop().unwrap().destroy();
+                let seat: WlSeat = globals.bind(&handle, 1..=1, ()).unwrap();
+                let pointer = seat.get_pointer(&handle, ());
+                let cursor = manager.create_pointer_cursor_session(&source, &pointer, &handle, ());
+                let _stopped = cursor.get_capture_session(&handle, ());
+                let _dispatched = queue.roundtrip(&mut app).unwrap();
+                assert!(app.stopped, "cursor capture must stop immediately");
+                Some(cursor)
+            } else {
+                None
+            };
+            if let Some(barrier) = quota_barrier {
+                barrier.wait();
+            }
+            if plan == Plan::SourceLimit {
+                held_sources.push(sources.create_source(&output, &handle, ()));
+            } else {
+                held_sessions.push(manager.create_session(&source, Options::empty(), &handle, ()));
+            }
+            return Report {
+                size: app.size,
+                formats: app.formats.clone(),
+                stopped: app.stopped,
+                ready: false,
+                failed: None,
+                first_pixel: [0; 4],
+                limit_refused: queue.roundtrip(&mut app).is_err(),
+            };
         }
         if !matches!(plan, Plan::Capture { .. }) {
             signal.send(()).unwrap();
@@ -350,6 +414,7 @@ mod image_capture {
             ready: app.outcome == Some(Ok(())),
             failed: app.outcome.and_then(Result::err),
             first_pixel,
+            limit_refused: false,
         }
     }
 
@@ -378,10 +443,25 @@ mod image_capture {
             .unwrap();
         let (signal, signalled) = mpsc::channel();
         let (resume, resumed) = mpsc::channel();
-        let thread = thread::spawn(move || client(stream, plan, &signal, &resumed));
+        let quota_barrier =
+            matches!(plan, Plan::SourceLimit | Plan::SessionLimit).then(|| Arc::new(Barrier::new(2)));
+        let companion = quota_barrier.as_ref().map(|barrier| {
+            let (server, stream) = UnixStream::pair().unwrap();
+            let _client = display
+                .handle()
+                .insert_client(server, Arc::new(ClientState::default()))
+                .unwrap();
+            let barrier = barrier.clone();
+            thread::spawn(move || {
+                let (signal, _) = mpsc::channel();
+                let (_, resume) = mpsc::channel();
+                client(stream, plan, &signal, &resume, Some(barrier))
+            })
+        });
+        let thread = thread::spawn(move || client(stream, plan, &signal, &resumed, quota_barrier));
         let mut between = Some(between);
         let started = Instant::now();
-        while !thread.is_finished() {
+        while !thread.is_finished() || companion.as_ref().is_some_and(|thread| !thread.is_finished()) {
             assert!(started.elapsed() < Duration::from_secs(20), "client timed out");
             let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
             compositor.space.refresh();
@@ -394,7 +474,22 @@ mod image_capture {
             display.flush_clients().unwrap();
             thread::sleep(Duration::from_millis(1));
         }
+        if let Some(companion) = companion {
+            assert!(companion.join().unwrap().limit_refused);
+        }
         thread.join().unwrap()
+    }
+
+    #[test]
+    fn source_limit_spans_manager_bindings_and_destroy_releases_capacity() {
+        let report = run(Plan::SourceLimit, |_| {});
+        assert!(report.limit_refused, "seventeenth source was accepted");
+    }
+
+    #[test]
+    fn session_limit_spans_manager_bindings_and_destroy_releases_capacity() {
+        let report = run(Plan::SessionLimit, |_| {});
+        assert!(report.limit_refused, "fifth session was accepted");
     }
 
     #[test]
@@ -448,6 +543,17 @@ mod image_capture {
             "refusal hides its reason"
         );
         assert_eq!(report.first_pixel, [0; 4], "nothing is written");
+    }
+
+    #[test]
+    fn sessions_stop_when_the_output_disappears() {
+        let report = run(Plan::AwaitStop, |compositor| {
+            compositor.output = None;
+            compositor.fill_output();
+        });
+        assert!(report.stopped);
+        assert_eq!(report.failed, Some(FailureReason::Stopped.into()));
+        assert_eq!(report.first_pixel, [0; 4]);
     }
 
     #[test]

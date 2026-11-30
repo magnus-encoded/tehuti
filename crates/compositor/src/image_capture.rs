@@ -1,6 +1,7 @@
 //! Whole-output screen capture for clients through ext-image-copy-capture-v1 into shm buffers.
 //!
 //! Trust rule: every client on Tehuti's socket may capture, since the socket is the user's own.
+//! Each client may hold at most four sessions and sixteen sources; exceeding either limit disconnects it.
 //! No frame is copied while a secret confirmation is on screen.
 
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -81,7 +82,7 @@ pub fn encode(
     {
         for (pixel, out) in source
             .as_chunks::<4>()
-            .0
+            .sessions
             .iter()
             .zip(target.as_chunks_mut::<4>().0)
         {
@@ -154,26 +155,50 @@ pub struct FrameData {
 
 /// Live capture sessions, told `stopped` once their output goes away or changes mode.
 #[derive(Debug, Default)]
-pub(crate) struct Sessions(Vec<ExtImageCopyCaptureSessionV1>);
+pub(crate) struct Sessions {
+    sessions: Vec<ExtImageCopyCaptureSessionV1>,
+    sources: Vec<ExtImageCaptureSourceV1>,
+    cursors: Vec<ExtImageCopyCaptureCursorSessionV1>,
+}
+
+impl Sessions {
+    fn allow_session(&mut self, client: &Client) -> bool {
+        self.sessions.retain(Resource::is_alive);
+        self.cursors.retain(Resource::is_alive);
+        let sessions = self
+            .sessions
+            .iter()
+            .filter(|session| session.client().is_some_and(|owner| owner.id() == client.id()))
+            .count();
+        let cursors = self
+            .cursors
+            .iter()
+            .filter(|session| session.client().is_some_and(|owner| owner.id() == client.id()))
+            .count();
+        sessions + cursors < 4
+    }
+}
 
 impl Compositor {
     pub(crate) fn stop_stale_captures(&mut self) {
-        let sessions = core::mem::take(&mut self.capture_sessions.0);
-        self.capture_sessions.0 = sessions
+        self.capture_sessions.sources.retain(Resource::is_alive);
+        self.capture_sessions.cursors.retain(Resource::is_alive);
+        let sessions = core::mem::take(&mut self.capture_sessions.sessions);
+        self.capture_sessions.sessions = sessions
             .into_iter()
             .filter(|session| {
                 let Some(data) = session.data::<SessionData>() else {
                     return false;
                 };
-                if !session.is_alive() || data.stopped.load(Ordering::Relaxed) {
+                if !session.is_alive() {
                     return false;
                 }
-                if data.current(self) {
+                if data.stopped.load(Ordering::Relaxed) || data.current(self) {
                     return true;
                 }
                 data.stopped.store(true, Ordering::Relaxed);
                 session.stopped();
-                false
+                true
             })
             .collect();
     }
@@ -194,9 +219,9 @@ impl GlobalDispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Compositor {
 
 impl Dispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Compositor {
     fn request(
-        _: &mut Self,
-        _: &Client,
-        _: &ExtOutputImageCaptureSourceManagerV1,
+        state: &mut Self,
+        client: &Client,
+        manager: &ExtOutputImageCaptureSourceManagerV1,
         request: ext_output_image_capture_source_manager_v1::Request,
         (): &(),
         _: &DisplayHandle,
@@ -204,7 +229,20 @@ impl Dispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Compositor {
     ) {
         if let ext_output_image_capture_source_manager_v1::Request::CreateSource { source, output } = request
         {
-            let _source = data_init.init(source, Output::from_resource(&output));
+            let source = data_init.init(source, Output::from_resource(&output));
+            state.capture_sessions.sources.retain(Resource::is_alive);
+            if state
+                .capture_sessions
+                .sources
+                .iter()
+                .filter(|source| source.client().is_some_and(|owner| owner.id() == client.id()))
+                .count()
+                >= 16
+            {
+                manager.post_error(0_u32, "capture source limit exceeded");
+                return;
+            }
+            state.capture_sessions.sources.push(source);
         }
     }
 }
@@ -257,7 +295,7 @@ fn announce(session: &ExtImageCopyCaptureSessionV1, output: Option<&Output>) {
 impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for Compositor {
     fn request(
         state: &mut Self,
-        _: &Client,
+        client: &Client,
         manager: &ExtImageCopyCaptureManagerV1,
         request: ext_image_copy_capture_manager_v1::Request,
         (): &(),
@@ -270,6 +308,8 @@ impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for Compositor {
                 source,
                 options,
             } => {
+                let output = source_output(&source);
+                let session = data_init.init(session, SessionData::new(output.clone()));
                 if options.into_result().is_err() {
                     manager.post_error(
                         ext_image_copy_capture_manager_v1::Error::InvalidOption,
@@ -277,13 +317,20 @@ impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for Compositor {
                     );
                     return;
                 }
-                let output = source_output(&source);
-                let session = data_init.init(session, SessionData::new(output.clone()));
+                if !state.capture_sessions.allow_session(client) {
+                    manager.post_error(0_u32, "capture session limit exceeded");
+                    return;
+                }
                 announce(&session, output.as_ref());
-                state.capture_sessions.0.push(session);
+                state.capture_sessions.sessions.push(session);
             }
             ext_image_copy_capture_manager_v1::Request::CreatePointerCursorSession { session, .. } => {
-                let _session = data_init.init(session, Mutex::new(false));
+                let session = data_init.init(session, Mutex::new(false));
+                if !state.capture_sessions.allow_session(client) {
+                    manager.post_error(0_u32, "capture session limit exceeded");
+                    return;
+                }
+                state.capture_sessions.cursors.push(session);
             }
             ext_image_copy_capture_manager_v1::Request::Destroy => {}
             _ => tracing::debug!("unknown image copy capture request"),
