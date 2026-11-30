@@ -138,7 +138,7 @@ mod layout_phrases {
                     "'Send' = { text_after = true }",
                     "Send to workspace two.",
                     "",
-                    Action::Type {
+                    Action::Text {
                         text: Text::new("to workspace two. ".into()).unwrap(),
                     },
                 ),
