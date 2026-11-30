@@ -651,7 +651,9 @@ even with no context files (ADR 0008). Relative steps never go on voice.
 | `"Full width"` | Maximizes the focused column to full width |
 | `"Move left"` / `"Move right"` | Moves the focused column one slot left or right |
 
-An explicit exact phrase in the focused or global context overrides these defaults.
+Phrase mappings in the focused or global context override these defaults, including
+folded, plural, prefix and enabled fuzzy matches. Defaults precede unmatched dictation;
+the existing core escape phrases remain reserved.
 Every unit shows the name voice uses for it: unnamed workspaces show as `Workspace 1`,
 `Workspace 2` on the bar and in workspace feedback, and the bar and ticker label these
 actions `Workspace N`, `Send to workspace N`, `Send to workspace N and stay`,

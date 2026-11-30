@@ -849,19 +849,20 @@ pub fn unmatched_speech_commands(state: &State, phrase: &str) -> Option<Vec<Stri
     (!commands.is_empty()).then_some(commands)
 }
 
-/// Every exact match in chain order, then built-in phrases (close and layout),
-/// then folded matches, then plurals, then prefix rules, then fuzzy, then unmatched dictation.
+/// Exact matches, built-in close, folded matches, plurals, prefix rules and fuzzy matches
+/// precede default layout phrases and unmatched dictation.
 fn route_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &str) -> Option<Action> {
     focused
         .and_then(|context| context.mapped_speech_action(phrase))
         .or_else(|| global.and_then(|context| context.mapped_speech_action(phrase)))
-        .or_else(|| builtin_speech_action(phrase))
+        .or_else(|| (tehuti_protocol::normalize_phrase(phrase) == "close").then_some(Action::Close))
         .or_else(|| focused.and_then(|context| context.folded_speech_action(phrase)))
         .or_else(|| global.and_then(|context| context.folded_speech_action(phrase)))
         .or_else(|| focused.and_then(|context| context.plural_speech_action(phrase)))
         .or_else(|| global.and_then(|context| context.plural_speech_action(phrase)))
         .or_else(|| prefix_speech_action(focused, global, phrase))
         .or_else(|| fuzzy_speech_match(focused, global, phrase).map(|matched| matched.action))
+        .or_else(|| layout_phrases::parse(phrase).map(|action| Action::Layout { action }))
         .or_else(|| focused.and_then(|context| context.unmatched_speech_action(phrase)))
         .or_else(|| global.and_then(|context| context.unmatched_speech_action(phrase)))
         .or_else(|| {
@@ -869,13 +870,6 @@ fn route_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &st
                 .ok()
                 .map(|notice| Action::Notice { text: notice })
         })
-}
-
-fn builtin_speech_action(phrase: &str) -> Option<Action> {
-    if tehuti_protocol::normalize_phrase(phrase) == "close" {
-        return Some(Action::Close);
-    }
-    layout_phrases::parse(phrase).map(|action| Action::Layout { action })
 }
 
 /// The `text_after` rule of the focused context, else of the global one.

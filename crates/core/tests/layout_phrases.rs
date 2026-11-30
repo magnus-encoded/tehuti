@@ -104,6 +104,72 @@ mod layout_phrases {
     }
 
     #[test]
+    fn context_matches_precede_layout_defaults_in_both_contexts() {
+        for app_id in ["editor", "*"] {
+            for (mapping, phrase, settings, expected) in [
+                (
+                    "'Full screen' = { key = 'h' }",
+                    "Full screen.",
+                    "",
+                    Action::Key {
+                        key: KeyName::H,
+                        mods: Vec::new(),
+                    },
+                ),
+                (
+                    "'Workspace-two' = { key = 'h' }",
+                    "Workspace 2.",
+                    "",
+                    Action::Key {
+                        key: KeyName::H,
+                        mods: Vec::new(),
+                    },
+                ),
+                (
+                    "'Full screens' = { key = 'h' }",
+                    "Full screen.",
+                    "",
+                    Action::Key {
+                        key: KeyName::H,
+                        mods: Vec::new(),
+                    },
+                ),
+                (
+                    "'Send' = { text_after = true }",
+                    "Send to workspace two.",
+                    "",
+                    Action::Type {
+                        text: Text::new("to workspace two. ".into()).unwrap(),
+                    },
+                ),
+                (
+                    "'Full screem' = { key = 'h' }",
+                    "Full screen.",
+                    "[speech_matching]\nfuzzy = true",
+                    Action::Key {
+                        key: KeyName::H,
+                        mods: Vec::new(),
+                    },
+                ),
+            ] {
+                let context = parse_context(&format!(
+                    "app_id = '{app_id}'\n[buttons]\n[speech]\n{mapping}\n{settings}"
+                ))
+                .unwrap();
+                let (state, _) = step(
+                    State::with_contexts(vec![context]),
+                    &Event::Focus {
+                        app_id: Some("editor".into()),
+                        title: String::new(),
+                    },
+                );
+                let (_, actions) = speak(state, phrase);
+                assert_eq!(actions, vec![expected], "{app_id}: {mapping}");
+            }
+        }
+    }
+
+    #[test]
     fn relative_steps_and_invalid_workspace_numbers_never_match_voice() {
         for phrase in [
             "next workspace",
