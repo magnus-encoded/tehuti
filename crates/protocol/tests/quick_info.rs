@@ -20,7 +20,8 @@ mod quick_info {
 
     #[test]
     fn quick_info_cycle_is_rejected_in_speech() {
-        let error = parse_context("app_id = '*'\n[speech]\n'next info' = { quick_info = 'cycle' }\n").unwrap_err();
+        let error =
+            parse_context("app_id = '*'\n[speech]\n'next info' = { quick_info = 'cycle' }\n").unwrap_err();
         assert!(
             error.contains("steps belong on the controller"),
             "expected ADR 0008 error, got: {error}"
