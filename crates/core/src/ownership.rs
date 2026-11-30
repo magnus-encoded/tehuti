@@ -452,7 +452,7 @@ impl State {
             .collect();
         OwnershipView {
             confirm: self.pad_family.button(pad::Role::Confirm),
-            capture_button: self.capture_button,
+            capture_button: self.capture_button.is_some(),
             passthrough,
             level: self.level,
             guide_mode: self.guide_mode(),

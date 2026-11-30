@@ -59,7 +59,7 @@ pub struct State {
     held_keys: Vec<(ButtonName, KeyName)>,
     pad_family: pad::PadFamily,
     controller_talk: Option<ButtonName>,
-    capture_button: bool,
+    capture_button: Option<ButtonName>,
     app_names: Vec<(String, String)>,
     /// Invoke words each plugin supplies, kept per plugin so its exit clears exactly its own.
     plugin_invoke_words: Vec<(usize, Vec<String>)>,
@@ -291,7 +291,7 @@ impl State {
             held_keys: Vec::new(),
             pad_family: pad::PadFamily::Letters,
             controller_talk: None,
-            capture_button: false,
+            capture_button: None,
             app_names: Vec::new(),
             plugin_invoke_words: Vec::new(),
             sticks: stick_actions::StickActions::default(),
@@ -496,7 +496,7 @@ impl State {
 
     /// Whether the active pad reports a Share/Record button.
     pub const fn set_capture_button(&mut self, available: bool) {
-        self.capture_button = available;
+        self.capture_button = if available { Some(ButtonName::Record) } else { None };
     }
 
     /// Names buttons on the ticker as the pad in use prints them.
