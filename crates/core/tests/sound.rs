@@ -100,6 +100,8 @@ mod tests {
                     | Effect::PluginRejected(_)
                     | Effect::SpeechFailed { .. }
                     | Effect::TranscriptReceived { .. }
+                    | Effect::ReadBrightness
+                    | Effect::SetBrightness(_)
                     | Effect::SpeechRouted { .. } => {}
                 }
             }
