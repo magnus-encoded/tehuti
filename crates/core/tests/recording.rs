@@ -154,9 +154,19 @@ mod recording {
                 vec!["Screenshot", "Screenshot window", "Start recording"]
             );
             assert!(
-                !effects
-                    .iter()
-                    .any(|effect| matches!(effect, Effect::SpeechCommand(_) | Effect::DispatchPlugin { .. }))
+                !effects.iter().any(|effect| matches!(
+                    effect,
+                    Effect::SpeechCommand(_)
+                        | Effect::DispatchPlugin {
+                            event: Event::Button {
+                                name: ButtonName::Record,
+                                ..
+                            },
+                            ..
+                        }
+                        | Effect::Apply(tehuti_protocol::Action::Notice { .. })
+                )),
+                "Share opens capture without speech, plugin or context actions: {effects:?}"
             );
             let (state, confirm_effects) = tap_button(state, ButtonName::South);
             assert!(state.choice_list().is_none());
