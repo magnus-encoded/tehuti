@@ -220,7 +220,7 @@ mod tests {
         assert_no_brightness_level(socket);
         let failed = shots.join("pr934-brightness-failed.png");
         capture(socket, &failed);
-        std::fs::remove_dir_all(&panel).unwrap();
+        std::fs::remove_dir_all(panel).unwrap();
         assert!(drive(socket, &["say", "brightness 65"]).status.success());
         wait("/notice", "\"NO BACKLIGHT DEVICE\"");
         assert_no_brightness_level(socket);
