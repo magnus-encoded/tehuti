@@ -127,6 +127,7 @@ mod modality_log {
         let switch = root.path().join("modality-log");
         let display = Display::<Compositor>::new()?;
         let mut compositor = Compositor::new(&display.handle())?;
+        compositor.use_driver_clock();
         compositor.load_modality_log(
             tehuti::display_mode_store::Store::new(switch.clone()),
             path.clone(),
@@ -161,6 +162,7 @@ mod modality_log {
         tap(&mut compositor, KEY_Q);
         assert_eq!(std::fs::read_to_string(&path)?, stopped);
         let mut restarted = Compositor::new(&display.handle())?;
+        restarted.use_driver_clock();
         restarted.load_modality_log(tehuti::display_mode_store::Store::new(switch), path.clone());
         assert!(!restarted.settings().modality_log);
         tap(&mut restarted, KEY_Q);
