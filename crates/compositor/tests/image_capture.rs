@@ -245,6 +245,7 @@ mod image_capture {
         AwaitStop,
         SourceLimit,
         SessionLimit,
+        StoppedSessionLimit,
     }
 
     /// What a capturing client saw: buffer size, formats, outcome, and the first pixel of its buffer.
@@ -340,7 +341,10 @@ mod image_capture {
         while !app.done {
             let _dispatched = queue.roundtrip(&mut app).unwrap();
         }
-        if matches!(plan, Plan::SourceLimit | Plan::SessionLimit) {
+        if matches!(
+            plan,
+            Plan::SourceLimit | Plan::SessionLimit | Plan::StoppedSessionLimit
+        ) {
             let mut held_sources = Vec::new();
             let mut held_sessions = Vec::new();
             let other_sources: ExtOutputImageCaptureSourceManagerV1 =
@@ -362,6 +366,13 @@ mod image_capture {
                 held_sessions.push(manager.create_session(&source, Options::empty(), &handle, ()));
             }
             let _dispatched = queue.roundtrip(&mut app).unwrap();
+            if plan == Plan::StoppedSessionLimit {
+                signal.send(()).unwrap();
+                resume.recv().unwrap();
+                while !app.stopped {
+                    let _dispatched = queue.roundtrip(&mut app).unwrap();
+                }
+            }
             let _cursor = if plan == Plan::SessionLimit {
                 held_sessions.pop().unwrap().destroy();
                 let seat: WlSeat = globals.bind(&handle, 1..=1, ()).unwrap();
@@ -490,6 +501,15 @@ mod image_capture {
     fn session_limit_spans_manager_bindings_and_destroy_releases_capacity() {
         let report = run(Plan::SessionLimit, |_| {});
         assert!(report.limit_refused, "fifth session was accepted");
+    }
+
+    #[test]
+    fn stopped_sessions_keep_their_capacity_until_destroyed() {
+        let report = run(Plan::StoppedSessionLimit, |compositor| {
+            compositor.output = None;
+            compositor.advance_time();
+        });
+        assert!(report.limit_refused, "stopped sessions escaped the limit");
     }
 
     #[test]

@@ -82,7 +82,7 @@ pub fn encode(
     {
         for (pixel, out) in source
             .as_chunks::<4>()
-            .sessions
+            .0
             .iter()
             .zip(target.as_chunks_mut::<4>().0)
         {
