@@ -907,7 +907,7 @@ impl Compositor {
         use crate::modality_log::SpeechOutcome;
         if self.dispatch.keyboard().is_open() || self.dispatch.keyboard().password_field_active() {
             SpeechOutcome::Dictated
-        } else if self.dispatch.unmatched_speech_commands(text).is_some() {
+        } else if self.dispatch.speech_falls_through(text) {
             SpeechOutcome::Unmatched
         } else {
             SpeechOutcome::Matched
