@@ -73,6 +73,7 @@ const fn dispatch_elapsed(input: &DispatchInput) -> core::time::Duration {
         | DispatchInput::FocusTitle { .. }
         | DispatchInput::DisplayModes { .. }
         | DispatchInput::BarFont(_)
+        | DispatchInput::ModalityLog(_)
         | DispatchInput::DisplayScale(_)
         | DispatchInput::ModeApplied(_)
         | DispatchInput::ControllerBindings(_)
