@@ -935,6 +935,12 @@ fn run_tasks(mut state: State, tasks: Vec<Task>, effects: Vec<Effect>) -> (State
 }
 
 /// Inputs that only update the settings view.
+fn activate_controller(state: &mut State, name: String) {
+    let binding = state.settings.input.pad_settings(&name).push_to_talk;
+    state.core.set_controller_push_to_talk(binding);
+    state.settings.input.active_controller = Some(name);
+}
+
 fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
     let mut effects = Vec::new();
     match input {
@@ -952,11 +958,7 @@ fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         Input::ControllerBindings(bindings) => state.settings.input.restore_bindings(&bindings),
         Input::ControllerDeadzones(deadzones) => state.settings.input.controller_deadzones = deadzones,
         Input::ControllerRecentres(rests) => state.settings.input.controller_recentres = rests,
-        Input::ActiveController(name) => {
-            let binding = state.settings.input.pad_settings(&name).push_to_talk;
-            state.core.set_controller_push_to_talk(binding);
-            state.settings.input.active_controller = Some(name);
-        }
+        Input::ActiveController(name) => activate_controller(&mut state, name),
         Input::Controllers(names) => state.settings.configure_controllers(names),
         Input::Microphones(microphones) => state.settings.configure_microphones(microphones),
         Input::RemoteHosts(hosts) => state.settings.configure_remote_hosts(hosts),
