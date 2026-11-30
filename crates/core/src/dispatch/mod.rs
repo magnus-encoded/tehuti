@@ -1833,10 +1833,8 @@ fn reserved_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -
     sync_keyboard_config(state);
     let dictation = state.keyboard.is_open() && matches!(event, Event::Speech { .. });
     if adjuster_phrase(state, event, dictation, effects)
-        let dictation = state.keyboard.is_open() && matches!(event, Event::Speech { .. });
-        if adjuster_phrase(state, &event, dictation, effects)
-            || sound_phrase(state, &event, dictation, effects)
-            || quick_info_phrase(state, &event, false, effects)
+        || sound_phrase(state, event, dictation, effects)
+        || quick_info_phrase(state, event, dictation, effects)
         || settings_phrase(state, event, dictation, effects)
         || crate::menu_button_release(&mut state.core, event)
         || reserved_safety(state, event, dictation, effects)
