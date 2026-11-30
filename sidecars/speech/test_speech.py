@@ -37,6 +37,92 @@ class SpeechTests(unittest.TestCase):
         speech.transcribe_take(module.Take(1, "", "en"), b"\x00\x10" * 100, final=True)
         self.assertNotIn("temperature", model.calls[1])
 
+    def test_slow_gpu_falls_back_and_reuses_cpu_without_late_results(self):
+        release = threading.Event()
+        finished = threading.Event()
+
+        class SlowGPU:
+            def transcribe(self, path, **options):
+                def segments():
+                    release.wait(5)
+                    finished.set()
+                    yield types.SimpleNamespace(text="late gpu", no_speech_prob=0, avg_logprob=0)
+                return segments(), None
+
+        class CPU(RecordingModel):
+            def transcribe(self, path, **options):
+                with wave.open(path) as clip:
+                    self_test.assertEqual(clip.readframes(clip.getnframes()), b"\x00\x10" * 32000)
+                return super().transcribe(path, **options)
+
+        self_test = self
+        cpu = CPU()
+        loads = []
+
+        def load_cpu():
+            loads.append(True)
+            return cpu
+
+        speech = module.Speech(SlowGPU(), remotes=dict, cpu_factory=load_cpu,
+                               gpu_deadline=0.03)
+        speech.hotwords = "vocabulary"
+        try:
+            for session in (1, 2):
+                take, _ = self.final_take(speech, session=session)
+                take.prompt, take.language = "context", "no"
+                began = time.monotonic()
+                replies, log = self.run_stop(speech, session=session)
+                self.assertEqual(replies, [{"session": session, "text": "hi"}])
+                self.assertIn("decode path cpu", log)
+                self.assertLess(time.monotonic() - began, 1)
+                self.assertEqual(take.decode_path, "cpu")
+            self.assertEqual(loads, [True])
+            self.assertEqual([c["hotwords"] for c in cpu.calls], ["vocabulary", "vocabulary"])
+            self.assertEqual([c["language"] for c in cpu.calls], ["no", "no"])
+            self.assertEqual([c["initial_prompt"] for c in cpu.calls], ["context", "context"])
+        finally:
+            release.set()
+            self.assertTrue(finished.wait(1))
+        self.assertEqual(take.decode_path, "cpu")
+
+    def test_fast_gpu_does_not_load_cpu(self):
+        def load_cpu():
+            self.fail("fast GPU must not load CPU")
+
+        speech = module.Speech(RecordingModel(), remotes=dict, cpu_factory=load_cpu)
+        take = module.Take(1)
+        self.assertEqual(speech.transcribe_take(take, b"\x00\x10" * 100, final=True), "hi")
+        self.assertEqual(take.decode_path, "cuda")
+
+    def test_gpu_can_win_after_cpu_has_started(self):
+        cpu_started = threading.Event()
+        release_cpu = threading.Event()
+        cpu_finished = threading.Event()
+
+        class GPU(RecordingModel):
+            def transcribe(self, path, **options):
+                self_test.assertTrue(cpu_started.wait(1))
+                return super().transcribe(path, **options)
+
+        class CPU(RecordingModel):
+            def transcribe(self, path, **options):
+                cpu_started.set()
+                release_cpu.wait(2)
+                cpu_finished.set()
+                return super().transcribe(path, **options)
+
+        self_test = self
+        speech = module.Speech(GPU(), remotes=dict, cpu_factory=CPU, gpu_deadline=0.03)
+        take, _ = self.final_take(speech)
+        try:
+            replies, log = self.run_stop(speech)
+            self.assertEqual(replies, [{"session": 4, "text": "hi"}])
+            self.assertIn("decode path cuda", log)
+        finally:
+            release_cpu.set()
+            self.assertTrue(cpu_finished.wait(1))
+        self.assertEqual(take.decode_path, "cuda")
+
     def test_warming_runs_the_decodes_a_take_uses_before_ready(self):
         model = RecordingModel()
         module.Speech(model, remotes=dict).warm()
