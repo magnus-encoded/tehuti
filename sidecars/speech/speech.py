@@ -1,23 +1,76 @@
 #!/usr/bin/env python3
 """Capture on core commands; return transcription without delivering input."""
+from difflib import SequenceMatcher
+from pathlib import Path
+import copy
+import queue
 import json
 import os
 import re
+import select
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import wave
+import unicodedata
 
+DEFAULT_LANGUAGE = "en"
 MAX_HOTWORD_TOKENS = 64
 MAX_LINE = 65536
 MAX_AUDIO_SECONDS = 60
 INTERIM_BYTES = 16000 * 2
 SILENCE_PEAK = 64
+GPU_DEADLINE_SECONDS = 3
+MAX_PENDING_FINALS = 4
+INTERIM_WINDOW_BYTES = 16000 * 2 * 5
 DEFAULT_SPEECH_TAIL_MS = 150
 MAX_SPEECH_TAIL_MS = MAX_AUDIO_SECONDS * 1000
+
+
+VERB_LOCALES = set(Path(__file__).with_name("verb-locales.txt").read_text().split())
+MIN_VERB_SOUND_SIMILARITY = 0.85
+
+
+def match_verb(text, verbs):
+    """Match the first word; equal scores keep registration order."""
+    def sound(word):
+        word = unicodedata.normalize("NFD", word.casefold())
+        return "".join(c for c in word if c.isalnum()).translate(
+            str.maketrans({"c": "k", "q": "k", "æ": "e", "ø": "o"}))
+
+    parts = text.lstrip().split(maxsplit=1)
+    if len(parts) != 2 or not (remainder := parts[1].lstrip(" \t\r\n,.:;!?")):
+        return None
+    heard = sound(parts[0])
+    best, score = None, MIN_VERB_SOUND_SIMILARITY
+    for verb in verbs:
+        word = sound(verb if isinstance(verb, str) else verb["word"])
+        if not word or (heard != word and
+                        (heard.startswith(word) or min(len(heard), len(word)) < 5)):
+            continue
+        similarity = SequenceMatcher(None, heard, word, autojunk=False).ratio()
+        if similarity >= MIN_VERB_SOUND_SIMILARITY and (best is None or similarity > score):
+            best, score = (verb, remainder), similarity
+    return best
+
+
+def valid_verbs(verbs):
+    if not isinstance(verbs, list):
+        return False
+    for verb in verbs:
+        word = verb if isinstance(verb, str) else verb.get("word") if isinstance(verb, dict) else None
+        if not isinstance(word, str) or not word.isalpha() or len(word) > 32:
+            return False
+        if isinstance(verb, dict):
+            if (set(verb) - {"word", "locale", "hints"} or verb.get("locale") not in VERB_LOCALES
+                    or not isinstance(verb.get("hints", []), list) or len(verb.get("hints", [])) > 16
+                    or any(not isinstance(hint, str) or "\0" in hint for hint in verb.get("hints", []))):
+                return False
+    return True
 
 
 HALLUCINATION = re.compile(
@@ -29,13 +82,49 @@ HALLUCINATION = re.compile(
 )
 
 
+LOOP_MIN_REPEATS = 8
+LOOP_MAX_PHRASE = 3
+LOOP_MIN_SHARE = 0.6
+
+
+def repetition_loop(words):
+    """True when one word or short phrase repeats LOOP_MIN_REPEATS+ times in a row
+    and those repeats make up most of the words."""
+    words = [word for word in (re.sub(r"\W", "", w.lower()) for w in words) if word]
+    for size in range(1, LOOP_MAX_PHRASE + 1):
+        start = 0
+        while start + size * LOOP_MIN_REPEATS <= len(words):
+            unit = words[start:start + size]
+            end = start + size
+            while words[end:end + size] == unit:
+                end += size
+            repeats = (end - start) // size
+            if repeats >= LOOP_MIN_REPEATS and (end - start) / len(words) >= LOOP_MIN_SHARE:
+                return True
+            start += 1
+    return False
+
+
 def transcript(segments):
     text = " ".join(
         segment.text.strip() for segment in segments
         if not (segment.no_speech_prob > 0.6 and segment.avg_logprob < -1.0)
     ).strip()
     normalized = " ".join(re.sub(r"[.!?,'\"]", "", text.lower()).replace("-", " ").split())
-    return "" if HALLUCINATION.fullmatch(normalized) else text
+    if HALLUCINATION.fullmatch(normalized):
+        return ""
+    if repetition_loop(normalized.split()):
+        log(f"dropped repetition-loop transcript ({len(normalized.split())} words): {text[:60]!r}")
+        return ""
+    return text
+
+
+def until(segments, abort):
+    """Segments, ending early once abort is set (the decode is lazy)."""
+    for segment in segments:
+        if abort is not None and abort.is_set():
+            return
+        yield segment
 
 
 def peak(audio):
@@ -73,6 +162,20 @@ def capture_sources(listing):
     return names
 
 
+def default_source(listing):
+    """The node name PipeWire's metadata names as the default capture source, if it says."""
+    for node in listing:
+        if node.get("type") != "PipeWire:Interface:Metadata":
+            continue
+        for entry in node.get("metadata", []):
+            if entry.get("key") == "default.audio.source":
+                value = entry.get("value")
+                name = value.get("name") if isinstance(value, dict) else value
+                if isinstance(name, str) and name:
+                    return name
+    return None
+
+
 def chosen_source():
     """The microphone picked in Tehuti's settings: "all", "auto", a node name, or None."""
     root = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
@@ -83,26 +186,132 @@ def chosen_source():
         return None
 
 
-def list_sources():
-    """The pinned source, else the settings choice, else every capture device, else the default."""
+def disabled_sources():
+    """Microphone node names turned off in Tehuti's settings; never recorded, also under "all"."""
+    root = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    try:
+        with open(os.path.join(root, "tehuti", "microphones-disabled.json"), encoding="utf-8") as saved:
+            names = json.load(saved)
+    except (OSError, ValueError):
+        return set()
+    return {name for name in names if isinstance(name, str)} if isinstance(names, list) else set()
+
+
+def list_sources(missing=None):
+    """The pinned source, else the settings choice, else every capture device, else the default.
+
+    `missing` is called with the saved source name when it is not among the capture devices."""
     pinned = os.environ.get("TEHUTI_SPEECH_SOURCE")
     if pinned:
         return [pinned]
     choice = chosen_source()
-    if choice == "auto":
+    off = disabled_sources()
+    if choice == "auto" and not off:
         return [None]
+    listed = True
+    default = None
     try:
         listing = subprocess.run(
             ["pw-dump"],
             capture_output=True, check=True, timeout=2,
         ).stdout
-        names = capture_sources(json.loads(listing))
+        dump = json.loads(listing)
+        names = capture_sources(dump)
+        default = default_source(dump)
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"speech source listing failed: {error}", file=sys.stderr, flush=True)
         names = []
-    if choice in names:
+        listed = False
+    if choice == "auto":
+        # The default source cannot be recorded by name here: record it only when it is known to be on.
+        return [None] if default is not None and default not in off else []
+    enabled = [name for name in names if name not in off]
+    if choice in enabled:
         return [choice]
-    return names or [None]
+    if missing is not None and choice not in (None, "all", "auto") and choice not in off and listed:
+        missing(choice)
+    if names:
+        return enabled
+    # Discovery found nothing: the default source stands in only when no microphone is off.
+    return [] if off else [None]
+
+
+REMOTE_FINAL_SECONDS = 30
+REMOTE_INTERIM_SECONDS = 3
+MAX_REMOTE_REPLY = 65536
+
+
+def remote_sockets():
+    """Language to absolute remote socket path, from `[remote]` in speech.toml.
+
+    Entries with a bad language code or a path that is not absolute after expansion are
+    skipped with a warning."""
+    root = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    try:
+        import tomllib
+        with open(os.path.join(root, "tehuti", "speech.toml"), "rb") as saved:
+            table = tomllib.load(saved).get("remote", {})
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(table, dict):
+        return {}
+    sockets = {}
+    for language, path in table.items():
+        expanded = os.path.expandvars(path) if isinstance(path, str) else ""
+        if not re.fullmatch(r"[a-z]{2,8}", language):
+            log(f"speech.toml: remote language {language!r} skipped", level="WARN")
+        elif not os.path.isabs(expanded) or "$" in expanded:
+            log(f"speech.toml: remote path for {language} is not absolute; skipped", level="WARN")
+        else:
+            sockets[language] = expanded
+    return sockets
+
+
+def remote_transcribe(path, audio, prompt, final, abort=None):
+    """Text from a remote transcription socket within one total deadline.
+
+    Raises on error, busy, a bad or oversized reply, or the deadline."""
+    deadline = time.monotonic() + (REMOTE_FINAL_SECONDS if final else REMOTE_INTERIM_SECONDS)
+
+    def remaining():
+        left = deadline - time.monotonic()
+        if left <= 0 or (abort is not None and abort.is_set()):
+            raise TimeoutError("remote transcription deadline")
+        return left
+
+    request = (b"G" if final else b"J") + prompt.encode("utf-8") + b"\0" + audio
+    with socket.socket(socket.AF_UNIX) as connection:
+        connection.settimeout(remaining())
+        connection.connect(path)
+        connection.setblocking(False)
+        sent = 0
+        while sent < len(request):
+            _, writable, _ = select.select([], [connection], [], min(remaining(), 0.25))
+            if writable:
+                try:
+                    sent += connection.send(request[sent:sent + 65536])
+                except BlockingIOError:
+                    pass
+        connection.shutdown(socket.SHUT_WR)
+        data = bytearray()
+        while True:
+            readable, _, _ = select.select([connection], [], [], min(remaining(), 0.25))
+            if not readable:
+                continue
+            chunk = connection.recv(4096)
+            if not chunk:
+                break
+            data.extend(chunk)
+            if len(data) > MAX_REMOTE_REPLY:
+                raise ValueError("remote reply too large")
+    answer = json.loads(bytes(data))
+    if not isinstance(answer, dict):
+        raise ValueError("remote reply is not an object")
+    if answer.get("busy"):
+        raise RuntimeError("busy")
+    if isinstance(answer.get("text"), str):
+        return answer["text"]
+    raise RuntimeError(str(answer.get("error", "bad remote reply")))
 
 
 def speech_tails(value):
@@ -142,12 +351,25 @@ class Recording:
 
 class Take:
     """One push-to-talk, recorded from every source at once."""
-    def __init__(self, session, prompt=""):
+    def __init__(self, session, prompt="", language=DEFAULT_LANGUAGE, remote=None, verbs=()):
+        self.verbs = list(verbs)
+        self.verb_locale = None
+        self.remote = remote  # the backend, resolved once: a socket path, else the local model
         self.session = session
         self.prompt = prompt
+        self.language = language
         self.recordings = []
+        self.completed = threading.Event()
         self.cancelled = threading.Event()
+        self.interim_abort = threading.Event()
         self.worker = None
+        self.stopped = time.monotonic()
+        self.decode_path = None
+        self.backend = None  # set only by a session that reached a decoder
+        self.queued = 0.0
+        self.decoded = 0.0
+        self.audio_seconds = 0.0
+        self.retried = False
 
     def poll(self):
         if any(r.process.poll() is None for r in self.recordings):
@@ -161,17 +383,58 @@ def choose(recordings):
 
 
 class Speech:
-    def __init__(self, model, sources=list_sources):
+    def __init__(self, model, sources=None, remotes=None, clock=time.monotonic,
+                 cpu_factory=None, gpu_deadline=GPU_DEADLINE_SECONDS):
+        self.cpu_factory = cpu_factory
+        self.cpu = None
+        self.cpu_lock = threading.Lock()
+        self.gpu_deadline = gpu_deadline
+        self.clock = clock
         self.model = model
+        self.remotes = remote_sockets if remotes is None else remotes
         self.hotwords = ""
-        self.sources = sources
+        self.warned_missing = False
+        self.sources = sources or (lambda: list_sources(self.warn_missing_source))
         self.tails = speech_tails(os.environ.get("TEHUTI_SPEECH_TAIL_MS"))
         self.releasing = None
         self.capture = None
         self.session = None
-        self.model_lock = threading.Lock()
-        self.transcriptions = threading.BoundedSemaphore(2)
+        self.transcriptions = threading.BoundedSemaphore(MAX_PENDING_FINALS)
+        # One scheduler owns the model, which runs one decode at a time. No interim starts
+        # while a final is pending, so a final waits for at most one windowed interim decode.
+        self.schedule = threading.Condition()
+        self.decoding = False
+        self.finals_pending = 0
         self.interims = threading.BoundedSemaphore(1)
+
+    def warm(self):
+        """Run every decode the first take uses, so its kernels load before "ready".
+
+        Silence never reaches the decoder, so the pass forces one past the no-speech
+        gates, at the beam widths of finals (5) and interims (1), plus the VAD path.
+        A failed warm-up is logged and startup carries on: the first take is then
+        slow, never lost."""
+        try:
+            self._warm()
+        except Exception as error:
+            log(f"speech warm-up failed, first take will be slow: {error!r}", level="WARNING")
+
+    def _warm(self):
+        tone = b"".join(int(8000 * ((i % 40) / 20 - 1)).to_bytes(2, "little", signed=True)
+                        for i in range(16000))
+        self.transcribe_audio(tone, retry=False)
+        for beam_size in (5, 1):
+            with tempfile.NamedTemporaryFile(suffix=".wav") as recording:
+                with wave.open(recording.name, "wb") as output:
+                    output.setnchannels(1)
+                    output.setsampwidth(2)
+                    output.setframerate(16000)
+                    output.writeframes(tone)
+                segments, _ = self.model.transcribe(
+                    recording.name, beam_size=beam_size, language=DEFAULT_LANGUAGE,
+                    vad_filter=False, temperature=0, no_speech_threshold=None,
+                    log_prob_threshold=None, condition_on_previous_text=False)
+                list(segments)
 
     def set_vocabulary(self, vocabulary):
         words, seen = [], set()
@@ -185,17 +448,24 @@ class Speech:
                 words.append(word)
         self.hotwords = ", ".join(words)
 
+    def warn_missing_source(self, name):
+        if self.warned_missing:
+            return
+        self.warned_missing = True
+        log(f"saved source {name} is missing; capturing from the other sources", level="WARN")
+        reply({"warning": "source missing"})
+
     def cancel_tail(self):
         if self.releasing is not None:
             self.releasing.cancelled.set()
             self.releasing.worker.join()
             self.releasing = None
 
-    def start(self, session, prompt=""):
+    def start(self, session, prompt="", language=DEFAULT_LANGUAGE, verbs=()):
         self.cancel_tail()
         if self.capture is not None:
             return
-        take = Take(session, prompt)
+        take = Take(session, prompt, language, self.remotes().get(language), verbs)
         for source in self.sources():
             target = [] if source is None else ["--target", source]
             try:
@@ -236,8 +506,11 @@ class Speech:
         if remaining == 0 and capture.poll() is None:
             capture.send_signal(signal.SIGINT)
 
-    def transcribe_audio(self, audio, prompt="", *, retry=True):
-        priming = {"hotwords": self.hotwords} if self.hotwords else {}
+    def transcribe_audio(self, audio, prompt="", *, retry=True, abort=None, beam_size=5,
+                         language=DEFAULT_LANGUAGE, stats=None, hotwords=None,
+                         single_pass=False):
+        words = self.hotwords if hotwords is None else hotwords
+        priming = {"hotwords": words} if words else {}
         if prompt:
             priming["initial_prompt"] = prompt
         with tempfile.NamedTemporaryFile(suffix=".wav") as recording:
@@ -247,22 +520,151 @@ class Speech:
                 output.setframerate(16000)
                 output.writeframes(audio)
             segments, _ = self.model.transcribe(
-                recording.name, beam_size=5, language="en", vad_filter=True, **priming,
+                recording.name, beam_size=beam_size, language=language, vad_filter=True,
+                # One decoder pass: the default fallback re-samples up to six times.
+                **({"temperature": 0, "condition_on_previous_text": False} if single_pass else {}),
+                **priming,
                 vad_parameters={"threshold": 0.3, "min_speech_duration_ms": 80,
                                 "speech_pad_ms": 300},
             )
-            text = transcript(segments)
-            if text:
+            text = transcript(until(segments, abort))
+            if text or (abort is not None and abort.is_set()):
                 return text
             log(f"VAD returned empty text for clip ({len(audio)} bytes)")
             if not retry or len(audio) < 16000 * 2 * 1.5 or peak(audio) <= SILENCE_PEAK * 4:
                 return ""
             log("retrying clip without VAD")
+            if stats is not None:
+                stats["retried"] = True
             segments, _ = self.model.transcribe(
-                recording.name, beam_size=5, language="en", vad_filter=False,
+                recording.name, beam_size=5, language=language, vad_filter=False,
                 temperature=0, condition_on_previous_text=False, **priming,
             )
             return transcript(segments)
+
+    def transcribe_take(self, take, audio, *, final):
+        """Transcribe with the backend the take resolved at its start.
+
+        A remote failure falls back to the local model for a final; an interim then yields
+        nothing. Local decodes go through the scheduler: finals first, one decode at a time."""
+        if take.remote:
+            try:
+                began = self.clock()
+                text = remote_transcribe(take.remote, audio, take.prompt, final,
+                                         None if final else take.interim_abort)
+                if final:
+                    take.backend, take.decoded = "remote", self.clock() - began
+                    take.audio_seconds = len(audio) / 32000
+                    matched = match_verb(text, take.verbs)
+                    if matched and isinstance(matched[0], dict):
+                        return self.final_decode(take, audio, first=text)
+                return text
+            except (OSError, ValueError, RuntimeError, TimeoutError) as error:
+                log(f"remote transcription failed ({error}); "
+                    + ("using the local model" if final else "interim skipped"), level="WARN")
+                if not final:
+                    return ""
+        if final:
+            return self.final_decode(take, audio)
+        with self.schedule:
+            if self.finals_pending or self.decoding:
+                return ""
+            self.decoding = True
+        try:
+            return self.transcribe_audio(audio[-INTERIM_WINDOW_BYTES:], take.prompt, retry=False,
+                                         abort=take.interim_abort, beam_size=1, single_pass=True,
+                                         language=take.language)
+        finally:
+            with self.schedule:
+                self.decoding = False
+                self.schedule.notify_all()
+
+    def final_decode(self, take, audio, first=None):
+        if self.cpu_factory is None:
+            return self.scheduled_final_decode(take, audio, first)
+        results = queue.Queue()
+        abandoned = threading.Event()
+        hotwords = self.hotwords
+
+        def decode(path):
+            attempt = copy.copy(take)
+            try:
+                decoder = self
+                if path == "cpu":
+                    with self.cpu_lock:
+                        if self.cpu is None:
+                            self.cpu = Speech(self.cpu_factory(), remotes=dict, clock=self.clock)
+                        decoder = self.cpu
+                text = decoder.scheduled_final_decode(attempt, audio, first, abandoned, hotwords)
+                results.put((attempt, text, None, path))
+            except Exception as error:
+                results.put((attempt, None, error, path))
+
+        threading.Thread(target=decode, args=("cuda",), daemon=True).start()
+        remaining = max(0, take.stopped + self.gpu_deadline - self.clock())
+        try:
+            result = results.get(timeout=remaining)
+        except queue.Empty:
+            result = None
+        if result is None or result[2] is not None:
+            threading.Thread(target=decode, args=("cpu",), daemon=True).start()
+            errors = 1 if result is not None else 0
+            while True:
+                result = results.get()
+                if result[2] is None:
+                    break
+                errors += 1
+                if errors == 2:
+                    abandoned.set()
+                    raise result[2]
+        abandoned.set()
+        attempt, text, _, path = result
+        for field in ("backend", "queued", "decoded", "audio_seconds", "retried", "verb_locale"):
+            setattr(take, field, getattr(attempt, field))
+        take.decode_path = path
+        return text
+
+    def scheduled_final_decode(self, take, audio, first=None, abandoned=None, hotwords=None):
+        asked = self.clock()
+        with self.schedule:
+            self.finals_pending += 1
+            while self.decoding:
+                if abandoned is not None and abandoned.is_set():
+                    self.finals_pending -= 1
+                    return ""
+                self.schedule.wait(timeout=0.05)
+            if abandoned is not None and abandoned.is_set():
+                self.finals_pending -= 1
+                return ""
+            self.decoding = True
+        began = self.clock()
+        stats = {}
+        take.backend = take.backend or "local"
+        take.queued = began - asked
+        take.audio_seconds = len(audio) / 32000
+        try:
+            text = first if first is not None else self.transcribe_audio(
+                audio, take.prompt, language=take.language, stats=stats, hotwords=hotwords)
+            matched = match_verb(text, take.verbs)
+            if not matched or isinstance(matched[0], str) or take.cancelled.is_set():
+                return text
+            verb = matched[0]
+            take.verb_locale = verb["locale"]
+            hints = ", ".join([verb["word"], *verb.get("hints", [])])
+            try:
+                decoded = self.transcribe_audio(audio, hints, language=verb["locale"],
+                                                retry=False, hotwords=hints)
+                second = match_verb(decoded, [verb])
+                return verb["word"] + " " + second[1] if second else text
+            except Exception as error:
+                log(f"verb locale decode failed ({error}); using session transcript", level="WARN")
+                return text
+        finally:
+            take.decoded, take.retried = self.clock() - began, bool(stats)
+            with self.schedule:
+                self.decoding = False
+                self.finals_pending -= 1
+                self.schedule.notify_all()
 
     def interim(self, session, audio, capture):
         if not self.interims.acquire(blocking=False):
@@ -272,13 +674,8 @@ class Speech:
             try:
                 if self.capture is not capture or peak(audio) <= SILENCE_PEAK:
                     return
-                if not self.model_lock.acquire(blocking=False):
-                    return
-                try:
-                    text = self.transcribe_audio(audio, capture.prompt, retry=False)
-                finally:
-                    self.model_lock.release()
-                if self.capture is capture and text:
+                text = self.transcribe_take(capture, audio, final=False)
+                if self.capture is capture and not capture.interim_abort.is_set() and text:
                     reply({"session": session, "interim": text})
             except Exception as error:
                 print(f"interim transcription failed: {error}", file=sys.stderr)
@@ -295,6 +692,8 @@ class Speech:
             return
         take = self.capture
         self.capture = self.session = None
+        take.interim_abort.set()
+        take.stopped = self.clock()
         if transcribe:
             self.cancel_tail()
             self.releasing = take
@@ -306,7 +705,7 @@ class Speech:
             self.finish_take(session, take, False)
 
     def finish_take(self, session, take, transcribe):
-        released = time.monotonic()
+        released = self.clock()
         recordings = sorted(take.recordings,
                             key=lambda r: self.tails.get(r.source, self.tails["default"]))
         for recording in recordings:
@@ -314,7 +713,7 @@ class Speech:
                 continue
             tail = self.tails.get(recording.source, self.tails["default"]) / 1000
             if transcribe:
-                take.cancelled.wait(max(0, released + tail - time.monotonic()))
+                take.cancelled.wait(max(0, released + tail - self.clock()))
             if recording.process.poll() is None:
                 recording.process.send_signal(signal.SIGINT)
         for recording in take.recordings:
@@ -329,10 +728,30 @@ class Speech:
             recording.process.stdout.close()
             if not recording.reader.is_alive():
                 finished.append(recording)
-        if not transcribe or take.cancelled.is_set() or not finished:
+        if not transcribe or take.cancelled.is_set():
+            return
+
+        def answer(value):
+            reply({"session": session, **value})
+            if take.backend is None:
+                detail = "no decode"
+            else:
+                detail = (f"backend {take.backend}, audio {take.audio_seconds:.1f}s, "
+                          f"queue wait {take.queued:.2f}s, decode {take.decoded:.2f}s, "
+                          f"retry {'yes' if take.retried else 'no'}")
+                if take.decode_path:
+                    detail += f", decode path {take.decode_path}"
+                if take.verb_locale:
+                    detail += f", verb locale {take.verb_locale}, verb backend local"
+            log(f"session {session}: language {take.language}, {detail}, "
+                f"stop to reply {self.clock() - take.stopped:.2f}s")
+            take.completed.set()
+
+        if not finished:
+            answer({"error": "capture did not finish"})
             return
         if not self.transcriptions.acquire(blocking=False):
-            reply({"session": session, "text": ""})
+            answer({"error": "busy"})
             return
 
         def finish():
@@ -341,14 +760,13 @@ class Speech:
                 log(f"session {session}: source {winner.source}, "
                     f"{len(winner.audio)} bytes, peak {winner.peak}", private=True)
                 if winner.peak <= SILENCE_PEAK:
-                    reply({"session": session, "error": "silent"})
+                    answer({"error": "silent"})
                     return
-                with self.model_lock:
-                    text = self.transcribe_audio(bytes(winner.audio), take.prompt)
-                reply({"session": session, "text": text})
+                text = self.transcribe_take(take, bytes(winner.audio), final=True)
+                answer({"text": text})
             except Exception as error:
                 print(f"speech transcription failed: {error}", file=sys.stderr)
-                reply({"session": session, "error": str(error)})
+                answer({"error": str(error)})
             finally:
                 self.transcriptions.release()
 
@@ -377,12 +795,16 @@ def run(stream, speech, device=None):
                     and not {"start", "stop", "transcribe", "vocabulary"}.intersection(command)):
                 log("unknown speech command ignored")
                 continue
-            if set(command) == {"start"} and type(command["start"]) is int and command["start"] >= 0:
-                speech.start(command["start"])
-            elif (set(command) == {"start", "prompt"}
-                  and type(command["start"]) is int and command["start"] >= 0
-                  and isinstance(command["prompt"], str) and "\0" not in command["prompt"]):
-                speech.start(command["start"], " ".join(command["prompt"].split()[:100]))
+            if (isinstance(command, dict) and "start" in command
+                    and set(command) <= {"start", "prompt", "language", "verbs"}
+                    and type(command["start"]) is int and command["start"] >= 0
+                    and isinstance(command.get("prompt", ""), str) and "\0" not in command.get("prompt", "")
+                    and isinstance(command.get("language", DEFAULT_LANGUAGE), str)
+                    and re.fullmatch(r"[a-z]{2,8}", command.get("language", DEFAULT_LANGUAGE))
+                    and valid_verbs(command.get("verbs", []))):
+                speech.start(command["start"], " ".join(command.get("prompt", "").split()[:100]),
+                             command.get("language", DEFAULT_LANGUAGE),
+                             **({"verbs": command["verbs"]} if "verbs" in command else {}))
             elif (set(command) == {"stop", "transcribe"}
                   and type(command["stop"]) is int and command["stop"] >= 0
                   and type(command["transcribe"]) is bool):
@@ -402,7 +824,13 @@ if __name__ == "__main__":
     import device
     device.reexec_with_cuda_libraries()
     choice = device.select(os.environ.get("TEHUTI_SPEECH_MODEL", "small"), log)
-    speech = Speech(choice.model)
+    def cpu_model():
+        from faster_whisper import WhisperModel
+        return WhisperModel(os.environ.get("TEHUTI_SPEECH_MODEL", "small"),
+                            device="cpu", compute_type="int8")
+
+    speech = Speech(choice.model, cpu_factory=cpu_model if choice.device == "cuda" else None)
+    speech.warm()
     def terminate(_signal, _frame):
         raise SystemExit(0)
     signal.signal(signal.SIGTERM, terminate)

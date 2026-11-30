@@ -26,6 +26,10 @@ pub enum Input {
         key: RequestKey,
         result: Result<Vec<Action>, String>,
     },
+    /// The plugin completed the request itself: nothing runs and no fallback shows.
+    Handled {
+        key: RequestKey,
+    },
     Exited {
         plugin: usize,
     },
@@ -94,6 +98,7 @@ pub fn step(mut state: State, input: Input) -> (State, Vec<Action>, Option<Rejec
             (state, Vec::new(), None)
         }
         Input::Reply { key, result } => reply(state, key, result),
+        Input::Handled { key } => handled(state, key),
         Input::Exited { plugin } => {
             let actions = exit(&mut state, plugin);
             (state, actions, None)
@@ -105,7 +110,10 @@ pub fn step(mut state: State, input: Input) -> (State, Vec<Action>, Option<Rejec
     }
 }
 
+/// The one reducer for a plugin's exit: its pending requests fall back and its claims on the state
+/// (invoke words) clear together, so no exit path can leave one behind.
 fn exit(state: &mut State, plugin: usize) -> Vec<Action> {
+    state.plugin_invoke_words.retain(|(owner, _)| *owner != plugin);
     let mut actions = Vec::new();
     state.pending.retain_mut(|pending| {
         if pending.key.plugin == plugin {
@@ -157,6 +165,7 @@ pub fn validate_actions(actions: Vec<Action>, permissions: &[Permission]) -> Res
             Action::Notice { .. } => ("notice", None),
             Action::Layout { .. } => ("layout", None),
             Action::ToggleTicker => ("toggle_ticker", None),
+            Action::UndoDictation => ("undo_dictation", None),
         };
         match permission {
             Some(permission) if permissions.contains(&permission) => {}
@@ -165,6 +174,17 @@ pub fn validate_actions(actions: Vec<Action>, permissions: &[Permission]) -> Res
         }
     }
     Ok(actions)
+}
+
+fn handled(mut state: State, key: RequestKey) -> (State, Vec<Action>, Option<Rejection>) {
+    let Some(index) = state.pending.iter().position(|pending| pending.key == key) else {
+        return (state, Vec::new(), None);
+    };
+    let pending = state.pending.remove(index);
+    if pending.speech && pending.bar_generation == state.bar.generation {
+        state.bar.resolve(&[]);
+    }
+    (state, Vec::new(), None)
 }
 
 fn reply(

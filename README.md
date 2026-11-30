@@ -4,6 +4,9 @@
 
 A desktop environment you drive with a game controller and your voice.
 
+[![Watch a one-minute video tour of tehuti](https://gitdiagram.com/video-badge.svg)](https://gitdiagram.com/magnus-encoded/tehuti/video)
+
+
 Tehuti is a Wayland compositor and shell. Windows sit in a scrolling row of
 columns. A controller moves between them, opens apps and types on an on-screen
 keyboard. Hold a button and speak to launch an app, run a command or dictate
@@ -72,7 +75,7 @@ venv on first run and opens a window with a foot terminal inside.
 
 From a clone, `scripts/try` runs Tehuti nested in a window on your current
 desktop, with the contexts in `examples/`. Tehuti takes the controller
-exclusively while it runs; hold Guide for three seconds to quit. The nested
+exclusively while it runs; hold Guide and Start together for three seconds to quit. The nested
 window needs read access to `/dev/input`, usually through the `input` group.
 
 With a release install, run `tehuti examples foot` from the clone instead.
@@ -117,8 +120,9 @@ otherwise; `TEHUTI_SPEECH_DEVICE=cpu` forces the CPU. Set `TEHUTI_NO_SPEECH=1` t
 skip speech and its dependencies.
 
 The voice bar along the bottom shows what was heard and what Tehuti did with
-it. Matching a phrase is exact after normalising, so list each likely
-mishearing as its own phrase. A context can also show its buttons and phrases
+it. Matching a phrase is exact after normalising (case, punctuation, number words and
+plain plurals fold together), so list each likely mishearing as its own phrase,
+or turn on `[speech_matching] fuzzy`. A context can also show its buttons and phrases
 as a scrolling hint line on the bar; see
 [docs/contexts.md](docs/contexts.md#mapping-ticker).
 
@@ -155,8 +159,8 @@ saving a file reloads it. The full format is in [docs/contexts.md](docs/contexts
 
 `examples/foot/context.toml` maps a foot terminal:
 
-- South: Enter. East: Backspace. West: Space. Select: Escape.
-- D-pad: arrow keys. North: types `ls -la`. Start: shows a notice.
+- South: Enter. East: Backspace. North: Space. Select: Escape.
+- West: deletes the last dictated phrase. D-pad: arrow keys. Start: shows a notice.
 - Say "Hello" to type `echo hello from Tehuti`, "Enter" for Enter, "Clear" to type `clear`.
   Matching ignores case and punctuation (Unicode included), folds typographic apostrophes
   to `'` and compares NFC-normalized text, so "Hello." and "hello" are the same phrase.
@@ -176,8 +180,6 @@ Run `tehuti examples foot -- bash --norc --noprofile` to see the foot context.
    fullscreen. Say "pause", "play" or "resume".
 5. Edit the file and save. The change applies without a restart. If Tehuti
    shows a notice naming the file, the file has an error; the log has the rest.
-   Today a broken file also drops its last good version, so its buttons and
-   phrases stop working until you fix the file (#625).
 
 A button is a name such as `west`, `dpad_left`, `left_bumper` or
 `right_trigger`; the full list and the keys you can send are in
@@ -206,3 +208,46 @@ Licensing is decided in [ADR 0004](docs/adr/0004-licensing.md); the texts are in
 - Docs take the licence of the part they describe.
 - Plugins are separate programs and may use any licence.
 - The bundled Liberation fonts keep their own licence, in `crates/compositor/assets/Liberation-LICENSE`.
+
+### Running-session control
+
+`tehuti ctl --help` lists session inspection and control commands. Run ctl as the
+session user with its `XDG_RUNTIME_DIR`, or select an isolated session with
+`--socket PATH`. The socket is `$XDG_RUNTIME_DIR/tehuti-control/ctl`; the server
+also checks Linux peer credentials. Live control never injects pad, keyboard, pointer, or speech input (use `tehuti-drive` for nested/headless testing), never exposes secret values, and cannot answer pad confirmation or per-application grant prompts.
+
+Examples: `tehuti ctl windows --json`, `tehuti ctl focus 0`,
+`tehuti ctl layout focus-column-right`, `tehuti ctl launch "Example Editor"`,
+`tehuti ctl shot output /path/to/shot.png`. Desktop ids and discovered desktop
+names are accepted by launch; raw programs require `launch --command PROGRAM
+[ARGS...]`, without an implicit shell. `shot window [PATH]` captures the visible
+part of the focused window; the default destination is `./tehuti-shot.png`.
+
+Requests and responses are newline-delimited JSON. Each request has `v: 1` and
+`command: {name: "status"}` (or another typed command). Replies have `v: 1` and
+exactly one of `ok` or `error`. JSON output uses this envelope, including without
+`--json`. Unknown versions, fields and commands are rejected. Idle clients and
+slow readers have bounded buffers and deadlines.
+
+`events` streams NDJSON state records with `v`, `event`, `sequence`, and `data`.
+It starts with a snapshot and emits changed snapshots while connected, using
+one sequence counter per subscription. `data` contains a typed list of focus,
+context, workspace, open window, output mode and notice records. A closed window
+is absent from the next snapshot. Window and workspace records use `id` and
+`focused`, as does `status`. The latest 256 pad input and keyboard summary records
+are retained in each snapshot, with record sequence numbers for deduplication.
+Outside the on-screen keyboard, button names, button states and stick coordinates
+enter the stream. While it is open, inputs only increment counts. Closing it adds
+one `keyboard_summary`: input counts for `letters`, `capitals` and `symbols`, plus
+`character_edits` and `word_edits` (edits of a picked word). The close button's
+release stays suppressed. Key presses, typed text, speech, window titles, secret
+values, configuration contents and approval answers are omitted.
+
+`display mode WIDTHxHEIGHT[@HZ]` chooses supported dimensions first, then
+refresh rate. Repeated requests retain the first restore point;
+`display mode --restore` restores it and clears it, and succeeds if none exists.
+Changes last for the session and do not write display settings. `display scale N`
+accepts integers from 1 to 8. A seat modeset refuses an active settings preview.
+`context reload` retains the last good version of broken files and reports a
+failure. `session restart` requests the existing supervisor restart exit status.
+Commands outside phase one return a not-yet error naming their issue.

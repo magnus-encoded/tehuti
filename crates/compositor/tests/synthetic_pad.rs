@@ -1,6 +1,9 @@
 //! End to end without a display or devices: a synthetic pad press reaches a Wayland client as a key.
 
 #[cfg(test)]
+pub mod harness;
+
+#[cfg(test)]
 mod synthetic_pad {
     /// A compositor whose taps release at once; the tests here do not run the release timer.
     fn instant_compositor(display: &Display<Compositor>) -> Compositor {
@@ -18,7 +21,6 @@ mod synthetic_pad {
         os::unix::net::UnixStream,
         sync::{Arc, mpsc},
         thread,
-        time::Instant,
     };
 
     use proptest::prelude::*;
@@ -158,6 +160,7 @@ mod synthetic_pad {
         use smithay::backend::allocator::{Format, Fourcc, Modifier};
         let mut display: Display<Compositor> = Display::new().unwrap();
         let mut compositor = instant_compositor(&display);
+        let mut harness = crate::harness::Harness::new();
         let formats = if supports_dmabuf {
             vec![Format {
                 code: Fourcc::Argb8888,
@@ -179,18 +182,9 @@ mod synthetic_pad {
             .handle()
             .insert_client(server, Arc::new(ClientState::default()))
             .unwrap();
-        let client_thread = thread::spawn(move || dmabuf_client(client, device));
-        let started = Instant::now();
-        while !client_thread.is_finished() {
-            assert!(
-                started.elapsed() < Duration::from_secs(5),
-                "dmabuf client timed out"
-            );
-            let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
-            display.flush_clients().unwrap();
-            thread::sleep(Duration::from_millis(1));
-        }
-        let (version, app) = client_thread.join().unwrap();
+        let client_thread = harness.client(move || dmabuf_client(client, device));
+        harness.serve_until_ended(&mut display, &mut compositor, &[&client_thread]);
+        let (version, app) = client_thread.join();
         (version, app, imports.load(Ordering::Relaxed))
     }
 
@@ -372,23 +366,15 @@ mod synthetic_pad {
     fn viewporter_is_advertised_and_rejects_invalid_destinations() {
         let mut display: Display<Compositor> = Display::new().unwrap();
         let mut compositor = instant_compositor(&display);
+        let mut harness = crate::harness::Harness::new();
         let (server, client) = UnixStream::pair().unwrap();
         let _client = display
             .handle()
             .insert_client(server, Arc::new(ClientState::default()))
             .unwrap();
-        let client_thread = thread::spawn(move || viewporter_client(client));
-        let started = Instant::now();
-        while !client_thread.is_finished() {
-            assert!(
-                started.elapsed() < Duration::from_secs(5),
-                "viewporter client timed out"
-            );
-            let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
-            display.flush_clients().unwrap();
-            thread::sleep(Duration::from_millis(1));
-        }
-        let result = client_thread.join().unwrap();
+        let client_thread = harness.client(move || viewporter_client(client));
+        harness.serve_until_ended(&mut display, &mut compositor, &[&client_thread]);
+        let result = client_thread.join();
         let error = result.expect_err("negative destination is a protocol error, binding itself succeeded");
         assert!(
             error.contains("viewport") || error.contains("Protocol"),
@@ -479,6 +465,7 @@ mod synthetic_pad {
     fn selection_is_offered_to_another_client_after_keyboard_focus_changes() {
         let mut display: Display<Compositor> = Display::new().unwrap();
         let mut compositor = instant_compositor(&display);
+        let mut harness = crate::harness::Harness::new();
         let streams: Vec<_> = (0..2)
             .map(|_| {
                 let (server, client) = UnixStream::pair().unwrap();
@@ -489,18 +476,9 @@ mod synthetic_pad {
                 client
             })
             .collect();
-        let client = thread::spawn(move || check_clipboard_clients(streams));
-        let began = Instant::now();
-        while !client.is_finished() {
-            assert!(
-                began.elapsed() < Duration::from_secs(5),
-                "clipboard client timed out"
-            );
-            let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
-            display.flush_clients().unwrap();
-            thread::sleep(Duration::from_millis(1));
-        }
-        client.join().unwrap();
+        let client = harness.client(move || check_clipboard_clients(streams));
+        harness.serve_until_ended(&mut display, &mut compositor, &[&client]);
+        client.join();
     }
 
     fn check_clipboard_clients(streams: Vec<UnixStream>) {
@@ -802,7 +780,7 @@ mod synthetic_pad {
 
     fn run_pointer_client(
         stream: UnixStream,
-        ready: &mpsc::Sender<()>,
+        ready: &crate::harness::Notifier<()>,
         scroll_mouse_mode: Option<bool>,
     ) -> App {
         use std::os::fd::AsFd;
@@ -877,16 +855,11 @@ mod synthetic_pad {
             .handle()
             .insert_client(server, Arc::new(ClientState::default()))
             .unwrap();
-        let (sender, receiver) = mpsc::channel();
-        let client = thread::spawn(move || run_pointer_client(client, &sender, None));
-        let began = Instant::now();
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client = harness.client(move || run_pointer_client(client, &sender, None));
         let mut sent = false;
-        while !client.is_finished() {
-            assert!(
-                began.elapsed() < Duration::from_secs(5),
-                "pointer client timed out"
-            );
-            let _events = display.dispatch_clients(&mut compositor).unwrap();
+        harness.serve_turns(&mut display, &mut compositor, |compositor| {
             if !sent && receiver.try_recv().is_ok() {
                 let mut pad = SyntheticPad::default();
                 pad.push(Event::Button {
@@ -911,7 +884,7 @@ mod synthetic_pad {
                         state,
                     });
                 }
-                route(&mut compositor, &mut pad).unwrap();
+                route(compositor, &mut pad).unwrap();
                 assert!(
                     compositor.cursor_location().is_some(),
                     "mouse mode draws a cursor"
@@ -919,15 +892,212 @@ mod synthetic_pad {
                 assert_eq!(compositor.visible_notice_text().as_deref(), Some("MOUSE MODE"));
                 sent = true;
             }
-            display.flush_clients().unwrap();
-            thread::sleep(Duration::from_millis(1));
-        }
-        let app = client.join().unwrap();
+            client.has_ended()
+        });
+        let app = client.join();
         assert_eq!(
             app.clicks,
             vec![(0x110, PointerState::Pressed), (0x110, PointerState::Released)]
         );
         assert!(app.keys.is_empty(), "A clicks instead of sending Enter");
+    }
+
+    #[test]
+    fn restore_focus_expires_on_input_without_waiting_for_a_periodic_tick() {
+        const PROBE: &str = "TEHUTI_RESTORE_FOCUS_PROBE";
+        if std::env::var_os(PROBE).is_none() {
+            restore_focus_probe();
+            return;
+        }
+        let mut display: Display<Compositor> = Display::new().unwrap();
+        let mut compositor = Compositor::new(&display.handle()).unwrap();
+        tehuti::driver::headless_output(&display.handle(), &mut compositor).unwrap();
+        let now = std::rc::Rc::new(core::cell::Cell::new(std::time::Instant::now()));
+        let clock = std::rc::Rc::clone(&now);
+        compositor.set_clock(std::rc::Rc::new(move || clock.get()));
+        compositor.set_launch_socket("restore-test".into());
+        let saved = tehuti::session_restore::Saved::parse(
+            r#"{"version":1,"windows":[{"app_id":"org.example.Restore.desktop","workspace":0,"column":0},{"app_id":"org.example.Restore.desktop","workspace":0,"column":1}],"focused":0}"#,
+        ).unwrap();
+        compositor.begin_session_restore(&saved);
+        let (server, stream) = UnixStream::pair().unwrap();
+        let _client = display
+            .handle()
+            .insert_client(server, Arc::new(ClientState::default()))
+            .unwrap();
+        let mut harness = crate::harness::Harness::new();
+        let (ready, receiver) = harness.channel();
+        let (proceed, commands) = mpsc::channel();
+        let client = harness.client(move || restore_focus_client(stream, &ready, &commands));
+        let mut sent = false;
+        harness.serve_turns(&mut display, &mut compositor, |compositor| {
+            if !sent && receiver.try_recv().is_ok() {
+                let mode = std::env::var("TEHUTI_RESTORE_FOCUS_MODE").unwrap();
+                if mode == "pending" {
+                    assert_pending_ticks_leave_focus_alone(compositor);
+                } else {
+                    now.set(now.get().checked_add(Duration::from_secs(61)).unwrap());
+                }
+                if matches!(mode.as_str(), "capture" | "unavailable") {
+                    assert_captured_terminals(compositor);
+                }
+                if mode == "timer" {
+                    compositor.advance_time();
+                } else if !matches!(mode.as_str(), "capture" | "unavailable" | "pending") {
+                    compositor.handle(&Event::Tick {
+                        elapsed: Duration::ZERO,
+                    });
+                }
+                proceed.send(()).unwrap();
+                sent = true;
+            }
+            client.has_ended()
+        });
+        client.join();
+    }
+
+    fn assert_pending_ticks_leave_focus_alone(compositor: &mut Compositor) {
+        let logs = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let writer = LogWriter(Arc::clone(&logs));
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_max_level(tracing::Level::TRACE)
+            .with_writer(move || writer.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            for _ in 0..3 {
+                compositor.advance_time();
+            }
+        });
+        let output = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
+        assert!(
+            !output.contains("Focus unchanged"),
+            "pending ticks repeated focus synchronization: {output}"
+        );
+    }
+
+    fn assert_captured_terminals(compositor: &Compositor) {
+        let saved: serde_json::Value = serde_json::from_str(&compositor.session_to_save().to_text()).unwrap();
+        let windows = saved["windows"].as_array().unwrap();
+        assert_eq!(windows.len(), 2);
+        for window in windows {
+            if std::env::var("TEHUTI_RESTORE_FOCUS_MODE").unwrap() == "unavailable" {
+                assert!(window["terminal"].is_object());
+                assert!(window["terminal"]["target"].is_null());
+            } else {
+                assert_eq!(window["terminal"]["target"], "work");
+                assert_eq!(window["terminal"]["socket"], "restore-tests");
+            }
+            assert_eq!(window["terminal"]["app_id"], "org.example.Restore");
+        }
+    }
+
+    fn restore_focus_probe() {
+        use std::os::unix::{fs::PermissionsExt as _, process::CommandExt as _};
+        let root = tempfile::tempdir().unwrap();
+        let applications = root.path().join("applications");
+        std::fs::create_dir(&applications).unwrap();
+        std::fs::write(
+            applications.join("org.example.Restore.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Restore stub\nExec=true\n",
+        )
+        .unwrap();
+        let launcher = root.path().join("gtk-launch");
+        std::fs::write(&launcher, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let scope = root.path().join("systemd-run");
+        std::fs::write(
+            &scope,
+            "#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&scope, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut failures = Vec::new();
+        for mode in ["capture", "unavailable", "pending", "input", "timer"] {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .arg0("foot")
+                .args([
+                    "--exact",
+                    "synthetic_pad::restore_focus_expires_on_input_without_waiting_for_a_periodic_tick",
+                    "--",
+                    "tmux",
+                    "-L",
+                    "restore-tests",
+                    "attach-session",
+                    "-t",
+                ])
+                .arg(if mode == "unavailable" { "work:1" } else { "work" })
+                .env("TEHUTI_RESTORE_FOCUS_PROBE", "1")
+                .env("TEHUTI_RESTORE_FOCUS_MODE", mode)
+                .env("XDG_DATA_HOME", root.path())
+                .env("XDG_DATA_DIRS", root.path())
+                .env("PATH", root.path())
+                .env(tehuti::session_restore::TOKEN_VARIABLE, "0")
+                .status()
+                .unwrap();
+            if !status.success() {
+                failures.push(mode);
+            }
+        }
+        assert!(failures.is_empty(), "{failures:?}");
+    }
+
+    fn restore_focus_client(
+        stream: UnixStream,
+        ready: &crate::harness::Notifier<()>,
+        proceed: &mpsc::Receiver<()>,
+    ) {
+        use std::os::fd::AsFd;
+        use wayland_client::protocol::wl_shm::{Format, WlShm};
+        let connection = Connection::from_socket(stream).unwrap();
+        let (globals, mut queue) = registry_queue_init::<App>(&connection).unwrap();
+        let handle = queue.handle();
+        let compositor: WlCompositor = globals.bind(&handle, 1..=4, ()).unwrap();
+        let wm_base: XdgWmBase = globals.bind(&handle, 1..=1, ()).unwrap();
+        let seat: WlSeat = globals.bind(&handle, 1..=5, ()).unwrap();
+        let _pointer = seat.get_pointer(&handle, ());
+        let _keyboard = seat.get_keyboard(&handle, ());
+        let surface = compositor.create_surface(&handle, ());
+        let xdg_surface = wm_base.get_xdg_surface(&surface, &handle, ());
+        let toplevel = xdg_surface.get_toplevel(&handle, ());
+        toplevel.set_title("Test window".into());
+        toplevel.set_app_id("org.example.Restore".into());
+        surface.commit();
+        let mut app = App::default();
+        let _configured = queue.roundtrip(&mut app).unwrap();
+        let shm: WlShm = globals.bind(&handle, 1..=1, ()).unwrap();
+        let file = tempfile::tempfile().unwrap();
+        file.set_len(1280 * 720 * 4).unwrap();
+        let pool = shm.create_pool(file.as_fd(), 1280 * 720 * 4, &handle, ());
+        let buffer = pool.create_buffer(0, 1280, 720, 1280 * 4, Format::Argb8888, &handle, ());
+        surface.attach(Some(&buffer), 0, 0);
+        surface.commit();
+        let _mapped = queue.roundtrip(&mut app).unwrap();
+        let other_surface = compositor.create_surface(&handle, ());
+        let other_xdg = wm_base.get_xdg_surface(&other_surface, &handle, ());
+        let other_toplevel = other_xdg.get_toplevel(&handle, ());
+        other_toplevel.set_title("Test window".into());
+        other_toplevel.set_app_id("org.example.Restore".into());
+        other_surface.commit();
+        let _other_configured = queue.roundtrip(&mut app).unwrap();
+        other_surface.attach(Some(&buffer), 0, 0);
+        other_surface.commit();
+        let _other_mapped = queue.roundtrip(&mut app).unwrap();
+        assert_eq!(
+            app.focused,
+            Some(wayland_client::Proxy::id(&other_surface)),
+            "new window starts focused"
+        );
+        ready.send(()).unwrap();
+        proceed.recv().unwrap();
+        let _finished = queue.roundtrip(&mut app).unwrap();
+        if matches!(
+            std::env::var("TEHUTI_RESTORE_FOCUS_MODE").unwrap().as_str(),
+            "input" | "timer"
+        ) {
+            assert_eq!(app.focused, Some(wayland_client::Proxy::id(&surface)));
+        }
+        assert!(app.keys.is_empty(), "restore must not type into the session");
     }
 
     #[test]
@@ -951,13 +1121,11 @@ mod synthetic_pad {
             .handle()
             .insert_client(server, Arc::new(ClientState::default()))
             .unwrap();
-        let (sender, receiver) = mpsc::channel();
-        let client = thread::spawn(move || run_pointer_client(stream, &sender, None));
-        let began = Instant::now();
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client = harness.client(move || run_pointer_client(stream, &sender, None));
         let mut sent = false;
-        while !client.is_finished() {
-            assert!(began.elapsed() < Duration::from_secs(5), "host pointer timed out");
-            let _events = display.dispatch_clients(&mut compositor).unwrap();
+        harness.serve_turns(&mut display, &mut compositor, |compositor| {
             if !sent && receiver.try_recv().is_ok() {
                 compositor.apply_layout_command(tehuti_core::layout::Command::FocusColumnFirst);
                 compositor.host_pointer_motion(10.0, 5.0);
@@ -966,10 +1134,9 @@ mod synthetic_pad {
                 compositor.host_pointer_button(PointerButton::Left, false);
                 sent = true;
             }
-            display.flush_clients().unwrap();
-            thread::sleep(Duration::from_millis(1));
-        }
-        let app = client.join().unwrap();
+            client.has_ended()
+        });
+        let app = client.join();
         // The pointer ends at (112.5, 107.25); the window sits 16 px in from the output corner.
         assert!(app.motions.contains(&(96.5, 91.25)));
         assert_eq!(
@@ -998,21 +1165,18 @@ mod synthetic_pad {
             .handle()
             .insert_client(server, Arc::new(ClientState::default()))
             .unwrap();
-        let (sender, receiver) = mpsc::channel();
-        let client = thread::spawn(move || run_pointer_client(stream, &sender, Some(true)));
-        let began = Instant::now();
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client = harness.client(move || run_pointer_client(stream, &sender, Some(true)));
         let mut sent = false;
-        while !client.is_finished() {
-            assert!(began.elapsed() < Duration::from_secs(5), "host scroll timed out");
-            let _events = display.dispatch_clients(&mut compositor).unwrap();
+        harness.serve_turns(&mut display, &mut compositor, |compositor| {
             if !sent && receiver.try_recv().is_ok() {
                 compositor.host_pointer_scroll(0.0, 7.5);
                 sent = true;
             }
-            display.flush_clients().unwrap();
-            thread::sleep(Duration::from_millis(1));
-        }
-        let app = client.join().unwrap();
+            client.has_ended()
+        });
+        let app = client.join();
         assert_eq!(app.axes.len(), 1, "one scroll reaches the client: {:?}", app.axes);
         let (target, axis, value) = &app.axes[0];
         assert_eq!(
@@ -1048,13 +1212,11 @@ mod synthetic_pad {
             .handle()
             .insert_client(server, Arc::new(ClientState::default()))
             .unwrap();
-        let (sender, receiver) = mpsc::channel();
-        let client = thread::spawn(move || run_pointer_client(stream, &sender, None));
-        let began = Instant::now();
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client = harness.client(move || run_pointer_client(stream, &sender, None));
         let mut sent = false;
-        while !client.is_finished() {
-            assert!(began.elapsed() < Duration::from_secs(5), "host pointer timed out");
-            let _events = display.dispatch_clients(&mut compositor).unwrap();
+        harness.serve_turns(&mut display, &mut compositor, |compositor| {
             if !sent && receiver.try_recv().is_ok() {
                 compositor.apply_layout_command(tehuti_core::layout::Command::FocusColumnFirst);
                 compositor.host_pointer_absolute(0.05, 0.1);
@@ -1069,10 +1231,9 @@ mod synthetic_pad {
                 compositor.host_pointer_button(PointerButton::Right, false);
                 sent = true;
             }
-            display.flush_clients().unwrap();
-            thread::sleep(Duration::from_millis(1));
-        }
-        let app = client.join().unwrap();
+            client.has_ended()
+        });
+        let app = client.join();
         assert!(!app.motions.is_empty(), "absolute motion reaches the client");
         assert_eq!(
             app.clicks,
@@ -1199,6 +1360,32 @@ mod synthetic_pad {
     }
 
     impl ApplicationPad {
+        fn keys(&self) -> Vec<(u16, i32)> {
+            self.delivered
+                .borrow()
+                .iter()
+                .filter(|event| event.event_type() == evdev::EventType::KEY)
+                .map(|event| (event.code(), event.value()))
+                .collect()
+        }
+
+        fn mirror_button(
+            &self,
+            compositor: &mut Compositor,
+            pad: &mut tehuti::controller::EvdevPad<Self>,
+            key: evdev::KeyCode,
+            value: i32,
+        ) {
+            use evdev::{EventType, InputEvent, SynchronizationCode};
+            self.pending.borrow_mut().extend([
+                InputEvent::new(EventType::KEY.0, key.code(), value),
+                InputEvent::new(EventType::SYNCHRONIZATION.0, SynchronizationCode::SYN_REPORT.0, 0),
+            ]);
+            pad.pump_mirror(&mut |button, state| compositor.virtual_pad_button(button, state))
+                .unwrap();
+            route(compositor, pad).unwrap();
+        }
+
         fn north(&self) -> Vec<i32> {
             self.delivered
                 .borrow()
@@ -1251,6 +1438,91 @@ mod synthetic_pad {
 
         fn fetch_raw(&mut self) -> std::io::Result<Vec<evdev::InputEvent>> {
             Ok(self.pending.borrow_mut().drain(..).collect())
+        }
+    }
+
+    fn mirror_guide_start_chord(
+        application: &ApplicationPad,
+        compositor: &mut Compositor,
+        pad: &mut tehuti::controller::EvdevPad<ApplicationPad>,
+    ) {
+        use evdev::KeyCode;
+
+        for (key, value) in [
+            (KeyCode::BTN_MODE, 1),
+            (KeyCode::BTN_START, 1),
+            (KeyCode::BTN_MODE, 0),
+            (KeyCode::BTN_START, 0),
+        ] {
+            application.mirror_button(compositor, pad, key, value);
+        }
+    }
+
+    fn open_menu_with_synthetic_guide_hold(compositor: &mut Compositor, synthetic: &mut SyntheticPad) {
+        synthetic.push(Event::Button {
+            name: ButtonName::Guide,
+            state: ButtonState::Pressed,
+        });
+        synthetic.push(Event::Tick {
+            elapsed: Duration::from_millis(500),
+        });
+        route(compositor, synthetic).unwrap();
+    }
+
+    #[test]
+    fn synthetic_pad_mirror_hides_guide_chord_start_and_only_winning_talk() {
+        use evdev::KeyCode;
+        use tehuti::controller::{DpadHat, EvdevPad};
+
+        for (guide, menu_open) in [
+            ("tehuti", false),
+            ("both", false),
+            ("app", false),
+            ("tehuti", true),
+            ("both", true),
+        ] {
+            let display: Display<Compositor> = Display::new().unwrap();
+            let mut compositor = instant_compositor(&display);
+            compositor.set_contexts(vec![tehuti_protocol::parse_context(&format!(
+                    "app_id = 'org.example.Pad'\nbuttons = {{}}\n[pad]\npassthrough = true\nvirtual = true\nguide = '{guide}'\npush_to_talk = ['select']"
+                )).unwrap()]);
+            let mut synthetic = SyntheticPad::default();
+            synthetic.push(Event::Focus {
+                app_id: Some("org.example.Pad".into()),
+                title: String::new(),
+            });
+            route(&mut compositor, &mut synthetic).unwrap();
+            let application = ApplicationPad::default();
+            let mut pad = EvdevPad::new(application.clone(), application.clone(), DpadHat::default());
+            assert!(
+                pad.set_mirror(compositor.virtual_pad(), &|button| {
+                    compositor.virtual_pad_consumed(button)
+                })
+                .unwrap()
+            );
+            mirror_guide_start_chord(&application, &mut compositor, &mut pad);
+            if menu_open {
+                open_menu_with_synthetic_guide_hold(&mut compositor, &mut synthetic);
+                assert!(matches!(
+                    compositor.visible_notice(),
+                    Some((tehuti_core::overlay::Overlay::SystemMenu, _))
+                ));
+            }
+            for value in [1, 0] {
+                application.mirror_button(&mut compositor, &mut pad, KeyCode::BTN_SELECT, value);
+            }
+            let mut expected = Vec::new();
+            if guide != "tehuti" {
+                expected.extend([(KeyCode::BTN_MODE.code(), 1), (KeyCode::BTN_MODE.code(), 0)]);
+            }
+            if menu_open {
+                expected.extend([(KeyCode::BTN_SELECT.code(), 1), (KeyCode::BTN_SELECT.code(), 0)]);
+            }
+            assert_eq!(
+                application.keys(),
+                expected,
+                "guide={guide}, menu_open={menu_open}"
+            );
         }
     }
 
@@ -1329,23 +1601,18 @@ mod synthetic_pad {
                 .handle()
                 .insert_client(server, Arc::new(ClientState::default()))
                 .unwrap();
-            let (sender, receiver) = mpsc::channel();
-            let client = thread::spawn(move || run_pointer_client(client, &sender, Some(mouse_mode)));
-            let began = Instant::now();
+            let mut harness = crate::harness::Harness::new();
+            let (sender, receiver) = harness.channel();
+            let client = harness.client(move || run_pointer_client(client, &sender, Some(mouse_mode)));
             let mut sent = false;
-            while !client.is_finished() {
-                assert!(
-                    began.elapsed() < Duration::from_secs(5),
-                    "scroll client timed out"
-                );
-                let _events = display.dispatch_clients(&mut compositor).unwrap();
+            harness.serve_turns(&mut display, &mut compositor, |compositor| {
                 if !sent && receiver.try_recv().is_ok() {
                     let mut pad = SyntheticPad::default();
-                    deflect_sticks_in_passthrough(&mut compositor, &mut pad);
-                    toggle_pointer_mode(&mut compositor);
+                    deflect_sticks_in_passthrough(compositor, &mut pad);
+                    toggle_pointer_mode(compositor);
                     let cursor = compositor.cursor_location();
                     if !mouse_mode {
-                        toggle_pointer_mode(&mut compositor);
+                        toggle_pointer_mode(compositor);
                     }
                     compositor.sample_sticks(tehuti_core::dispatch::Sticks {
                         left: (0, 0),
@@ -1354,11 +1621,11 @@ mod synthetic_pad {
                     pad.push(Event::Tick {
                         elapsed: Duration::from_millis(10),
                     });
-                    route(&mut compositor, &mut pad).unwrap();
+                    route(compositor, &mut pad).unwrap();
                     compositor.sample_sticks(tehuti_core::dispatch::Sticks::default());
                     if !mouse_mode {
                         assert_eq!(compositor.cursor_location(), None);
-                        toggle_pointer_mode(&mut compositor);
+                        toggle_pointer_mode(compositor);
                     }
                     assert_eq!(
                         compositor.cursor_location(),
@@ -1367,10 +1634,9 @@ mod synthetic_pad {
                     );
                     sent = true;
                 }
-                display.flush_clients().unwrap();
-                thread::sleep(Duration::from_millis(1));
-            }
-            let _app = client.join().unwrap();
+                client.has_ended()
+            });
+            let _app = client.join();
         }
     }
 
@@ -1388,8 +1654,9 @@ mod synthetic_pad {
             .handle()
             .insert_client(server, Arc::new(ClientState::default()))
             .unwrap();
-        let (sender, receiver) = mpsc::channel();
-        let client = thread::spawn(move || {
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client = harness.client(move || {
             run_client_with_parent(
                 stream,
                 "player",
@@ -1399,17 +1666,28 @@ mod synthetic_pad {
                 Some("launcher"),
             )
         });
-        let started = Instant::now();
-        dispatch_until_ready(&mut display, &mut event_loop, &mut compositor, &receiver, started);
+        await_ready(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &receiver,
+        );
         let mut pad = SyntheticPad::default();
         pad.push(Event::Button {
             name: ButtonName::West,
             state: ButtonState::Pressed,
         });
         route(&mut compositor, &mut pad).unwrap();
-        dispatch_until_finished(&mut display, &mut event_loop, &mut compositor, &client, started);
+        await_finished(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &client,
+        );
         assert_eq!(
-            client.join().unwrap().keys,
+            client.join().keys,
             vec![(1, KeyState::Pressed), (1, KeyState::Released)]
         );
     }
@@ -1430,7 +1708,7 @@ mod synthetic_pad {
             ))
             .unwrap(),
         ]);
-        let mut process = std::process::Command::new(shell)
+        let process = std::process::Command::new(shell)
             .args(["-c", "\"$@\" & wait \"$!\"", "launcher"])
             .arg(std::env::current_exe().unwrap())
             .args([
@@ -1441,31 +1719,38 @@ mod synthetic_pad {
             .env("TEHUTI_TEST_CONTEXT_SOCKET", &socket)
             .spawn()
             .unwrap();
-        let started = Instant::now();
+        let mut process = KillOnDrop(process);
+        let mut harness = crate::harness::Harness::new();
         let mut connected = false;
-        while process.try_wait().unwrap().is_none() {
-            if started.elapsed() >= Duration::from_secs(10) {
-                let _killed = process.kill();
-                let _waited = process.wait();
-                panic!("process child did not receive its launcher mapping");
+        let mut handle = display.handle();
+        harness.serve_polled(&mut display, &mut compositor, |compositor| {
+            if process.0.try_wait().unwrap().is_some() {
+                return true;
             }
             if !connected && let Ok((stream, _)) = listener.accept() {
-                let _client = display
-                    .handle()
+                let _client = handle
                     .insert_client(stream, Arc::new(ClientState::default()))
                     .unwrap();
                 connected = true;
             }
-            let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
             compositor.handle(&Event::Button {
                 name: ButtonName::West,
                 state: ButtonState::Pressed,
             });
-            display.flush_clients().unwrap();
-            thread::sleep(Duration::from_millis(1));
-        }
+            false
+        });
         assert!(connected);
-        assert!(process.wait().unwrap().success());
+        assert!(process.0.wait().unwrap().success());
+    }
+
+    /// Kills the child process when a failed wait unwinds, so it never outlives the test.
+    struct KillOnDrop(std::process::Child);
+
+    impl Drop for KillOnDrop {
+        fn drop(&mut self) {
+            let _killed = self.0.kill();
+            let _waited = self.0.wait();
+        }
     }
 
     #[test]
@@ -1474,7 +1759,7 @@ mod synthetic_pad {
             return;
         };
         let stream = UnixStream::connect(socket).unwrap();
-        let (sender, _receiver) = mpsc::channel();
+        let (sender, _receiver) = crate::harness::silent_channel();
         let app = run_client_with_app_id(stream, "player", "player", ClientTextState::Absent, &sender);
         assert!(app.keys.contains(&(1, KeyState::Pressed)));
         assert!(app.keys.contains(&(1, KeyState::Released)));
@@ -1485,7 +1770,7 @@ mod synthetic_pad {
         stream: UnixStream,
         app_id: &str,
         text_state: ClientTextState,
-        ready: &mpsc::Sender<()>,
+        ready: &crate::harness::Notifier<()>,
     ) -> App {
         let initial_app_id = if app_id == "test" { "other" } else { "test" };
         run_client_with_app_id(stream, app_id, initial_app_id, text_state, ready)
@@ -1496,7 +1781,7 @@ mod synthetic_pad {
         app_id: &str,
         initial_app_id: &str,
         text_state: ClientTextState,
-        ready: &mpsc::Sender<()>,
+        ready: &crate::harness::Notifier<()>,
     ) -> App {
         run_client_with_parent(stream, app_id, initial_app_id, text_state, ready, None)
     }
@@ -1506,7 +1791,7 @@ mod synthetic_pad {
         app_id: &str,
         initial_app_id: &str,
         text_state: ClientTextState,
-        ready: &mpsc::Sender<()>,
+        ready: &crate::harness::Notifier<()>,
         parent_app_id: Option<&str>,
     ) -> App {
         let connection = Connection::from_socket(stream).unwrap();
@@ -1693,6 +1978,7 @@ mod synthetic_pad {
             let mut event_loop = smithay::reexports::calloop::EventLoop::try_new().unwrap();
             let (server, client) = UnixStream::pair().unwrap();
             let _client = display.handle().insert_client(server, Arc::new(ClientState::default())).unwrap();
+            let mut harness = crate::harness::Harness::new();
             let (send, receive) = mpsc::channel::<Command>();
             let (reports, snapshots) = mpsc::channel();
             let client = thread::spawn(move || {
@@ -1764,11 +2050,7 @@ mod synthetic_pad {
                     Command::Start if !installed => {
                         compositor.set_plugins(tehuti::plugins::install(&event_loop, directory.path(), |state| state).unwrap());
                         installed = true;
-                        let began = Instant::now();
-                        while compositor.initialized_plugins() == 0 {
-                            event_loop.dispatch(Duration::from_millis(1), &mut compositor).unwrap();
-                            prop_assert!(began.elapsed() < Duration::from_secs(5));
-                        }
+                        crate::harness::pump_until(&mut event_loop, &mut compositor, |compositor| compositor.initialized_plugins() != 0);
                     }
                     Command::Crash if installed => {
                         compositor.handle(&Event::Button {
@@ -1778,21 +2060,16 @@ mod synthetic_pad {
                         let status = std::process::Command::new("kill").arg(pid.trim()).status().unwrap();
                         prop_assert!(status.success());
                         let pressed = compositor.pending_plugin_decisions();
-                        let began = Instant::now();
-                        while compositor.initialized_plugins() != 0 {
-                            event_loop.dispatch(Duration::from_millis(1), &mut compositor).unwrap();
+                        crate::harness::pump_until(&mut event_loop, &mut compositor, |compositor| {
                             compositor.handle(&Event::Tick { elapsed: Duration::ZERO });
-                            prop_assert!(began.elapsed() < Duration::from_secs(5));
-                        }
+                            compositor.initialized_plugins() == 0
+                        });
                         prop_assert_eq!(compositor.pending_plugin_decisions(), 0, "crash releases pending fallbacks");
                         prop_assert_eq!(pressed, usize::from(model.plugin_focus && model.focus.is_some()), "a focused press awaits the plugin");
-                        let failed = Instant::now();
-                        let earliest = failed.checked_add(model.backoff.saturating_sub(Duration::from_millis(20))).unwrap();
-                        while compositor.initialized_plugins() == 0 {
-                            event_loop.dispatch(Duration::from_millis(1), &mut compositor).unwrap();
-                            prop_assert!(failed.elapsed() < model.backoff.saturating_add(Duration::from_secs(5)));
-                        }
-                        prop_assert!(Instant::now() >= earliest, "restart respects model backoff");
+                        // The plugin supervisor keeps real time, so the backoff is waited out for real.
+                        let failed = crate::harness::Stopwatch::start();
+                        crate::harness::pump_until(&mut event_loop, &mut compositor, |compositor| compositor.initialized_plugins() != 0);
+                        prop_assert!(failed.elapsed() >= model.backoff.saturating_sub(Duration::from_millis(20)), "restart respects model backoff");
                         prop_assert_ne!(std::fs::read_to_string(directory.path().join("pid")).unwrap(), pid);
                         model.misses.fill(0);
                         model.backoff = model.backoff.saturating_mul(2).min(Duration::from_secs(30));
@@ -1841,26 +2118,21 @@ mod synthetic_pad {
                 prop_assert_eq!(compositor.pending_plugin_decisions(), requests, "requests remain pending before expiry");
                 if requests > 0 {
                     let pid = std::fs::read_to_string(directory.path().join("pid")).unwrap();
-                    thread::sleep(tehuti_core::plugin::BUTTON_BUDGET.saturating_add(Duration::from_millis(10)));
-                    model.misses[0] = model.misses[0].saturating_add(1);
+                    crate::harness::pump_for(&mut event_loop, &mut compositor, tehuti_core::plugin::BUTTON_BUDGET.saturating_add(Duration::from_millis(10)), |_| {});
+                    model.misses[0] = model.misses[0].saturating_add(requests);
                     compositor.handle(&Event::Tick { elapsed: tehuti_core::plugin::BUTTON_BUDGET.saturating_add(Duration::from_millis(10)) });
                     prop_assert_eq!(compositor.pending_plugin_decisions(), 0, "every decision settles");
-                    if model.misses[0] == 3 {
-                        prop_assert_eq!(compositor.initialized_plugins(), 0, "three expiry batches stop the plugin");
-                        let failed = Instant::now();
-                        while failed.elapsed() < model.backoff.saturating_sub(Duration::from_millis(20)) {
-                            event_loop.dispatch(Duration::from_millis(1), &mut compositor).unwrap();
-                            prop_assert_eq!(compositor.initialized_plugins(), 0, "restart waits for backoff");
-                        }
-                        while compositor.initialized_plugins() == 0 {
-                            event_loop.dispatch(Duration::from_millis(1), &mut compositor).unwrap();
-                            prop_assert!(failed.elapsed() < model.backoff.saturating_add(Duration::from_secs(5)));
-                        }
+                    if model.misses[0] >= 3 {
+                        prop_assert_eq!(compositor.initialized_plugins(), 0, "three missed decisions stop the plugin");
+                        crate::harness::pump_for(&mut event_loop, &mut compositor, model.backoff.saturating_sub(Duration::from_millis(20)), |compositor| {
+                            assert_eq!(compositor.initialized_plugins(), 0, "restart waits for backoff");
+                        });
+                        crate::harness::pump_until(&mut event_loop, &mut compositor, |compositor| compositor.initialized_plugins() != 0);
                         prop_assert_ne!(std::fs::read_to_string(directory.path().join("pid")).unwrap(), pid);
                         model.misses[0] = 0;
                         model.backoff = model.backoff.saturating_mul(2).min(Duration::from_secs(30));
                     } else {
-                        prop_assert_eq!(compositor.initialized_plugins(), 1, "fewer than three expiry batches keep the plugin alive");
+                        prop_assert_eq!(compositor.initialized_plugins(), 1, "fewer than three missed decisions keep the plugin alive");
                         prop_assert_eq!(std::fs::read_to_string(directory.path().join("pid")).unwrap(), pid);
                     }
                 }
@@ -1869,15 +2141,15 @@ mod synthetic_pad {
                     prop_assert!(!compositor.quit_requested(), "disconnect drains held Guide before its quit deadline");
                 }
                 send.send(command).unwrap();
-                let started = Instant::now();
-                let snapshot = loop {
-                    let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
-                    event_loop.dispatch(Duration::ZERO, &mut compositor).unwrap();
-                    display.flush_clients().unwrap();
-                    if let Ok(snapshot) = snapshots.try_recv() { break snapshot; }
-                    prop_assert!(started.elapsed() < Duration::from_secs(5), "client progresses despite plugins");
-                    thread::yield_now();
-                };
+                // The client replies on a plain channel and plugin timers fire without socket
+                // traffic, so the harness waits in short bounded polls.
+                let mut snapshot = None;
+                harness.serve_polled(&mut display, &mut compositor, |compositor| {
+                    event_loop.dispatch(Duration::ZERO, compositor).unwrap();
+                    snapshot = snapshots.try_recv().ok();
+                    snapshot.is_some()
+                });
+                let snapshot = snapshot.unwrap();
                 prop_assert_eq!((snapshot.0, snapshot.1, snapshot.2.len()), (model.windows.len(), model.focus, model.taps.saturating_mul(2)));
                 let mut held_keys = std::collections::HashSet::new();
                 for (key, state) in snapshot.2 {
@@ -1902,8 +2174,9 @@ mod synthetic_pad {
         compositor.set_contexts(vec![tehuti_protocol::parse_context(
             "app_id = 'test'\n[buttons]\n[speech]\nnotice = { notify = 'Ready' }\nunknown = { launch = 'tehuti-missing-entry-9.desktop' }\nclose = { close = 'focused' }"
         ).unwrap()]);
-        let first = start_action_client(&mut display, &mut compositor);
-        let second = start_action_client(&mut display, &mut compositor);
+        let mut harness = crate::harness::Harness::new();
+        let first = start_action_client(&mut harness, &mut display, &mut compositor);
+        let second = start_action_client(&mut harness, &mut display, &mut compositor);
         for (phrase, notice) in [("notice", "Ready"), ("unknown", "APPLICATION UNAVAILABLE")] {
             compositor.handle(&Event::Speech {
                 text: tehuti_protocol::Text::new(phrase.into()).unwrap(),
@@ -1917,20 +2190,11 @@ mod synthetic_pad {
             name: ButtonName::South,
             state: ButtonState::Pressed,
         });
-        let began = Instant::now();
-        while !first.is_finished() || !second.is_finished() {
-            assert!(
-                began.elapsed() < Duration::from_secs(5),
-                "close or focus transfer stalled"
-            );
-            let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
-            display.flush_clients().unwrap();
-            thread::sleep(Duration::from_millis(1));
-        }
-        let closed = second.join().unwrap();
+        harness.serve_until_ended(&mut display, &mut compositor, &[&first, &second]);
+        let closed = second.join();
         assert!(closed.close_requested, "the focused client received close");
         assert!(closed.keys.is_empty(), "the closed client received no later key");
-        let remaining = first.join().unwrap();
+        let remaining = first.join();
         assert!(!remaining.close_requested, "the remaining client stayed open");
         assert_eq!(
             remaining.keys,
@@ -2006,7 +2270,8 @@ mod synthetic_pad {
                 ))
                 .unwrap(),
             ]);
-            let client = start_action_client(&mut display, &mut compositor);
+            let mut harness = crate::harness::Harness::new();
+            let client = start_action_client(&mut harness, &mut display, &mut compositor);
             let snapshot = compositor.layout_snapshot();
             let output = &snapshot.outputs[0];
             let tile = &output.workspaces[output.active_workspace].columns[0].tiles[0];
@@ -2018,14 +2283,8 @@ mod synthetic_pad {
                 name: ButtonName::South,
                 state: ButtonState::Pressed,
             });
-            let began = Instant::now();
-            while !client.is_finished() {
-                assert!(began.elapsed() < Duration::from_secs(5));
-                let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
-                display.flush_clients().unwrap();
-                thread::sleep(Duration::from_millis(1));
-            }
-            let app = client.join().unwrap();
+            harness.serve_until_ended(&mut display, &mut compositor, &[&client]);
+            let app = client.join();
             assert_eq!(app.window_configures[0].2, expected);
             if expected {
                 assert!(app.window_configures[0].0 > 0);
@@ -2045,9 +2304,10 @@ mod synthetic_pad {
             )
             .unwrap(),
         ]);
+        let mut harness = crate::harness::Harness::new();
         let clients: Vec<_> = (0..3)
             .map(|_| {
-                let client = start_action_client(&mut display, &mut compositor);
+                let client = start_action_client(&mut harness, &mut display, &mut compositor);
                 assert_geometry_matches_snapshot(&compositor);
                 client
             })
@@ -2079,13 +2339,7 @@ mod synthetic_pad {
             });
             assert_geometry_matches_snapshot(&compositor);
         }
-        let began = Instant::now();
-        while !clients.iter().all(thread::JoinHandle::is_finished) {
-            assert!(began.elapsed() < Duration::from_secs(5), "close stalled");
-            let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
-            display.flush_clients().unwrap();
-            thread::sleep(Duration::from_millis(1));
-        }
+        harness.serve_until_ended(&mut display, &mut compositor, &clients.iter().collect::<Vec<_>>());
         let snapshot = compositor.layout_snapshot();
         assert!(
             snapshot.focused_window.is_none(),
@@ -2145,8 +2399,9 @@ mod synthetic_pad {
             )
             .unwrap(),
         ]);
+        let mut harness = crate::harness::Harness::new();
         let clients: Vec<_> = (0..2)
-            .map(|_| start_action_client(&mut display, &mut compositor))
+            .map(|_| start_action_client(&mut harness, &mut display, &mut compositor))
             .collect();
         let mut trace = Vec::new();
         for chord in chords {
@@ -2164,13 +2419,7 @@ mod synthetic_pad {
                 text: tehuti_protocol::Text::new("close".into()).unwrap(),
             });
         }
-        let began = Instant::now();
-        while !clients.iter().all(thread::JoinHandle::is_finished) {
-            assert!(began.elapsed() < Duration::from_secs(5), "close stalled");
-            let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
-            display.flush_clients().unwrap();
-            thread::sleep(Duration::from_millis(1));
-        }
+        harness.serve_until_ended(&mut display, &mut compositor, &clients.iter().collect::<Vec<_>>());
         trace
     }
 
@@ -2214,30 +2463,25 @@ mod synthetic_pad {
     }
 
     fn start_action_client(
+        harness: &mut crate::harness::Harness,
         display: &mut Display<Compositor>,
         compositor: &mut Compositor,
-    ) -> thread::JoinHandle<App> {
+    ) -> crate::harness::Client<App> {
         let (server, client) = UnixStream::pair().unwrap();
         let _inserted = display
             .handle()
             .insert_client(server, Arc::new(ClientState::default()))
             .unwrap();
-        let (sender, receiver) = mpsc::channel();
-        let worker = thread::spawn(move || run_client(client, "test", ClientTextState::Absent, &sender));
-        let began = Instant::now();
-        while receiver.try_recv().is_err() {
-            assert!(began.elapsed() < Duration::from_secs(5), "client setup stalled");
-            let _dispatched = display.dispatch_clients(compositor).unwrap();
-            display.flush_clients().unwrap();
-            thread::sleep(Duration::from_millis(1));
-        }
+        let (sender, receiver) = harness.channel();
+        let worker = harness.client(move || run_client(client, "test", ClientTextState::Absent, &sender));
+        harness.serve_until(display, compositor, || receiver.try_recv().is_ok());
         worker
     }
 
     fn run_committing_windows(
         client: UnixStream,
         receive: &mpsc::Receiver<(usize, bool)>,
-        done: &mpsc::Sender<()>,
+        done: &crate::harness::Notifier<()>,
     ) {
         use std::os::fd::AsFd;
         use wayland_client::protocol::wl_shm::{Format, WlShm};
@@ -2296,15 +2540,10 @@ mod synthetic_pad {
             .insert_client(server, Arc::new(ClientState::default()))
             .unwrap();
         let (commands, receive) = mpsc::channel::<(usize, bool)>();
-        let (done, completed) = mpsc::channel();
-        let worker = thread::spawn(move || run_committing_windows(client, &receive, &done));
-        let began = Instant::now();
-        while completed.try_recv().is_err() {
-            assert!(began.elapsed() < Duration::from_secs(5), "client setup stalled");
-            let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
-            display.flush_clients().unwrap();
-            thread::sleep(Duration::from_millis(1));
-        }
+        let mut harness = crate::harness::Harness::new();
+        let (done, completed) = harness.channel();
+        let worker = harness.client(move || run_committing_windows(client, &receive, &done));
+        harness.serve_until(&mut display, &mut compositor, || completed.try_recv().is_ok());
         assert!(
             compositor
                 .destinations()
@@ -2333,7 +2572,7 @@ mod synthetic_pad {
             tehuti::destinations::Target::Application("test".into())
         );
         drop(commands);
-        worker.join().unwrap();
+        worker.join();
     }
 
     #[test]
@@ -2346,16 +2585,11 @@ mod synthetic_pad {
             .insert_client(server, Arc::new(ClientState::default()))
             .unwrap();
         let (commands, receive) = mpsc::channel::<(usize, bool)>();
-        let (done, completed) = mpsc::channel();
-        let worker = thread::spawn(move || run_committing_windows(client, &receive, &done));
-        let pump = |server_display: &mut Display<Compositor>, state: &mut Compositor| {
-            let began = Instant::now();
-            while completed.try_recv().is_err() {
-                assert!(began.elapsed() < Duration::from_secs(5), "commit stalled");
-                let _dispatched = server_display.dispatch_clients(state).unwrap();
-                server_display.flush_clients().unwrap();
-                thread::sleep(Duration::from_millis(1));
-            }
+        let mut harness = crate::harness::Harness::new();
+        let (done, completed) = harness.channel();
+        let worker = harness.client(move || run_committing_windows(client, &receive, &done));
+        let mut pump = |server_display: &mut Display<Compositor>, state: &mut Compositor| {
+            harness.serve_until(server_display, state, || completed.try_recv().is_ok());
         };
         pump(&mut display, &mut compositor);
         compositor.speech_input(tehuti_core::speech::SpeechInput::Available);
@@ -2387,7 +2621,7 @@ mod synthetic_pad {
             }
         }
         drop(commands);
-        worker.join().unwrap();
+        worker.join();
     }
 
     #[test]
@@ -2412,23 +2646,18 @@ mod synthetic_pad {
             .handle()
             .insert_client(server_end, Arc::new(ClientState::default()))
             .unwrap();
-        let (ready_sender, ready_receiver) = mpsc::channel();
+        let mut harness = crate::harness::Harness::new();
+        let (ready_sender, ready_receiver) = harness.channel();
         let client =
-            thread::spawn(move || run_client(client_end, "test", ClientTextState::Absent, &ready_sender));
-        let began = Instant::now();
+            harness.client(move || run_client(client_end, "test", ClientTextState::Absent, &ready_sender));
         let mut ready = false;
         let mut spoken = false;
         let mut speech_loop = smithay::reexports::calloop::EventLoop::<Compositor>::try_new().unwrap();
         let mut pad = SyntheticPad::default();
-        while !client.is_finished() {
-            assert!(
-                began.elapsed() < Duration::from_secs(5),
-                "speech delivery stalled: client ready={ready}, sidecar ready={}, spoken={spoken}",
-                compositor.speech_ready()
-            );
-            let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
-            speech_loop.dispatch(Duration::ZERO, &mut compositor).unwrap();
-            display.flush_clients().unwrap();
+        // The sidecar is a real subprocess whose output arrives through the event loop, so the
+        // harness waits in short bounded polls instead of on a wake.
+        harness.serve_polled(&mut display, &mut compositor, |compositor| {
+            speech_loop.dispatch(Duration::ZERO, compositor).unwrap();
             ready |= ready_receiver.try_recv().is_ok();
             compositor.handle(&Event::Tick {
                 elapsed: Duration::from_millis(10),
@@ -2441,12 +2670,12 @@ mod synthetic_pad {
                         state,
                     });
                 }
-                route(&mut compositor, &mut pad).unwrap();
+                route(compositor, &mut pad).unwrap();
             }
-            thread::sleep(Duration::from_millis(10));
-        }
+            client.has_ended()
+        });
         assert_eq!(
-            client.join().unwrap().keys,
+            client.join().keys,
             vec![(15, KeyState::Pressed), (15, KeyState::Released)],
             "released speech executes focused mapping once"
         );
@@ -2721,7 +2950,7 @@ mod synthetic_pad {
     #[test]
     fn plugins_that_never_read_stall_or_flood_cannot_block_input_or_escape() {
         for mode in ["never_read", "stalled", "flood", "overlong_flood"] {
-            let (sender, receiver) = mpsc::channel();
+            let (sender, receiver) = crate::harness::silent_channel();
             let worker = thread::spawn(move || {
                 exercise_unresponsive_plugin(mode);
                 sender.send(()).unwrap();
@@ -2756,11 +2985,24 @@ mod synthetic_pad {
             .handle()
             .insert_client(server_end, Arc::new(ClientState::default()))
             .unwrap();
-        let (sender, receiver) = mpsc::channel();
-        let client = thread::spawn(move || run_client(client_end, "test", ClientTextState::Absent, &sender));
-        wait_for_focused_plugin(&mut display, &mut compositor, &mut event_loop, &receiver);
-        thread::sleep(Duration::from_millis(150));
-        let started = Instant::now();
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client = harness.client(move || run_client(client_end, "test", ClientTextState::Absent, &sender));
+        wait_for_focused_plugin(
+            &mut harness,
+            &mut display,
+            &mut compositor,
+            &mut event_loop,
+            &receiver,
+        );
+        // The plugin keeps its own real clock, so the settle time is real, spent in the event loop.
+        crate::harness::pump_for(
+            &mut event_loop,
+            &mut compositor,
+            Duration::from_millis(150),
+            |_| {},
+        );
+        let started = crate::harness::Stopwatch::start();
         let mut pad = SyntheticPad::default();
         for state in [ButtonState::Pressed, ButtonState::Released] {
             pad.push(Event::Button {
@@ -2770,21 +3012,18 @@ mod synthetic_pad {
         }
         route(&mut compositor, &mut pad).unwrap();
         if change_focus {
-            change_focus_after_deadline(&mut compositor, &mut pad);
+            change_focus_after_deadline(&mut event_loop, &mut compositor, &mut pad);
         }
-        while !client.is_finished() {
+        harness.serve_polled(&mut display, &mut compositor, |compositor| {
             assert!(
                 started.elapsed() < tehuti_core::plugin::BUTTON_LATENCY_BUDGET,
                 "selected hanging plugin exceeded the client delivery budget"
             );
             compositor.advance_time();
-            let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
-            event_loop
-                .dispatch(Duration::from_millis(1), &mut compositor)
-                .unwrap();
-            display.flush_clients().unwrap();
-        }
-        let delivered = client.join().unwrap();
+            event_loop.dispatch(Duration::ZERO, compositor).unwrap();
+            client.has_ended()
+        });
+        let delivered = client.join();
         assert!(started.elapsed() < tehuti_core::plugin::BUTTON_LATENCY_BUDGET);
         assert!(started.elapsed() >= tehuti_core::plugin::BUTTON_BUDGET);
         let mut expected_keys = vec![(15, KeyState::Pressed), (15, KeyState::Released)];
@@ -2794,8 +3033,12 @@ mod synthetic_pad {
         assert_eq!(delivered.keys, expected_keys);
     }
 
-    fn change_focus_after_deadline(compositor: &mut Compositor, pad: &mut SyntheticPad) {
-        thread::sleep(Duration::from_millis(150));
+    fn change_focus_after_deadline(
+        event_loop: &mut smithay::reexports::calloop::EventLoop<'static, Compositor>,
+        compositor: &mut Compositor,
+        pad: &mut SyntheticPad,
+    ) {
+        crate::harness::pump_for(event_loop, compositor, Duration::from_millis(150), |_| {});
         compositor.handle(&Event::Focus {
             app_id: Some("other".into()),
             title: String::new(),
@@ -2812,20 +3055,18 @@ mod synthetic_pad {
     }
 
     fn wait_for_focused_plugin(
+        harness: &mut crate::harness::Harness,
         display: &mut Display<Compositor>,
         compositor: &mut Compositor,
         event_loop: &mut smithay::reexports::calloop::EventLoop<'static, Compositor>,
         receiver: &mpsc::Receiver<()>,
     ) {
-        let setup_started = Instant::now();
         let mut focused = false;
-        while !focused || compositor.initialized_plugins() != 1 {
-            assert!(setup_started.elapsed() < Duration::from_secs(5));
-            let _dispatched = display.dispatch_clients(compositor).unwrap();
-            event_loop.dispatch(Duration::from_millis(1), compositor).unwrap();
-            display.flush_clients().unwrap();
+        harness.serve_polled(display, compositor, |compositor| {
+            event_loop.dispatch(Duration::ZERO, compositor).unwrap();
             focused |= receiver.try_recv().is_ok();
-        }
+            focused && compositor.initialized_plugins() == 1
+        });
     }
 
     fn unresponsive_plugin(mode: &str) -> tempfile::TempDir {
@@ -2877,42 +3118,34 @@ else:
             .handle()
             .insert_client(server_end, Arc::new(ClientState::default()))
             .unwrap();
-        let (ready_sender, ready_receiver) = mpsc::channel();
+        let mut harness = crate::harness::Harness::new();
+        let (ready_sender, ready_receiver) = harness.channel();
         let client =
-            thread::spawn(move || run_client(client_end, "test", ClientTextState::Absent, &ready_sender));
-        let started = Instant::now();
+            harness.client(move || run_client(client_end, "test", ClientTextState::Absent, &ready_sender));
+        let started = crate::harness::Stopwatch::start();
         let mut client_ready = false;
-        loop {
-            assert!(started.elapsed() < Duration::from_secs(5), "{mode} setup stalled");
-            let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
-            event_loop
-                .dispatch(Duration::from_millis(1), &mut compositor)
-                .unwrap();
-            display.flush_clients().unwrap();
+        // The plugin is a real subprocess that signals readiness through a file and the event
+        // loop, so the harness waits in short bounded polls.
+        harness.serve_polled(&mut display, &mut compositor, |compositor| {
+            event_loop.dispatch(Duration::ZERO, compositor).unwrap();
             client_ready |= ready_receiver.try_recv().is_ok();
-            if client_ready
+            client_ready
                 && directory.path().join("ready").exists()
                 && (mode == "never_read" || compositor.initialized_plugins() == 1)
-            {
-                break;
-            }
-        }
+        });
 
         std::fs::write(directory.path().join("flood"), "").unwrap();
         let mut pad = SyntheticPad::default();
         let delivery_started = overload_then_send_keys(mode, &mut compositor, &mut event_loop, &mut pad);
-        while !client.is_finished() {
+        harness.serve_polled(&mut display, &mut compositor, |compositor| {
             assert!(
                 started.elapsed() < Duration::from_secs(5),
                 "{mode} blocked key delivery"
             );
-            let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
-            event_loop
-                .dispatch(Duration::from_millis(1), &mut compositor)
-                .unwrap();
-            display.flush_clients().unwrap();
-        }
-        let delivered = client.join().unwrap();
+            event_loop.dispatch(Duration::ZERO, compositor).unwrap();
+            client.has_ended()
+        });
+        let delivered = client.join();
         assert_unresponsive_delivery(&delivered, delivery_started.elapsed(), mode);
         assert_escape_deadline(mode, &mut compositor, &mut event_loop, &mut pad);
     }
@@ -2939,7 +3172,7 @@ else:
         compositor: &mut Compositor,
         event_loop: &mut smithay::reexports::calloop::EventLoop<'static, Compositor>,
         pad: &mut SyntheticPad,
-    ) -> Instant {
+    ) -> crate::harness::Stopwatch {
         for _ in 0..2048 {
             pad.push(Event::Focus {
                 app_id: Some("test".into()),
@@ -2954,7 +3187,7 @@ else:
         }
         route(compositor, pad).unwrap();
         event_loop.dispatch(Duration::ZERO, compositor).unwrap();
-        let delivery_started = Instant::now();
+        let delivery_started = crate::harness::Stopwatch::start();
         for name in [ButtonName::South, ButtonName::East] {
             if name == ButtonName::East {
                 pad.push(Event::Focus {
@@ -2989,20 +3222,17 @@ else:
             state: ButtonState::Pressed,
         });
         route(compositor, pad).unwrap();
-        let escape_started = Instant::now();
-        let mut previous_tick = escape_started;
+        let mut escape_started = crate::harness::Stopwatch::start();
         let signal = event_loop.get_signal();
         event_loop
             .run(Some(Duration::from_millis(5)), compositor, |compositor| {
-                let now = Instant::now();
                 assert!(
                     escape_started.elapsed() < Duration::from_secs(4),
                     "{mode} missed escape deadline"
                 );
                 pad.push(Event::Tick {
-                    elapsed: now.duration_since(previous_tick),
+                    elapsed: escape_started.lap(),
                 });
-                previous_tick = now;
                 route(compositor, pad).unwrap();
                 tehuti::input::finish_quit(compositor, pad, &signal).unwrap();
             })
@@ -3052,8 +3282,9 @@ else:
             .handle()
             .insert_client(server_end, Arc::new(ClientState::default()))
             .unwrap();
-        let (ready_sender, ready_receiver) = mpsc::channel();
-        let client = thread::spawn(move || run_client(client_end, app_id, text_state, &ready_sender));
+        let mut harness = crate::harness::Harness::new();
+        let (ready_sender, ready_receiver) = harness.channel();
+        let client = harness.client(move || run_client(client_end, app_id, text_state, &ready_sender));
 
         let mut pad = SyntheticPad::default();
         for name in if plugin {
@@ -3072,30 +3303,26 @@ else:
         }
         let mut pressed = false;
         let mut client_ready = false;
-        let started = Instant::now();
-        while !client.is_finished() {
-            assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "client never received a key"
-            );
-            let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
-            event_loop.dispatch(Duration::ZERO, &mut compositor).unwrap();
+        // The plugin is a real subprocess that initializes through the event loop, so the harness
+        // waits in short bounded polls instead of on a wake.
+        harness.serve_polled(&mut display, &mut compositor, |compositor| {
+            event_loop.dispatch(Duration::ZERO, compositor).unwrap();
             client_ready |= ready_receiver.try_recv().is_ok();
             if !pressed && client_ready && (!plugin || compositor.initialized_plugins() == 1) {
-                route(&mut compositor, &mut pad).unwrap();
+                route(compositor, &mut pad).unwrap();
                 pressed = true;
             }
-            display.flush_clients().unwrap();
-            thread::sleep(Duration::from_millis(5));
-        }
+            client.has_ended()
+        });
 
-        client.join().unwrap()
+        client.join()
     }
 
     #[test]
     fn a_context_key_action_holds_the_key_for_the_tap_hold_time() {
         let mut display: Display<Compositor> = Display::new().unwrap();
         let mut compositor = Compositor::new(&display.handle()).unwrap();
+        let mut clock = crate::harness::FakeClock::install(&mut compositor);
         compositor.set_contexts(vec![
             tehuti_protocol::parse_context("app_id = 'test'\n[buttons.east]\nkey = 'escape'").unwrap(),
         ]);
@@ -3104,26 +3331,23 @@ else:
             .handle()
             .insert_client(server_end, Arc::new(ClientState::default()))
             .unwrap();
-        let (sender, receiver) = mpsc::channel();
-        let worker = thread::spawn(move || run_client(client_end, "test", ClientTextState::Absent, &sender));
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let worker = harness.client(move || run_client(client_end, "test", ClientTextState::Absent, &sender));
         let mut pad = SyntheticPad::default();
         for state in [ButtonState::Pressed, ButtonState::Released] {
             pad.push(synthetic_button(ButtonName::East, state));
         }
         let mut sent = false;
-        let began = Instant::now();
-        while !worker.is_finished() {
-            assert!(began.elapsed() < Duration::from_secs(5), "key delivery stalled");
-            let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
-            compositor.release_due_keys();
+        harness.serve_turns(&mut display, &mut compositor, |compositor| {
             if !sent && receiver.try_recv().is_ok() {
                 sent = true;
-                route(&mut compositor, &mut pad).unwrap();
+                route(compositor, &mut pad).unwrap();
+                clock.advance(compositor, tehuti_core::tap_hold::TAP_HOLD);
             }
-            display.flush_clients().unwrap();
-            thread::sleep(Duration::from_millis(1));
-        }
-        let app = worker.join().unwrap();
+            worker.has_ended()
+        });
+        let app = worker.join();
         assert_eq!(app.keys, vec![(1, KeyState::Pressed), (1, KeyState::Released)]);
         let held = app.key_times[1].saturating_sub(app.key_times[0]);
         assert!((40..100).contains(&held), "key was held for {held} ms");
@@ -3142,17 +3366,12 @@ else:
             .handle()
             .insert_client(server_end, Arc::new(ClientState::default()))
             .unwrap();
-        let (sender, receiver) = mpsc::channel();
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
         let worker =
-            thread::spawn(move || run_client(client_end, "firefox", ClientTextState::Absent, &sender));
+            harness.client(move || run_client(client_end, "firefox", ClientTextState::Absent, &sender));
         let mut sent = false;
-        let began = Instant::now();
-        while !worker.is_finished() {
-            assert!(
-                began.elapsed() < Duration::from_secs(5),
-                "shortcut delivery stalled"
-            );
-            let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
+        harness.serve_turns(&mut display, &mut compositor, |compositor| {
             if !sent && receiver.try_recv().is_ok() {
                 sent = true;
                 for &name in buttons {
@@ -3170,10 +3389,9 @@ else:
                     state: ButtonState::Pressed,
                 });
             }
-            display.flush_clients().unwrap();
-            thread::sleep(Duration::from_millis(1));
-        }
-        worker.join().unwrap()
+            worker.has_ended()
+        });
+        worker.join()
     }
 
     fn run_shortcut_layout_variants() -> bool {
@@ -3332,12 +3550,18 @@ else:
             .handle()
             .insert_client(server_end, Arc::new(ClientState::default()))
             .unwrap();
-        let (sender, receiver) = mpsc::channel();
-        let client = thread::spawn(move || {
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client = harness.client(move || {
             run_client_with_app_id(client_end, "test", "test", ClientTextState::Enabled, &sender)
         });
-        let started = Instant::now();
-        dispatch_until_ready(&mut display, &mut event_loop, &mut compositor, &receiver, started);
+        await_ready(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &receiver,
+        );
         let mut pad = SyntheticPad::default();
         compositor.handle(&Event::Speech {
             text: tehuti_protocol::Text::new("keyboard".into()).unwrap(),
@@ -3347,10 +3571,15 @@ else:
         for key in [Key::Modifier(Modifier::Control), Key::Char('c')] {
             select_osk_key(&mut compositor, &mut pad, key);
         }
-        dispatch_until_finished(&mut display, &mut event_loop, &mut compositor, &client, started);
+        await_finished(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &client,
+        );
         let trace: Vec<_> = client
             .join()
-            .unwrap()
             .keyboard_trace
             .into_iter()
             .skip_while(|event| !matches!(event, Trace::Key(..)))
@@ -3374,12 +3603,13 @@ else:
         if let Ok(expected) = std::env::var(CHILD) {
             let mut display: Display<Compositor> = Display::new().unwrap();
             let mut compositor = instant_compositor(&display);
+            let mut harness = crate::harness::Harness::new();
             let (server_end, client_end) = UnixStream::pair().unwrap();
             let _client = display
                 .handle()
                 .insert_client(server_end, Arc::new(ClientState::default()))
                 .unwrap();
-            let client = thread::spawn(move || {
+            let client = harness.client(move || {
                 let connection = Connection::from_socket(client_end).unwrap();
                 let (globals, mut queue) = registry_queue_init::<App>(&connection).unwrap();
                 let handle = queue.handle();
@@ -3389,20 +3619,14 @@ else:
                 let _dispatched = queue.roundtrip(&mut app).unwrap();
                 app.repeat_info
             });
-            let started = Instant::now();
-            while !client.is_finished() {
-                assert!(started.elapsed() < Duration::from_secs(5));
-                let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
-                display.flush_clients().unwrap();
-                thread::sleep(Duration::from_millis(1));
-            }
+            harness.serve_until_ended(&mut display, &mut compositor, &[&client]);
             let expected = match expected.as_str() {
                 "disabled" => (0, 450),
                 "custom" => (37, 310),
                 "default" => (25, 200),
                 _ => panic!("unknown repeat test case"),
             };
-            assert_eq!(client.join().unwrap(), Some(expected));
+            assert_eq!(client.join(), Some(expected));
             return;
         }
         for (case, rate, delay) in [
@@ -3437,22 +3661,33 @@ else:
             .handle()
             .insert_client(server_end, Arc::new(ClientState::default()))
             .unwrap();
-        let (sender, receiver) = mpsc::channel();
-        let client = thread::spawn(move || {
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client = harness.client(move || {
             run_client_with_app_id(client_end, "test", "test", ClientTextState::Enabled, &sender)
         });
-        let started = Instant::now();
-        dispatch_until_ready(&mut display, &mut event_loop, &mut compositor, &receiver, started);
+        await_ready(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &receiver,
+        );
         let shift = Keycode::new(42 + 8);
         let letter_a = Keycode::new(30 + 8);
         compositor.host_key(shift, true);
         compositor.host_key(letter_a, true);
         compositor.host_key(letter_a, false);
         compositor.release_host_keys();
-        dispatch_until_finished(&mut display, &mut event_loop, &mut compositor, &client, started);
+        await_finished(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &client,
+        );
         let trace: Vec<_> = client
             .join()
-            .unwrap()
             .keyboard_trace
             .into_iter()
             .skip_while(|event| !matches!(event, Trace::Key(..)))
@@ -3476,7 +3711,7 @@ else:
                 .voice_bar()
                 .segments()
                 .iter()
-                .any(|segment| segment.text == "UP · 1")
+                .any(|segment| segment.text == "UP · Workspace 1")
         );
     }
 
@@ -3491,12 +3726,18 @@ else:
             .handle()
             .insert_client(server_end, Arc::new(ClientState::default()))
             .unwrap();
-        let (sender, receiver) = mpsc::channel();
-        let client = thread::spawn(move || {
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client = harness.client(move || {
             run_client_with_app_id(client_end, "test", "test", ClientTextState::Enabled, &sender)
         });
-        let started = Instant::now();
-        dispatch_until_ready(&mut display, &mut event_loop, &mut compositor, &receiver, started);
+        await_ready(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &receiver,
+        );
         let destination = compositor.layout_snapshot().focused_window;
         assert!(destination.is_some());
         let meta = Keycode::new(125 + 8);
@@ -3514,19 +3755,10 @@ else:
         let letter_a = Keycode::new(30 + 8);
         compositor.host_key(letter_a, true);
         compositor.host_key(letter_a, false);
-        while !client.is_finished() {
-            assert!(
-                started.elapsed() < Duration::from_secs(5),
-                "destination input stalled"
-            );
-            let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
-            display.flush_clients().unwrap();
-            thread::sleep(Duration::from_millis(1));
-        }
+        harness.serve_until_ended(&mut display, &mut compositor, &[&client]);
         assert_upward_workspace_feedback(&compositor);
         let trace: Vec<_> = client
             .join()
-            .unwrap()
             .keyboard_trace
             .into_iter()
             .skip_while(|event| !matches!(event, Trace::Key(..)))
@@ -3542,6 +3774,10 @@ else:
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the client setup and the five-argument harness waits cannot shrink further"
+    )]
     fn meta_and_arrows_move_focus_without_reaching_the_client() {
         use smithay::input::keyboard::Keycode;
         let mut display: Display<Compositor> = Display::new().unwrap();
@@ -3552,12 +3788,18 @@ else:
             .handle()
             .insert_client(server_end, Arc::new(ClientState::default()))
             .unwrap();
-        let (sender, receiver) = mpsc::channel();
-        let client = thread::spawn(move || {
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client = harness.client(move || {
             run_client_with_app_id(client_end, "test", "test", ClientTextState::Enabled, &sender)
         });
-        let started = Instant::now();
-        dispatch_until_ready(&mut display, &mut event_loop, &mut compositor, &receiver, started);
+        await_ready(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &receiver,
+        );
         let active = |state: &Compositor| state.layout_snapshot().outputs[0].active_workspace;
         let meta = Keycode::new(125 + 8);
         let up_arrow = Keycode::new(103 + 8);
@@ -3579,10 +3821,15 @@ else:
         }
         compositor.host_key(meta, false);
         compositor.release_host_keys();
-        dispatch_until_finished(&mut display, &mut event_loop, &mut compositor, &client, started);
+        await_finished(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &client,
+        );
         let trace: Vec<_> = client
             .join()
-            .unwrap()
             .keyboard_trace
             .into_iter()
             .skip_while(|event| !matches!(event, Trace::Key(..)))
@@ -3598,6 +3845,10 @@ else:
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the client setup and the five-argument harness waits cannot shrink further"
+    )]
     fn meta_takes_only_arrows_the_client_never_saw_and_moves_once_per_hold() {
         use smithay::input::keyboard::Keycode;
         let mut display: Display<Compositor> = Display::new().unwrap();
@@ -3608,12 +3859,18 @@ else:
             .handle()
             .insert_client(server_end, Arc::new(ClientState::default()))
             .unwrap();
-        let (sender, receiver) = mpsc::channel();
-        let client = thread::spawn(move || {
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client = harness.client(move || {
             run_client_with_app_id(client_end, "test", "test", ClientTextState::Enabled, &sender)
         });
-        let started = Instant::now();
-        dispatch_until_ready(&mut display, &mut event_loop, &mut compositor, &receiver, started);
+        await_ready(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &receiver,
+        );
         let active = |state: &Compositor| state.layout_snapshot().outputs[0].active_workspace;
         let meta = Keycode::new(125 + 8);
         let down_arrow = Keycode::new(108 + 8);
@@ -3638,10 +3895,15 @@ else:
         host_tap(&mut compositor, down_arrow);
         compositor.host_key(meta, false);
         assert_eq!(active(&compositor), 1, "a late release leaves the chord");
-        dispatch_until_finished(&mut display, &mut event_loop, &mut compositor, &client, started);
+        await_finished(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &client,
+        );
         let trace: Vec<_> = client
             .join()
-            .unwrap()
             .keyboard_trace
             .into_iter()
             .filter(|event| matches!(event, Trace::Key(..)))
@@ -3673,12 +3935,18 @@ else:
             .handle()
             .insert_client(server_end, Arc::new(ClientState::default()))
             .unwrap();
-        let (sender, receiver) = mpsc::channel();
-        let client = thread::spawn(move || {
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client = harness.client(move || {
             run_client_with_app_id(client_end, "test", "test", ClientTextState::Enabled, &sender)
         });
-        let started = Instant::now();
-        dispatch_until_ready(&mut display, &mut event_loop, &mut compositor, &receiver, started);
+        await_ready(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &receiver,
+        );
         let window_workspace = |state: &Compositor| {
             let snapshot = state.layout_snapshot();
             snapshot.outputs[0]
@@ -3709,8 +3977,14 @@ else:
         compositor.host_key(plain_key, true);
         compositor.host_key(plain_key, false);
         compositor.release_host_keys();
-        dispatch_until_finished(&mut display, &mut event_loop, &mut compositor, &client, started);
-        drop(client.join().unwrap());
+        await_finished(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &client,
+        );
+        drop(client.join());
     }
 
     #[test]
@@ -3747,6 +4021,7 @@ else:
         const KEY_X: u32 = 45;
         let mut display: Display<Compositor> = Display::new().unwrap();
         let mut compositor = instant_compositor(&display);
+        let mut clock = crate::harness::FakeClock::install(&mut compositor);
         compositor.set_contexts(vec![
             tehuti_protocol::parse_context(
                 "app_id = 'mgba-qt'\n[buttons]\nsouth = { key = 'x', hold = true }",
@@ -3758,28 +4033,28 @@ else:
             .handle()
             .insert_client(server_end, Arc::new(ClientState::default()))
             .unwrap();
-        let (sender, receiver) = mpsc::channel();
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
         let worker =
-            thread::spawn(move || run_client(client_end, "mgba-qt", ClientTextState::Absent, &sender));
-        let mut pressed_at = None;
+            harness.client(move || run_client(client_end, "mgba-qt", ClientTextState::Absent, &sender));
+        let mut pressed = false;
         let mut released = false;
-        let began = Instant::now();
-        while !worker.is_finished() {
-            assert!(
-                began.elapsed() < Duration::from_secs(5),
-                "held key delivery stalled"
-            );
-            let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
-            if pressed_at.is_none() && receiver.try_recv().is_ok() {
-                compositor.handle(&Event::Button {
-                    name: ButtonName::South,
-                    state: ButtonState::Pressed,
-                });
-                pressed_at = Some(Instant::now());
+        // Polled so a later turn comes even when the client sends nothing back.
+        harness.serve_polled(&mut display, &mut compositor, |compositor| {
+            if !pressed {
+                if receiver.try_recv().is_ok() {
+                    compositor.handle(&Event::Button {
+                        name: ButtonName::South,
+                        state: ButtonState::Pressed,
+                    });
+                    pressed = true;
+                    clock.advance(compositor, Duration::from_millis(101));
+                }
+                return false;
             }
-            if !released && pressed_at.is_some_and(|instant| instant.elapsed() > Duration::from_millis(100)) {
+            if !released {
                 assert!(
-                    !worker.is_finished(),
+                    !worker.has_ended(),
                     "the client saw only the press while South was held"
                 );
                 compositor.handle(&Event::Button {
@@ -3788,10 +4063,9 @@ else:
                 });
                 released = true;
             }
-            display.flush_clients().unwrap();
-            thread::sleep(Duration::from_millis(1));
-        }
-        let app = worker.join().unwrap();
+            worker.has_ended()
+        });
+        let app = worker.join();
         assert!(released);
         assert_eq!(
             app.keys,
@@ -4138,45 +4412,47 @@ for line in sys.stdin:
         {
             Ok(tehuti_core::secret::SecretValue::new("s3ntinel".into()))
         }
+
+        fn list_labels(&mut self) -> Result<Vec<String>, tehuti_core::secret::SecretProviderUnavailable> {
+            Err(tehuti_core::secret::SecretProviderUnavailable)
+        }
+
+        fn unlock(&mut self) -> Result<(), tehuti_core::secret::SecretProviderUnavailable> {
+            Err(tehuti_core::secret::SecretProviderUnavailable)
+        }
+
+        fn lock(&mut self) -> Result<(), tehuti_core::secret::SecretProviderUnavailable> {
+            Err(tehuti_core::secret::SecretProviderUnavailable)
+        }
     }
 
-    fn dispatch_until_ready(
+    fn await_ready(
+        harness: &mut crate::harness::Harness,
         display: &mut Display<Compositor>,
         event_loop: &mut smithay::reexports::calloop::EventLoop<'static, Compositor>,
         compositor: &mut Compositor,
         ready: &mpsc::Receiver<()>,
-        started: Instant,
     ) {
-        while ready.try_recv().is_err() {
-            assert!(
-                started.elapsed() < Duration::from_secs(5),
-                "synthetic client did not focus"
-            );
-            let _dispatched = display.dispatch_clients(compositor).unwrap();
-            event_loop.dispatch(Duration::from_millis(1), compositor).unwrap();
-            display.flush_clients().unwrap();
-        }
+        harness.serve_turns(display, compositor, |compositor| {
+            event_loop.dispatch(Duration::ZERO, compositor).unwrap();
+            ready.try_recv().is_ok()
+        });
     }
 
-    fn dispatch_until_finished(
+    fn await_finished(
+        harness: &mut crate::harness::Harness,
         display: &mut Display<Compositor>,
         event_loop: &mut smithay::reexports::calloop::EventLoop<'static, Compositor>,
         compositor: &mut Compositor,
-        client: &thread::JoinHandle<App>,
-        started: Instant,
+        client: &crate::harness::Client<App>,
     ) {
-        while !client.is_finished() {
-            assert!(
-                started.elapsed() < Duration::from_secs(5),
-                "secret delivery stalled"
-            );
+        harness.serve_turns(display, compositor, |compositor| {
             compositor.handle(&Event::Tick {
                 elapsed: Duration::from_millis(1),
             });
-            let _dispatched = display.dispatch_clients(compositor).unwrap();
-            event_loop.dispatch(Duration::from_millis(1), compositor).unwrap();
-            display.flush_clients().unwrap();
-        }
+            event_loop.dispatch(Duration::ZERO, compositor).unwrap();
+            client.has_ended()
+        });
     }
 
     fn assert_secret_confirmation_label(compositor: &Compositor) {
@@ -4272,16 +4548,16 @@ for line in sys.stdin:
             .handle()
             .insert_client(server_end, Arc::new(ClientState::default()))
             .unwrap();
-        let (ready_sender, ready_receiver) = mpsc::channel();
+        let mut harness = crate::harness::Harness::new();
+        let (ready_sender, ready_receiver) = harness.channel();
         let client =
-            thread::spawn(move || run_client(client_end, "test", ClientTextState::Enabled, &ready_sender));
-        let started = Instant::now();
-        dispatch_until_ready(
+            harness.client(move || run_client(client_end, "test", ClientTextState::Enabled, &ready_sender));
+        await_ready(
+            &mut harness,
             &mut display,
             &mut event_loop,
             &mut compositor,
             &ready_receiver,
-            started,
         );
 
         let mut pad = SyntheticPad::default();
@@ -4303,8 +4579,14 @@ for line in sys.stdin:
         }
         route(&mut compositor, &mut pad).unwrap();
 
-        dispatch_until_finished(&mut display, &mut event_loop, &mut compositor, &client, started);
-        let app = client.join().unwrap();
+        await_finished(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &client,
+        );
+        let app = client.join();
         assert_eq!(app.keyboard_text, "s3ntinel");
         assert_eq!(
             app.keys.len(),
@@ -4315,6 +4597,10 @@ for line in sys.stdin:
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the client setup and the five-argument harness waits cannot shrink further"
+    )]
     fn text_input_enablement_allows_y_without_automatically_opening_the_keyboard() {
         for mode in ["open", "button", "off"] {
             for text_state in [
@@ -4337,12 +4623,17 @@ for line in sys.stdin:
                     .handle()
                     .insert_client(server_end, Arc::new(ClientState::default()))
                     .unwrap();
-                let (sender, receiver) = mpsc::channel();
-                let client = thread::spawn(move || {
-                    run_client_with_app_id(client_end, "test", "test", text_state, &sender)
-                });
-                let started = Instant::now();
-                dispatch_until_ready(&mut display, &mut event_loop, &mut compositor, &receiver, started);
+                let mut harness = crate::harness::Harness::new();
+                let (sender, receiver) = harness.channel();
+                let client = harness
+                    .client(move || run_client_with_app_id(client_end, "test", "test", text_state, &sender));
+                await_ready(
+                    &mut harness,
+                    &mut display,
+                    &mut event_loop,
+                    &mut compositor,
+                    &receiver,
+                );
                 let active = matches!(text_state, ClientTextState::Enabled);
                 assert!(!compositor.on_screen_keyboard().is_open());
                 let mut pad = SyntheticPad::default();
@@ -4362,8 +4653,14 @@ for line in sys.stdin:
                     }
                 }
                 route(&mut compositor, &mut pad).unwrap();
-                dispatch_until_finished(&mut display, &mut event_loop, &mut compositor, &client, started);
-                let _app = client.join().unwrap();
+                await_finished(
+                    &mut harness,
+                    &mut display,
+                    &mut event_loop,
+                    &mut compositor,
+                    &client,
+                );
+                let _app = client.join();
             }
         }
     }
@@ -4412,11 +4709,17 @@ for line in sys.stdin:
             .handle()
             .insert_client(server, Arc::new(ClientState::default()))
             .unwrap();
-        let (sender, receiver) = mpsc::channel();
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
         let client =
-            thread::spawn(move || run_client_with_app_id(client, "test", "test", text_state, &sender));
-        let started = Instant::now();
-        dispatch_until_ready(&mut display, &mut event_loop, &mut compositor, &receiver, started);
+            harness.client(move || run_client_with_app_id(client, "test", "test", text_state, &sender));
+        await_ready(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &receiver,
+        );
         let mut pad = SyntheticPad::default();
         for state in [ButtonState::Pressed, ButtonState::Released] {
             pad.push(Event::Button {
@@ -4442,8 +4745,14 @@ for line in sys.stdin:
             }
         }
         route(&mut compositor, &mut pad).unwrap();
-        dispatch_until_finished(&mut display, &mut event_loop, &mut compositor, &client, started);
-        let app = client.join().unwrap();
+        await_finished(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &client,
+        );
+        let app = client.join();
         assert_eq!(app.deletions, deletions);
         if let Some((text, cursor)) = contents {
             assert_eq!(app.text, "q");
@@ -4461,8 +4770,9 @@ for line in sys.stdin:
             .handle()
             .insert_client(server, Arc::new(ClientState::default()))
             .unwrap();
-        let (sender, receiver) = mpsc::channel();
-        let client = thread::spawn(move || {
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client = harness.client(move || {
             run_client_with_app_id(
                 client,
                 "test",
@@ -4471,8 +4781,13 @@ for line in sys.stdin:
                 &sender,
             )
         });
-        let started = Instant::now();
-        dispatch_until_ready(&mut display, &mut event_loop, &mut compositor, &receiver, started);
+        await_ready(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &receiver,
+        );
         let mut pad = SyntheticPad::default();
         for state in [ButtonState::Pressed, ButtonState::Released] {
             pad.push(Event::Button {
@@ -4490,8 +4805,14 @@ for line in sys.stdin:
             });
         }
         route(&mut compositor, &mut pad).unwrap();
-        dispatch_until_finished(&mut display, &mut event_loop, &mut compositor, &client, started);
-        let app = client.join().unwrap();
+        await_finished(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &client,
+        );
+        let app = client.join();
         assert_eq!(app.commit_lengths, vec![3999, 202]);
         assert_eq!(app.text, format!(" {}", "é".repeat(2100)));
     }
@@ -4507,11 +4828,17 @@ for line in sys.stdin:
                 .handle()
                 .insert_client(server, Arc::new(ClientState::default()))
                 .unwrap();
-            let (sender, receiver) = mpsc::channel();
+            let mut harness = crate::harness::Harness::new();
+            let (sender, receiver) = harness.channel();
             let client =
-                thread::spawn(move || run_client_with_app_id(client, "test", "test", text_state, &sender));
-            let started = Instant::now();
-            dispatch_until_ready(&mut display, &mut event_loop, &mut compositor, &receiver, started);
+                harness.client(move || run_client_with_app_id(client, "test", "test", text_state, &sender));
+            await_ready(
+                &mut harness,
+                &mut display,
+                &mut event_loop,
+                &mut compositor,
+                &receiver,
+            );
             let mut pad = SyntheticPad::default();
             for state in [ButtonState::Pressed, ButtonState::Released] {
                 pad.push(Event::Button {
@@ -4531,8 +4858,14 @@ for line in sys.stdin:
                 }
             }
             route(&mut compositor, &mut pad).unwrap();
-            dispatch_until_finished(&mut display, &mut event_loop, &mut compositor, &client, started);
-            let app = client.join().unwrap();
+            await_finished(
+                &mut harness,
+                &mut display,
+                &mut event_loop,
+                &mut compositor,
+                &client,
+            );
+            let app = client.join();
             assert_eq!(app.deletions, vec![(0, 0)]);
             assert_eq!(app.text, "q");
             assert_eq!(app.surrounding, Some(("q world".into(), 1, 1)));
@@ -4558,12 +4891,18 @@ for line in sys.stdin:
                 .handle()
                 .insert_client(server, Arc::new(ClientState::default()))
                 .unwrap();
-            let (sender, receiver) = mpsc::channel();
-            let client = thread::spawn(move || {
+            let mut harness = crate::harness::Harness::new();
+            let (sender, receiver) = harness.channel();
+            let client = harness.client(move || {
                 run_client_with_app_id(client, "test", "test", ClientTextState::Purpose(purpose), &sender)
             });
-            let started = Instant::now();
-            dispatch_until_ready(&mut display, &mut event_loop, &mut compositor, &receiver, started);
+            await_ready(
+                &mut harness,
+                &mut display,
+                &mut event_loop,
+                &mut compositor,
+                &receiver,
+            );
             assert!(
                 compositor.on_screen_keyboard().rows()[2]
                     .iter()
@@ -4581,8 +4920,14 @@ for line in sys.stdin:
                 });
             }
             route(&mut compositor, &mut pad).unwrap();
-            dispatch_until_finished(&mut display, &mut event_loop, &mut compositor, &client, started);
-            let _app = client.join().unwrap();
+            await_finished(
+                &mut harness,
+                &mut display,
+                &mut event_loop,
+                &mut compositor,
+                &client,
+            );
+            let _app = client.join();
             let _disconnected = display.dispatch_clients(&mut compositor).unwrap();
             assert!(!compositor.on_screen_keyboard().password_field_active());
         }

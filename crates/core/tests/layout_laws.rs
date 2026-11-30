@@ -24,10 +24,22 @@
 )]
 mod layout_laws {
     use proptest::prelude::*;
+
+    /// Laws whose preconditions are `prop_assume!`d (not generated) reject many
+    /// cases; the default budget of 1024 global rejects aborts them at 5000
+    /// cases. Scale it with the case count so the law still gets its cases.
+    fn assume_heavy() -> ProptestConfig {
+        let base = ProptestConfig::default();
+        ProptestConfig {
+            max_global_rejects: base.cases.saturating_mul(20).max(1024),
+            ..base
+        }
+    }
     use tehuti_core::layout::{
         CenterFocusedColumn, ColumnDisplay, ColumnView, Command, Direction, Layout, LayoutConfig,
-        LayoutError, OutputGeometry, OutputId, OutputView, PresetSize, Rect, SizeChange, Snapshot, Struts,
-        TileMode, TileView, WindowHeight, WindowId, WindowRules, WorkspaceId, WorkspaceView,
+        LayoutError, OutputGeometry, OutputId, OutputView, PresetSize, Rect, SizeChange, Slot, Snapshot,
+        Struts, TileMode, TileView, WindowHeight, WindowId, WindowKind, WindowRules, WorkspaceId,
+        WorkspaceView,
     };
 
     #[test]
@@ -685,6 +697,7 @@ mod layout_laws {
     // NW: column widths and presets.
 
     proptest! {
+        #![proptest_config(assume_heavy())]
         #[test]
         fn nw_1_a_column_width_is_a_proportion_or_a_fixed_size(
             config in config_strategy(),
@@ -1241,6 +1254,7 @@ mod layout_laws {
     // NWS: workspaces stacked vertically.
 
     proptest! {
+        #![proptest_config(assume_heavy())]
         #[test]
         fn nws_1_to_nws_5_each_output_keeps_its_empty_workspaces_in_place(
             config in config_strategy(),
@@ -2025,6 +2039,29 @@ mod layout_laws {
         }
     }
 
+    #[test]
+    fn expanding_a_fullscreen_column_keeps_its_output_edge_anchor() {
+        let config = LayoutConfig {
+            struts: Struts {
+                left: -12.0,
+                right: 0.0,
+                top: 0.0,
+                bottom: 0.0,
+            },
+            ..LayoutConfig::default()
+        };
+        let mut world = World::single(config, geometry_at(0.0, 0.0, 800.0, 600.0, 0.0)).unwrap();
+        world
+            .run(&[Step::Open, Step::Run(Command::ToggleFullscreen)])
+            .unwrap();
+        let anchored = focused_workspace(&world.snap()).map(|workspace| workspace.view_offset);
+        world
+            .run(&[Step::Run(Command::ExpandColumnToAvailableWidth)])
+            .unwrap();
+        let after = focused_workspace(&world.snap()).map(|workspace| workspace.view_offset);
+        assert_eq!(anchored, after);
+    }
+
     /// The centring rules a config enables: NV.2 ("always") and NV.4 (lone column).
     fn centring_rules(config: &LayoutConfig) -> (bool, bool) {
         (
@@ -2114,6 +2151,7 @@ mod layout_laws {
     }
 
     proptest! {
+        #![proptest_config(assume_heavy())]
         #[test]
         fn nv_1_never_scrolls_the_minimum_to_the_nearest_edge(
             config in with_center(CenterFocusedColumn::Never),
@@ -2277,6 +2315,36 @@ mod layout_laws {
         Ok(())
     }
 
+    /// Shrunk NN.9 counterexample (#755): fullscreen, maximize and unfullscreen on three
+    /// columns, then an unfocused window opens and closes.
+    #[test]
+    fn nn_9_replay_closing_restores_the_view_after_fullscreen_and_maximize() -> Result<(), LayoutError> {
+        let config = LayoutConfig {
+            gaps: 0.0,
+            border: 0.0,
+            default_column_width: Some(PresetSize::Proportion(0.1)),
+            ..LayoutConfig::default()
+        };
+        let mut world = World::single(config, geometry_at(0.0, 0.0, 800.0, 600.0, 0.0))?;
+        world.run(&[
+            Step::Open,
+            Step::Open,
+            Step::Open,
+            Step::Run(Command::ToggleFullscreen),
+            Step::Run(Command::MaximizeColumn),
+            Step::Run(Command::ToggleFullscreen),
+        ])?;
+        let before = focused_workspace(&world.snap()).map(|workspace| workspace.view_offset);
+        let window = world.open_with(WindowRules {
+            open_focused: Some(false),
+            ..WindowRules::default()
+        })?;
+        world.close(window)?;
+        let after = focused_workspace(&world.snap()).map(|workspace| workspace.view_offset);
+        assert_eq!(before, after);
+        Ok(())
+    }
+
     /// Shrunk NV.2 counterexample: after closes, the NN.9 restored view leaves the focused
     /// column off centre under "always".
     #[test]
@@ -2414,6 +2482,112 @@ mod layout_laws {
             };
             prop_assert!(world.open_with(rules).is_err());
             prop_assert!(all_finite(&world.snap()));
+        }
+    }
+
+    /// The rule the compositor applied before placements moved into core: a tile is shown on the
+    /// active workspace of an output, and a tabbed column shows only its focused tab.
+    fn shown_tile(snap: &Snapshot, window: WindowId) -> Option<(&TileView, f64)> {
+        snap.outputs.iter().find_map(|output| {
+            let workspace = output.workspaces.get(output.active_workspace)?;
+            workspace.columns.iter().find_map(|column| {
+                column.tiles.iter().enumerate().find_map(|(index, tile)| {
+                    (tile.window == window
+                        && (column.display == ColumnDisplay::Normal || index == column.focused_tile))
+                        .then_some((tile, output.border))
+                })
+            })
+        })
+    }
+
+    fn helper_rules() -> WindowRules {
+        WindowRules {
+            kind: WindowKind::Helper,
+            ..WindowRules::default()
+        }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+
+        #[test]
+        fn placements_show_a_tile_only_on_the_active_workspace_and_focused_tab(
+            config in config_strategy(),
+            first in geometry_strategy(),
+            second in geometry_strategy(),
+            ops in ops_strategy(),
+            helpers in 0_usize..4,
+        ) {
+            let second = geometry_at(first.area.width, 0.0, second.area.width, second.area.height, 0.0);
+            let mut world = World::with_outputs(config, &[first, second])?;
+            world.run(&ops)?;
+            for _ in 0..helpers {
+                let _helper = world.open_with(helper_rules())?;
+            }
+            let snap = world.snap();
+            let placements = snap.placements();
+            // One entry per window, none twice.
+            let mut seen: Vec<_> = placements.iter().map(|placement| placement.window).collect();
+            seen.sort();
+            let count = seen.len();
+            seen.dedup();
+            prop_assert_eq!(seen.len(), count);
+            prop_assert_eq!(count, all_tiles(&snap).count() + snap.outputs.iter().flat_map(|output| &output.workspaces).map(|workspace| workspace.helpers.len()).sum::<usize>());
+            for placement in &placements {
+                prop_assert_eq!(placement.focused, snap.focused_window == Some(placement.window));
+                match &placement.slot {
+                    Slot::Tile { tile, border } => {
+                        prop_assert!(!placement.helper);
+                        let expected = shown_tile(&snap, placement.window);
+                        prop_assert_eq!(expected, Some((tile, *border)));
+                    }
+                    Slot::Hidden if !placement.helper => {
+                        prop_assert!(shown_tile(&snap, placement.window).is_none());
+                    }
+                    Slot::Helper { origin, preceding } => {
+                        prop_assert!(placement.helper);
+                        let (_output, workspace) = snap
+                            .outputs
+                            .iter()
+                            .find_map(|output| {
+                                let workspace = output.workspaces.get(output.active_workspace)?;
+                                workspace.helpers.contains(&placement.window).then_some((output, workspace))
+                            })
+                            .ok_or_else(|| TestCaseError::fail("shown helper is not on an active workspace"))?;
+                        let index = workspace.helpers.iter().position(|helper| *helper == placement.window).unwrap_or(0);
+                        prop_assert_eq!(*origin, workspace.helper_position);
+                        prop_assert_eq!(preceding.as_slice(), &workspace.helpers[..index]);
+                    }
+                    Slot::Hidden => {
+                        // A hidden helper is on a workspace that is not active.
+                        let off_active = snap.outputs.iter().all(|output| {
+                            output
+                                .workspaces
+                                .get(output.active_workspace)
+                                .is_none_or(|workspace| !workspace.helpers.contains(&placement.window))
+                        });
+                        prop_assert!(off_active);
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn a_tabbed_column_places_exactly_one_tab(
+            config in with_display(ColumnDisplay::Tabbed),
+            geometry in geometry_strategy(),
+            count in 1_usize..6,
+        ) {
+            let mut world = World::single(config, geometry)?;
+            world.open_many(count)?;
+            world.apply(Command::ConsumeWindowIntoColumn);
+            let snap = world.snap();
+            let shown = snap
+                .placements()
+                .iter()
+                .filter(|placement| matches!(placement.slot, Slot::Tile { .. }))
+                .count();
+            prop_assert_eq!(shown, snap.outputs.iter().filter_map(|output| output.workspaces.get(output.active_workspace)).map(|workspace| workspace.columns.len()).sum::<usize>());
         }
     }
 }

@@ -2,16 +2,18 @@
 
 #[cfg(test)]
 mod plugins {
+    use core::cell::Cell;
     use core::time::Duration;
     use proptest::prelude::*;
     use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
+    use std::rc::Rc;
     use std::{
         io::Write,
         os::unix::fs::PermissionsExt,
         sync::{Arc, Mutex},
         time::Instant,
     };
-    use tehuti::{plugins::install, state::Compositor};
+    use tehuti::{plugins::install_with_clock, state::Compositor};
     use tehuti_protocol::{
         ButtonName, ButtonState, Event, KeyName, Manifest, Permission, StartPolicy, Subscription,
     };
@@ -20,6 +22,7 @@ mod plugins {
         event_loop: EventLoop<'static, Compositor>,
         compositor: Compositor,
         directory: tempfile::TempDir,
+        now: Rc<Cell<Instant>>,
         _display: Display<Compositor>,
     }
 
@@ -41,11 +44,26 @@ mod plugins {
             let display = Display::new().unwrap();
             let mut compositor = Compositor::new(&display.handle()).unwrap();
             let event_loop = EventLoop::try_new().unwrap();
-            compositor.set_plugins(install(&event_loop, directory.path(), |state| state).unwrap());
+            let now = Rc::new(Cell::new(Instant::now()));
+            let time = now.clone();
+            let clock: Rc<dyn Fn() -> Instant> = Rc::new(move || time.get());
+            compositor.set_clock(clock.clone());
+            compositor.set_plugins(
+                install_with_clock(&event_loop, directory.path(), |state| state, clock).unwrap(),
+            );
+            rustix::fs::mknodat(
+                rustix::fs::CWD,
+                directory.path().join("gate"),
+                rustix::fs::FileType::Fifo,
+                rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+                0,
+            )
+            .unwrap();
             Self {
                 event_loop,
                 compositor,
                 directory,
+                now,
                 _display: display,
             }
         }
@@ -57,6 +75,9 @@ mod plugins {
                     started.elapsed() < Duration::from_secs(5),
                     "plugin did not progress"
                 );
+                self.now
+                    .set(self.now.get().checked_add(Duration::from_millis(1)).unwrap());
+                self.compositor.advance_time();
                 self.event_loop
                     .dispatch(Duration::from_millis(5), &mut self.compositor)
                     .unwrap();
@@ -64,10 +85,11 @@ mod plugins {
         }
 
         fn ready(&mut self) {
-            self.compositor.handle(&Event::Focus {
-                app_id: Some("test".into()),
-                title: String::new(),
-            });
+            self.compositor
+                .controller_input(tehuti_core::controller::Input::Event(Event::Focus {
+                    app_id: Some("test".into()),
+                    title: String::new(),
+                }));
             self.pump_until(|harness| {
                 harness.compositor.initialized_plugins() == 1
                     && harness.directory.path().join("replied").exists()
@@ -76,10 +98,22 @@ mod plugins {
 
         fn send(&mut self, events: impl IntoIterator<Item = Event>) {
             for event in events {
-                self.compositor.handle(&event);
+                self.compositor
+                    .controller_input(tehuti_core::controller::Input::Event(event));
                 if self.compositor.quit_requested() {
                     break;
                 }
+            }
+        }
+
+        fn release_reply_after(&mut self, elapsed: Duration) {
+            self.pump_until(|harness| harness.directory.path().join("waiting").exists());
+            self.now.set(self.now.get().checked_add(elapsed).unwrap());
+            std::fs::write(self.directory.path().join("gate"), b"x").unwrap();
+            let started = Instant::now();
+            while !self.directory.path().join("replied").exists() {
+                assert!(started.elapsed() < Duration::from_secs(5), "plugin reply blocked");
+                std::thread::yield_now();
             }
         }
 
@@ -92,10 +126,55 @@ mod plugins {
         }
     }
 
+    #[test]
+    fn plugins_receive_only_balanced_buttons_from_the_connected_session() {
+        use tehuti_core::controller::Input;
+        let mut harness = Harness::new(&manifest(), "empty", 0, "json");
+        harness.ready();
+        let press = button(ButtonName::East);
+        let release = Event::Button {
+            name: ButtonName::East,
+            state: ButtonState::Released,
+        };
+        harness.send([release.clone(), press.clone(), press.clone()]);
+        harness.compositor.controller_input(Input::Disconnected);
+        harness.send([press.clone(), release.clone()]);
+        harness.compositor.controller_input(Input::Reconnected);
+        harness.send([release.clone(), press, release.clone(), release, focus("test")]);
+        harness.pump_until(|harness| {
+            harness
+                .received()
+                .iter()
+                .filter(|message| message["method"] == "focus")
+                .count()
+                == 2
+        });
+        let buttons: Vec<_> = harness
+            .received()
+            .into_iter()
+            .filter(|message| message["method"] == "button")
+            .map(|message| {
+                (
+                    message["params"]["name"].clone(),
+                    message["params"]["state"].clone(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            buttons,
+            vec![
+                (serde_json::json!("east"), serde_json::json!("pressed")),
+                (serde_json::json!("east"), serde_json::json!("released")),
+                (serde_json::json!("east"), serde_json::json!("pressed")),
+                (serde_json::json!("east"), serde_json::json!("released")),
+            ]
+        );
+    }
+
     fn plugin_script(mode: &str, version: u64, encoding: &str) -> String {
         format!(
             r"#!/usr/bin/env python3
-import json, sys, time
+import json, sys
 held = None
 from pathlib import Path
 root = Path(__file__).parent
@@ -108,7 +187,9 @@ for line in sys.stdin:
         continue
     if message['method'] == 'initialize':
         if {mode:?} == 'slow_initialize':
-            time.sleep(2.1)
+            (root / 'waiting').write_text('yes')
+            with (root / 'gate').open('rb', buffering=0) as gate:
+                gate.read(1)
         result = {{'protocol_version': {version}, 'encoding': {encoding:?}, 'events': ['button', 'focus']}}
     elif message['method'] == 'button':
         if {mode:?} == 'out_of_order':
@@ -120,7 +201,9 @@ for line in sys.stdin:
             (root / 'replied').write_text('yes')
             continue
         if {mode:?} == 'slow':
-            time.sleep(0.4)
+            (root / 'waiting').write_text('yes')
+            with (root / 'gate').open('rb', buffering=0) as gate:
+                gate.read(1)
         result = [{{'type': 'quit'}}] if {mode:?} not in ('empty', 'duplicate') else []
     else:
         continue
@@ -156,22 +239,22 @@ for line in sys.stdin:
         ];
         let mut harness = Harness::new(&manifest, "empty", 0, "json");
         harness.ready();
-        harness.compositor.handle(&Event::Speech {
+        harness.send([Event::Speech {
             text: tehuti_protocol::Text::new("contrast".into()).unwrap(),
-        });
+        }]);
         assert_eq!(harness.compositor.adjuster().unwrap().value(), 80);
         harness.compositor.sample_sticks(tehuti_core::dispatch::Sticks {
             left: (0, -1000),
             right: (0, 0),
         });
-        harness.compositor.handle(&Event::Tick {
+        harness.send([Event::Tick {
             elapsed: Duration::from_millis(100),
-        });
+        }]);
         assert_eq!(harness.compositor.adjuster().unwrap().value(), 90);
-        harness.compositor.handle(&Event::Button {
+        harness.send([Event::Button {
             name: ButtonName::East,
             state: ButtonState::Pressed,
-        });
+        }]);
         harness.pump_until(|harness| {
             harness
                 .received()
@@ -194,6 +277,8 @@ for line in sys.stdin:
             plugin_id: None,
             author: None,
             security_contact: None,
+            kind: tehuti_protocol::PluginKind::Application,
+            verbs: Vec::new(),
             executable: "plugin.py".into(),
             app_ids: vec!["test".into()],
             events: vec![Subscription::Button, Subscription::Focus],
@@ -231,6 +316,10 @@ for line in sys.stdin:
     }
 
     /// The reply a dispatch effect asks for, recording routed plugin events.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one match names every effect that needs no reply"
+    )]
     fn answer(
         effect: tehuti_core::dispatch::Effect,
         routed: &mut Vec<Event>,
@@ -257,6 +346,8 @@ for line in sys.stdin:
             | Effect::LauncherUsed(_)
             | Effect::OpenLauncher(_)
             | Effect::ReadVolume
+            | Effect::ReadWindowSize(_)
+            | Effect::SetWindowSize { .. }
             | Effect::SetVolume(_)
             | Effect::AdjusterValue { .. }
             | Effect::RunMenuCommand(_)
@@ -266,8 +357,14 @@ for line in sys.stdin:
             | Effect::SettingsScale(_)
             | Effect::SettingsController(_)
             | Effect::PersistControllerTalk(_, _)
+            | Effect::PersistControllerDeadzone(_, _)
+            | Effect::RecentreController(_)
             | Effect::PersistController(_)
             | Effect::SettingsMicrophone(_)
+            | Effect::SettingsControllerEnabled { .. }
+            | Effect::SettingsMicrophoneEnabled { .. }
+            | Effect::ListRemoteHosts
+            | Effect::ConnectRemoteMicrophone { .. }
             | Effect::WallpaperPreview(_)
             | Effect::WallpaperSave(_)
             | Effect::UnlockWallpapers
@@ -300,22 +397,28 @@ for line in sys.stdin:
         use tehuti_core::dispatch::{Input, State, step};
         let mut state = State::new(tehuti_core::State::with_contexts(contexts));
         let mut routed = Vec::new();
+        let mut session = tehuti_core::controller::State::default();
         for event in events {
-            let mut input = Input::Event {
-                event,
-                elapsed: Duration::ZERO,
-            };
-            loop {
-                let (next, effects) = step(state, input);
-                state = next;
-                input = Input::Resume;
-                for effect in effects {
-                    if let Some(reply) = answer(effect, &mut routed) {
-                        input = reply;
+            let (after_session, admitted) =
+                tehuti_core::controller::step(session, tehuti_core::controller::Input::Event(event));
+            session = after_session;
+            for admitted_event in admitted {
+                let mut input = Input::Event {
+                    event: admitted_event,
+                    elapsed: Duration::ZERO,
+                };
+                loop {
+                    let (next, effects) = step(state, input);
+                    state = next;
+                    input = Input::Resume;
+                    for effect in effects {
+                        if let Some(reply) = answer(effect, &mut routed) {
+                            input = reply;
+                        }
                     }
-                }
-                if state.busy() == 0 {
-                    break;
+                    if state.busy() == 0 {
+                        break;
+                    }
                 }
             }
         }
@@ -345,7 +448,7 @@ for line in sys.stdin:
             let contexts: Vec<_> = configurations.iter().map(|(app_id, mappings)| context(app_id, mappings)).collect();
             let mut harness = Harness::new(&configuration, if consumes { "quit" } else { "empty" }, 0, "json");
             harness.compositor.set_contexts(contexts.clone());
-            harness.compositor.handle(&focus("test"));
+            harness.send([focus("test")]);
             if starts {
                 harness.pump_until(|harness| harness.compositor.initialized_plugins() == 1 && harness.directory.path().join("replied").exists());
             }
@@ -388,7 +491,7 @@ for line in sys.stdin:
             harness.ready();
             std::fs::remove_file(harness.directory.path().join("replied")).unwrap();
             harness.send([event]);
-            harness.pump_until(|harness| harness.directory.path().join("replied").exists());
+            harness.release_reply_after(Duration::from_secs(1));
             for _attempt in 0..3 { harness.event_loop.dispatch(Duration::from_millis(5), &mut harness.compositor).unwrap(); }
             prop_assert!(!harness.compositor.quit_requested(), "a late Quit reply is dropped even with permission");
         }
@@ -431,14 +534,7 @@ for line in sys.stdin:
     #[test]
     fn a_late_initialize_reply_is_refused() {
         let mut harness = Harness::new(&manifest(), "slow_initialize", 0, "json");
-        harness.pump_until(|harness| {
-            harness
-                .received()
-                .iter()
-                .filter(|message| message["method"] == "initialize")
-                .count()
-                >= 2
-        });
+        harness.release_reply_after(Duration::from_millis(2100));
         for _attempt in 0..3 {
             harness
                 .event_loop
@@ -472,7 +568,7 @@ for line in sys.stdin:
         let started = Instant::now();
         while std::path::Path::new(&format!("/proc/{process}")).exists() {
             assert!(started.elapsed() < Duration::from_secs(2), "child must be reaped");
-            std::thread::sleep(Duration::from_millis(1));
+            std::thread::yield_now();
         }
         assert!(
             !std::path::Path::new(&format!("/proc/{process}")).exists(),
@@ -610,8 +706,8 @@ for line in sys.stdin:
                 let display: Display<Compositor> = Display::new().unwrap();
                 let mut compositor = Compositor::new(&display.handle()).unwrap();
                 compositor.set_contexts(vec![context.clone()]);
-                compositor.handle(&focus("test"));
-                for event in &events { compositor.handle(event); }
+                compositor.controller_input(tehuti_core::controller::Input::Event(focus("test")));
+                for event in &events { compositor.controller_input(tehuti_core::controller::Input::Event(event.clone())); }
             });
             prop_assert_eq!(with_plugin, without_plugin, "context output is the same as with no plugin installed");
         }
@@ -638,7 +734,7 @@ for line in sys.stdin:
                         serde_json::to_vec(&serde_json::json!({"code": code, "message": message})).unwrap()).unwrap();
                     for name in &names {
                         std::fs::remove_file(harness.directory.path().join("replied")).unwrap();
-                        harness.send([button(*name)]);
+                        harness.send([Event::Button { name: *name, state: ButtonState::Released }, button(*name)]);
                         harness.pump_until(|harness| harness.directory.path().join("replied").exists());
                         for _attempt in 0..3 {
                             harness.event_loop.dispatch(Duration::from_millis(5), &mut harness.compositor).unwrap();
@@ -646,7 +742,7 @@ for line in sys.stdin:
                         assert!(!harness.compositor.quit_requested(), "declines complete requests and duplicate results are ignored");
                         assert_eq!(harness.compositor.initialized_plugins(), 1, "errors keep the plugin active");
                     }
-                    assert_eq!(harness.received().iter().filter(|received| received["method"] == "button").count(), names.len());
+                    assert_eq!(harness.received().iter().filter(|received| received["method"] == "button" && received["params"]["state"] == "pressed").count(), names.len());
                 });
                 outputs.push(output);
             }
@@ -669,11 +765,11 @@ for line in sys.stdin:
         }
     }
 
-    fn launches(harness: &Harness) -> Vec<u64> {
+    fn launches(harness: &Harness) -> Vec<String> {
         std::fs::read_to_string(harness.directory.path().join("launches"))
             .unwrap_or_default()
             .lines()
-            .map(|line| line.parse().unwrap())
+            .map(str::to_owned)
             .collect()
     }
 
@@ -715,15 +811,12 @@ for line in sys.stdin:
     fn crashing_processes_restart_with_exponential_backoff_without_input() {
         let output = supervision_logs(|| {
             let mut harness = Harness::with_script(&manifest(), include_str!("fixtures/plugins/crash.py"));
+            let started = harness.now.get();
             harness.pump_until(|harness| launches(harness).len() >= 4);
-            let timestamps = launches(&harness);
-            for (pair, minimum) in timestamps.windows(2).zip([100, 200, 400]) {
-                let elapsed = Duration::from_nanos(pair[1].saturating_sub(pair[0]));
-                assert!(
-                    elapsed >= Duration::from_millis(minimum),
-                    "each restart waits for its increasing backoff"
-                );
-            }
+            assert!(
+                harness.now.get().saturating_duration_since(started) >= Duration::from_millis(700),
+                "three restarts wait through their backoff budgets"
+            );
             assert_eq!(
                 harness.compositor.initialized_plugins(),
                 0,
@@ -746,7 +839,13 @@ for line in sys.stdin:
             for count in 1..=4 {
                 harness.pump_until(|harness| launches(harness).len() >= count);
                 let started = Instant::now();
-                harness.send([button(ButtonName::East)]);
+                harness.send([
+                    Event::Button {
+                        name: ButtonName::East,
+                        state: ButtonState::Released,
+                    },
+                    button(ButtonName::East),
+                ]);
                 assert!(
                     started.elapsed() < Duration::from_millis(250),
                     "controller routing cannot wait for a plugin restart"
@@ -768,16 +867,21 @@ for line in sys.stdin:
     fn hanging_decisions_expire_and_the_process_restarts() {
         let output = text_actions(|| {
             let mut harness = Harness::with_script(&manifest(), include_str!("fixtures/plugins/hang.py"));
-            let mappings = core::iter::once((ButtonName::East, String::from("fallback"))).collect();
+            let names = [ButtonName::East, ButtonName::West, ButtonName::North];
+            let mappings = names
+                .into_iter()
+                .map(|name| (name, String::from("fallback")))
+                .collect();
             harness.compositor.set_contexts(vec![text_context(&mappings)]);
             harness.ready();
-            // Misses count per expiry instant, so each decision must expire on its own tick.
-            for _ in 0..3 {
-                harness.send([button(ButtonName::East)]);
-                std::thread::sleep(tehuti_core::plugin::BUTTON_LATENCY_BUDGET);
-                harness.compositor.handle(&Event::Tick {
+            for name in names {
+                harness.send([button(name)]);
+                harness
+                    .now
+                    .set(harness.now.get() + tehuti_core::plugin::BUTTON_LATENCY_BUDGET);
+                harness.send([Event::Tick {
                     elapsed: Duration::from_secs(3),
-                });
+                }]);
             }
             harness.pump_until(|harness| launches(harness).len() >= 2);
             harness.send([
@@ -845,6 +949,9 @@ for line in sys.stdin:
                         started.elapsed() < Duration::from_secs(2),
                         "a continuous flood is terminated rather than drained forever"
                     );
+                    harness
+                        .now
+                        .set(harness.now.get().checked_add(Duration::from_millis(100)).unwrap());
                     let dispatched = Instant::now();
                     harness
                         .event_loop
@@ -915,6 +1022,305 @@ for line in sys.stdin:
                 "refusal is logged"
             );
         }
+    }
+
+    fn speech(text: &str) -> Event {
+        Event::Speech {
+            text: tehuti_protocol::Text::new(text.into()).unwrap(),
+        }
+    }
+
+    fn settle(harness: &mut Harness) {
+        for _attempt in 0..20 {
+            harness
+                .event_loop
+                .dispatch(Duration::from_millis(5), &mut harness.compositor)
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn a_verb_plugin_shows_pending_without_focus_then_posts_a_reply_notice() {
+        let mut configuration = manifest();
+        configuration.kind = tehuti_protocol::PluginKind::Verb;
+        configuration.verbs = vec!["ada".into()];
+        configuration.app_ids.clear();
+        configuration.events = vec![Subscription::Speech];
+        configuration.permissions.clear();
+        let mut harness = Harness::with_script(
+            &configuration,
+            include_str!("fixtures/plugins/plugin-reply-notice.py"),
+        );
+        harness.pump_until(|harness| harness.compositor.initialized_plugins() == 1);
+        settle(&mut harness);
+        assert!(has_pending_chip(&harness));
+        harness.send([speech("ada review this")]);
+        harness.pump_until(|harness| harness.compositor.visible_notice().is_some());
+        assert_eq!(harness.compositor.visible_notice().unwrap().1, "Review complete");
+        settle(&mut harness);
+        assert!(!has_pending_chip(&harness));
+    }
+
+    fn has_pending_chip(harness: &Harness) -> bool {
+        harness
+            .compositor
+            .voice_bar()
+            .segments()
+            .iter()
+            .any(|segment| segment.text == "Ada pending")
+    }
+
+    fn reply_state_harness() -> Harness {
+        let mut configuration = manifest();
+        configuration.kind = tehuti_protocol::PluginKind::Verb;
+        configuration.verbs = vec!["worker".into()];
+        configuration.app_ids.clear();
+        configuration.events = vec![Subscription::Speech];
+        configuration.permissions.clear();
+        let mut harness =
+            Harness::with_script(&configuration, include_str!("fixtures/plugins/reply-state.py"));
+        harness.pump_until(|harness| harness.compositor.initialized_plugins() == 1);
+        harness
+    }
+
+    fn work_pending(harness: &Harness) -> bool {
+        harness
+            .compositor
+            .voice_bar()
+            .segments()
+            .iter()
+            .any(|segment| segment.text == "Work pending")
+    }
+
+    fn reply_command(harness: &mut Harness, command: &str) {
+        let processed = || {
+            std::fs::read_to_string(harness.directory.path().join("processed"))
+                .unwrap_or_default()
+                .lines()
+                .count()
+        };
+        let expected = processed().saturating_add(1);
+        harness.send([speech(&format!("worker {command}"))]);
+        harness.pump_until(|harness| {
+            std::fs::read_to_string(harness.directory.path().join("processed"))
+                .unwrap_or_default()
+                .lines()
+                .count()
+                == expected
+        });
+        settle(harness);
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(24))]
+
+        #[test]
+        fn reply_notices_and_pending_chips_follow_independent_lifetimes(
+            operations in prop::collection::vec(0_u8..6, 1..6),
+        ) {
+            let mut harness = reply_state_harness();
+            let mut pending = false;
+            let mut noticed = false;
+            for operation in operations {
+                match operation {
+                    0 => {
+                        reply_command(&mut harness, "set");
+                        pending = true;
+                    }
+                    1 => {
+                        reply_command(&mut harness, "clear");
+                        pending = false;
+                    }
+                    2 => {
+                        reply_command(&mut harness, "notice");
+                        noticed = true;
+                    }
+                    3 => reply_command(&mut harness, "malformed"),
+                    4 => harness.send([focus("other")]),
+                    _ => harness.send([Event::Focus {
+                        app_id: None,
+                        title: String::new(),
+                    }]),
+                }
+                prop_assert_eq!(work_pending(&harness), pending);
+                prop_assert_eq!(
+                    harness.compositor.visible_notice().map(|(_, text)| text),
+                    noticed.then(|| String::from("Work complete")),
+                );
+                prop_assert!(!harness.compositor.quit_requested());
+            }
+        }
+    }
+
+    #[test]
+    fn a_failed_verb_plugin_cannot_leave_a_pending_chip_after_restart() {
+        for failure in ["crash", "flood", "malformed_burst"] {
+            let mut harness = reply_state_harness();
+            reply_command(&mut harness, "set");
+            assert!(work_pending(&harness));
+            harness.send([speech(&format!("worker {failure}"))]);
+            harness.pump_until(|harness| harness.compositor.initialized_plugins() == 0);
+            assert!(!work_pending(&harness));
+            harness.pump_until(|harness| harness.compositor.initialized_plugins() == 1);
+            assert!(!work_pending(&harness));
+            reply_command(&mut harness, "notice");
+            assert_eq!(harness.compositor.visible_notice().unwrap().1, "Work complete");
+            assert!(!work_pending(&harness));
+        }
+    }
+
+    fn verb_harness(verbs: &[&str], accept: bool) -> Harness {
+        let mut configuration = manifest();
+        configuration.kind = tehuti_protocol::PluginKind::Verb;
+        configuration.verbs = verbs.iter().map(|verb| (*verb).into()).collect();
+        configuration.app_ids.clear();
+        configuration.events = vec![Subscription::Speech];
+        configuration.permissions = vec![Permission::Text];
+        let mut harness = Harness::with_script(&configuration, include_str!("fixtures/plugins/verb.py"));
+        if accept {
+            std::fs::write(harness.directory.path().join("accept"), "yes").unwrap();
+        }
+        harness.ready();
+        harness
+    }
+
+    fn verb_requests(harness: &Harness) -> Vec<String> {
+        harness
+            .received()
+            .iter()
+            .filter(|message| message["method"] == "verb")
+            .map(|message| message["params"]["verb"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_verb_beats_a_context_phrase_and_an_empty_reply_routes_the_phrase() {
+        for accept in [false, true] {
+            let mut harness = verb_harness(&["ada"], accept);
+            harness.compositor.set_contexts(vec![
+                tehuti_protocol::parse_context(
+                    "app_id = 'test'\n[buttons]\n[speech]\n'ada hello there' = { text = 'context' }",
+                )
+                .unwrap(),
+            ]);
+            let typed = text_actions(|| {
+                harness.send([focus("test"), speech("ada hello there")]);
+                harness.pump_until(|harness| !verb_requests(harness).is_empty());
+                settle(&mut harness);
+            });
+            assert_eq!(
+                verb_requests(&harness),
+                ["ada"],
+                "the verb plugin hears the phrase first"
+            );
+            assert_eq!(
+                typed,
+                if accept { 2 } else { 1 },
+                "an accepted verb replaces the context phrase; a declined one routes it"
+            );
+        }
+    }
+
+    #[test]
+    fn the_built_in_invoke_verb_beats_a_plugin_that_claims_it() {
+        let mut harness = verb_harness(&["invoke", "ada"], true);
+        let typed = text_actions(|| {
+            harness.send([speech("invoke usage report"), speech("ada done")]);
+            harness.pump_until(|harness| !verb_requests(harness).is_empty());
+            settle(&mut harness);
+        });
+        assert_eq!(
+            verb_requests(&harness),
+            ["ada"],
+            "the plugin never hears the invoke verb"
+        );
+        assert_eq!(
+            typed, 3,
+            "the built-in slash command, then the plugin's two texts"
+        );
+    }
+
+    #[test]
+    fn tehuti_phrases_beat_verbs() {
+        let mut harness = verb_harness(&["open", "ada"], false);
+        harness.send([speech("ada done")]);
+        harness.pump_until(|harness| !verb_requests(harness).is_empty());
+        harness.send([speech("open the terminal")]);
+        settle(&mut harness);
+        assert_eq!(
+            verb_requests(&harness),
+            ["ada"],
+            "the launcher phrase stays Tehuti's"
+        );
+    }
+
+    #[test]
+    fn a_verb_plugin_hears_only_speech_after_its_current_verbs() {
+        let mut harness = verb_harness(&["ada"], false);
+        std::fs::write(harness.directory.path().join("swap"), "yes").unwrap();
+        harness.send([
+            button(ButtonName::East),
+            speech("hello there"),
+            speech("Ada, sum up the reviews"),
+        ]);
+        harness.pump_until(|harness| harness.directory.path().join("swapped").exists());
+        settle(&mut harness);
+        harness.send([speech("ada still there"), speech("Orion open the notes")]);
+        harness.pump_until(|harness| {
+            harness
+                .received()
+                .iter()
+                .filter(|message| message["method"] == "verb")
+                .count()
+                == 2
+        });
+        settle(&mut harness);
+        let delivered: Vec<(String, String)> = harness
+            .received()
+            .iter()
+            .filter(|message| message["method"] != "initialize")
+            .map(|message| {
+                assert_eq!(message["method"], "verb", "a verb plugin hears only verbs");
+                (
+                    message["params"]["verb"].as_str().unwrap().to_owned(),
+                    message["params"]["text"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            delivered,
+            vec![
+                ("ada".to_owned(), "sum up the reviews".to_owned()),
+                ("orion".to_owned(), "open the notes".to_owned()),
+            ],
+            "the verb is stripped and replaced verbs stop routing"
+        );
+    }
+
+    #[test]
+    fn manifests_keep_each_kind_to_its_own_permissions() {
+        let parse =
+            |manifest: &Manifest| tehuti_protocol::parse_manifest(&serde_json::to_vec(manifest).unwrap());
+        let mut application = manifest();
+        assert!(parse(&application).is_ok(), "application is the default kind");
+        application.verbs = vec!["ada".into()];
+        assert!(
+            parse(&application).is_err(),
+            "an application plugin declares no verbs"
+        );
+        let mut verb = manifest();
+        verb.kind = tehuti_protocol::PluginKind::Verb;
+        verb.verbs = vec!["ada".into()];
+        assert!(
+            parse(&verb).is_err(),
+            "a verb plugin names no applications or buttons"
+        );
+        verb.app_ids.clear();
+        verb.events = vec![Subscription::Speech];
+        verb.permissions = vec![Permission::Text];
+        assert!(parse(&verb).is_ok(), "a speech-only verb plugin is valid");
+        verb.verbs = vec!["two words".into()];
+        assert!(parse(&verb).is_err(), "a verb is one word");
     }
 
     #[test]

@@ -18,6 +18,7 @@ struct Running {
     output: VecDeque<u8>,
     input: Vec<u8>,
     ready: bool,
+    source_missing: bool,
     device: Option<SpeechDevice>,
     vocabulary: Option<Vec<u8>>,
     age: core::time::Duration,
@@ -100,6 +101,7 @@ impl SpeechProcess {
                 output: VecDeque::new(),
                 input: Vec::new(),
                 ready: false,
+                source_missing: false,
                 device: None,
                 vocabulary: (!self.vocabulary.is_empty()).then(|| self.vocabulary.clone()),
                 age: core::time::Duration::ZERO,
@@ -143,11 +145,49 @@ impl SpeechProcess {
     /// # Errors
     /// The child is absent or its bounded output queue is full.
     pub fn send_with_prompt(&mut self, effect: &SpeechEffect, prompt: &str) -> io::Result<()> {
+        self.send_with_language(effect, prompt, None)
+    }
+
+    /// Queues a capture command with the focused context prompt and the plugin's dictation
+    /// language. Without a language the sidecar uses its default, "en".
+    ///
+    /// # Errors
+    /// The child is absent or its bounded output queue is full.
+    pub fn send_with_language(
+        &mut self,
+        effect: &SpeechEffect,
+        prompt: &str,
+        language: Option<&str>,
+    ) -> io::Result<()> {
+        self.send_with_verbs(effect, prompt, language, &[])
+    }
+
+    /// Queues a capture with a snapshot of the ready plugins' verb definitions.
+    ///
+    /// # Errors
+    /// The child is absent or its bounded output queue is full.
+    pub fn send_with_verbs(
+        &mut self,
+        effect: &SpeechEffect,
+        prompt: &str,
+        language: Option<&str>,
+        verbs: &[tehuti_protocol::Verb],
+    ) -> io::Result<()> {
         let value = match effect {
-            SpeechEffect::Start { session } if !prompt.is_empty() => {
-                serde_json::json!({"start": session, "prompt": prompt})
+            SpeechEffect::Start { session } => {
+                let mut fields = serde_json::Map::new();
+                fields.extend([("start".to_owned(), serde_json::json!(session))]);
+                if !prompt.is_empty() {
+                    fields.extend([("prompt".to_owned(), prompt.into())]);
+                }
+                if let Some(language) = language {
+                    fields.extend([("language".to_owned(), language.into())]);
+                }
+                if !verbs.is_empty() {
+                    fields.extend([("verbs".into(), serde_json::to_value(verbs)?)]);
+                }
+                serde_json::Value::Object(fields)
             }
-            SpeechEffect::Start { session } => serde_json::json!({"start": session}),
             SpeechEffect::Stop { session, transcribe } => {
                 serde_json::json!({"stop": session, "transcribe": transcribe})
             }
@@ -204,6 +244,9 @@ impl SpeechProcess {
         running.age = running.age.saturating_add(elapsed);
         match running.poll() {
             Ok(inputs) => {
+                if core::mem::take(&mut running.source_missing) {
+                    self.notices.push_back("Saved mic missing, using another");
+                }
                 if self.outage && running.ready {
                     self.outage = false;
                     self.notices.push_back("Speech is back");
@@ -230,6 +273,28 @@ impl Running {
             self.vocabulary = None;
         }
         Ok(())
+    }
+
+    /// Interprets one complete reply line from the sidecar.
+    fn handle_line(&mut self) -> Option<SpeechInput> {
+        if is_source_missing(&self.input) {
+            tracing::warn!("saved microphone is missing; speech captures from another source");
+            self.source_missing = true;
+            return None;
+        }
+        let Some(input) = parse_reply(&self.input) else {
+            tracing::warn!(
+                reply = %String::from_utf8_lossy(&self.input),
+                "speech reply ignored: unrecognized"
+            );
+            return None;
+        };
+        if input == SpeechInput::Available {
+            self.device = parse_ready_device(&self.input);
+            tracing::info!(device = ?self.device, "speech sidecar ready");
+            self.ready = true;
+        }
+        Some(input)
     }
 
     fn poll(&mut self) -> io::Result<Vec<SpeechInput>> {
@@ -263,19 +328,7 @@ impl Running {
                 Ok(count) => {
                     for byte in bytes.get(..count).unwrap_or_default() {
                         if *byte == b'\n' {
-                            if let Some(input) = parse_reply(&self.input) {
-                                if input == SpeechInput::Available {
-                                    self.device = parse_ready_device(&self.input);
-                                    tracing::info!(device = ?self.device, "speech sidecar ready");
-                                    self.ready = true;
-                                }
-                                inputs.push(input);
-                            } else {
-                                tracing::warn!(
-                                    reply = %String::from_utf8_lossy(&self.input),
-                                    "speech reply ignored: unrecognized"
-                                );
-                            }
+                            inputs.extend(self.handle_line());
                             self.input.clear();
                         } else {
                             if self.input.len() >= MAX_MESSAGE_BYTES {
@@ -335,6 +388,12 @@ fn parse_ready_device(bytes: &[u8]) -> Option<SpeechDevice> {
         device: device_token(value.get("device")?)?,
         compute_type: device_token(value.get("compute_type")?)?,
     })
+}
+
+/// The sidecar's warning that the microphone saved in settings is not present.
+fn is_source_missing(bytes: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(bytes)
+        .is_ok_and(|value| value == serde_json::json!({ "warning": "source missing" }))
 }
 
 fn parse_reply(bytes: &[u8]) -> Option<SpeechInput> {
@@ -425,6 +484,14 @@ mod tests {
     }
 
     #[test]
+    fn source_missing_warning_is_recognised_and_is_not_a_speech_input() {
+        assert!(is_source_missing(br#"{"warning":"source missing"}"#));
+        assert!(!is_source_missing(br#"{"warning":"other"}"#));
+        assert!(!is_source_missing(br#"{"session":1,"error":"silent"}"#));
+        assert_eq!(parse_reply(br#"{"warning":"source missing"}"#), None);
+    }
+
+    #[test]
     fn sidecar_silent_reply_is_a_silent_failure() {
         assert_eq!(
             parse_reply(br#"{"session": 5, "error": "silent"}"#),
@@ -435,3 +502,6 @@ mod tests {
         );
     }
 }
+
+pub mod resolver;
+pub mod resolver_worker;
