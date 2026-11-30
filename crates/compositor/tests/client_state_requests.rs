@@ -47,7 +47,7 @@ mod client_state_requests {
         configures: Vec<(i32, i32, Vec<u32>)>,
         acked: bool,
         /// Re-asks for maximize on every configure before acknowledging it, as
-        /// a Wine game through xwayland-satellite does.
+        /// a client that retries maximization does.
         echo_maximize: Option<XdgToplevel>,
     }
 
@@ -385,7 +385,7 @@ mod client_state_requests {
         );
         let held = report.maximized_fullscreen.clone().unwrap();
         assert!(
-            !held.contains(&maximized_state),
+            held.contains(&fullscreen_state) && !held.contains(&maximized_state),
             "fullscreen is not maximized: {held:?}"
         );
         let left = report.maximized_unfullscreen.clone().unwrap();
@@ -393,7 +393,8 @@ mod client_state_requests {
             !left.contains(&maximized_state),
             "leaving fullscreen does not report Maximized again: {left:?}"
         );
-        assert!(left.contains(&tiled[0]), "{left:?}");
+        assert!(tiled.iter().all(|state| left.contains(state)), "{left:?}");
+        assert!(!left.contains(&fullscreen_state), "{left:?}");
         let fullscreen = report.fullscreen.unwrap();
         assert!(fullscreen.contains(&fullscreen_state), "{fullscreen:?}");
         assert!(!fullscreen.contains(&tiled[0]), "{fullscreen:?}");

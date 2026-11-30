@@ -5145,9 +5145,8 @@ mod tests {
 /// Whether the client asked to be maximized and has not asked to be restored.
 ///
 /// Held in the surface's own data, so it dies with the window. A maximize
-/// request is answered at the tile size and stays reported until the client
-/// unmaximizes, so it reads every tile configure as still maximized instead of
-/// as a restore to fight.
+/// request is answered at the tile size until the client unmaximizes or enters
+/// fullscreen.
 #[derive(Debug, Default)]
 struct MaximizeRequest(core::sync::atomic::AtomicBool);
 
