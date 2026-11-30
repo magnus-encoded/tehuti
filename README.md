@@ -33,6 +33,10 @@ breaking changes to contexts and plugins. Bug reports are welcome as
   pad, and dictates into its draft.
 - **System menu and settings.** Guide opens the menu. Settings cover controller,
   microphone, bar font and wallpapers, all reachable from the pad.
+- **Sound.** Say "mute", "unmute", "microphone mute", "microphone on" or
+  "speaker <name>". Guide+West toggles speaker mute, Guide+North toggles microphone
+  mute and Guide+East selects the next speaker. Bumpers stay free for layout
+  chords; stick clicks have no sound chord.
 - **Contexts.** A `context.toml` per application maps buttons and spoken
   phrases to keys, text and commands. Contexts reload when you save them.
 - **Plugins.** Programs in any language speak JSON-RPC over stdio. See

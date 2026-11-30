@@ -89,6 +89,7 @@ pub fn is_reserved_phrase(phrase: &str) -> bool {
 }
 
 /// Relative sound steps triggered by Guide chords on the controller.
+/// Bumpers remain available for layout chords; stick clicks have no sound chord.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SoundStep {
     /// Toggle speaker mute (`Guide + West`).

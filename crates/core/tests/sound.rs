@@ -192,6 +192,30 @@ mod tests {
     }
 
     #[test]
+    fn guide_bumpers_and_stick_clicks_do_not_change_sound() {
+        for chord_button in [
+            ButtonName::LeftBumper,
+            ButtonName::RightBumper,
+            ButtonName::LeftStick,
+            ButtonName::RightStick,
+        ] {
+            let (state, _) = button(State::default(), ButtonName::Guide, ButtonState::Pressed);
+            let (state, mut effects) = button(state, chord_button, ButtonState::Pressed);
+            let (state, released) = button(state, chord_button, ButtonState::Released);
+            effects.extend(released);
+            let (_, released) = button(state, ButtonName::Guide, ButtonState::Released);
+            effects.extend(released);
+            assert!(
+                !effects.iter().any(|effect| matches!(
+                    effect,
+                    Effect::ToggleMute | Effect::ToggleMicrophoneMute | Effect::NextAudioOutput
+                )),
+                "Guide + {chord_button:?} must leave sound unchanged: {effects:?}"
+            );
+        }
+    }
+
+    #[test]
     fn guide_chords_toggle_mute_microphone_mute_and_cycle_output() {
         let cases = [
             (ButtonName::West, Effect::ToggleMute),
