@@ -163,6 +163,7 @@ mod modality_log {
         assert_eq!(std::fs::read_to_string(&path)?, stopped);
         let mut restarted = Compositor::new(&display.handle())?;
         restarted.use_driver_clock();
+        let switch_path = switch.clone();
         restarted.load_modality_log(tehuti::display_mode_store::Store::new(switch), path.clone());
         assert!(!restarted.settings().modality_log);
         tap(&mut restarted, KEY_Q);
@@ -178,7 +179,13 @@ mod modality_log {
             tehuti_core::dispatch::InputSettings::MODALITY_LOG_ROW
         );
         settings_press(&mut restarted, ButtonName::South);
-        assert!(restarted.settings().modality_log);
+        assert!(
+            restarted.settings().modality_log,
+            "switch {:?}, focus {:?}, on {}",
+            std::fs::read_to_string(&switch_path),
+            restarted.settings().input.focus,
+            restarted.settings().modality_log
+        );
         tap(&mut restarted, KEY_Q);
         assert!(std::fs::read_to_string(&path)?.len() > stopped.len());
         Ok(())
