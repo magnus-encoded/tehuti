@@ -165,9 +165,15 @@ mod modality_log {
         assert!(!restarted.settings().modality_log);
         tap(&mut restarted, KEY_Q);
         assert_eq!(std::fs::read_to_string(&path)?, stopped);
-        settings_press(&mut compositor, ButtonName::South);
-        assert!(compositor.settings().modality_log);
-        tap(&mut compositor, KEY_Q);
+        restarted.handle(&Event::Speech {
+            text: Text::new("Pop the hood.".into())?,
+        });
+        settings_press(&mut restarted, ButtonName::DpadDown);
+        settings_press(&mut restarted, ButtonName::South);
+        settings_press(&mut restarted, ButtonName::DpadDown);
+        settings_press(&mut restarted, ButtonName::South);
+        assert!(restarted.settings().modality_log);
+        tap(&mut restarted, KEY_Q);
         assert!(std::fs::read_to_string(&path)?.len() > stopped.len());
         Ok(())
     }
