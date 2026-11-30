@@ -65,6 +65,7 @@ const fn dispatch_elapsed(input: &DispatchInput) -> core::time::Duration {
         | DispatchInput::ClockRead(elapsed) => *elapsed,
         DispatchInput::Menu(_)
         | DispatchInput::Volume(_)
+        | DispatchInput::Brightness(_)
         | DispatchInput::WindowSize(_)
         | DispatchInput::Adjusters(_)
         | DispatchInput::Launcher(_)
@@ -143,6 +144,7 @@ pub struct Compositor {
     recentre_requests: Vec<String>,
     input_choices: Option<crate::input_choice_store::Store>,
     volume: Option<crate::volume::Backend>,
+    brightness: Option<crate::brightness::Backend>,
     remote_host_listing: Option<std::sync::mpsc::Receiver<Vec<String>>>,
     microphone_listing: Option<std::sync::mpsc::Receiver<Vec<tehuti_core::dispatch::Microphone>>>,
     previous_tick: Instant,
@@ -165,6 +167,8 @@ pub struct Compositor {
     notice_until: Option<Instant>,
     taps: tehuti_core::tap_hold::TapHold<Keycode>,
     notice_text: Option<String>,
+    info_notice: InfoNotice,
+    quick_info: crate::quick_info::Source,
     recording_failure: Option<String>,
     workspace_feedback: crate::workspace_feedback::Feedback,
     launcher: crate::launcher::Session,
@@ -221,6 +225,13 @@ pub struct Compositor {
     display: DisplayHandle,
     /// Commits held back because their client buffer is not ready yet.
     waiting_buffers: crate::buffer_gate::Waiting,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+enum InfoNotice {
+    #[default]
+    Idle,
+    Active,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -318,6 +329,7 @@ impl Compositor {
             recentre_requests: Vec::new(),
             input_choices: None,
             volume: None,
+            brightness: None,
             remote_host_listing: None,
             microphone_listing: None,
             injected_clock: None,
@@ -342,6 +354,8 @@ impl Compositor {
             notice_until: None,
             taps: tehuti_core::tap_hold::TapHold::default(),
             notice_text: None,
+            info_notice: InfoNotice::Idle,
+            quick_info: crate::quick_info::Source::system(),
             recording_failure: None,
             workspace_feedback: crate::workspace_feedback::Feedback::default(),
             launcher: crate::launcher::Session::new()?,
@@ -802,12 +816,11 @@ impl Compositor {
     }
 
     pub(crate) fn refresh_speech_vocabulary(&mut self) {
-        let invoke_words = self
-            .speech_context
-            .as_deref()
-            .zip(self.plugins.as_ref())
-            .map_or_default(|(app_id, plugins)| plugins.invoke_words(app_id));
-        self.dispatch.core_mut().set_plugin_invoke_words(invoke_words);
+        if let Some(plugins) = &self.plugins {
+            for (plugin, words) in plugins.invoke_words(self.speech_context.as_deref()) {
+                self.dispatch.core_mut().set_plugin_invoke_words(plugin, words);
+            }
+        }
         if self.speech_process.is_some() {
             let words = self.destination_vocabulary();
             if let Some(process) = &mut self.speech_process
@@ -1438,6 +1451,10 @@ impl Compositor {
 
     pub fn set_volume_backend(&mut self, backend: crate::volume::Backend) {
         self.volume = Some(backend);
+    }
+
+    pub fn set_brightness_backend(&mut self, backend: crate::brightness::Backend) {
+        self.brightness = Some(backend);
     }
 
     #[must_use]
@@ -2322,6 +2339,8 @@ impl Compositor {
             | DispatchEffect::OpenLauncher(_)
             | DispatchEffect::ReadVolume
             | DispatchEffect::SetVolume(_)
+            | DispatchEffect::ReadBrightness
+            | DispatchEffect::SetBrightness(_)
             | DispatchEffect::ReadWindowSize(_)
             | DispatchEffect::SetWindowSize { .. }
             | DispatchEffect::AdjusterValue { .. }
@@ -2343,6 +2362,8 @@ impl Compositor {
             | DispatchEffect::ListRemoteHosts
             | DispatchEffect::ConnectRemoteMicrophone { .. }
             | DispatchEffect::PasswordSpeechIgnored
+            | DispatchEffect::ShowInfo(_)
+            | DispatchEffect::DismissInfo
             | DispatchEffect::RunMenuCommand(_)
             | DispatchEffect::MovePointer { .. }
             | DispatchEffect::Scroll { .. }
@@ -2583,6 +2604,10 @@ impl Compositor {
             }
             DispatchEffect::ReadVolume => self.volume_request(crate::volume::Request::Read),
             DispatchEffect::SetVolume(value) => self.volume_request(crate::volume::Request::Set(value)),
+            DispatchEffect::ReadBrightness => self.brightness_request(crate::brightness::Request::Read),
+            DispatchEffect::SetBrightness(value) => {
+                self.brightness_request(crate::brightness::Request::Set(value));
+            }
             DispatchEffect::ReadWindowSize(axis) => {
                 let size = axis.read(&self.placement.snapshot());
                 let _rejection = self.dispatch(DispatchInput::WindowSize(size));
@@ -2679,6 +2704,8 @@ impl Compositor {
             DispatchEffect::PasswordSpeechIgnored => {
                 tracing::info!("push-to-talk ignored: password field active");
             }
+            DispatchEffect::ShowInfo(item) => self.show_info_notice(item),
+            DispatchEffect::DismissInfo => self.dismiss_info_notice(),
             DispatchEffect::RunMenuCommand(command) => self.run_menu_command(command),
             DispatchEffect::MovePointer { x, y } => {
                 self.record_event("pointer_motion", &serde_json::json!({"x": x, "y": y}));
@@ -2710,6 +2737,7 @@ impl Compositor {
                 self.poll_remote_hosts();
                 self.poll_menu_failures();
                 self.poll_volume();
+                self.poll_brightness();
             }
             DispatchEffect::ConfirmPressed(pressed) => self.confirmation.confirm_pressed(pressed),
             DispatchEffect::ResetSecretFocus => {
@@ -2932,8 +2960,8 @@ impl Compositor {
                 self.show_notice(text.as_str());
             }
             Action::ToggleTicker => self.dispatch.core_mut().toggle_ticker(),
-            // The core expands it into backspaces before any action reaches here.
-            Action::UndoDictation => {}
+            // The core expands these before any action reaches here.
+            Action::UndoDictation | Action::CycleInfo => {}
         }
     }
 
@@ -2962,8 +2990,27 @@ impl Compositor {
         self.recording_failure = Some(format!("RECORDING FAILED: {error}\nESC OR B TO DISMISS"));
     }
 
+    /// Replaces the quick info clock and battery source, for tests without hardware.
+    pub fn set_quick_info_source(&mut self, source: crate::quick_info::Source) {
+        self.quick_info = source;
+    }
+
+    fn show_info_notice(&mut self, item: tehuti_core::quick_info::InfoItem) {
+        let text = self.quick_info.notice(item);
+        self.show_notice(&text);
+        self.info_notice = InfoNotice::Active;
+    }
+
+    fn dismiss_info_notice(&mut self) {
+        if core::mem::take(&mut self.info_notice) == InfoNotice::Active {
+            self.notice_text = None;
+            self.notice_until = None;
+        }
+    }
+
     fn show_notice(&mut self, text: &str) {
         let _effect = self.placement.window_action(tehuti_core::windows::Input::Notify);
+        self.info_notice = InfoNotice::Idle;
         self.notice_text = Some(text.into());
         self.notice_until = self.clock_now().checked_add(core::time::Duration::from_secs(3));
     }
@@ -3476,7 +3523,14 @@ impl Compositor {
     }
 
     fn apply_layout(&mut self, action: tehuti_protocol::LayoutAction) {
-        self.apply_layout_command(tehuti_core::layout::command_for(action));
+        let moved = tehuti_core::layout::follows_moved_window(action)
+            .then(|| self.placement.focused().cloned())
+            .flatten();
+        self.placement.apply(tehuti_core::layout::command_for(action));
+        self.place_layout();
+        if moved.is_some() {
+            self.follow_window(moved);
+        }
     }
 
     /// Applies a tiling command and places the mapped windows.
@@ -3617,6 +3671,9 @@ impl Compositor {
 
     fn recording_bar(&self, bar: tehuti_core::bar::Bar) -> tehuti_core::bar::Bar {
         let mut bar = bar.with_recording(self.recording_active());
+        if let Some(gauge) = self.adjuster().filter(|gauge| !gauge.is_stepper()) {
+            bar = bar.with_adjuster(gauge.unit_label());
+        }
         bar.font = self.settings().bar_font;
         bar
     }
@@ -3867,11 +3924,12 @@ impl Compositor {
     /// take the size they are given instead of choosing their own.
     fn set_layout_state(toplevel: &ToplevelSurface, tile: &tehuti_core::layout::TileView, focused: bool) {
         let tiled = !tile.fullscreen_requested;
+        if !tiled {
+            // Fullscreen ends the maximize request for good.
+            set_maximize_request(toplevel, false);
+        }
+        let maximized = tiled && maximize_requested(toplevel);
         toplevel.with_pending_state(|pending| {
-            // A maximize request is answered at the tile size and stays reported
-            // until the client unmaximizes, so it reads every tile configure as
-            // still maximized instead of as a restore to fight.
-            let maximized = tiled && pending.states.contains(xdg_toplevel::State::Maximized);
             pending.size = Some(
                 smithay::utils::Size::<f64, smithay::utils::Logical>::from((
                     tile.requested_client.width,
@@ -3886,7 +3944,6 @@ impl Compositor {
                 (xdg_toplevel::State::TiledRight, tiled),
                 (xdg_toplevel::State::TiledTop, tiled),
                 (xdg_toplevel::State::TiledBottom, tiled),
-                (xdg_toplevel::State::Maximized, maximized),
             ] {
                 if enabled {
                     let _changed = pending.states.set(state);
@@ -3894,6 +3951,7 @@ impl Compositor {
                     let _changed = pending.states.unset(state);
                 }
             }
+            write_maximized(pending, maximized);
         });
     }
 
@@ -3909,13 +3967,9 @@ impl Compositor {
     ) {
         let mapped = self.placement.window(surface.wl_surface()).is_some();
         if let Some(maximized) = maximized {
-            surface.with_pending_state(|pending| {
-                let _changed = if maximized {
-                    pending.states.set(xdg_toplevel::State::Maximized)
-                } else {
-                    pending.states.unset(xdg_toplevel::State::Maximized)
-                };
-            });
+            set_maximize_request(surface, maximized);
+            // A window without a tile yet hears it in the configure this triggers.
+            surface.with_pending_state(|pending| write_maximized(pending, maximized));
         }
         if let Some(fullscreen) = fullscreen
             && let Err(error) = self.placement.fullscreen(surface.wl_surface(), fullscreen)
@@ -4873,6 +4927,59 @@ impl Compositor {
             }
         }
     }
+
+    fn brightness_request(&mut self, request: crate::brightness::Request) {
+        if self.brightness.is_none() {
+            match crate::brightness::Backend::start() {
+                Ok(backend) => self.brightness = Some(backend),
+                Err(error) => {
+                    tracing::warn!(%error, "brightness worker unavailable");
+                    let _rejection = self.dispatch(DispatchInput::Brightness(None));
+                    self.show_notice("BRIGHTNESS UNAVAILABLE");
+                    return;
+                }
+            }
+        }
+        if let Some(backend) = &self.brightness
+            && let Err(error) = backend.request(request)
+        {
+            tracing::warn!(%error, "brightness worker unavailable");
+            self.brightness = None;
+            let _rejection = self.dispatch(DispatchInput::Brightness(None));
+            self.show_notice("BRIGHTNESS UNAVAILABLE");
+        }
+    }
+
+    fn poll_brightness(&mut self) {
+        let replies: Vec<_> = self
+            .brightness
+            .as_ref()
+            .map_or_else(Vec::new, |backend| backend.poll().collect());
+        for reply in replies {
+            match reply {
+                crate::brightness::Reply::Read(result) => {
+                    if let Err(error) = &result {
+                        tracing::warn!(%error, "brightness read failed");
+                        self.show_brightness_error(error);
+                    }
+                    let _rejection = self.dispatch(DispatchInput::Brightness(result.ok()));
+                }
+                crate::brightness::Reply::Set(Err(error)) => {
+                    tracing::warn!(%error, "brightness write failed");
+                    self.show_brightness_error(&error);
+                }
+                crate::brightness::Reply::Set(Ok(())) => {}
+            }
+        }
+    }
+
+    fn show_brightness_error(&mut self, error: &crate::brightness::Error) {
+        let _rejection = self.dispatch(DispatchInput::Brightness(None));
+        match error {
+            crate::brightness::Error::NoDevice => self.show_notice("NO BACKLIGHT DEVICE"),
+            crate::brightness::Error::Failed(_) => self.show_notice("BRIGHTNESS UNAVAILABLE"),
+        }
+    }
 }
 
 /// The `app_id` a toplevel declared, if any.
@@ -5148,4 +5255,41 @@ mod tests {
         compositor.tap_held(smithay::input::keyboard::Keycode::new(9), &[]);
         assert!(compositor.take_release_request().is_some());
     }
+}
+
+/// Whether the client asked to be maximized and has not asked to be restored.
+///
+/// Held in the surface's own data, so it dies with the window. A maximize
+/// request is answered at the tile size until the client unmaximizes or enters
+/// fullscreen.
+#[derive(Debug, Default)]
+struct MaximizeRequest(core::sync::atomic::AtomicBool);
+
+fn maximize_requested(toplevel: &ToplevelSurface) -> bool {
+    smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
+        states
+            .data_map
+            .get::<MaximizeRequest>()
+            .is_some_and(|request| request.0.load(core::sync::atomic::Ordering::Relaxed))
+    })
+}
+
+fn set_maximize_request(toplevel: &ToplevelSurface, maximized: bool) {
+    smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
+        let _inserted = states
+            .data_map
+            .insert_if_missing_threadsafe(MaximizeRequest::default);
+        if let Some(request) = states.data_map.get::<MaximizeRequest>() {
+            request.0.store(maximized, core::sync::atomic::Ordering::Relaxed);
+        }
+    });
+}
+
+/// The only writer of the Maximized state clients hear.
+fn write_maximized(pending: &mut smithay::wayland::shell::xdg::ToplevelState, maximized: bool) {
+    let _changed = if maximized {
+        pending.states.set(xdg_toplevel::State::Maximized)
+    } else {
+        pending.states.unset(xdg_toplevel::State::Maximized)
+    };
 }
