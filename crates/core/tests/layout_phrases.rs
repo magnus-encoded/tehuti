@@ -103,37 +103,25 @@ mod layout_phrases {
         );
     }
 
+    fn key_action() -> Action {
+        Action::Key {
+            key: KeyName::H,
+            mods: Vec::new(),
+        }
+    }
+
     #[test]
     fn context_matches_precede_layout_defaults_in_both_contexts() {
         for app_id in ["editor", "*"] {
             for (mapping, phrase, settings, expected) in [
-                (
-                    "'Full screen' = { key = 'h' }",
-                    "Full screen.",
-                    "",
-                    Action::Key {
-                        key: KeyName::H,
-                        mods: Vec::new(),
-                    },
-                ),
+                ("'Full screen' = { key = 'h' }", "Full screen.", "", key_action()),
                 (
                     "'Workspace-two' = { key = 'h' }",
                     "Workspace 2.",
                     "",
-                    Action::Key {
-                        key: KeyName::H,
-                        mods: Vec::new(),
-                    },
+                    key_action(),
                 ),
-                (
-                    "'Full screens' = { key = 'h' }",
-                    "Full screen.",
-                    "",
-                    Action::Key {
-                        key: KeyName::H,
-                        mods: Vec::new(),
-                    },
-                ),
+                ("'Full screens' = { key = 'h' }", "Full screen.", "", key_action()),
                 (
                     "'Send' = { text_after = true }",
                     "Send to workspace two.",
@@ -146,10 +134,7 @@ mod layout_phrases {
                     "'Full screem' = { key = 'h' }",
                     "Full screen.",
                     "[speech_matching]\nfuzzy = true",
-                    Action::Key {
-                        key: KeyName::H,
-                        mods: Vec::new(),
-                    },
+                    key_action(),
                 ),
             ] {
                 let context = parse_context(&format!(
