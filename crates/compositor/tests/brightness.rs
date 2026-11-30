@@ -166,6 +166,47 @@ mod tests {
                 compositor.adjuster().is_none(),
                 "missing hardware must not open a brightness gauge for {phrase}"
             );
+            assert!(
+                !compositor.voice_bar().segments().iter().any(|segment| segment.text.starts_with("brightness ")),
+                "missing hardware must not claim a brightness level"
+            );
+        }
+    }
+
+    #[test]
+    fn failed_backlight_writes_show_only_the_failure_notice() {
+        for adjusting in [false, true] {
+            let sysfs = tempfile::tempdir().unwrap();
+            write_sysfs_device(sysfs.path(), "panel0", "raw", 500, 200, 200);
+            let path = sysfs.path().join("panel0/brightness");
+            fs::remove_file(&path).unwrap();
+            fs::create_dir(&path).unwrap();
+            let backend = Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), |_| {
+                Err(Error::NoDevice)
+            })
+            .unwrap();
+            let display = Display::<Compositor>::new().unwrap();
+            let mut compositor = Compositor::new(&display.handle()).unwrap();
+            compositor.set_brightness_backend(backend);
+            if adjusting {
+                open_brightness_adjuster(&mut compositor);
+                assert!(compositor.adjuster().is_some());
+            }
+            compositor.handle(&Event::Speech {
+                text: Text::new("brightness 65".into()).unwrap(),
+            });
+            let deadline = std::time::Instant::now()
+                .checked_add(Duration::from_secs(2))
+                .unwrap();
+            while compositor.visible_notice_text().as_deref() != Some("BRIGHTNESS UNAVAILABLE")
+                && std::time::Instant::now() < deadline
+            {
+                compositor.handle(&Event::Tick { elapsed: Duration::ZERO });
+                std::thread::yield_now();
+            }
+            assert_eq!(compositor.visible_notice_text().as_deref(), Some("BRIGHTNESS UNAVAILABLE"));
+            assert!(compositor.adjuster().is_none());
+            assert!(!compositor.voice_bar().segments().iter().any(|segment| segment.text.starts_with("brightness ")));
         }
     }
 
