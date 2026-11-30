@@ -129,6 +129,57 @@ mod recording {
     }
 
     #[test]
+    fn share_opens_capture_before_talk_plugins_and_contexts_on_pads_with_share() {
+        use tehuti_core::menu::Command;
+        for passthrough in [false, true] {
+            let context = tehuti_protocol::parse_context(&format!(
+                "app_id = 'example-app'\n[buttons]\nrecord = {{ notify = 'wrong' }}\n[pad]\npassthrough = {passthrough}"
+            ))
+            .unwrap();
+            let mut core = tehuti_core::State::with_contexts(vec![context]);
+            core.set_capture_button(true);
+            let (state, _) = drive(
+                State::new(core),
+                Input::Event {
+                    event: Event::Focus {
+                        app_id: Some("example-app".into()),
+                        title: String::new(),
+                    },
+                    elapsed: Duration::ZERO,
+                },
+            );
+            let (state, effects) = tap_button(state, ButtonName::Record);
+            assert_eq!(
+                choice_names(&state),
+                vec!["Screenshot", "Screenshot window", "Start recording"]
+            );
+            assert!(
+                !effects
+                    .iter()
+                    .any(|effect| matches!(effect, Effect::SpeechCommand(_) | Effect::DispatchPlugin { .. }))
+            );
+            let (state, effects) = tap_button(state, ButtonName::South);
+            assert!(state.choice_list().is_none());
+            assert!(effects.contains(&Effect::RunMenuCommand(Command::Screenshot)));
+        }
+    }
+
+    #[test]
+    fn capture_bumper_chord_is_only_for_pads_without_share_and_west_never_captures() {
+        for available in [false, true] {
+            let mut core = tehuti_core::State::default();
+            core.set_capture_button(available);
+            let state = open_capture_chord(State::new(core));
+            assert_eq!(state.choice_list().is_some(), !available);
+            let mut core = tehuti_core::State::default();
+            core.set_capture_button(available);
+            let (state, _) = press_button(State::new(core), ButtonName::Guide, ButtonState::Pressed);
+            let (state, _) = tap_button(state, ButtonName::West);
+            assert!(state.choice_list().is_none());
+        }
+    }
+
+    #[test]
     fn voice_recording_controls_precede_plugins_and_launchers() {
         let shadowing = tehuti_protocol::parse_context(
             "app_id = 'example-app'\n[buttons]\n[speech]\nscreenshot = { notify = 'wrong' }\n'screenshot window' = { notify = 'wrong' }\n'start recording' = { notify = 'wrong' }\n'stop recording' = { notify = 'wrong' }",
@@ -334,7 +385,9 @@ mod recording {
             "app_id = 'example-app'\n[buttons]\nwest = { key = 'enter', hold = true }",
         )
         .unwrap();
-        let initial = State::new(tehuti_core::State::with_contexts(vec![context]));
+        let mut core = tehuti_core::State::with_contexts(vec![context]);
+        core.set_capture_button(true);
+        let initial = State::new(core);
         let (focused, _) = drive_with_plugin(
             initial,
             Input::Event {
@@ -362,14 +415,12 @@ mod recording {
             down_effects.contains(&Effect::Apply(Action::KeyDown { key: KeyName::Enter })),
             "holding West must press the mapped key"
         );
-        let (guide_down, _) = press_button(holding, ButtonName::Guide, ButtonState::Pressed);
-        let (opened, open_effects) = press_button(guide_down, ButtonName::RightBumper, ButtonState::Pressed);
+        let (opened, open_effects) = press_button(holding, ButtonName::Record, ButtonState::Pressed);
         assert!(
             open_effects.contains(&Effect::Apply(Action::KeyUp { key: KeyName::Enter })),
             "opening capture choice must release held keys"
         );
-        let (bumper_up, _) = press_button(opened, ButtonName::RightBumper, ButtonState::Released);
-        let (choice_open, _) = press_button(bumper_up, ButtonName::Guide, ButtonState::Released);
+        let (choice_open, _) = press_button(opened, ButtonName::Record, ButtonState::Released);
         let (talking, talk_effects) = press_button(choice_open, ButtonName::Record, ButtonState::Pressed);
         assert!(
             talk_effects.contains(&Effect::SpeechCommand(SpeechEffect::Start { session: 0 })),

@@ -590,6 +590,11 @@ impl Compositor {
         self.context_files = files;
     }
 
+    /// Selects the capture control from the active pad’s reported buttons.
+    pub fn set_capture_button(&mut self, available: bool) {
+        self.dispatch.core_mut().set_capture_button(available);
+    }
+
     /// Names ticker buttons after the pad that sent the latest input.
     pub fn set_pad_family(&mut self, family: tehuti_core::pad::PadFamily) {
         self.dispatch.core_mut().set_pad_family(family);

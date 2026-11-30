@@ -137,6 +137,7 @@ impl Owner {
 pub struct OwnershipView {
     /// The button in the Confirm role on this pad.
     pub confirm: ButtonName,
+    pub capture_button: bool,
     /// Passthrough is active: the focused context hands the pad to the application.
     pub passthrough: bool,
     pub level: Level,
@@ -207,9 +208,12 @@ impl OwnershipView {
     }
 
     fn capture_chord(&self, button: ButtonName) -> bool {
-        button == ButtonName::RightBumper
-            && ((self.guide_held && self.guide_mode != GuideMode::App)
-                || self.chord_buttons.contains(&button))
+        self.chord_buttons.contains(&button) && matches!(button, ButtonName::Record | ButtonName::RightBumper)
+            || if self.capture_button {
+                button == ButtonName::Record && !self.menu_open
+            } else {
+                button == ButtonName::RightBumper && self.guide_held && self.guide_mode != GuideMode::App
+            }
     }
 
     fn menu_release(&self, button: ButtonName) -> bool {
@@ -335,14 +339,14 @@ fn passthrough_owner(view: &OwnershipView, button: ButtonName, phase: Phase) -> 
     // Talk comes before the Guide d-pad chord, as in normal mode. Today a d-pad talk member
     // pressed with Guide held both talks and chords; one owner cannot say that, so wiring this
     // in (step 5) removes the double fire.
+    if view.capture_chord(button) {
+        return Owner::Tehuti(Why::GuideCaptureChord);
+    }
     if view.passthrough_talks(button) {
         return Owner::Talk(view.talk_source);
     }
     if view.dpad_chord(button) {
         return Owner::Tehuti(Why::GuideDpadChord);
-    }
-    if view.capture_chord(button) {
-        return Owner::Tehuti(Why::GuideCaptureChord);
     }
     Owner::App
 }
@@ -448,6 +452,7 @@ impl State {
             .collect();
         OwnershipView {
             confirm: self.pad_family.button(pad::Role::Confirm),
+            capture_button: self.capture_button,
             passthrough,
             level: self.level,
             guide_mode: self.guide_mode(),
@@ -575,6 +580,7 @@ mod tests {
                 confirm,
             )| OwnershipView {
                 confirm,
+                capture_button: false,
                 passthrough,
                 level,
                 guide_mode,

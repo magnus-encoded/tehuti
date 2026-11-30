@@ -1588,6 +1588,9 @@ fn capture_chord(state: &mut State, event: &Event, effects: &mut Vec<Effect>) ->
     let Event::Button { name, state: button } = event else {
         return false;
     };
+    if !state.capture.commands.is_empty() && !state.core.chord_button_held(*name) {
+        return false;
+    }
     if state.core.chord_owner(*name, (*button).into()) != Some(crate::ownership::Why::GuideCaptureChord) {
         return false;
     }

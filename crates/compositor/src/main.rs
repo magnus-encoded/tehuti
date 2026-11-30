@@ -1165,7 +1165,7 @@ fn route_controller_input(data: &mut LoopData) -> PostAction {
                 if let tehuti_protocol::Event::Button { name, state } = event {
                     keys.on_button(path, *name, *state == tehuti_protocol::ButtonState::Pressed);
                 }
-                event_controllers.push(key);
+                event_controllers.push((key, controller.pad.has_capture_button()));
                 identity = Some(controller.pad.identity());
                 *active = Some(path.to_path_buf());
             }
@@ -1190,7 +1190,8 @@ fn route_controller_input(data: &mut LoopData) -> PostAction {
     data.pacing.input_arrived = true;
     sync_pad_grab(data);
     advance_time(data);
-    for (event, name) in events.into_iter().zip(event_controllers) {
+    for (event, (name, capture_button)) in events.into_iter().zip(event_controllers) {
+        data.compositor.set_capture_button(capture_button);
         data.compositor.activate_controller(name);
         data.compositor
             .controller_input(tehuti_core::controller::Input::Event(event));

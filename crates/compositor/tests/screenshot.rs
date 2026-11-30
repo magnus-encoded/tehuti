@@ -433,27 +433,12 @@ mod tests {
     }
 
     fn open_capture_choice(compositor: &mut Compositor, driver: &mut Driver) {
-        let _hold = driver
-            .execute(
-                compositor,
-                Request::Hold {
-                    button: ButtonName::Guide,
-                },
-            )
-            .unwrap();
+        compositor.set_capture_button(true);
         let _press = driver
             .execute(
                 compositor,
                 Request::Press {
-                    button: ButtonName::RightBumper,
-                },
-            )
-            .unwrap();
-        let _release = driver
-            .execute(
-                compositor,
-                Request::Release {
-                    button: ButtonName::Guide,
+                    button: ButtonName::Record,
                 },
             )
             .unwrap();

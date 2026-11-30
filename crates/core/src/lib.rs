@@ -59,6 +59,7 @@ pub struct State {
     held_keys: Vec<(ButtonName, KeyName)>,
     pad_family: pad::PadFamily,
     controller_talk: Option<ButtonName>,
+    capture_button: bool,
     app_names: Vec<(String, String)>,
     /// Invoke words each plugin supplies, kept per plugin so its exit clears exactly its own.
     plugin_invoke_words: Vec<(usize, Vec<String>)>,
@@ -290,6 +291,7 @@ impl State {
             held_keys: Vec::new(),
             pad_family: pad::PadFamily::Letters,
             controller_talk: None,
+            capture_button: false,
             app_names: Vec::new(),
             plugin_invoke_words: Vec::new(),
             sticks: stick_actions::StickActions::default(),
@@ -490,6 +492,11 @@ impl State {
             })
             .collect();
         self.bar.set_labels(labels, titled);
+    }
+
+    /// Whether the active pad reports a Share/Record button.
+    pub const fn set_capture_button(&mut self, available: bool) {
+        self.capture_button = available;
     }
 
     /// Names buttons on the ticker as the pad in use prints them.
@@ -1235,7 +1242,7 @@ fn guide_dpad(state: &mut State, name: ButtonName, button: ButtonState) -> Vec<A
     }
 }
 
-/// Right bumper in a Guide chord: cancels the Guide tap and tracks its release.
+/// A capture press cancels the Guide tap and owns its release.
 fn guide_capture(state: &mut State, name: ButtonName, button: ButtonState) -> Vec<Action> {
     state.guide_tap = None;
     match button {
