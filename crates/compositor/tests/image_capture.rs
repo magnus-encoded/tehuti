@@ -350,7 +350,7 @@ mod image_capture {
             held_sessions.pop().unwrap().destroy();
             held_sessions.push(manager.create_session(source, Options::empty(), &handle, ()));
         }
-        let _dispatched = queue.roundtrip(app).unwrap();
+        let _registered = queue.roundtrip(app).unwrap();
         if plan == Plan::StoppedSessionLimit {
             signal.send(()).unwrap();
             resume.recv().unwrap();
@@ -370,9 +370,7 @@ mod image_capture {
         } else {
             None
         };
-        if let Some(barrier) = quota_barrier {
-            barrier.wait();
-        }
+        let _leader = quota_barrier.map(|barrier| barrier.wait());
         if plan == Plan::SourceLimit {
             held_sources.push(sources.create_source(&output, &handle, ()));
         } else {
@@ -471,22 +469,22 @@ mod image_capture {
         let quota_barrier =
             matches!(plan, Plan::SourceLimit | Plan::SessionLimit).then(|| Arc::new(Barrier::new(2)));
         let companion = quota_barrier.as_ref().map(|barrier| {
-            let (server, stream) = UnixStream::pair().unwrap();
-            let _client = display
+            let (peer_server, peer_stream) = UnixStream::pair().unwrap();
+            let _peer = display
                 .handle()
-                .insert_client(server, Arc::new(ClientState::default()))
+                .insert_client(peer_server, Arc::new(ClientState::default()))
                 .unwrap();
             let barrier = barrier.clone();
             thread::spawn(move || {
-                let (signal, _) = mpsc::channel();
-                let (_, resume) = mpsc::channel();
-                client(stream, plan, &signal, &resume, Some(barrier))
+                let (mute, _) = mpsc::channel();
+                let (_, deaf) = mpsc::channel();
+                client(peer_stream, plan, &mute, &deaf, Some(barrier))
             })
         });
         let thread = thread::spawn(move || client(stream, plan, &signal, &resumed, quota_barrier));
         let mut between = Some(between);
         let started = Instant::now();
-        while !thread.is_finished() || companion.as_ref().is_some_and(|thread| !thread.is_finished()) {
+        while !thread.is_finished() || companion.as_ref().is_some_and(|peer| !peer.is_finished()) {
             assert!(started.elapsed() < Duration::from_secs(20), "client timed out");
             let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
             compositor.space.refresh();
