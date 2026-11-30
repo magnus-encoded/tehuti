@@ -267,21 +267,9 @@ fn keyboard_report(path: Option<std::ffi::OsString>) -> Result<ExitCode, Box<dyn
 
 /// Starts the modality log unless its switch file says `off`; a log that cannot open is skipped with a warning.
 fn start_modality_log(compositor: &mut Compositor) {
-    use tehuti::modality_log::{
-        FileSink, Recorder, Stamp, default_path, enabled, switch_from_env, unix_ms_now,
-    };
-    if !switch_from_env().is_ok_and(|switch| enabled(&switch)) {
-        info!("modality log is off");
-        return;
-    }
-    match default_path().and_then(|path| FileSink::open(path, FileSink::DEFAULT_CAP_BYTES)) {
-        Ok(sink) => compositor.set_modality_log(Recorder::start(
-            sink,
-            Stamp {
-                elapsed: compositor.start_time.elapsed(),
-                unix_ms: unix_ms_now(),
-            },
-        )),
+    use tehuti::modality_log::{default_path, switch_from_env};
+    match switch_from_env().and_then(|store| default_path().map(|path| (store, path))) {
+        Ok((store, path)) => compositor.load_modality_log(store, path),
         Err(error) => warn!(%error, "modality log not started"),
     }
 }

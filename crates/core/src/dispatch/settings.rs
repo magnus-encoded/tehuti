@@ -52,6 +52,7 @@ pub struct Settings {
     /// The highlighted category on the categories page.
     pub category: Category,
     pub input: InputSettings,
+    pub modality_log: bool,
     /// The focused tile of the Display page.
     pub display_focus: Focus,
     /// The resolution tile whose refresh rates the second row shows.
@@ -534,6 +535,7 @@ impl Settings {
                 None => {}
             },
             REMOTE_ROW => self.connect_remote(focus.col, effects),
+            InputSettings::MODALITY_LOG_ROW => effects.push(Effect::SettingsModalityLog(!self.modality_log)),
             _ => {}
         }
     }
@@ -829,6 +831,7 @@ impl Default for Settings {
             page: Page::Categories,
             category: Category::Display,
             input: InputSettings::default(),
+            modality_log: true,
             display_focus: Focus::default(),
             display_resolution: 0,
             current: 0,

@@ -113,4 +113,62 @@ mod modality_log {
         assert!(compositor.end_modality_log().is_none(), "no log was started");
         Ok(())
     }
+    fn settings_press(compositor: &mut Compositor, name: ButtonName) {
+        for state in [ButtonState::Released, ButtonState::Pressed] {
+            compositor.handle(&Event::Button { name, state });
+        }
+    }
+
+    #[test]
+    fn settings_stop_local_logging_immediately_and_keep_it_off_after_restart()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("modality.jsonl");
+        let switch = root.path().join("modality-log");
+        let display = Display::<Compositor>::new()?;
+        let mut compositor = Compositor::new(&display.handle())?;
+        compositor.load_modality_log(
+            tehuti::display_mode_store::Store::new(switch.clone()),
+            path.clone(),
+        );
+        assert!(compositor.settings().modality_log);
+        tap(&mut compositor, KEY_Q);
+        let text = std::fs::read_to_string(&path)?;
+        let records: Vec<serde_json::Value> =
+            text.lines().map(serde_json::from_str).collect::<Result<_, _>>()?;
+        assert_eq!(records[0]["name"], "session_start");
+        assert_eq!(records[1]["modality"], "keyboard");
+        assert_eq!(records[1]["key_class"], "text_entry");
+        assert!(records.iter().all(|line| line.as_object().is_some_and(|fields| {
+            fields
+                .values()
+                .all(|value| !value.is_object() && !value.is_array())
+        })));
+        compositor.handle(&Event::Speech {
+            text: Text::new("Pop the hood.".into())?,
+        });
+        settings_press(&mut compositor, ButtonName::DpadDown);
+        settings_press(&mut compositor, ButtonName::South);
+        settings_press(&mut compositor, ButtonName::DpadDown);
+        assert_eq!(
+            compositor.settings().input.focus.row,
+            tehuti_core::dispatch::InputSettings::MODALITY_LOG_ROW
+        );
+        settings_press(&mut compositor, ButtonName::South);
+        assert!(!compositor.settings().modality_log);
+        assert_eq!(std::fs::read_to_string(&switch)?, "off");
+        let stopped = std::fs::read_to_string(&path)?;
+        tap(&mut compositor, KEY_Q);
+        assert_eq!(std::fs::read_to_string(&path)?, stopped);
+        let mut restarted = Compositor::new(&display.handle())?;
+        restarted.load_modality_log(tehuti::display_mode_store::Store::new(switch), path.clone());
+        assert!(!restarted.settings().modality_log);
+        tap(&mut restarted, KEY_Q);
+        assert_eq!(std::fs::read_to_string(&path)?, stopped);
+        settings_press(&mut compositor, ButtonName::South);
+        assert!(compositor.settings().modality_log);
+        tap(&mut compositor, KEY_Q);
+        assert!(std::fs::read_to_string(&path)?.len() > stopped.len());
+        Ok(())
+    }
 }

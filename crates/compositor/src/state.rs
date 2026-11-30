@@ -135,6 +135,7 @@ pub struct Compositor {
     menu_failures: (std::sync::mpsc::Sender<String>, std::sync::mpsc::Receiver<String>),
     settings_display: crate::settings::Display,
     bar_font_store: Option<crate::display_mode_store::Store>,
+    modality_log_store: Option<(crate::display_mode_store::Store, std::path::PathBuf)>,
     /// The pad that drives Tehuti; previews before confirmation too.
     controller_names: Vec<String>,
     /// Pads the user turned off on the Input page.
@@ -312,6 +313,7 @@ impl Compositor {
             ),
             settings_display: crate::settings::Display::default(),
             bar_font_store: None,
+            modality_log_store: None,
             controller_names: Vec::new(),
             disabled_controllers: Vec::new(),
             recentre_requests: Vec::new(),
@@ -896,6 +898,44 @@ impl Compositor {
         } else {
             SpeechOutcome::Matched
         }
+    }
+
+    /// Loads the local logging choice and starts recording when enabled.
+    pub fn load_modality_log(&mut self, store: crate::display_mode_store::Store, path: std::path::PathBuf) {
+        let enabled = crate::modality_log::enabled(&store);
+        self.modality_log_store = Some((store, path));
+        self.apply_modality_log(enabled);
+    }
+
+    fn choose_modality_log(&mut self, enabled: bool) {
+        let result = self
+            .modality_log_store
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("modality log settings unavailable"))
+            .and_then(|(store, _)| store.write(if enabled { "on" } else { "off" }));
+        match result {
+            Ok(()) => self.apply_modality_log(enabled),
+            Err(error) => {
+                tracing::warn!(%error, "modality log choice was not saved");
+                self.show_notice("LOCAL ACTIVITY LOG WAS NOT SAVED");
+            }
+        }
+    }
+
+    fn apply_modality_log(&mut self, enabled: bool) {
+        drop(self.end_modality_log());
+        if enabled && let Some((_, path)) = &self.modality_log_store {
+            match crate::modality_log::FileSink::open(
+                path.clone(),
+                crate::modality_log::FileSink::DEFAULT_CAP_BYTES,
+            ) {
+                Ok(sink) => {
+                    self.set_modality_log(crate::modality_log::Recorder::start(sink, self.modality_stamp()))
+                }
+                Err(error) => tracing::warn!(%error, "modality log not started"),
+            }
+        }
+        let _rejection = self.dispatch(DispatchInput::ModalityLog(enabled));
     }
 
     /// Starts the modality log; every later action is recorded to it.
@@ -2435,6 +2475,7 @@ impl Compositor {
             | DispatchEffect::SettingsMode(_)
             | DispatchEffect::PersistMode(_)
             | DispatchEffect::SettingsBarFont(_)
+            | DispatchEffect::SettingsModalityLog(_)
             | DispatchEffect::SettingsScale(_)
             | DispatchEffect::WallpaperPreview(_)
             | DispatchEffect::WallpaperSave(_)
@@ -2722,6 +2763,7 @@ impl Compositor {
                     self.show_notice("WALLPAPER NOT SAVED");
                 }
             },
+            DispatchEffect::SettingsModalityLog(enabled) => self.choose_modality_log(enabled),
             DispatchEffect::SettingsBarFont(font) => {
                 let result = self
                     .bar_font_store

@@ -100,6 +100,7 @@ impl World {
                     | Effect::SettingsMode(_)
                     | Effect::PersistMode(_)
                     | Effect::SettingsBarFont(_)
+                    | Effect::SettingsModalityLog(_)
                     | Effect::SettingsScale(_)
                     | Effect::WallpaperPreview(_)
                     | Effect::WallpaperSave(_)
@@ -1957,6 +1958,7 @@ fn settings_navigation_is_bounded_and_consumes_client_input() {
                 | Effect::SettingsMode(_)
                 | Effect::SettingsScale(_)
                 | Effect::SettingsBarFont(_)
+                | Effect::SettingsModalityLog(_)
         )),
         "moving applies nothing"
     );
@@ -3303,7 +3305,7 @@ fn the_input_page_draws_and_navigates_while_the_microphone_listing_never_replies
     let mut world = World::default();
     let mut state = open_input(&mut world);
     assert!(world.trace.contains(&Effect::ListMicrophones));
-    assert_eq!(state.settings().input.rows(), [2, 6, 2, 0]);
+    assert_eq!(state.settings().input.rows(), [2, 6, 2, 0, 1]);
     for button in [
         ButtonName::DpadRight,
         ButtonName::DpadDown,
