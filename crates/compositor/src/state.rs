@@ -65,6 +65,9 @@ const fn dispatch_elapsed(input: &DispatchInput) -> core::time::Duration {
         | DispatchInput::ClockRead(elapsed) => *elapsed,
         DispatchInput::Menu(_)
         | DispatchInput::Volume(_)
+        | DispatchInput::AudioMuted(_)
+        | DispatchInput::MicrophoneMuted(_)
+        | DispatchInput::AudioOutputSelected(_)
         | DispatchInput::Brightness(_)
         | DispatchInput::WindowSize(_)
         | DispatchInput::Adjusters(_)
@@ -211,6 +214,7 @@ pub struct Compositor {
     text_keys: std::collections::HashMap<char, (Keycode, ModifiersState)>,
     keymap: String,
     pub(crate) text_input: crate::text_input::TextInput,
+    pub(crate) capture_sessions: crate::image_capture::Sessions,
     keyboard_reserved: i32,
     /// Keyboard focus moved while smithay held the keyboard lock; its dispatch runs once the lock is released (#445).
     focus_change_dispatch: Option<DispatchInput>,
@@ -307,6 +311,7 @@ impl Compositor {
         )?;
         let text_keys = text_keys(&keymap);
         let pointer = seat.add_pointer();
+        crate::image_capture::register(display);
         let mut compositor = Self {
             menu_config: crate::system_menu::Config::default(),
             display_holders: None,
@@ -393,6 +398,7 @@ impl Compositor {
             text_keys,
             keymap: String::new(),
             text_input: crate::text_input::TextInput::new(display),
+            capture_sessions: crate::image_capture::Sessions::default(),
             keyboard_reserved: 0,
             focus_change_dispatch: None,
             held_pad_keys: Vec::new(),
@@ -1263,7 +1269,7 @@ impl Compositor {
         let local_guide = button == tehuti_protocol::ButtonName::Guide && !guide_forwarded;
         // Start pressed while Guide is held belongs to the escape chord in every mode, and so does its release.
         let chord_start = match owner {
-            Some(Owner::Tehuti(Why::ChordStart)) => {
+            Some(Owner::Tehuti(Why::ChordStart | Why::GuideSoundChord)) => {
                 if !chorded {
                     self.chord_buttons.push(button);
                 }
@@ -1308,6 +1314,7 @@ impl Compositor {
             }
         }
         self.poll_recording();
+        self.stop_stale_captures();
         self.release_ready_buffers();
         if let Some((status, due)) = self.exit_hold
             && Instant::now() >= due
@@ -2487,6 +2494,12 @@ impl Compositor {
             | DispatchEffect::OpenLauncher(_)
             | DispatchEffect::ReadVolume
             | DispatchEffect::SetVolume(_)
+            | DispatchEffect::SetMute(_)
+            | DispatchEffect::ToggleMute
+            | DispatchEffect::SetMicrophoneMute(_)
+            | DispatchEffect::ToggleMicrophoneMute
+            | DispatchEffect::NextAudioOutput
+            | DispatchEffect::SelectAudioOutput(_)
             | DispatchEffect::ReadBrightness
             | DispatchEffect::SetBrightness(_)
             | DispatchEffect::ReadWindowSize(_)
@@ -2753,6 +2766,18 @@ impl Compositor {
             }
             DispatchEffect::ReadVolume => self.volume_request(crate::volume::Request::Read),
             DispatchEffect::SetVolume(value) => self.volume_request(crate::volume::Request::Set(value)),
+            DispatchEffect::SetMute(muted) => self.volume_request(crate::volume::Request::SetMute(muted)),
+            DispatchEffect::ToggleMute => self.volume_request(crate::volume::Request::ToggleMute),
+            DispatchEffect::SetMicrophoneMute(muted) => {
+                self.volume_request(crate::volume::Request::SetMicrophoneMute(muted));
+            }
+            DispatchEffect::ToggleMicrophoneMute => {
+                self.volume_request(crate::volume::Request::ToggleMicrophoneMute);
+            }
+            DispatchEffect::NextAudioOutput => self.volume_request(crate::volume::Request::NextOutput),
+            DispatchEffect::SelectAudioOutput(query) => {
+                self.volume_request(crate::volume::Request::SelectOutput(query));
+            }
             DispatchEffect::ReadBrightness => self.brightness_request(crate::brightness::Request::Read),
             DispatchEffect::SetBrightness(value) => {
                 self.brightness_request(crate::brightness::Request::Set(value));
@@ -3855,6 +3880,7 @@ impl Compositor {
     )]
     pub fn fill_output(&mut self) {
         use tehuti_core::layout::{OutputGeometry, Rect};
+        self.stop_stale_captures();
         if let Some(output) = self.output.as_ref()
             && let Some(scale) =
                 core::num::NonZeroU32::new(output.current_scale().integer_scale().unsigned_abs())
@@ -5052,25 +5078,45 @@ fn log_transcript(session: u64, text: &tehuti_protocol::Text, admitted: bool) {
 }
 
 impl Compositor {
+    fn volume_failure(request: &crate::volume::Request) -> (DispatchInput, &'static str) {
+        match request {
+            crate::volume::Request::Read | crate::volume::Request::Set(_) => {
+                (DispatchInput::Volume(None), "VOLUME UNAVAILABLE")
+            }
+            crate::volume::Request::SetMute(_) | crate::volume::Request::ToggleMute => {
+                (DispatchInput::AudioMuted(None), "SOUND UNAVAILABLE")
+            }
+            crate::volume::Request::SetMicrophoneMute(_) | crate::volume::Request::ToggleMicrophoneMute => {
+                (DispatchInput::MicrophoneMuted(None), "SOUND UNAVAILABLE")
+            }
+            crate::volume::Request::NextOutput | crate::volume::Request::SelectOutput(_) => (
+                DispatchInput::AudioOutputSelected(Err("Sound unavailable".into())),
+                "SOUND UNAVAILABLE",
+            ),
+        }
+    }
+
     fn volume_request(&mut self, request: crate::volume::Request) {
         if self.volume.is_none() {
             match crate::volume::Backend::start() {
                 Ok(backend) => self.volume = Some(backend),
                 Err(error) => {
                     tracing::warn!(%error, "audio worker unavailable");
-                    let _rejection = self.dispatch(DispatchInput::Volume(None));
-                    self.show_notice("VOLUME UNAVAILABLE");
+                    let (input, notice) = Self::volume_failure(&request);
+                    let _rejection = self.dispatch(input);
+                    self.show_notice(notice);
                     return;
                 }
             }
         }
+        let (input, notice) = Self::volume_failure(&request);
         if let Some(backend) = &self.volume
             && let Err(error) = backend.request(request)
         {
             tracing::warn!(%error, "audio worker unavailable");
             self.volume = None;
-            let _rejection = self.dispatch(DispatchInput::Volume(None));
-            self.show_notice("VOLUME UNAVAILABLE");
+            let _rejection = self.dispatch(input);
+            self.show_notice(notice);
         }
     }
 
@@ -5093,6 +5139,26 @@ impl Compositor {
                     self.show_notice("VOLUME UNAVAILABLE");
                 }
                 crate::volume::Reply::Set(Ok(())) => {}
+                crate::volume::Reply::Mute(result) => {
+                    if let Err(error) = &result {
+                        tracing::warn!(%error, "audio mute failed");
+                        self.show_notice("SOUND UNAVAILABLE");
+                    }
+                    let _rejection = self.dispatch(DispatchInput::AudioMuted(result.ok()));
+                }
+                crate::volume::Reply::MicrophoneMute(result) => {
+                    if let Err(error) = &result {
+                        tracing::warn!(%error, "microphone mute failed");
+                        self.show_notice("SOUND UNAVAILABLE");
+                    }
+                    let _rejection = self.dispatch(DispatchInput::MicrophoneMuted(result.ok()));
+                }
+                crate::volume::Reply::OutputSelected(result) => {
+                    if let Err(error) = &result {
+                        tracing::warn!(%error, "audio output switch failed");
+                    }
+                    let _rejection = self.dispatch(DispatchInput::AudioOutputSelected(result));
+                }
             }
         }
     }
