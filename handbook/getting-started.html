@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>1. Getting started — Tehuti Handbook</title>
+  <meta name="description" content="How to install Tehuti on Linux, launch it nested or as a login session, and understand the Powerline bar and scrolling columns.">
+  <link rel="canonical" href="https://magnus-encoded.github.io/tehuti/handbook/getting-started.html">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="index.html">Tehuti <span>Handbook</span></a>
+      <nav class="top-links" aria-label="Site links">
+        <a href="../">Tehuti home</a>
+        <a href="https://github.com/magnus-encoded/tehuti">Source repository</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="page-shell">
+    <nav class="chapter-nav" aria-label="Handbook chapters">
+      <p class="chapter-nav-title">Chapters</p>
+      <ol>
+        <li><a href="index.html">Contents</a></li>
+        <li><a href="getting-started.html" aria-current="page">1. Getting started</a></li>
+        <li><a href="controller.html">2. The controller</a></li>
+        <li><a href="voice.html">3. Talking to Tehuti</a></li>
+        <li><a href="keyboard.html">4. Typing when you must</a></li>
+        <li><a href="contexts.html">5. Apps and contexts</a></li>
+        <li><a href="settings.html">6. Settings and wallpapers</a></li>
+        <li><a href="plugins.html">7. For plugin authors</a></li>
+        <li><a href="troubleshooting.html">8. Troubleshooting</a></li>
+      </ol>
+    </nav>
+
+    <main id="content">
+      <p class="chapter-kicker">Chapter 1</p>
+      <h1>Getting started</h1>
+      <p class="lead">Install Tehuti on Linux, start your first session, and learn what each part of the screen shows.</p>
+
+      <h2>How do I install Tehuti?</h2>
+      <p>Tehuti runs on Linux. There is no distribution package yet, so you install either a release build or build from source. Both start by cloning the repository:</p>
+      <pre><code>git clone https://github.com/magnus-encoded/tehuti
+cd tehuti</code></pre>
+
+      <h3>Install a release build (no Rust needed)</h3>
+      <p>Release builds exist for <code>x86_64</code> and <code>i686</code> Linux and require glibc 2.35 or newer. You also need <code>curl</code> (or <code>gh</code>), Python 3 with <code>venv</code> support, <code>tar</code>, <code>sha256sum</code>, and the runtime libraries listed in <code>dist/README.md</code> in the repository.</p>
+      <p>Because v0 builds are published as pre-releases, the installer&rsquo;s default <code>latest</code> target skips pre-releases until a release is promoted. Pick a tag from the <a href="https://github.com/magnus-encoded/tehuti/releases">releases page</a> and pass it to the installer:</p>
+      <pre><code>scripts/install-release v0.123.0</code></pre>
+      <p>Replace <code>v0.123.0</code> with the tag you want. Once a release is promoted as latest, running <code>scripts/install-release</code> without a tag installs that promoted build.</p>
+      <p>The installer checks <code>SHA256SUMS</code>, puts the binary under <code>~/.local/lib/tehuti</code>, adds <code>tehuti</code> and <code>tehuti-speech</code> to <code>~/.local/bin</code>, sets up the Python speech virtual environment, and installs <code>wallpapers.pak</code> under <code>~/.local/share/tehuti/wallpapers.pak</code>.</p>
+
+      <h3>Build from source</h3>
+      <p>To build locally, you need a Rust toolchain, Python 3 with <code>venv</code> and <code>pip</code>, the terminal emulator <code>foot</code>, and development libraries for <code>xkbcommon</code>, Wayland, EGL, <code>udev</code>, <code>libseat</code>, <code>libinput</code>, GBM, DRM, and Pixman.</p>
+      <p>From the clone, run:</p>
+      <pre><code>scripts/try</code></pre>
+      <p>This compiles Tehuti, sets up the speech virtual environment on first run, and opens Tehuti <strong>Nested</strong> inside a window on your current desktop with the example contexts in <code>examples/</code>.</p>
+
+      <h2>How do I launch Tehuti for the first time?</h2>
+      <h3>Try it in a nested window</h3>
+      <p>With a release install, launch Tehuti with a context directory and an opening application:</p>
+      <pre><code>tehuti &lt;context-directory&gt; &lt;app&gt; [arguments...]</code></pre>
+      <p>For example, from the cloned repository:</p>
+      <pre><code>tehuti examples foot</code></pre>
+      <p>Your user needs read access to <code>/dev/input</code> (usually through the <code>input</code> group) so Tehuti can grab your controller exclusively as an <strong>Evdev pad</strong>.</p>
+
+      <h3>Run Tehuti as your login session</h3>
+      <p>To pick Tehuti at your login screen, run this from the cloned repository:</p>
+      <pre><code>sudo scripts/install-session</code></pre>
+      <p>The script copies two files, refuses to overwrite existing files, and prints the exact paths to remove later. Next time you log in, choose <strong>Tehuti</strong> among the Wayland sessions.</p>
+      <ul>
+        <li>The login session starts with no open window. Open apps through the launcher.</li>
+        <li>Contexts and plugins load from <code>~/.config/tehuti</code>.</li>
+        <li>Rendering uses GPU (GLES) with an automatic CPU fallback.</li>
+        <li>X11 applications run through <code>xwayland-satellite</code> when installed. Install <code>xkbcomp</code> to keep their keyboard layout in sync with Tehuti.</li>
+      </ul>
+
+      <div class="callout callout-warn">
+        <p><strong>How to leave right away:</strong> Hold <kbd>Guide</kbd> and <kbd>Start</kbd> together for 3 seconds (the <strong>Escape chord</strong>). Tehuti releases the controller and quits. In a login session, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Backspace</kbd> ends the login session.</p>
+      </div>
+
+      <h2>What do I see on screen?</h2>
+      <p>Tehuti keeps the screen simple so everything works from a couch or desk with a pad:</p>
+      <ul>
+        <li><strong>Scrolling columns:</strong> Windows open side by side in columns that scroll sideways. Each new column defaults to one-third of the available screen width.</li>
+        <li><strong>Powerline:</strong> A 32-logical-pixel bar along the bottom edge of every output. Application windows, including fullscreen windows, stay above it.</li>
+        <li><strong>Chips on the Powerline:</strong>
+          <ul>
+            <li>The left <strong>Chip</strong> shows the focused application&rsquo;s id (or its context label), or <code>Desktop</code> when no window has focus. At <strong>columns level</strong>, the bar lists open window titles instead.</li>
+            <li>The middle area shows live speech status (listening, interim text, transcribing, and results or errors for 3 seconds) and, if enabled, the <strong>Mapping ticker</strong>.</li>
+            <li>The right <strong>Chip</strong> shows the clock.</li>
+          </ul>
+        </li>
+        <li><strong>Notices:</strong> Short status overlays appear for 3 seconds without stealing focus from your current window.</li>
+      </ul>
+
+      <figure>
+        <img src="img/powerline-and-notice.png" alt="Tehuti desktop wallpaper with a notice overlay at the top left and the Powerline bar along the bottom showing Desktop, a result chip, and the clock.">
+        <figcaption>The desktop wallpaper, a <strong>Notice</strong> overlay, and the bottom <strong>Powerline</strong> with its left context <strong>Chip</strong>, result <strong>Chip</strong>, and clock.</figcaption>
+      </figure>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a href="index.html">&larr; Contents</a>
+        <a href="controller.html">Next: 2. The controller &rarr;</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>Tehuti User Handbook</span>
+      <div class="footer-links">
+        <a href="../">Tehuti home</a>
+        <a href="https://github.com/magnus-encoded/tehuti">Source repository</a>
+        <a href="https://github.com/magnus-encoded/tehuti/issues">Report a bug</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

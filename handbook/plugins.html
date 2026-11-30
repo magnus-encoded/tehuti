@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>7. For plugin authors — Tehuti Handbook</title>
+  <meta name="description" content="Summary of Tehuti's JSON-RPC v0 plugin protocol and pointer to the full protocol documentation and examples.">
+  <link rel="canonical" href="https://magnus-encoded.github.io/tehuti/handbook/plugins.html">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="index.html">Tehuti <span>Handbook</span></a>
+      <nav class="top-links" aria-label="Site links">
+        <a href="../">Tehuti home</a>
+        <a href="https://github.com/magnus-encoded/tehuti">Source repository</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="page-shell">
+    <nav class="chapter-nav" aria-label="Handbook chapters">
+      <p class="chapter-nav-title">Chapters</p>
+      <ol>
+        <li><a href="index.html">Contents</a></li>
+        <li><a href="getting-started.html">1. Getting started</a></li>
+        <li><a href="controller.html">2. The controller</a></li>
+        <li><a href="voice.html">3. Talking to Tehuti</a></li>
+        <li><a href="keyboard.html">4. Typing when you must</a></li>
+        <li><a href="contexts.html">5. Apps and contexts</a></li>
+        <li><a href="settings.html">6. Settings and wallpapers</a></li>
+        <li><a href="plugins.html" aria-current="page">7. For plugin authors</a></li>
+        <li><a href="troubleshooting.html">8. Troubleshooting</a></li>
+      </ol>
+    </nav>
+
+    <main id="content">
+      <p class="chapter-kicker">Chapter 7</p>
+      <h1>For plugin authors</h1>
+      <p class="lead">When a static <code>context.toml</code> is not enough, write a plugin in any language to handle buttons, speech, custom verbs, gauges, or virtual pad overrides.</p>
+
+      <div class="callout">
+        <p><strong>Full specification:</strong> Read the complete wire format, schemas, and example session in <a href="https://github.com/magnus-encoded/tehuti/blob/main/docs/protocol/README.md"><code>docs/protocol/README.md</code></a> in the repository, and see runnable examples under <a href="https://github.com/magnus-encoded/tehuti/tree/main/examples/plugins"><code>examples/plugins/</code></a>.</p>
+      </div>
+
+      <h2>How do plugins work?</h2>
+      <p>A Tehuti plugin is a standalone executable program in any language. You do not need a Tehuti library &mdash; only JSON parsing and line-based stdin/stdout.</p>
+      <ul>
+        <li>Tehuti starts the executable with no arguments and connects stdin and stdout to pipes.</li>
+        <li>Messages use <strong>JSON-RPC 2.0</strong> (<code>"jsonrpc":"2.0"</code>), one UTF-8 JSON object per line (max 65,536 bytes per line), flushed after each line. Write diagnostic logs to stderr.</li>
+        <li>Place <code>.json</code> manifest files directly in <code>&lt;context-directory&gt;/plugins/</code> (for the login session, <code>~/.config/tehuti/plugins/</code>). Subdirectories and manifest symlinks are ignored.</li>
+      </ul>
+
+      <h2>Two plugin kinds</h2>
+      <ul>
+        <li><strong>Application plugin</strong> (<code>"kind": "application"</code>, default): Serves one or more exact, case-sensitive <code>app_ids</code> while focused. Starts either <code>always</code> or <code>on_focus</code>. Can subscribe to <code>button</code>, <code>focus</code>, and <code>speech</code> events, register up to 32 named controller <code>adjusters</code>, set <code>pad_overrides</code> for <strong>Virtual pad</strong> passthrough, and send <code>speech.hints</code>, <code>speech.language</code>, <code>invoke.words</code>, scoped <code>verbs</code>, and Powerline <code>status</code> notices.</li>
+        <li><strong>Verb plugin</strong> (<code>"kind": "verb"</code>): Extends Tehuti globally for speech starting with one of its declared <code>verbs</code> (up to 16 verbs, optionally with pinned locales and hints). Uses <code>app_ids: []</code>, <code>events: ["speech"]</code>, <code>permissions: ["text"]</code>, and <code>start: "always"</code>.</li>
+      </ul>
+
+      <h2>Key protocol rules at a glance</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Area</th>
+              <th>Rule in protocol v0</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Handshake</td>
+              <td>Core sends <code>initialize</code> (protocol version <code>0</code>, encoding <code>json</code>). Reply once within <strong>2 seconds</strong>.</td>
+            </tr>
+            <tr>
+              <td>Decision budgets</td>
+              <td><strong>100 ms</strong> for <code>button</code> requests; <strong>2 seconds</strong> for <code>speech</code> and <code>verb</code> requests.</td>
+            </tr>
+            <tr>
+              <td>Actions &amp; permissions</td>
+              <td>Plugins may emit <code>key</code>, <code>text</code>, and <code>quit</code> actions (each requires its matching manifest permission), plus unsolicited <code>actions</code> and <code>notice</code> notifications. Core-only actions (such as <code>launch</code>, <code>close</code>, <code>layout</code>, and <code>secret_request</code>) are rejected.</td>
+            </tr>
+            <tr>
+              <td>Submission styles</td>
+              <td>Reply directly with an action list (or <code>{"handled":true}</code> for speech) or send a <code>submit_actions</code> request to get explicit <code>-32602</code> rejection errors.</td>
+            </tr>
+            <tr>
+              <td>Supervision</td>
+              <td>Crashed, over-budget, or misbehaving plugins restart with exponential backoff from 100 ms up to 30 seconds (resetting after 30 seconds of healthy initialized operation).</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>Licensing</h2>
+      <p>The plugin protocol, its schemas, and the repository examples are licensed under Apache-2.0. Because plugins run as separate programs, your plugin may use any licence you choose.</p>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a href="settings.html">&larr; 6. Settings and wallpapers</a>
+        <a href="troubleshooting.html">Next: 8. Troubleshooting &rarr;</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>Tehuti User Handbook</span>
+      <div class="footer-links">
+        <a href="../">Tehuti home</a>
+        <a href="https://github.com/magnus-encoded/tehuti">Source repository</a>
+        <a href="https://github.com/magnus-encoded/tehuti/issues">Report a bug</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

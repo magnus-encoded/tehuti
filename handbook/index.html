@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tehuti Handbook — Day-to-day User Guide</title>
+  <meta name="description" content="User handbook for Tehuti, a Wayland compositor and shell driven with a game controller and your voice.">
+  <link rel="canonical" href="https://magnus-encoded.github.io/tehuti/handbook/">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="index.html">Tehuti <span>Handbook</span></a>
+      <nav class="top-links" aria-label="Site links">
+        <a href="../">Tehuti home</a>
+        <a href="https://github.com/magnus-encoded/tehuti">Source repository</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="page-shell">
+    <nav class="chapter-nav" aria-label="Handbook chapters">
+      <p class="chapter-nav-title">Chapters</p>
+      <ol>
+        <li><a href="index.html" aria-current="page">Contents</a></li>
+        <li><a href="getting-started.html">1. Getting started</a></li>
+        <li><a href="controller.html">2. The controller</a></li>
+        <li><a href="voice.html">3. Talking to Tehuti</a></li>
+        <li><a href="keyboard.html">4. Typing when you must</a></li>
+        <li><a href="contexts.html">5. Apps and contexts</a></li>
+        <li><a href="settings.html">6. Settings and wallpapers</a></li>
+        <li><a href="plugins.html">7. For plugin authors</a></li>
+        <li><a href="troubleshooting.html">8. Troubleshooting</a></li>
+      </ol>
+    </nav>
+
+    <main id="content">
+      <p class="chapter-kicker">User handbook</p>
+      <h1>Using Tehuti day to day</h1>
+      <p class="lead">Tehuti is a Wayland compositor and shell you drive with a game controller and your voice. Windows sit in a scrolling row of columns, and speech is transcribed locally on your machine.</p>
+
+      <div class="callout">
+        <p><strong>Early release (v0 &ldquo;Apteribis&rdquo;):</strong> Tehuti is published as pre-releases. Expect rough edges and occasional changes to settings, contexts, and plugins.</p>
+      </div>
+
+      <h2>Chapters</h2>
+      <ol class="chapter-grid">
+        <li class="chapter-card">
+          <a href="getting-started.html">
+            <span class="chapter-num">Chapter 1</span>
+            <span class="chapter-title">Getting started</span>
+            <span class="chapter-desc">Install Tehuti, launch it nested or at login, and learn what you see on screen.</span>
+          </a>
+        </li>
+        <li class="chapter-card">
+          <a href="controller.html">
+            <span class="chapter-num">Chapter 2</span>
+            <span class="chapter-title">The controller</span>
+            <span class="chapter-desc">Button names, app level and columns level, the system menu, mouse mode, and passthrough.</span>
+          </a>
+        </li>
+        <li class="chapter-card">
+          <a href="voice.html">
+            <span class="chapter-num">Chapter 3</span>
+            <span class="chapter-title">Talking to Tehuti</span>
+            <span class="chapter-desc">Push-to-talk, spoken commands, dictation, phrase matching, and languages.</span>
+          </a>
+        </li>
+        <li class="chapter-card">
+          <a href="keyboard.html">
+            <span class="chapter-num">Chapter 4</span>
+            <span class="chapter-title">Typing when you must</span>
+            <span class="chapter-desc">Open, edit, and submit text with the on-screen keyboard, terminal layout, and password mode.</span>
+          </a>
+        </li>
+        <li class="chapter-card">
+          <a href="contexts.html">
+            <span class="chapter-num">Chapter 5</span>
+            <span class="chapter-title">Apps and contexts</span>
+            <span class="chapter-desc">Understand contexts and write a simple <code>context.toml</code> for your apps.</span>
+          </a>
+        </li>
+        <li class="chapter-card">
+          <a href="settings.html">
+            <span class="chapter-num">Chapter 6</span>
+            <span class="chapter-title">Settings and wallpapers</span>
+            <span class="chapter-desc">Pick controllers, microphones, display scale, and release wallpapers.</span>
+          </a>
+        </li>
+        <li class="chapter-card">
+          <a href="plugins.html">
+            <span class="chapter-num">Chapter 7</span>
+            <span class="chapter-title">For plugin authors</span>
+            <span class="chapter-desc">Summary of the JSON-RPC plugin protocol and link to the full specification.</span>
+          </a>
+        </li>
+        <li class="chapter-card">
+          <a href="troubleshooting.html">
+            <span class="chapter-num">Chapter 8</span>
+            <span class="chapter-title">Troubleshooting</span>
+            <span class="chapter-desc">Find logs, check your config, fix common issues, and report bugs.</span>
+          </a>
+        </li>
+      </ol>
+
+      <h2>Four controls to remember first</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Goal</th>
+              <th>Control</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Quit Tehuti and release the controller (<strong>Escape chord</strong>)</td>
+              <td>Hold <kbd>Guide</kbd> + <kbd>Start</kbd> together for 3 seconds</td>
+            </tr>
+            <tr>
+              <td>Open the system menu</td>
+              <td>Hold <kbd>Guide</kbd> for 500 ms (<kbd>B</kbd> or <kbd>Guide</kbd> closes it)</td>
+            </tr>
+            <tr>
+              <td>Switch between <strong>app level</strong> and <strong>columns level</strong></td>
+              <td>Tap <kbd>Guide</kbd> (shorter than 500 ms)</td>
+            </tr>
+            <tr>
+              <td>Speak a command or dictate (<strong>Push-to-talk</strong>)</td>
+              <td>Hold <kbd>Record</kbd> (Share), speak, then release</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <span></span>
+        <a href="getting-started.html">Next: 1. Getting started &rarr;</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>Tehuti User Handbook</span>
+      <div class="footer-links">
+        <a href="../">Tehuti home</a>
+        <a href="https://github.com/magnus-encoded/tehuti">Source repository</a>
+        <a href="https://github.com/magnus-encoded/tehuti/issues">Report a bug</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

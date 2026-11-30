@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3. Talking to Tehuti — Tehuti Handbook</title>
+  <meta name="description" content="Use push-to-talk, built-in spoken commands, phrase matching, voice dictation, and language options in Tehuti.">
+  <link rel="canonical" href="https://magnus-encoded.github.io/tehuti/handbook/voice.html">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="index.html">Tehuti <span>Handbook</span></a>
+      <nav class="top-links" aria-label="Site links">
+        <a href="../">Tehuti home</a>
+        <a href="https://github.com/magnus-encoded/tehuti">Source repository</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="page-shell">
+    <nav class="chapter-nav" aria-label="Handbook chapters">
+      <p class="chapter-nav-title">Chapters</p>
+      <ol>
+        <li><a href="index.html">Contents</a></li>
+        <li><a href="getting-started.html">1. Getting started</a></li>
+        <li><a href="controller.html">2. The controller</a></li>
+        <li><a href="voice.html" aria-current="page">3. Talking to Tehuti</a></li>
+        <li><a href="keyboard.html">4. Typing when you must</a></li>
+        <li><a href="contexts.html">5. Apps and contexts</a></li>
+        <li><a href="settings.html">6. Settings and wallpapers</a></li>
+        <li><a href="plugins.html">7. For plugin authors</a></li>
+        <li><a href="troubleshooting.html">8. Troubleshooting</a></li>
+      </ol>
+    </nav>
+
+    <main id="content">
+      <p class="chapter-kicker">Chapter 3</p>
+      <h1>Talking to Tehuti</h1>
+      <p class="lead">Hold one button to run spoken commands, launch apps, or dictate text. All transcription runs locally on your machine.</p>
+
+      <h2>How does push-to-talk work?</h2>
+      <p>Hold <kbd>Record</kbd> (the Share button) to start a <strong>Capture session</strong>. Speak, then release the button to transcribe your <strong>Pending transcript</strong>.</p>
+      <ul>
+        <li>While you hold the button, a listening <strong>Chip</strong> appears on the <strong>Powerline</strong> and updates with interim preview text.</li>
+        <li>When you release, the bar shows <code>Transcribing</code>, then a result or error <strong>Chip</strong> that clears after 3 seconds.</li>
+        <li>Changing window focus cancels an active capture and clears voice feedback.</li>
+      </ul>
+      <p>Transcription runs locally through the <code>tehuti-speech</code> Python sidecar. On your first transcription, it downloads the default <code>small</code> speech model (a few hundred megabytes). It uses a GPU when supported and falls back to the CPU.</p>
+      <ul>
+        <li>Set <code>TEHUTI_SPEECH_MODEL</code> to choose a different model.</li>
+        <li>Set <code>TEHUTI_SPEECH_DEVICE=cpu</code> to force CPU transcription.</li>
+        <li>Set <code>TEHUTI_NO_SPEECH=1</code> to disable speech and its dependencies.</li>
+      </ul>
+
+      <h3>How do I change the push-to-talk button?</h3>
+      <p>You can change it per controller in Settings or across contexts in configuration:</p>
+      <ul>
+        <li><strong>In Settings:</strong> Open <strong>Pop the hood &rarr; Input &rarr; Push to talk</strong> and pick <strong>Share</strong>, <strong>Menu</strong>, or <strong>Context default</strong>. This saves to <code>controller-talk.json</code> in <code>~/.config/tehuti</code> and follows that controller in every context, including passthrough.</li>
+        <li><strong>In your Global context (<code>*</code>):</strong> Set top-level <code>push_to_talk = ["start"]</code> (or other button names, including <code>paddle_1</code>&ndash;<code>paddle_4</code>) before any TOML table, or <code>push_to_talk = []</code> to disable controller push-to-talk.</li>
+        <li><strong>In a passthrough context:</strong> A <code>[pad]</code> table can define a <code>push_to_talk</code> chord that replaces the global button while that app is focused.</li>
+      </ul>
+      <p>Configured push-to-talk buttons never reach context button mappings. <kbd>Guide</kbd>+<kbd>Start</kbd> held for 3 seconds still escapes.</p>
+
+      <h2>What spoken commands work out of the box?</h2>
+      <p>Tehuti checks spoken words in this order: Tehuti&rsquo;s own built-in phrases and <strong>Tool words</strong> first, then verbs (<code>invoke</code> and plugin verbs), then application plugins and context phrases.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Say</th>
+              <th>What it does</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>open &lt;name&gt;</code></td>
+              <td>Searches installed apps, open windows, and custom destinations to launch or focus a match.</td>
+            </tr>
+            <tr>
+              <td><code>Save this as &lt;name&gt;</code></td>
+              <td>Saves a launcher route for the focused app in <code>destinations.toml</code>.</td>
+            </tr>
+            <tr>
+              <td><code>Close.</code></td>
+              <td>Closes the focused window (works even without any context files, unless overridden).</td>
+            </tr>
+            <tr>
+              <td><code>keyboard</code></td>
+              <td><strong>Tool word.</strong> Opens the on-screen keyboard in any app, including passthrough contexts.</td>
+            </tr>
+            <tr>
+              <td><code>volume</code></td>
+              <td>Opens the built-in 0&ndash;100% volume adjuster above the Powerline.</td>
+            </tr>
+            <tr>
+              <td><code>width</code> / <code>height</code></td>
+              <td>Opens the column width or window height stepper for the focused window.</td>
+            </tr>
+            <tr>
+              <td><code>tab left</code> / <code>tab right</code></td>
+              <td>Runs the app-level <kbd>LB</kbd> and <kbd>RB</kbd> mappings (treated as dictation while the keyboard is open).</td>
+            </tr>
+            <tr>
+              <td><code>Scratch that.</code></td>
+              <td>Deletes the last dictated phrase at app level when nothing else was typed since.</td>
+            </tr>
+            <tr>
+              <td><code>invoke &lt;words&gt;</code></td>
+              <td>Types a slash command such as <code>/usage-report </code> (snaps to words listed in <code>invoke = [...]</code>).</td>
+            </tr>
+            <tr>
+              <td><code>birds of a feather</code></td>
+              <td>Unlocks all 13 release wallpapers in Settings.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Mouse mode also has a built-in <strong>Tool word</strong>, and any tool opened by a tool word keeps the controller even inside a passthrough context.</p>
+
+      <h2>How does phrase matching work?</h2>
+      <p>When you define phrases under <code>[speech]</code> in a context, Tehuti matches them in stages:</p>
+      <ol>
+        <li><strong>Normalised exact match:</strong> Ignores case, surrounding spaces, and punctuation (including Unicode punctuation and typographic apostrophes).</li>
+        <li><strong>Folded phrase match:</strong> Numbers 0 to 20 match their words, digits split from letters, and spaces or hyphens drop (so &ldquo;bay-3&rdquo;, &ldquo;bay3&rdquo;, and &ldquo;Bay three&rdquo; match). If two phrases in one context fold to the same key (<strong>Folds alike</strong>), both keep exact matching and neither matches folded.</li>
+        <li><strong>Plural phrase match:</strong> Adds or removes a trailing &ldquo;s&rdquo; on the last word when that word has at least four letters.</li>
+        <li><strong>Fuzzy speech match (optional):</strong> Off by default. Enable it in a context or the <strong>Global context</strong> to catch close mishearings:</li>
+      </ol>
+      <pre><code>[speech_matching]
+fuzzy = true</code></pre>
+      <p><code>fuzzy = true</code> uses a 0.8 similarity threshold (or set a number from 0 to 1). Actions that close a window, quit, or run power commands require at least 0.9 similarity. Every fuzzy match is logged to <code>session.log</code> as <code>speech fuzzy matched</code> so you can review it.</p>
+      <p>To help recognition learn unusual words for an app, add <code>hotwords = ["..."]</code> under <code>[speech]</code> (up to 64 words shared with plugin hints).</p>
+
+      <h2>How do I dictate text?</h2>
+      <p>There are three ways to turn speech into typed text:</p>
+      <ul>
+        <li><strong>Type everything unmatched:</strong> Add <code>unmatched_speech = "type"</code> at the top of an app&rsquo;s <code>context.toml</code> (before any table). Mapped phrases still run their commands; any <strong>Unmatched speech</strong> is typed with its original casing and punctuation plus one trailing space. Without this option, unmatched speech shows a &ldquo;No speech mapping&rdquo; notice for 3 seconds.</li>
+        <li><strong>Type with a prefix:</strong> Add <code>"type" = { text_after = true }</code> under <code>[speech]</code>. Saying &ldquo;type hello there&rdquo; types <code>hello there </code> without typing the word &ldquo;type&rdquo;. A context can turn off an inherited rule with <code>"type" = { none = true }</code>.</li>
+        <li><strong>Dictate into the on-screen keyboard:</strong> While the keyboard is open, hold <kbd>Y</kbd> for 300 ms and speak to dictate into its <strong>Draft</strong> (see <a href="keyboard.html">Chapter 4</a>).</li>
+      </ul>
+      <p>To undo the last dictated phrase, say &ldquo;Scratch that.&rdquo; or bind a button to <code>{ undo_dictation = true }</code> (subsequent presses send Backspace).</p>
+
+      <h2>How do languages work?</h2>
+      <p>By default, Tehuti transcribes in English (<code>en</code>). Additional language behaviour is available through plugins and optional remote transcription:</p>
+      <ul>
+        <li><strong>Per-app language via plugins:</strong> An application plugin can set a standing dictation language (a 2-to-8-letter lowercase language code such as <code>no</code>) using <code>speech.language</code> while one of its windows has focus. Both interim previews and final transcripts use that language.</li>
+        <li><strong>Pinned verb locales:</strong> A plugin verb can pin a primary language tag so audio is re-decoded locally in that language whenever an utterance starts with that verb.</li>
+        <li><strong>Remote transcription per language:</strong> Add an optional <code>~/.config/tehuti/speech.toml</code> mapping language codes to local Unix sockets (<code>$XDG_RUNTIME_DIR</code> expands in paths):</li>
+      </ul>
+      <pre><code>[remote]
+no = "$XDG_RUNTIME_DIR/tehuti-transcribe.sock"</code></pre>
+      <p>Sessions in a configured language go to that socket while the local model stays idle. If the remote socket errors, replies busy, or times out (30 s final, 3 s interim), final transcripts automatically fall back to the local model in the same language.</p>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a href="controller.html">&larr; 2. The controller</a>
+        <a href="keyboard.html">Next: 4. Typing when you must &rarr;</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>Tehuti User Handbook</span>
+      <div class="footer-links">
+        <a href="../">Tehuti home</a>
+        <a href="https://github.com/magnus-encoded/tehuti">Source repository</a>
+        <a href="https://github.com/magnus-encoded/tehuti/issues">Report a bug</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

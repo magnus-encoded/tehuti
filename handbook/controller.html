@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>2. The controller — Tehuti Handbook</title>
+  <meta name="description" content="Learn Tehuti controller button names, app level and columns level, the system menu, mouse mode, adjusters, and pad passthrough.">
+  <link rel="canonical" href="https://magnus-encoded.github.io/tehuti/handbook/controller.html">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="index.html">Tehuti <span>Handbook</span></a>
+      <nav class="top-links" aria-label="Site links">
+        <a href="../">Tehuti home</a>
+        <a href="https://github.com/magnus-encoded/tehuti">Source repository</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="page-shell">
+    <nav class="chapter-nav" aria-label="Handbook chapters">
+      <p class="chapter-nav-title">Chapters</p>
+      <ol>
+        <li><a href="index.html">Contents</a></li>
+        <li><a href="getting-started.html">1. Getting started</a></li>
+        <li><a href="controller.html" aria-current="page">2. The controller</a></li>
+        <li><a href="voice.html">3. Talking to Tehuti</a></li>
+        <li><a href="keyboard.html">4. Typing when you must</a></li>
+        <li><a href="contexts.html">5. Apps and contexts</a></li>
+        <li><a href="settings.html">6. Settings and wallpapers</a></li>
+        <li><a href="plugins.html">7. For plugin authors</a></li>
+        <li><a href="troubleshooting.html">8. Troubleshooting</a></li>
+      </ol>
+    </nav>
+
+    <main id="content">
+      <p class="chapter-kicker">Chapter 2</p>
+      <h1>The controller</h1>
+      <p class="lead">Connect a game controller, switch between controlling an app and moving between windows, open the system menu, and pass the pad straight to games when needed.</p>
+
+      <h2>How do I connect a controller?</h2>
+      <p>Tehuti uses any <strong>Pad</strong> that Linux exposes as a gamepad in <code>/dev/input</code>, wired or over Bluetooth. Your operating system handles Bluetooth pairing, and your user needs read access to the input device.</p>
+      <p>You can plug in or wake a controller after Tehuti is already running. Tehuti watches <code>/dev/input</code> and checks every 250 ms until a controller can be grabbed. While running, Tehuti grabs the <strong>Evdev pad</strong> exclusively so applications only receive input that Tehuti routes to them.</p>
+      <p>Each controller has a <strong>Presence</strong> state: <code>Connecting</code> (seen, not yet usable), <code>Present</code> (usable now), or <code>Gone</code> (disconnected or remembered from saved settings).</p>
+
+      <h2>What are the button names?</h2>
+      <p>Tehuti names face buttons by compass position so configs stay consistent across controllers (each <strong>Pad family</strong> has its own printed glyphs):</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Group</th>
+              <th>Button names</th>
+              <th>Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Face buttons</td>
+              <td><code>south</code> (<kbd>A</kbd>), <code>east</code> (<kbd>B</kbd>), <code>north</code> (<kbd>Y</kbd>), <code>west</code> (<kbd>X</kbd>)</td>
+              <td><strong>Pad roles:</strong> Confirm accepts, Back cancels or returns, Keyboard opens text entry (<code>Y</code> by default).</td>
+            </tr>
+            <tr>
+              <td>Shoulders &amp; triggers</td>
+              <td><code>left_bumper</code> (<kbd>LB</kbd>), <code>right_bumper</code> (<kbd>RB</kbd>), <code>left_trigger</code>, <code>right_trigger</code></td>
+              <td>Analogue triggers press at 40% travel and release below 20%.</td>
+            </tr>
+            <tr>
+              <td>Sticks &amp; D-pad</td>
+              <td><code>left_stick</code>, <code>right_stick</code>, <code>dpad_up</code>, <code>dpad_down</code>, <code>dpad_left</code>, <code>dpad_right</code></td>
+              <td>Right stick scrolls the focused window unless overridden.</td>
+            </tr>
+            <tr>
+              <td>Centre buttons</td>
+              <td><code>select</code> (View), <code>start</code> (Menu), <code>record</code> (Share), <code>guide</code> (Home)</td>
+              <td><kbd>Guide</kbd> is reserved by Tehuti. <kbd>Record</kbd> is default push-to-talk.</td>
+            </tr>
+            <tr>
+              <td>Back paddles</td>
+              <td><code>paddle_1</code>, <code>paddle_2</code>, <code>paddle_3</code>, <code>paddle_4</code></td>
+              <td>Available on controllers that expose rear paddles; ignored harmlessly on pads without them.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>In every application, the <strong>Global layer</strong> maps <code>south</code> (<kbd>A</kbd>) to Enter unless the focused application&rsquo;s <strong>Active context</strong> maps <code>south</code> to something else.</p>
+
+      <h2>How do I move between windows?</h2>
+      <p>Tehuti separates controlling the focused app from moving around your desktop using two <strong>Levels</strong>:</p>
+      <ul>
+        <li><strong>App level</strong> (the starting level): <kbd>LB</kbd> and <kbd>RB</kbd> go to the focused application (for example, switching tabs). Other visible windows dim slightly so you can see where focus sits. The left <strong>Chip</strong> on the <strong>Powerline</strong> shows the focused context.</li>
+        <li><strong>Columns level:</strong> <kbd>LB</kbd> and <kbd>RB</kbd> move focus one column left or right. Every visible window stays bright, and the <strong>Powerline</strong> lists open window titles.</li>
+      </ul>
+      <p>Tap <kbd>Guide</kbd> for less than 500 ms (without touching <kbd>Start</kbd>) to switch between <strong>app level</strong> and <strong>columns level</strong>. Focus changes keep your current level.</p>
+      <p>You can also move focus with the D-pad and shoulder buttons, scroll the focused window with the right stick, or resize a column or window by saying &ldquo;width&rdquo; or &ldquo;height&rdquo;:</p>
+      <ul>
+        <li>Saying &ldquo;width&rdquo; or &ldquo;height&rdquo; opens a stepper across <code>1/3</code>, <code>1/2</code>, <code>2/3</code>, and <code>1</code> (full screen).</li>
+        <li>Step with the pad (or stick), press <kbd>South</kbd> (<kbd>A</kbd>) to keep the size, or press <kbd>East</kbd> (<kbd>B</kbd>) to restore it. The focus border marks each step.</li>
+      </ul>
+
+      <h2>How do I open and use the system menu?</h2>
+      <p>Hold <kbd>Guide</kbd> for 500 ms to open the system menu. While it is open, it takes controller input ahead of apps, contexts, mouse mode, and the on-screen keyboard.</p>
+      <ul>
+        <li>Press <kbd>Back</kbd> (<kbd>B</kbd>) or <kbd>Guide</kbd> to close the menu.</li>
+        <li>Session and power entries require confirmation with a second <kbd>Confirm</kbd> press.</li>
+        <li><strong>Reboot</strong> and <strong>Shut Down</strong> appear only after you configure commands for them in <code>~/.config/tehuti/menu.toml</code>, because power commands vary across Linux systems.</li>
+      </ul>
+
+      <h3>Customising the system menu</h3>
+      <p>Edit <code>$XDG_CONFIG_HOME/tehuti/menu.toml</code> (default <code>~/.config/tehuti/menu.toml</code>, or set <code>TEHUTI_MENU_CONFIG</code>). Commands are argument arrays run without a shell. Saving the file reloads the menu without restarting Tehuti.</p>
+      <pre><code>reboot = ["systemctl", "reboot"]
+shut_down = ["systemctl", "poweroff"]
+
+[[entry]]
+label = "Terminal"
+exec = ["terminal", "--title", "Workspace"]
+order = 10</code></pre>
+      <p>Set a built-in command to an empty array <code>[]</code> to disable it. Custom entries appear after built-ins, sorted by ascending <code>order</code>, and run on a single <kbd>Confirm</kbd> press. Check your file with <code>tehuti --check-config</code>.</p>
+
+      <h2>How do I use mouse mode?</h2>
+      <p>Double-tap <kbd>View</kbd> (<code>select</code>) within 300 ms to toggle mouse mode. A cursor and a <code>MOUSE MODE</code> notice appear on screen.</p>
+      <ul>
+        <li><strong>Left stick:</strong> Moves the pointer (faster when pushed further).</li>
+        <li><strong>Right stick:</strong> Scrolls.</li>
+        <li><strong>South (<kbd>A</kbd>):</strong> Holds the left mouse button (for clicking and dragging).</li>
+        <li><strong>East (<kbd>B</kbd>):</strong> Holds the right mouse button.</li>
+      </ul>
+      <p>Clicking focuses the window under the pointer. Double-tap <kbd>View</kbd> again to exit. Exiting mouse mode or disconnecting the controller releases any held mouse buttons.</p>
+
+      <h2>How do I adjust volume with the pad?</h2>
+      <p>Say &ldquo;volume&rdquo; to open the built-in 0&ndash;100% volume gauge above the Powerline (powered by <code>wpctl</code> on your default audio sink).</p>
+      <ul>
+        <li>Push the <strong>left stick</strong> up or down to change the level (up to half the range per second).</li>
+        <li>Return the stick to rest or press <kbd>South</kbd> (<kbd>A</kbd>) to commit.</li>
+        <li>Press <kbd>East</kbd> (<kbd>B</kbd>) to revert to the opening volume. Losing focus, disconnecting the pad, or opening a higher overlay also reverts.</li>
+      </ul>
+
+      <h2>How do I pass the controller straight to a game?</h2>
+      <p>Applications that read a game controller directly can use a context with <code>[pad] passthrough = true</code> (see <a href="contexts.html">Chapter 5</a>). While that window is focused at <strong>app level</strong>, it receives the pad directly.</p>
+      <ul>
+        <li><strong>Take the pad back temporarily:</strong> Tap <kbd>Guide</kbd> to switch to <strong>columns level</strong> (tap <kbd>Guide</kbd> again to return), or hold <kbd>View</kbd> (<code>select</code>) alone for 500 ms to switch back to normal Tehuti controls. Hold <kbd>View</kbd> alone for 500 ms again to return the pad.</li>
+        <li><strong>Short View presses:</strong> Still go straight to the passthrough app.</li>
+        <li><strong>Switching windows:</strong> Restores the window&rsquo;s configured passthrough mode.</li>
+        <li><strong>Virtual pad mode:</strong> With <code>virtual = true</code> beside <code>passthrough = true</code>, Tehuti keeps the physical pad and exposes a <strong>Virtual pad</strong> (<code>Tehuti virtual pad</code>) so plugins can still intercept chosen buttons.</li>
+        <li><strong>Escape chord:</strong> Holding <kbd>Guide</kbd> + <kbd>Start</kbd> for 3 seconds always quits Tehuti, even in passthrough mode.</li>
+      </ul>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a href="getting-started.html">&larr; 1. Getting started</a>
+        <a href="voice.html">Next: 3. Talking to Tehuti &rarr;</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>Tehuti User Handbook</span>
+      <div class="footer-links">
+        <a href="../">Tehuti home</a>
+        <a href="https://github.com/magnus-encoded/tehuti">Source repository</a>
+        <a href="https://github.com/magnus-encoded/tehuti/issues">Report a bug</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
