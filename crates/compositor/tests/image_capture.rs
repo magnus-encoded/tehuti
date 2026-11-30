@@ -318,6 +318,77 @@ mod image_capture {
         first_pixel
     }
 
+    fn quota_report(
+        globals: &GlobalList,
+        queue: &mut EventQueue<App>,
+        app: &mut App,
+        plan: Plan,
+        source: &ExtImageCaptureSourceV1,
+        sync: (&mpsc::Sender<()>, &mpsc::Receiver<()>, Option<Arc<Barrier>>),
+    ) -> Report {
+        let (signal, resume, quota_barrier) = sync;
+        let handle = queue.handle();
+        let output: WlOutput = globals.bind(&handle, 1..=4, ()).unwrap();
+        let sources: ExtOutputImageCaptureSourceManagerV1 = globals.bind(&handle, 1..=1, ()).unwrap();
+        let manager: ExtImageCopyCaptureManagerV1 = globals.bind(&handle, 1..=1, ()).unwrap();
+        let mut held_sources = Vec::new();
+        let mut held_sessions = Vec::new();
+        let other_sources: ExtOutputImageCaptureSourceManagerV1 = globals.bind(&handle, 1..=1, ()).unwrap();
+        let other_manager: ExtImageCopyCaptureManagerV1 = globals.bind(&handle, 1..=1, ()).unwrap();
+        if plan == Plan::SourceLimit {
+            for _ in 1..16 {
+                held_sources.push(other_sources.create_source(&output, &handle, ()));
+            }
+            let _dispatched = queue.roundtrip(app).unwrap();
+            held_sources.pop().unwrap().destroy();
+            held_sources.push(sources.create_source(&output, &handle, ()));
+        } else {
+            for _ in 1..4 {
+                held_sessions.push(other_manager.create_session(source, Options::empty(), &handle, ()));
+            }
+            let _dispatched = queue.roundtrip(app).unwrap();
+            held_sessions.pop().unwrap().destroy();
+            held_sessions.push(manager.create_session(source, Options::empty(), &handle, ()));
+        }
+        let _dispatched = queue.roundtrip(app).unwrap();
+        if plan == Plan::StoppedSessionLimit {
+            signal.send(()).unwrap();
+            resume.recv().unwrap();
+            while !app.stopped {
+                let _dispatched = queue.roundtrip(app).unwrap();
+            }
+        }
+        let _cursor = if plan == Plan::SessionLimit {
+            held_sessions.pop().unwrap().destroy();
+            let seat: WlSeat = globals.bind(&handle, 1..=1, ()).unwrap();
+            let pointer = seat.get_pointer(&handle, ());
+            let cursor = manager.create_pointer_cursor_session(source, &pointer, &handle, ());
+            let _stopped = cursor.get_capture_session(&handle, ());
+            let _dispatched = queue.roundtrip(app).unwrap();
+            assert!(app.stopped, "cursor capture must stop immediately");
+            Some(cursor)
+        } else {
+            None
+        };
+        if let Some(barrier) = quota_barrier {
+            barrier.wait();
+        }
+        if plan == Plan::SourceLimit {
+            held_sources.push(sources.create_source(&output, &handle, ()));
+        } else {
+            held_sessions.push(manager.create_session(source, Options::empty(), &handle, ()));
+        }
+        Report {
+            size: app.size,
+            formats: app.formats.clone(),
+            stopped: app.stopped,
+            ready: false,
+            failed: None,
+            first_pixel: [0; 4],
+            limit_refused: queue.roundtrip(app).is_err(),
+        }
+    }
+
     fn client(
         stream: UnixStream,
         plan: Plan,
@@ -345,63 +416,14 @@ mod image_capture {
             plan,
             Plan::SourceLimit | Plan::SessionLimit | Plan::StoppedSessionLimit
         ) {
-            let mut held_sources = Vec::new();
-            let mut held_sessions = Vec::new();
-            let other_sources: ExtOutputImageCaptureSourceManagerV1 =
-                globals.bind(&handle, 1..=1, ()).unwrap();
-            let other_manager: ExtImageCopyCaptureManagerV1 = globals.bind(&handle, 1..=1, ()).unwrap();
-            if plan == Plan::SourceLimit {
-                for _ in 1..16 {
-                    held_sources.push(other_sources.create_source(&output, &handle, ()));
-                }
-                let _dispatched = queue.roundtrip(&mut app).unwrap();
-                held_sources.pop().unwrap().destroy();
-                held_sources.push(sources.create_source(&output, &handle, ()));
-            } else {
-                for _ in 1..4 {
-                    held_sessions.push(other_manager.create_session(&source, Options::empty(), &handle, ()));
-                }
-                let _dispatched = queue.roundtrip(&mut app).unwrap();
-                held_sessions.pop().unwrap().destroy();
-                held_sessions.push(manager.create_session(&source, Options::empty(), &handle, ()));
-            }
-            let _dispatched = queue.roundtrip(&mut app).unwrap();
-            if plan == Plan::StoppedSessionLimit {
-                signal.send(()).unwrap();
-                resume.recv().unwrap();
-                while !app.stopped {
-                    let _dispatched = queue.roundtrip(&mut app).unwrap();
-                }
-            }
-            let _cursor = if plan == Plan::SessionLimit {
-                held_sessions.pop().unwrap().destroy();
-                let seat: WlSeat = globals.bind(&handle, 1..=1, ()).unwrap();
-                let pointer = seat.get_pointer(&handle, ());
-                let cursor = manager.create_pointer_cursor_session(&source, &pointer, &handle, ());
-                let _stopped = cursor.get_capture_session(&handle, ());
-                let _dispatched = queue.roundtrip(&mut app).unwrap();
-                assert!(app.stopped, "cursor capture must stop immediately");
-                Some(cursor)
-            } else {
-                None
-            };
-            if let Some(barrier) = quota_barrier {
-                barrier.wait();
-            }
-            if plan == Plan::SourceLimit {
-                held_sources.push(sources.create_source(&output, &handle, ()));
-            } else {
-                held_sessions.push(manager.create_session(&source, Options::empty(), &handle, ()));
-            }
-            return Report {
-                size: app.size,
-                formats: app.formats.clone(),
-                stopped: app.stopped,
-                ready: false,
-                failed: None,
-                first_pixel: [0; 4],
-                limit_refused: queue.roundtrip(&mut app).is_err(),
-            };
+            return quota_report(
+                &globals,
+                &mut queue,
+                &mut app,
+                plan,
+                &source,
+                (signal, resume, quota_barrier),
+            );
         }
         if !matches!(plan, Plan::Capture { .. }) {
             signal.send(()).unwrap();

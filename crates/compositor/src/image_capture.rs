@@ -156,7 +156,7 @@ pub struct FrameData {
 /// Live capture sessions, told `stopped` once their output goes away or changes mode.
 #[derive(Debug, Default)]
 pub(crate) struct Sessions {
-    sessions: Vec<ExtImageCopyCaptureSessionV1>,
+    outputs: Vec<ExtImageCopyCaptureSessionV1>,
     sources: Vec<ExtImageCaptureSourceV1>,
     cursors: Vec<ExtImageCopyCaptureCursorSessionV1>,
 }
@@ -168,10 +168,10 @@ pub const MAX_SOURCES_PER_CLIENT: usize = 16;
 
 impl Sessions {
     fn allow_session(&mut self, client: &Client) -> bool {
-        self.sessions.retain(Resource::is_alive);
+        self.outputs.retain(Resource::is_alive);
         self.cursors.retain(Resource::is_alive);
         let sessions = self
-            .sessions
+            .outputs
             .iter()
             .filter(|session| session.client().is_some_and(|owner| owner.id() == client.id()))
             .count();
@@ -180,7 +180,7 @@ impl Sessions {
             .iter()
             .filter(|session| session.client().is_some_and(|owner| owner.id() == client.id()))
             .count();
-        sessions + cursors < MAX_SESSIONS_PER_CLIENT
+        sessions.saturating_add(cursors) < MAX_SESSIONS_PER_CLIENT
     }
 }
 
@@ -188,8 +188,8 @@ impl Compositor {
     pub(crate) fn stop_stale_captures(&mut self) {
         self.capture_sessions.sources.retain(Resource::is_alive);
         self.capture_sessions.cursors.retain(Resource::is_alive);
-        let sessions = core::mem::take(&mut self.capture_sessions.sessions);
-        self.capture_sessions.sessions = sessions
+        let sessions = core::mem::take(&mut self.capture_sessions.outputs);
+        self.capture_sessions.outputs = sessions
             .into_iter()
             .filter(|session| {
                 let Some(data) = session.data::<SessionData>() else {
@@ -240,7 +240,7 @@ impl Dispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Compositor {
                 .capture_sessions
                 .sources
                 .iter()
-                .filter(|source| source.client().is_some_and(|owner| owner.id() == client.id()))
+                .filter(|held| held.client().is_some_and(|owner| owner.id() == client.id()))
                 .count()
                 >= MAX_SOURCES_PER_CLIENT
             {
@@ -327,7 +327,7 @@ impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for Compositor {
                     return;
                 }
                 announce(&session, output.as_ref());
-                state.capture_sessions.sessions.push(session);
+                state.capture_sessions.outputs.push(session);
             }
             ext_image_copy_capture_manager_v1::Request::CreatePointerCursorSession { session, .. } => {
                 let session = data_init.init(session, Mutex::new(false));
