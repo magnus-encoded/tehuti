@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Tehuti — A desktop driven by voice and a game controller</title>
+  <meta name="description" content="Tehuti is a desktop environment you drive with your voice and a game controller. Local speech, scrolling window columns, per-app contexts, and an open plugin protocol.">
+  <link rel="icon" href="tehuti.png" type="image/png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="hero">
+    <div class="wrap">
+      <div class="hero-top">
+        <img
+          class="hero-icon"
+          src="tehuti.png"
+          alt="Tehuti icon: an ibis head with a moon disc"
+          width="84"
+          height="84"
+        >
+        <div class="hero-title-group">
+          <p class="eyebrow">Voice &amp; Controller Desktop</p>
+          <h1>Tehuti</h1>
+        </div>
+      </div>
+
+      <p class="promise">A desktop you drive with your voice and a game controller.</p>
+      <p class="lead">
+        Open windows sit side by side in a scrolling row. Hold a button to talk, move around with the controller, and set the keyboard and mouse aside.
+      </p>
+
+      <div class="actions">
+        <a class="btn btn-primary" href="https://gitdiagram.com/magnus-encoded/tehuti/video">
+          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M4 3.2v9.6a.6.6 0 0 0 .92.51l7.8-4.8a.6.6 0 0 0 0-1.02l-7.8-4.8A.6.6 0 0 0 4 3.2Z"/>
+          </svg>
+          Watch the 1-minute demo
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/magnus-encoded/tehuti">
+          View on GitHub
+        </a>
+      </div>
+
+      <div
+        class="sketch"
+        role="img"
+        aria-label="Illustration of Tehuti: windows arranged in side-by-side scrolling columns above a bottom voice bar showing the active app, spoken command result, and clock."
+      >
+        <div class="sketch-columns" aria-hidden="true">
+          <div class="sketch-col sketch-col-active">
+            <div>
+              <div class="sketch-col-label">Video player</div>
+              <div class="sketch-col-hint">Active window. Controller buttons adapt to this app.</div>
+            </div>
+            <div class="sketch-pills">
+              <span class="sketch-pill">Pause</span>
+              <span class="sketch-pill">Seek</span>
+              <span class="sketch-pill">Volume</span>
+            </div>
+          </div>
+          <div class="sketch-col">
+            <div>
+              <div class="sketch-col-label">Notes</div>
+              <div class="sketch-col-hint">Next column over. Step sideways with shoulder buttons.</div>
+            </div>
+            <div class="sketch-pills">
+              <span class="sketch-pill">Dictate</span>
+              <span class="sketch-pill">Keyboard</span>
+            </div>
+          </div>
+          <div class="sketch-col sketch-col-peek">
+            <div class="sketch-col-label">Browser</div>
+          </div>
+        </div>
+        <div class="sketch-bar" aria-hidden="true">
+          <div class="sketch-bar-left">
+            <span class="sketch-chip">video</span>
+            <span class="sketch-voice">Heard “pause” — paused video</span>
+          </div>
+          <span class="sketch-clock">20:15</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section aria-labelledby="what-heading">
+      <div class="wrap">
+        <h2 id="what-heading">What it does</h2>
+        <p class="section-intro">
+          Tehuti replaces the usual point-and-click routine with a game controller and short spoken commands.
+        </p>
+
+        <div class="grid">
+          <article class="card">
+            <h3>Talk to it</h3>
+            <p>
+              Hold a button on your controller and speak. Release it to open an app, run a command, or dictate text. A bar along the bottom edge shows the active app, what Tehuti heard, and what it did.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>Hold the pad</h3>
+            <p>
+              Windows line up as columns that scroll sideways. Use a wired or Bluetooth controller to switch windows, scroll pages, open the launcher, and adjust settings like your microphone, font, or wallpaper.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>Apps get their own controls</h3>
+            <p>
+              Each app can have its own <strong>context</strong>: a small text file that maps controller buttons and spoken phrases to keys, text, or commands. Switch windows and the controls switch too. Save the file to reload changes right away.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>An on-screen keyboard when you must type</h3>
+            <p>
+              Open the built-in keyboard from a text field or by saying “keyboard.” Pick keys with the directional pad, or dictate straight into your draft. In password fields, characters stay masked and dictation turns off automatically.
+            </p>
+          </article>
+
+          <article class="card card-wide">
+            <h3>No AI assistant or cloud needed</h3>
+            <p>
+              By default, Tehuti does not send your voice to a cloud service or rely on an online AI model. Speech is turned into text locally on your own machine, and spoken phrases match clear rules you write yourself. You can also turn speech off completely and use only the controller.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="why-heading">
+      <div class="wrap">
+        <h2 id="why-heading">Why it’s interesting</h2>
+        <p class="section-intro">
+          Most desktops assume a desk, a keyboard, and a mouse. Tehuti starts from a different question: what if the whole desktop were built for voice and a controller from day one?
+        </p>
+
+        <ul class="why-list">
+          <li>
+            <h3>No keyboard or mouse required</h3>
+            <p>
+              Sit back on the couch, or use a computer when a keyboard and mouse are uncomfortable or out of reach. Every core control — from opening apps to picking a controller — works from the pad and your voice.
+            </p>
+          </li>
+          <li>
+            <h3>Every app adapts</h3>
+            <p>
+              Ordinary desktop apps were not built for game controllers. Contexts give each app controls that fit what it does, and an optional scrolling hint line on the bottom bar reminds you which buttons and phrases are active.
+            </p>
+          </li>
+          <li>
+            <h3>Open plugins in any language</h3>
+            <p>
+              When a context file is not enough, anyone can write a plugin in any programming language. Plugins are separate programs that trade simple one-line JSON messages with Tehuti, over an open Apache-2.0 protocol.
+            </p>
+          </li>
+          <li>
+            <h3>Local speech</h3>
+            <p>
+              Voice recognition runs on your own machine (after a one-time download of the speech model), not on a remote server. Spoken phrases match predictably — ignoring case, punctuation, simple plurals, and small number words.
+            </p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section aria-labelledby="status-heading">
+      <div class="wrap">
+        <span class="status-badge">v0 — Apteribis (early pre-release)</span>
+        <h2 id="status-heading">Status</h2>
+        <p class="section-intro">
+          Tehuti runs on Linux and is already used as a daily desktop, but it is still early software. There are no distribution packages yet — you can install a pre-release build or build from source, and try it inside a window on your current desktop before running it as a full login session.
+        </p>
+
+        <div class="status-grid">
+          <div class="status-box">
+            <h3>What works today</h3>
+            <ul>
+              <li>Scrolling window columns, app launcher, system menu, and pad-driven settings</li>
+              <li>Wired and Bluetooth controllers, including pads plugged in later</li>
+              <li>Local push-to-talk speech transcription and bottom voice bar</li>
+              <li>On-screen keyboard with voice dictation and password mode</li>
+              <li>Per-app contexts with instant reload, plus the v0 plugin protocol</li>
+              <li>Built-in controller escape shortcut to quit and release input</li>
+            </ul>
+          </div>
+
+          <div class="status-box">
+            <h3>What to expect in v0</h3>
+            <ul>
+              <li>Rough edges while features and defaults settle</li>
+              <li>Settings that may change between pre-releases</li>
+              <li>Breaking changes to context files and plugins</li>
+              <li>Linux only for now</li>
+            </ul>
+          </div>
+        </div>
+
+        <p class="status-cta">
+          Curious to try it, report a bug, or share a context for an app you use? Visit
+          <a href="https://github.com/magnus-encoded/tehuti/issues">GitHub Issues</a>
+          or browse the
+          <a href="https://github.com/magnus-encoded/tehuti/releases">pre-releases</a>.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <p class="footer-licence">
+        <strong>Licence:</strong> Core and desktop shell under MPL-2.0. Plugin protocol, schemas, and examples under Apache-2.0. Third-party plugins may use any licence.
+        <a href="https://github.com/magnus-encoded/tehuti/blob/main/LICENSE">Full licence details</a>.
+      </p>
+      <ul class="footer-links">
+        <li><a href="https://github.com/magnus-encoded/tehuti">GitHub repository</a></li>
+        <li><a href="https://github.com/magnus-encoded/tehuti/issues">Issues</a></li>
+        <li><a href="https://gitdiagram.com/magnus-encoded/tehuti/video">1-minute demo video</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>
