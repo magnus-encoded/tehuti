@@ -591,7 +591,7 @@ impl Compositor {
     }
 
     /// Selects the capture control from the active pad’s reported buttons.
-    pub fn set_capture_button(&mut self, available: bool) {
+    pub const fn set_capture_button(&mut self, available: bool) {
         self.dispatch.core_mut().set_capture_button(available);
     }
 
