@@ -119,6 +119,20 @@ mod modality_log {
         }
     }
 
+    fn focus_modality_row(compositor: &mut Compositor) -> Result<(), Box<dyn core::error::Error>> {
+        compositor.handle(&Event::Speech {
+            text: Text::new("Pop the hood.".into())?,
+        });
+        settings_press(compositor, ButtonName::DpadDown);
+        settings_press(compositor, ButtonName::South);
+        settings_press(compositor, ButtonName::DpadDown);
+        assert_eq!(
+            compositor.settings().input.focus.row,
+            tehuti_core::dispatch::InputSettings::MODALITY_LOG_ROW
+        );
+        Ok(())
+    }
+
     #[test]
     fn settings_stop_local_logging_immediately_and_keep_it_off_after_restart()
     -> Result<(), Box<dyn core::error::Error>> {
@@ -145,16 +159,7 @@ mod modality_log {
                 .values()
                 .all(|value| !value.is_object() && !value.is_array())
         })));
-        compositor.handle(&Event::Speech {
-            text: Text::new("Pop the hood.".into())?,
-        });
-        settings_press(&mut compositor, ButtonName::DpadDown);
-        settings_press(&mut compositor, ButtonName::South);
-        settings_press(&mut compositor, ButtonName::DpadDown);
-        assert_eq!(
-            compositor.settings().input.focus.row,
-            tehuti_core::dispatch::InputSettings::MODALITY_LOG_ROW
-        );
+        focus_modality_row(&mut compositor)?;
         settings_press(&mut compositor, ButtonName::South);
         assert!(!compositor.settings().modality_log);
         assert_eq!(std::fs::read_to_string(&switch)?, "off");
@@ -163,29 +168,13 @@ mod modality_log {
         assert_eq!(std::fs::read_to_string(&path)?, stopped);
         let mut restarted = Compositor::new(&display.handle())?;
         restarted.use_driver_clock();
-        let switch_path = switch.clone();
         restarted.load_modality_log(tehuti::display_mode_store::Store::new(switch), path.clone());
         assert!(!restarted.settings().modality_log);
         tap(&mut restarted, KEY_Q);
         assert_eq!(std::fs::read_to_string(&path)?, stopped);
-        restarted.handle(&Event::Speech {
-            text: Text::new("Pop the hood.".into())?,
-        });
-        settings_press(&mut restarted, ButtonName::DpadDown);
+        focus_modality_row(&mut restarted)?;
         settings_press(&mut restarted, ButtonName::South);
-        settings_press(&mut restarted, ButtonName::DpadDown);
-        assert_eq!(
-            restarted.settings().input.focus.row,
-            tehuti_core::dispatch::InputSettings::MODALITY_LOG_ROW
-        );
-        settings_press(&mut restarted, ButtonName::South);
-        assert!(
-            restarted.settings().modality_log,
-            "switch {:?}, focus {:?}, on {}",
-            std::fs::read_to_string(&switch_path),
-            restarted.settings().input.focus,
-            restarted.settings().modality_log
-        );
+        assert!(restarted.settings().modality_log);
         tap(&mut restarted, KEY_Q);
         assert!(std::fs::read_to_string(&path)?.len() > stopped.len());
         Ok(())
