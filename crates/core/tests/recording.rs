@@ -158,9 +158,9 @@ mod recording {
                     .iter()
                     .any(|effect| matches!(effect, Effect::SpeechCommand(_) | Effect::DispatchPlugin { .. }))
             );
-            let (state, effects) = tap_button(state, ButtonName::South);
+            let (state, confirm_effects) = tap_button(state, ButtonName::South);
             assert!(state.choice_list().is_none());
-            assert!(effects.contains(&Effect::RunMenuCommand(Command::Screenshot)));
+            assert!(confirm_effects.contains(&Effect::RunMenuCommand(Command::Screenshot)));
         }
     }
 
@@ -171,11 +171,12 @@ mod recording {
             core.set_capture_button(available);
             let state = open_capture_chord(State::new(core));
             assert_eq!(state.choice_list().is_some(), !available);
-            let mut core = tehuti_core::State::default();
-            core.set_capture_button(available);
-            let (state, _) = press_button(State::new(core), ButtonName::Guide, ButtonState::Pressed);
-            let (state, _) = tap_button(state, ButtonName::West);
-            assert!(state.choice_list().is_none());
+            let mut west_core = tehuti_core::State::default();
+            west_core.set_capture_button(available);
+            let (west_state, _) =
+                press_button(State::new(west_core), ButtonName::Guide, ButtonState::Pressed);
+            let (west_state, _) = tap_button(west_state, ButtonName::West);
+            assert!(west_state.choice_list().is_none());
         }
     }
 
