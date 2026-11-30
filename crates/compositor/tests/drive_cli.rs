@@ -185,6 +185,47 @@ mod tests {
         );
     }
 
+    fn exercise_brightness_fixture(socket: &Path, panel: &Path, shots: &Path) {
+        let wait = |pointer: &str, value: &str| {
+            let reply = drive(socket, &["wait-for", pointer, value]);
+            assert!(
+                reply.status.success(),
+                "{}",
+                String::from_utf8_lossy(&reply.stderr)
+            );
+        };
+        assert!(drive(socket, &["say", "brightness"]).status.success());
+        wait("/bar/1", "\"brightness 40\"");
+        let before = shots.join("pr934-brightness-40.png");
+        capture(socket, &before);
+        assert!(drive(socket, &["press", "dpad_up"]).status.success());
+        wait("/bar/1", "\"brightness 45\"");
+        let deadline = std::time::Instant::now()
+            .checked_add(core::time::Duration::from_secs(2))
+            .unwrap();
+        while std::fs::read_to_string(panel.join("brightness")).unwrap() != "225"
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::yield_now();
+        }
+        assert_eq!(std::fs::read_to_string(panel.join("brightness")).unwrap(), "225");
+        let after = shots.join("pr934-brightness-45.png");
+        capture(socket, &after);
+        assert_eq!(image::image_dimensions(&after).unwrap(), (640, 480));
+        assert_ne!(std::fs::read(before).unwrap(), std::fs::read(after).unwrap());
+        std::fs::remove_file(panel.join("brightness")).unwrap();
+        std::fs::create_dir(panel.join("brightness")).unwrap();
+        assert!(drive(socket, &["say", "brightness 65"]).status.success());
+        wait("/notice", "\"BRIGHTNESS UNAVAILABLE\"");
+        assert_no_brightness_level(socket);
+        let failed = shots.join("pr934-brightness-failed.png");
+        capture(socket, &failed);
+        std::fs::remove_dir_all(&panel).unwrap();
+        assert!(drive(socket, &["say", "brightness 65"]).status.success());
+        wait("/notice", "\"NO BACKLIGHT DEVICE\"");
+        assert_no_brightness_level(socket);
+    }
+
     #[test]
     fn headless_brightness_fixture_drives_and_captures_the_gauge() {
         let help = Command::new(env!("CARGO_BIN_EXE_tehuti-drive"))
@@ -224,48 +265,11 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&start.stderr)
         );
+        let shots =
+            std::env::var_os("SHOT_DIR").map_or_else(|| root.path().to_path_buf(), std::path::PathBuf::from);
+        std::fs::create_dir_all(&shots).unwrap();
         let checked = std::panic::catch_unwind(|| {
-            let wait = |pointer: &str, value: &str| {
-                let reply = drive(&socket, &["wait-for", pointer, value]);
-                assert!(
-                    reply.status.success(),
-                    "{}",
-                    String::from_utf8_lossy(&reply.stderr)
-                );
-            };
-            let shots = std::env::var_os("SHOT_DIR")
-                .map_or_else(|| root.path().to_path_buf(), std::path::PathBuf::from);
-            std::fs::create_dir_all(&shots).unwrap();
-            assert!(drive(&socket, &["say", "brightness"]).status.success());
-            wait("/bar/1", "\"brightness 40\"");
-            let before = shots.join("pr934-brightness-40.png");
-            capture(&socket, &before);
-            assert!(drive(&socket, &["press", "dpad_up"]).status.success());
-            wait("/bar/1", "\"brightness 45\"");
-            let deadline = std::time::Instant::now()
-                .checked_add(core::time::Duration::from_secs(2))
-                .unwrap();
-            while std::fs::read_to_string(panel.join("brightness")).unwrap() != "225"
-                && std::time::Instant::now() < deadline
-            {
-                std::thread::yield_now();
-            }
-            assert_eq!(std::fs::read_to_string(panel.join("brightness")).unwrap(), "225");
-            let after = shots.join("pr934-brightness-45.png");
-            capture(&socket, &after);
-            assert_eq!(image::image_dimensions(&after).unwrap(), (640, 480));
-            assert_ne!(std::fs::read(before).unwrap(), std::fs::read(after).unwrap());
-            std::fs::remove_file(panel.join("brightness")).unwrap();
-            std::fs::create_dir(panel.join("brightness")).unwrap();
-            assert!(drive(&socket, &["say", "brightness 65"]).status.success());
-            wait("/notice", "\"BRIGHTNESS UNAVAILABLE\"");
-            assert_no_brightness_level(&socket);
-            let failed = shots.join("pr934-brightness-failed.png");
-            capture(&socket, &failed);
-            std::fs::remove_dir_all(&panel).unwrap();
-            assert!(drive(&socket, &["say", "brightness 65"]).status.success());
-            wait("/notice", "\"NO BACKLIGHT DEVICE\"");
-            assert_no_brightness_level(&socket);
+            exercise_brightness_fixture(&socket, &panel, &shots);
         });
         assert!(drive(&socket, &["stop"]).status.success());
         if let Err(panic) = checked {
