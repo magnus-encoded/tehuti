@@ -502,6 +502,7 @@ impl Bar {
                 Action::Layout { action } => (crate::ticker::layout_text(*action), Tone::Result),
                 Action::ToggleTicker => ("Ticker".into(), Tone::Result),
                 Action::UndoDictation => ("Undone".into(), Tone::Result),
+                Action::CycleInfo => ("Info".into(), Tone::Result),
                 Action::Quit => ("Quitting".into(), Tone::Result),
                 Action::Restart => ("Restarting".into(), Tone::Result),
             };

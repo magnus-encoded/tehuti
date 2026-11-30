@@ -352,6 +352,8 @@ for line in sys.stdin:
             | Effect::SetVolume(_)
             | Effect::SetBrightness(_)
             | Effect::AdjusterValue { .. }
+            | Effect::ShowInfo(_)
+            | Effect::DismissInfo
             | Effect::RunMenuCommand(_)
             | Effect::SettingsMode(_)
             | Effect::PersistMode(_)
