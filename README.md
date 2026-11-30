@@ -211,8 +211,7 @@ Licensing is decided in [ADR 0004](docs/adr/0004-licensing.md); the texts are in
 `tehuti ctl --help` lists session inspection and control commands. Run ctl as the
 session user with its `XDG_RUNTIME_DIR`, or select an isolated session with
 `--socket PATH`. The socket is `$XDG_RUNTIME_DIR/tehuti-control/ctl`; the server
-also checks Linux peer credentials. It never accepts synthetic input or
-confirmation answers. Use `tehuti-drive` for test input.
+also checks Linux peer credentials. Live control never injects pad, keyboard, pointer, or speech input (use `tehuti-drive` for nested/headless testing), never exposes secret values, and cannot answer pad confirmation or per-application grant prompts.
 
 Examples: `tehuti ctl windows --json`, `tehuti ctl focus 0`,
 `tehuti ctl layout focus-column-right`, `tehuti ctl launch "Example Editor"`,
