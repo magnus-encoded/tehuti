@@ -25,7 +25,7 @@ mod image_capture {
         scale,
         state::{ClientState, Compositor},
     };
-    use tehuti_core::secret::{SecretProvider, SecretProviderUnavailable, SecretValue};
+    use tehuti_core::secret::DenySecretProvider;
     use tehuti_protocol::SecretReference;
     use wayland_client::{
         Connection, Dispatch, EventQueue, QueueHandle, delegate_noop,
@@ -451,14 +451,6 @@ mod image_capture {
         }
     }
 
-    struct EmptyProvider;
-
-    impl SecretProvider for EmptyProvider {
-        fn lookup(&mut self, _: &SecretReference) -> Result<SecretValue, SecretProviderUnavailable> {
-            Err(SecretProviderUnavailable)
-        }
-    }
-
     /// Runs one client against a headless Tehuti; `between` runs once when the client signals.
     fn run(plan: Plan, between: impl FnOnce(&mut Compositor) + 'static) -> Report {
         let mut display = Display::<Compositor>::new().unwrap();
@@ -468,7 +460,7 @@ mod image_capture {
         compositor.set_capture_source(&colour, |colour, _, _| {
             Ok(image::RgbaImage::from_pixel(1280, 720, *colour))
         });
-        compositor.set_secret_provider(Box::new(EmptyProvider));
+        compositor.set_secret_provider(Box::new(DenySecretProvider));
         let (server, stream) = UnixStream::pair().unwrap();
         let _client = display
             .handle()
