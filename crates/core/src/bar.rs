@@ -329,9 +329,7 @@ impl Bar {
     /// The segment index of the `Update` chip, when it is visible.
     #[must_use]
     pub fn update_segment(&self) -> Option<usize> {
-        if self.update_focus.is_none() {
-            return None;
-        }
+        self.update_focus?;
         let mut index = if self.level == crate::Level::Columns && !self.windows.is_empty() {
             self.windows.len()
         } else {
