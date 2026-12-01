@@ -125,6 +125,7 @@ pub fn destructive(action: &Action) -> bool {
         | Action::Layout { .. }
         | Action::ToggleTicker
         | Action::UndoDictation
+        | Action::Sequence { .. }
         | Action::CycleInfo => false,
     }
 }
