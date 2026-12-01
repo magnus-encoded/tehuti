@@ -93,6 +93,7 @@ impl World {
                     | Effect::LauncherUsed(_)
                     | Effect::OpenLauncher(_)
                     | Effect::AdjusterValue { .. }
+                    | Effect::ModeToggleChanged { .. }
                     | Effect::ReadVolume
                     | Effect::ReadBrightness
                     | Effect::ReadWindowSize(_)
@@ -1357,7 +1358,15 @@ proptest! {
         mode in prop::sample::select(vec!["open", "button", "off"]),
         opening in prop::sample::select(vec![("Y", ButtonName::North), ("west", ButtonName::West)]),
         mouse in prop::bool::ANY,
-        events in prop::collection::vec(every_button(), 0..30),
+        events in prop_oneof![
+            Just(vec![
+                Event::Button { name: ButtonName::Guide, state: ButtonState::Pressed },
+                Event::Button { name: ButtonName::East, state: ButtonState::Pressed },
+                Event::Button { name: ButtonName::Guide, state: ButtonState::Released },
+                Event::Button { name: ButtonName::North, state: ButtonState::Pressed },
+            ]),
+            prop::collection::vec(every_button(), 0..30),
+        ],
     ) {
         let context = tehuti_protocol::parse_context(&format!(
             "app_id = 'editor'\n[buttons]\n[keyboard]\non_text_field = '{mode}'\nbutton = '{}'", opening.0

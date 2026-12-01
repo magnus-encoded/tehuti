@@ -274,6 +274,7 @@ for line in sys.stdin:
     fn manifest() -> Manifest {
         Manifest {
             adjusters: Vec::new(),
+            toggles: Vec::new(),
             plugin_id: None,
             author: None,
             security_contact: None,
@@ -358,6 +359,7 @@ for line in sys.stdin:
             | Effect::SelectAudioOutput(_)
             | Effect::SetBrightness(_)
             | Effect::AdjusterValue { .. }
+            | Effect::ModeToggleChanged { .. }
             | Effect::ShowInfo(_)
             | Effect::DismissInfo
             | Effect::RunMenuCommand(_)

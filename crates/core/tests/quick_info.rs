@@ -78,6 +78,7 @@ mod quick_info {
             | Effect::ApplyUpdate
             | Effect::ApplyRollback
             | Effect::UpdateNotice(_)
+            | Effect::ModeToggleChanged { .. }
             | Effect::SpeechRouted { .. } => None,
         }
     }

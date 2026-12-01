@@ -141,6 +141,7 @@ mod tests {
             let display = Display::<Compositor>::new().unwrap();
             let mut compositor = Compositor::new(&display.handle()).unwrap();
             compositor.set_brightness_backend(backend);
+
             compositor.handle(&Event::Speech {
                 text: Text::new(phrase.into()).unwrap(),
             });

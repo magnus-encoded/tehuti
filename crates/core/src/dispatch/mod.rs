@@ -52,6 +52,7 @@ pub enum Input {
     /// Reply to [`Effect::ReadWindowSize`]: the focused window's size in millionths of the screen.
     WindowSize(Option<u32>),
     Adjusters(Vec<(usize, tehuti_protocol::Adjuster)>),
+    PluginToggles(Vec<(usize, tehuti_protocol::Toggle)>),
     ChoiceList(crate::choice_list::Slots),
     /// Opens the shared choice overlay; its outcome stays readable through [`State::choice`].
     Choice(Box<crate::choice::Choice>),
@@ -161,6 +162,12 @@ pub enum Effect {
         name: String,
         value: i32,
         finished: bool,
+    },
+    /// A built-in or plugin mode toggle changed state.
+    ModeToggleChanged {
+        owner: crate::toggles::Owner,
+        name: String,
+        active: bool,
     },
     ReadVolume,
     /// Query: read hardware brightness percentage. Reply [`Input::Brightness`].
@@ -389,6 +396,10 @@ pub struct State {
     /// The left stick's last vertical sample, so a gauge opens already moving.
     adjuster_stick: i16,
     update: crate::update::UpdateState,
+    /// Focused index among active mode chips on the bar, at columns level.
+    bar_chip_focus: Option<usize>,
+    /// Buttons consumed while focusing a bar chip, held through release.
+    bar_buttons: Vec<ButtonName>,
     quick_info: crate::quick_info::QuickInfo,
 }
 
@@ -435,6 +446,8 @@ impl State {
             adjuster_buttons: Vec::new(),
             adjuster_stick: 0,
             update: crate::update::UpdateState::default(),
+            bar_chip_focus: None,
+            bar_buttons: Vec::new(),
             quick_info: crate::quick_info::QuickInfo::default(),
         }
     }
@@ -548,6 +561,16 @@ impl State {
     #[must_use]
     pub const fn settings(&self) -> &Settings {
         &self.settings
+    }
+
+    #[must_use]
+    pub const fn toggles(&self) -> &crate::toggles::Toggles {
+        &self.settings.toggles
+    }
+
+    #[must_use]
+    pub const fn bar_chip_focus(&self) -> Option<usize> {
+        self.bar_chip_focus
     }
 
     #[must_use]
@@ -809,6 +832,8 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
             released.push(adjuster_effect(&gauge, true));
         }
         state.help_overlay = None;
+        state.bar_chip_focus = None;
+        state.bar_buttons.clear();
     }
     let depth = state.frames.len();
     let is_reply = matches!(
@@ -825,8 +850,10 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
     let (mut state, mut routed) = step_input(state, input);
     let mut effects = released;
     effects.append(&mut routed);
+    sync_bar_toggles(&mut state);
     release_on_open(&mut state, &mut effects);
     release_passthrough_overlays(&mut state, &mut effects);
+    sync_bar_toggles(&mut state);
     state.overlay_stack = open_overlays(&state);
     if (is_reply && state.frames.len() == depth) || state.frames.len() > depth {
         run(state, effects)
@@ -907,6 +934,10 @@ fn step_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         }
         Input::Adjusters(registrations) => {
             state.adjusters = registrations;
+            (state, Vec::new())
+        }
+        Input::PluginToggles(registrations) => {
+            state.settings.sync_plugin_toggles(registrations);
             (state, Vec::new())
         }
         Input::Volume(value) => (volume_read(state, value), Vec::new()),
@@ -1025,6 +1056,7 @@ fn frame_input(state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::Launcher(_)
         | Input::CloseInvitation
         | Input::Adjusters(_)
+        | Input::PluginToggles(_)
         | Input::Volume(_)
         | Input::AudioMuted(_)
         | Input::MicrophoneMuted(_)
@@ -1097,6 +1129,7 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
         | Input::Launcher(_)
         | Input::CloseInvitation
         | Input::Adjusters(_)
+        | Input::PluginToggles(_)
         | Input::Volume(_)
         | Input::AudioMuted(_)
         | Input::MicrophoneMuted(_)
@@ -1192,6 +1225,7 @@ fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::Launcher(_)
         | Input::CloseInvitation
         | Input::Adjusters(_)
+        | Input::PluginToggles(_)
         | Input::Volume(_)
         | Input::AudioMuted(_)
         | Input::MicrophoneMuted(_)
@@ -1261,6 +1295,8 @@ fn disconnect_controller(state: &mut State, effects: &mut Vec<Effect>) {
     state.help_overlay = None;
     state.update.controller_disconnected();
     state.sync_bar_update();
+    state.bar_buttons.clear();
+    state.bar_chip_focus = None;
     state.quick_info.clear_buttons();
     state.core.controller_disconnected();
 }
@@ -1393,6 +1429,7 @@ fn release_layer(state: &mut State, layer: Overlay, handoff: Handoff, effects: &
         Overlay::Mouse => release_pointer(state, handoff, effects),
         Overlay::Application => release_held_keys(state, effects),
         Overlay::Bar => {
+            state.bar_chip_focus = None;
             state.update.blur_chip();
             state.sync_bar_update();
         }
@@ -1457,7 +1494,7 @@ fn open_overlays(state: &State) -> Vec<Overlay> {
             Overlay::ChoiceList => state.choice_list_open(),
             Overlay::SystemMenu => state.core.menu().is_some(),
             Overlay::Secret => state.secret_prompt == SecretPrompt::Visible,
-            Overlay::Bar => state.update.chip_focused(),
+            Overlay::Bar => state.update.chip_focused() || state.bar_chip_focus.is_some(),
             Overlay::Keyboard => state.keyboard.is_open(),
             Overlay::Mouse => state.mouse.active(),
             Overlay::Cursor
@@ -1702,6 +1739,7 @@ fn emit_actions(
 /// Runs the top frame until it emits effects, waits for a reply or empties.
 fn run(mut state: State, mut effects: Vec<Effect>) -> (State, Vec<Effect>) {
     loop {
+        sync_bar_toggles(&mut state);
         let Some(frame) = state.frames.last_mut() else {
             return (state, effects);
         };
@@ -1719,6 +1757,7 @@ fn run(mut state: State, mut effects: Vec<Effect>) -> (State, Vec<Effect>) {
             return (state, effects);
         };
         perform(&mut state, task, &mut effects);
+        sync_bar_toggles(&mut state);
         release_on_open(&mut state, &mut effects);
     }
 }
@@ -1735,6 +1774,7 @@ fn perform(state: &mut State, task: Task, effects: &mut Vec<Effect>) {
         Task::ResetSecretFocus => effects.push(Effect::ResetSecretFocus),
         Task::PollSources => effects.push(Effect::PollSources),
         Task::PluginExited(plugin) => {
+            state.settings.remove_plugin_toggles(plugin);
             let (next, actions, _) = crate::plugin::step(
                 core::mem::take(&mut state.core),
                 crate::plugin::Input::Exited { plugin },
@@ -2077,6 +2117,7 @@ fn guide_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) {
         state.help_overlay = None;
         state.update.cancel();
         state.sync_bar_update();
+        state.bar_chip_focus = None;
     }
     let _response = state.keyboard.button(ButtonName::Guide, start_state(event), true);
     if let Some(actions) = crate::escape_chord(&mut state.core, event) {
@@ -2094,6 +2135,7 @@ fn reserved_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -
     let dictation = state.keyboard.is_open() && matches!(event, Event::Speech { .. });
     if adjuster_phrase(state, event, dictation, effects)
         || help_overlay_phrase(state, event, dictation)
+        || mode_toggle_phrase(state, event, dictation, effects)
         || sound_phrase(state, event, dictation, effects)
         || quick_info_phrase(state, event, dictation, effects)
         || settings_phrase(state, event, dictation, effects)
@@ -2186,6 +2228,119 @@ fn quick_info_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>)
     true
 }
 
+fn sync_bar_toggles(state: &mut State) {
+    let active = state.settings.toggles.active_items();
+    if state.core.level() != crate::Level::Columns || active.is_empty() {
+        state.bar_chip_focus = None;
+    } else if let Some(index) = state.bar_chip_focus {
+        state.bar_chip_focus = Some(index.min(active.len().saturating_sub(1)));
+    }
+    let chips: Vec<(String, bool)> = active
+        .iter()
+        .enumerate()
+        .map(|(index, item)| (item.display_name(), state.bar_chip_focus == Some(index)))
+        .collect();
+    state.core.bar.set_mode_chips(chips);
+}
+
+fn mode_toggle_phrase(state: &mut State, event: &Event, dictation: bool, effects: &mut Vec<Effect>) -> bool {
+    if dictation
+        || state.keyboard.password_field_active()
+        || state.choice_list_open()
+        || state.core.menu().is_some()
+        || state.adjuster.is_some()
+    {
+        return false;
+    }
+    let Event::Speech { text } = event else {
+        return false;
+    };
+    let Some((name, active)) = state.settings.toggles.parse_voice_destination(text.as_str()) else {
+        return false;
+    };
+    if let Some(outcome) = state.settings.toggles.set(&name, active)
+        && outcome.changed
+    {
+        effects.push(Effect::ModeToggleChanged {
+            owner: outcome.toggle.owner,
+            name: outcome.toggle.name,
+            active: outcome.toggle.active,
+        });
+    }
+    true
+}
+
+fn enter_bar_chip_focus(state: &mut State, name: ButtonName, button: ButtonState) -> bool {
+    if button == ButtonState::Pressed
+        && name == ButtonName::DpadDown
+        && state.core.level() == crate::Level::Columns
+        && !state.keyboard.is_open()
+        && !state.mouse.active()
+        && !state.settings.toggles.active_items().is_empty()
+    {
+        state.bar_chip_focus = Some(0);
+        if !state.bar_buttons.contains(&name) {
+            state.bar_buttons.push(name);
+        }
+        return true;
+    }
+    false
+}
+
+fn bar_chip_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
+    let Event::Button { name, state: button } = event else {
+        return false;
+    };
+    if state.core.guide_held() || state.core.push_to_talk(*name) {
+        return false;
+    }
+    let Some(index) = state.bar_chip_focus else {
+        return enter_bar_chip_focus(state, *name, *button);
+    };
+    if *button == ButtonState::Released {
+        state.bar_buttons.retain(|held| held != name);
+        return true;
+    }
+    if !state.bar_buttons.contains(name) {
+        state.bar_buttons.push(*name);
+    }
+    let active_count = state.settings.toggles.active_items().len();
+    if active_count == 0 {
+        state.bar_chip_focus = None;
+        return true;
+    }
+    let current = index.min(active_count.saturating_sub(1));
+    step_bar_chip_focus(state, *name, current, active_count, effects);
+    true
+}
+
+fn step_bar_chip_focus(
+    state: &mut State,
+    name: ButtonName,
+    current: usize,
+    active_count: usize,
+    effects: &mut Vec<Effect>,
+) {
+    let family = state.core.pad_family();
+    if matches!(name, ButtonName::DpadLeft | ButtonName::LeftBumper) {
+        state.bar_chip_focus = Some(current.saturating_sub(1));
+    } else if matches!(name, ButtonName::DpadRight | ButtonName::RightBumper) {
+        state.bar_chip_focus = Some(current.saturating_add(1).min(active_count.saturating_sub(1)));
+    } else if name == family.button(crate::pad::Role::Confirm) {
+        if let Some(updated) = state.settings.toggles.turn_off_active(current) {
+            effects.push(Effect::ModeToggleChanged {
+                owner: updated.owner,
+                name: updated.name,
+                active: false,
+            });
+        }
+        let remaining = state.settings.toggles.active_items().len();
+        state.bar_chip_focus = (remaining > 0).then(|| current.min(remaining.saturating_sub(1)));
+    } else if name == family.button(crate::pad::Role::Back) || name == ButtonName::DpadUp {
+        state.bar_chip_focus = None;
+    }
+}
+
 fn settings_phrase(state: &mut State, event: &Event, dictation: bool, effects: &mut Vec<Effect>) -> bool {
     !state.choice_list_open()
         && !dictation
@@ -2255,7 +2410,8 @@ fn overlay_input(
         Overlay::Settings => settings_input_layer(state, event, dictation, effects),
         Overlay::SystemMenu => !dictation && system_menu(state, event, effects),
         Overlay::Secret => secret_input(state, event),
-        Overlay::Bar => bar_update_input(state, event, dictation),
+        Overlay::Bar => bar_update_input(state, event, dictation)
+            || (!dictation && bar_chip_input(state, event, effects)),
         Overlay::Notice => quick_info_input(state, event, effects),
         Overlay::Keyboard => keyboard(state, event, effects),
         Overlay::Mouse => mouse_event(state, event, effects),
@@ -2792,7 +2948,8 @@ fn release_overlay_button(state: &mut State, event: &Event) -> bool {
     let quick_info = state.quick_info.release_button(*name);
     let is_held = state.choice_buttons.contains(name)
         || state.adjuster_buttons.contains(name)
-        || state.help_buttons.contains(name);
+        || state.help_buttons.contains(name)
+        || state.bar_buttons.contains(name);
     if !is_held && !quick_info {
         return false;
     }
@@ -2804,6 +2961,7 @@ fn release_overlay_button(state: &mut State, event: &Event) -> bool {
     state.adjuster_buttons.retain(|held| held != name);
     state.choice_buttons.retain(|held| held != name);
     state.help_buttons.retain(|held| held != name);
+    state.bar_buttons.retain(|held| held != name);
     true
 }
 
@@ -2828,6 +2986,7 @@ fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>)
         if adjuster_phrase(state, &event, dictation, effects)
             || sound_phrase(state, &event, dictation, effects)
             || quick_info_phrase(state, &event, false, effects)
+            || mode_toggle_phrase(state, &event, dictation, effects)
         {
             return;
         }
