@@ -3330,16 +3330,16 @@ impl Compositor {
     }
 
     fn queue_sequence(&mut self, steps: &[tehuti_protocol::SequenceStep]) {
-        const MAX_PENDING_SEQUENCE: usize = 64;
         if steps.is_empty() {
             return;
         }
-        if self.pending_sequence.len().saturating_add(steps.len()) > MAX_PENDING_SEQUENCE {
+        if self.pending_sequence.len().saturating_add(steps.len()) > tehuti_protocol::MAX_SEQUENCE_STEPS {
             tracing::warn!(
                 queued = self.pending_sequence.len(),
                 incoming = steps.len(),
                 "key sequence queue full; dropping sequence"
             );
+            self.show_notice("KEY SEQUENCE QUEUE FULL");
             return;
         }
         let epoch = self.taps.focus_epoch();
@@ -5753,6 +5753,49 @@ mod tests {
         assert!(!is_down(&compositor, 9));
         compositor.tap_held(smithay::input::keyboard::Keycode::new(9), &[]);
         assert!(compositor.take_release_request().is_some());
+    }
+
+    #[test]
+    fn full_sequence_queue_shows_notice_and_preserves_queued_steps() {
+        use tehuti_protocol::{Action, KeyName, MAX_SEQUENCE_STEPS, SequenceStep};
+        let (_display, mut compositor) = compositor();
+        compositor.apply(&Action::Sequence {
+            steps: vec![SequenceStep::Key {
+                key: KeyName::B,
+                mods: vec![],
+            }],
+        });
+        compositor.apply(&Action::Sequence {
+            steps: vec![
+                SequenceStep::Key {
+                    key: KeyName::N,
+                    mods: vec![]
+                };
+                MAX_SEQUENCE_STEPS
+            ],
+        });
+        assert_eq!(compositor.visible_notice_text(), None);
+        compositor.apply(&Action::Sequence {
+            steps: vec![SequenceStep::Key {
+                key: KeyName::D,
+                mods: vec![],
+            }],
+        });
+        assert_eq!(
+            compositor.visible_notice_text().as_deref(),
+            Some("KEY SEQUENCE QUEUE FULL")
+        );
+        let follow = compositor.resolve_keysym("n").unwrap().raw();
+        let dropped = compositor.resolve_keysym("d").unwrap().raw();
+        for _ in 0..MAX_SEQUENCE_STEPS {
+            compositor.advance_clocks(Duration::from_millis(40));
+            compositor.release_timer_fired();
+            assert!(is_down(&compositor, follow));
+            assert!(!is_down(&compositor, dropped));
+        }
+        compositor.advance_clocks(Duration::from_millis(40));
+        assert_eq!(compositor.release_timer_fired(), None);
+        assert!(!is_down(&compositor, dropped));
     }
 
     #[test]
