@@ -1867,7 +1867,9 @@ fn reserved_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -
     } = event
     {
         let quick_info = state.quick_info.release_button(*name);
-        let is_held = state.choice_buttons.contains(name) || state.adjuster_buttons.contains(name) || state.help_buttons.contains(name);
+        let is_held = state.choice_buttons.contains(name)
+            || state.adjuster_buttons.contains(name)
+            || state.help_buttons.contains(name);
         if is_held || quick_info {
             if state.adjuster_buttons.contains(name)
                 && let Some(gauge) = &mut state.adjuster

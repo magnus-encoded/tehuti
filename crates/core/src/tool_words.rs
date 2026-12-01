@@ -1,6 +1,6 @@
 //! Built-in tool words: spoken in any context, matched before plugin routing.
 
-/// Spoken phrase that opens the global help overlay.
+/// Reserved core phrase that opens the global help overlay; contexts cannot override it.
 pub const WHAT_CAN_I_SAY: &str = "what can i say";
 
 /// A built-in tool a spoken word opens or toggles.

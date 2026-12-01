@@ -802,7 +802,9 @@ fn speech_entries(
     };
     for (origin, context) in contexts {
         for mapping in context.speech_mappings() {
-            if !seen.insert(normalize_phrase(mapping.phrase)) {
+            if crate::tool_words::tool_word(mapping.phrase) == Some(crate::tool_words::ToolWord::WhatCanISay)
+                || !seen.insert(normalize_phrase(mapping.phrase))
+            {
                 continue;
             }
             let icon = mapping.icon.or_else(|| built_in_icon(&mapping.action));

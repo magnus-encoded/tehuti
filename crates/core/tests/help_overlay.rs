@@ -378,6 +378,54 @@ south = "Primary"
     }
 
     #[test]
+    fn contexts_cannot_override_or_advertise_the_reserved_help_phrase() {
+        for app_id in ["*", "org.example.Editor"] {
+            let source = format!(
+                r#"
+app_id = "{app_id}"
+[speech]
+"What can I say?" = {{ key = "f12" }}
+"Ordinary command" = {{ key = "f11" }}
+"#
+            );
+            for phrase in ["what can i say", "WHAT CAN I SAY!", "What can I say?"] {
+                let mut world = World {
+                    plugin_active: true,
+                    ..World::default()
+                };
+                let mut state = focused_state(&[&source], Some("org.example.Editor"));
+                assert!(!state.speech_falls_through(phrase));
+                assert_eq!(state.unmatched_speech_commands(phrase), None);
+                world.trace.clear();
+                state = world.run(state, speech_event(phrase));
+                let overlay = state.help_overlay().expect("reserved core phrase opens overlay");
+                let entries: Vec<_> = overlay.groups().iter().flat_map(|group| &group.items).collect();
+                assert!(
+                    entries
+                        .iter()
+                        .any(|item| item.voice_name.as_deref() == Some("Ordinary command"))
+                );
+                assert!(!entries.iter().any(|item| item.target
+                    == Target::Action(Action::Key {
+                        key: KeyName::F12,
+                        mods: Vec::new(),
+                    })));
+                assert!(!world.trace.iter().any(|effect| matches!(
+                    effect,
+                    Effect::Apply(_) | Effect::QueryPlugin(_) | Effect::DispatchPlugin { .. }
+                )));
+                let (_, actions) = tehuti_core::step(
+                    state.core().clone(),
+                    &Event::Speech {
+                        text: Text::new(phrase.into()).unwrap(),
+                    },
+                );
+                assert!(actions.is_empty(), "pure core cannot run the override");
+            }
+        }
+    }
+
+    #[test]
     fn guide_menu_entry_shows_exact_voice_name_and_opens_overlay_on_one_press() {
         assert_eq!(
             tool_word(Command::WhatCanISay.label()),
@@ -430,9 +478,9 @@ south = "Primary"
 
         // Press Confirm on the first focused voice entry (Save -> Ctrl+S).
         world.trace.clear();
-        let expected_target = state.help_overlay().unwrap().confirm_target();
-        let Target::Action(expected_action) = expected_target else {
-            panic!("first focused voice entry should be runnable: {expected_target:?}");
+        let expected_action = Action::Key {
+            key: KeyName::S,
+            mods: vec![Modifier::Ctrl],
         };
         state = world.tap(state, ButtonName::South);
         assert!(state.help_overlay().is_none(), "confirm closes overlay");
@@ -538,17 +586,17 @@ south = "Primary"
                         effect,
                         Effect::MouseMode(_)
                             | Effect::ReadBrightness
-                | Effect::SetMute(_)
-                | Effect::ToggleMute
-                | Effect::SetMicrophoneMute(_)
-                | Effect::ToggleMicrophoneMute
-                | Effect::NextAudioOutput
-                | Effect::SelectAudioOutput(_)
-                | Effect::SetBrightness(_)
-                | Effect::ShowInfo(_)
-                | Effect::DismissInfo
-                | Effect::SettingsModalityLog(_)
-                | Effect::ReadVolume
+                            | Effect::SetMute(_)
+                            | Effect::ToggleMute
+                            | Effect::SetMicrophoneMute(_)
+                            | Effect::ToggleMicrophoneMute
+                            | Effect::NextAudioOutput
+                            | Effect::SelectAudioOutput(_)
+                            | Effect::SetBrightness(_)
+                            | Effect::ShowInfo(_)
+                            | Effect::DismissInfo
+                            | Effect::SettingsModalityLog(_)
+                            | Effect::ReadVolume
                             | Effect::ReadWindowSize(_)
                             | Effect::RunMenuCommand(_)
                             | Effect::OpenLauncher(_)
