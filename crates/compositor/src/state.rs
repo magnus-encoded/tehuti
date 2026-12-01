@@ -1269,7 +1269,7 @@ impl Compositor {
         let local_guide = button == tehuti_protocol::ButtonName::Guide && !guide_forwarded;
         // Start pressed while Guide is held belongs to the escape chord in every mode, and so does its release.
         let chord_start = match owner {
-            Some(Owner::Tehuti(Why::ChordStart | Why::GuideSoundChord)) => {
+            Some(Owner::Tehuti(Why::ChordStart | Why::GuideFaceChord)) => {
                 if !chorded {
                     self.chord_buttons.push(button);
                 }

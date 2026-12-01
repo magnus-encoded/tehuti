@@ -38,6 +38,7 @@
 | Capture session | A core-owned speech start paired with exactly one stop, independently of sidecar I/O. |
 | Secret destination | One focused surface during one focus generation; returning to the same surface creates a different destination. |
 | Secret confirmation | A one-use controller approval bound to a named reference and secret destination, with a short expiry. |
+| Guide preview | The Guide chord set drawn as a diamond of the four face buttons from the Guide press until `GUIDE_PREVIEW_WINDOW` (1.5 s) after its release. A face button in that time runs its chord without Guide held and closes it; after a Guide tap the chord also switches the level back, so the tap counts as the chord's Guide. A long hold opens the system menu instead, and any other button or the window running out closes it with no action. |
 | Quick info | An on-screen notice for time, date or battery. Voice jumps to a unit by its displayed name (`what time is it`, `date`, `battery`); context phrases override these core phrases. The `quick_info = "cycle"` pad action steps through them, and Back dismisses the notice. |
 
 The system menu opens after holding Guide for half a second. A shorter tap
