@@ -9,6 +9,8 @@ usage: tehuti <context-directory> [application] [arguments...]
        tehuti --version | -V
        tehuti --check-config [config-directory]
        tehuti --install-skill [path]
+       tehuti --intent-report [--since DATE]
+       tehuti --intent-export
        tehuti --keyboard-report [log-file]
        tehuti ctl [--json] [--socket PATH] COMMAND
        tehuti config share <context> <section>... [--as <name>]
@@ -28,6 +30,8 @@ pub enum Invocation {
     InstallSkill(Option<OsString>),
     /// Print the keyboard report from the modality log at the given path, or the default one.
     KeyboardReport(Option<OsString>),
+    IntentReport(Vec<OsString>),
+    IntentExport(Vec<OsString>),
     /// Start the compositor with this context directory and optional first client.
     Session {
         context_directory: OsString,
@@ -58,6 +62,8 @@ enum Opt {
     CheckConfig,
     InstallSkill,
     KeyboardReport,
+    IntentReport,
+    IntentExport,
     /// Taken off by `main` before parsing; anywhere else it is unknown.
     TestDriver,
 }
@@ -69,6 +75,8 @@ const OPTIONS: &[(&str, Opt)] = &[
     ("check-config", Opt::CheckConfig),
     ("install-skill", Opt::InstallSkill),
     ("keyboard-report", Opt::KeyboardReport),
+    ("intent-report", Opt::IntentReport),
+    ("intent-export", Opt::IntentExport),
     ("test-driver", Opt::TestDriver),
 ];
 
@@ -122,6 +130,8 @@ pub fn parse_with(
         Some(Opt::Version) => return Ok(Invocation::Version),
         Some(Opt::CheckConfig) => return Ok(Invocation::CheckConfig(arguments.collect())),
         Some(Opt::InstallSkill) => return Ok(Invocation::InstallSkill(arguments.next())),
+        Some(Opt::IntentReport) => return Ok(Invocation::IntentReport(arguments.collect())),
+        Some(Opt::IntentExport) => return Ok(Invocation::IntentExport(arguments.collect())),
         Some(Opt::KeyboardReport) => return Ok(Invocation::KeyboardReport(arguments.next())),
         Some(Opt::TestDriver) | None => {}
     }
