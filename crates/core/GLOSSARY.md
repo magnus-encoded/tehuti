@@ -27,7 +27,7 @@
 | Pad role | A button’s interaction meaning: Confirm accepts, Back cancels or returns, and Keyboard opens text entry unless configuration chooses another button. |
 | Pad family | The role positions and printed button glyphs shared by a group of controllers. |
 | Overlay stack | The fixed order in which overlays take the pad and appear above lower controls. Opening an interactive overlay releases held input below it. |
-| Tool word | A spoken word that opens or toggles a built-in tool (keyboard, mouse mode). Matched in every context, passthrough included, before any plugin sees the speech; the single list is `tool_words::TOOL_WORDS`. While a tool the word opened is up, it keeps the pad even in a passthrough context. |
+| Tool word | A spoken word that opens or toggles a built-in tool (keyboard, mouse mode, what can I say). Matched in every context, passthrough included, before any plugin sees the speech; the single list is `tool_words::TOOL_WORDS`. While a tool the word opened is up, it keeps the pad even in a passthrough context. |
 | Mapping ticker | An opt-in scrolling line on the bar listing the focused context's button and phrase mappings as coloured pad symbols, keycaps and icons for recognisable actions. Time moves it only while it is shown. A context can label buttons display-only with `[ticker.buttons]`; passthrough contexts never show inherited global buttons. |
 | Tick | Internal clock data carrying elapsed time into the core. It must never cross the plugin wire. |
 | Quit | The action that asks the compositor to release input and stop its event loop. |
@@ -48,3 +48,8 @@ The system menu opens after holding Guide for half a second. A shorter tap
 keeps switching the focus level. The menu consumes controller input before the
 keyboard, mouse mode, contexts and plugins. Back or Guide closes it. Session and
 power commands require confirmation with a second Confirm press.
+
+The help overlay lists focused and global voice phrases and pad controls from the
+mapping ticker data. “What can I say” is reserved for the core; no context can
+override it. Confirm runs the selected runnable entry directly, and Back closes
+the overlay.

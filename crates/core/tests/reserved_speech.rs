@@ -15,6 +15,8 @@ mod reserved_speech {
             "SCREENSHOT WINDOW!",
             "Start recording.",
             "STOP RECORDING!",
+            "What can I say?",
+            "WHAT CAN I SAY.",
             "Mute.",
             "Unmute!",
             "Microphone mute.",

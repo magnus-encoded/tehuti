@@ -112,6 +112,7 @@ impl Config {
             | Command::ToggleRecording
             | Command::Screenshot
             | Command::ScreenshotWindow
+            | Command::WhatCanISay
             | Command::Settings
             | Command::CloseHolder
             | Command::Custom(_) => None,
@@ -155,6 +156,7 @@ impl Config {
             | Command::Screenshot
             | Command::ScreenshotWindow
             | Command::CloseHolder
+            | Command::WhatCanISay
             | Command::Settings => command.label().into(),
         }
     }
@@ -174,6 +176,7 @@ impl Config {
             | Command::Screenshot
             | Command::ScreenshotWindow
             | Command::CloseHolder
+            | Command::WhatCanISay
             | Command::Settings => self.commands.get(command.key()),
         };
         configured.and_then(|argv| argv.split_first())

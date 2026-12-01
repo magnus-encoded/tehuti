@@ -22,6 +22,7 @@ pub struct Overlays {
     bar: crate::bar::Buffer,
     choices: crate::choice_list::Buffer,
     choice: crate::choice::Buffer,
+    help_overlay: crate::help_overlay::Buffer,
     adjuster: crate::adjuster::Buffer,
     keyboard: crate::osk::Buffer,
     cursor: Option<MemoryRenderBuffer>,
@@ -112,6 +113,7 @@ impl Overlays {
             {
                 self.choice.element(renderer, compositor, output)
             }
+            Overlay::HelpOverlay => self.help_overlay.element(renderer, compositor, output),
             Overlay::ChoiceList => self.choices.element(renderer, compositor, output),
             Overlay::Settings => crate::settings::element(renderer, compositor, output),
             Overlay::Bar => self.bar.element(renderer, output, &compositor.voice_bar(), clock),

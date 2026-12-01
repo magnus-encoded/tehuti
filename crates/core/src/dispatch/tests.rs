@@ -1376,7 +1376,9 @@ proptest! {
             state = world.run(state, Input::Event { event, elapsed: Duration::ZERO });
             if state.keyboard().is_open() {
                 prop_assert!(opens);
-                state = world.run(state, pad_button(ButtonName::East, ButtonState::Released));
+                for name in [ButtonName::Guide, ButtonName::Start, ButtonName::East] {
+                    state = world.run(state, pad_button(name, ButtonState::Released));
+                }
                 state = tap_button(&mut world, state, ButtonName::East);
             }
             state = world.run(state, Input::TextField { active: true, changed: false, kind: crate::keyboard::FieldKind::Normal });
