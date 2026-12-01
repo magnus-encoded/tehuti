@@ -25,4 +25,4 @@
 | Modality log | A local JSON Lines file under the state directory recording which input kind (keyboard, pad, voice, pointer, on-screen keyboard) carried each action, with key class and app id only, never typed text or transcripts. On by default; the Local activity log tile in Input settings turns it off immediately and saves `off` in `~/.config/tehuti/modality-log`. Records are flat JSONL and stay on this machine. OTLP export is off until configured (#916). |
 | Key class | What a hardware key press did without naming the key: text entry, shortcut, navigation, editing or function. |
 | Fallback | A keyboard action within ten seconds of a transcript that matched no command, with no matched transcript between. |
-| Keyboard report | `tehuti --keyboard-report` ranks the app and key class pairs from the modality log where the keyboard was still used. |
+| Keyboard report | `tehuti --keyboard-report` ranks the app and key class pairs from the modality log where the keyboard was still used, with the dates and session hours it covers and each pair's rate per session hour. |
