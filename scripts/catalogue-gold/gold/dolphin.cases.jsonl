@@ -1,0 +1,50 @@
+{"app": "dolphin", "transcript": "open a new window", "expected_action": "File > New Window"}
+{"app": "dolphin", "transcript": "new window please", "expected_action": "File > New Window"}
+{"app": "dolphin", "transcript": "make a new tab", "expected_action": "File > New Tab"}
+{"app": "dolphin", "transcript": "open another tab", "expected_action": "File > New Tab"}
+{"app": "dolphin", "transcript": "create a new folder", "expected_action": "File > New > Folder"}
+{"app": "dolphin", "transcript": "new folder", "expected_action": "File > New > Folder"}
+{"app": "dolphin", "transcript": "make a text file", "expected_action": "File > New > Text File"}
+{"app": "dolphin", "transcript": "create a new text document", "expected_action": "File > New > Text File"}
+{"app": "dolphin", "transcript": "open a terminal", "expected_action": "File > Open Terminal", "kept_ok": ["Tools > Open Terminal Here"]}
+{"app": "dolphin", "transcript": "open terminal here", "expected_action": "Tools > Open Terminal Here", "kept_ok": ["File > Open Terminal"]}
+{"app": "dolphin", "transcript": "close this tab", "expected_action": "File > Close Tab"}
+{"app": "dolphin", "transcript": "quit dolphin", "expected_action": "File > Quit"}
+{"app": "dolphin", "transcript": "exit the file manager", "expected_action": "File > Quit"}
+{"app": "dolphin", "transcript": "undo that", "expected_action": "Edit > Undo"}
+{"app": "dolphin", "transcript": "cut this", "expected_action": "Edit > Cut"}
+{"app": "dolphin", "transcript": "copy this file", "expected_action": "Edit > Copy"}
+{"app": "dolphin", "transcript": "paste it here", "expected_action": "Edit > Paste"}
+{"app": "dolphin", "transcript": "select everything", "expected_action": "Edit > Select All"}
+{"app": "dolphin", "transcript": "select all files", "expected_action": "Edit > Select All"}
+{"app": "dolphin", "transcript": "invert the selection", "expected_action": "Edit > Invert Selection"}
+{"app": "dolphin", "transcript": "rename this file", "expected_action": "Edit > Rename"}
+{"app": "dolphin", "transcript": "move it to the trash", "expected_action": "Edit > Move to Trash"}
+{"app": "dolphin", "transcript": "throw this away", "expected_action": "Edit > Move to Trash", "kept_ok": ["Edit > Delete"]}
+{"app": "dolphin", "transcript": "delete permanently", "expected_action": "Edit > Delete"}
+{"app": "dolphin", "transcript": "find a file", "expected_action": "Edit > Find"}
+{"app": "dolphin", "transcript": "search in this folder", "expected_action": "Edit > Find"}
+{"app": "dolphin", "transcript": "copy the path", "expected_action": "Edit > Copy Location"}
+{"app": "dolphin", "transcript": "show hidden files", "expected_action": "View > Show Hidden Files", "kept_ok": ["Edit > Show Hidden Files"]}
+{"app": "dolphin", "transcript": "zoom in", "expected_action": "View > Zoom In"}
+{"app": "dolphin", "transcript": "make the icons bigger", "expected_action": "View > Zoom In"}
+{"app": "dolphin", "transcript": "zoom out", "expected_action": "View > Zoom Out"}
+{"app": "dolphin", "transcript": "make the icons smaller", "expected_action": "View > Zoom Out"}
+{"app": "dolphin", "transcript": "refresh the view", "expected_action": "View > Reload"}
+{"app": "dolphin", "transcript": "reload this folder", "expected_action": "View > Reload"}
+{"app": "dolphin", "transcript": "split the view", "expected_action": "View > Split"}
+{"app": "dolphin", "transcript": "show details", "expected_action": "View > Details"}
+{"app": "dolphin", "transcript": "icon view", "expected_action": "View > Icons"}
+{"app": "dolphin", "transcript": "compact view", "expected_action": "View > Compact"}
+{"app": "dolphin", "transcript": "sort by name", "expected_action": "View > Sort By > Name"}
+{"app": "dolphin", "transcript": "sort by size", "expected_action": "View > Sort By > Size"}
+{"app": "dolphin", "transcript": "sort by date modified", "expected_action": "View > Sort By > Modified"}
+{"app": "dolphin", "transcript": "show the places panel", "expected_action": "View > Panels > Show Places"}
+{"app": "dolphin", "transcript": "show the information panel", "expected_action": "View > Panels > Show Information"}
+{"app": "dolphin", "transcript": "show the terminal panel", "expected_action": "View > Panels > Show Terminal"}
+{"app": "dolphin", "transcript": "go up one folder", "expected_action": "Go > Up"}
+{"app": "dolphin", "transcript": "go back", "expected_action": "Go > Back"}
+{"app": "dolphin", "transcript": "go forward", "expected_action": "Go > Forward"}
+{"app": "dolphin", "transcript": "go home", "expected_action": "Go > Home"}
+{"app": "dolphin", "transcript": "open downloads", "expected_action": "Go > Downloads"}
+{"app": "dolphin", "transcript": "open the trash", "expected_action": "Go > Trash"}

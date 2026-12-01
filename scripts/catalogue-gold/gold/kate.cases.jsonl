@@ -1,0 +1,50 @@
+{"app": "kate", "transcript": "new document", "expected_action": "File > New"}
+{"app": "kate", "transcript": "open a file", "expected_action": "File > Open"}
+{"app": "kate", "transcript": "open a recent file", "expected_action": "File > Open Recent"}
+{"app": "kate", "transcript": "save", "expected_action": "File > Save"}
+{"app": "kate", "transcript": "save the file", "expected_action": "File > Save"}
+{"app": "kate", "transcript": "save as", "expected_action": "File > Save As"}
+{"app": "kate", "transcript": "save everything", "expected_action": "File > Save All"}
+{"app": "kate", "transcript": "reload the file from disk", "expected_action": "File > Reload"}
+{"app": "kate", "transcript": "print this", "expected_action": "File > Print"}
+{"app": "kate", "transcript": "close this document", "expected_action": "File > Close"}
+{"app": "kate", "transcript": "close all documents", "expected_action": "File > Close All"}
+{"app": "kate", "transcript": "quit kate", "expected_action": "File > Quit"}
+{"app": "kate", "transcript": "undo", "expected_action": "Edit > Undo"}
+{"app": "kate", "transcript": "redo", "expected_action": "Edit > Redo"}
+{"app": "kate", "transcript": "cut the selection", "expected_action": "Edit > Cut"}
+{"app": "kate", "transcript": "copy that", "expected_action": "Edit > Copy"}
+{"app": "kate", "transcript": "paste", "expected_action": "Edit > Paste"}
+{"app": "kate", "transcript": "select all", "expected_action": "Edit > Select All"}
+{"app": "kate", "transcript": "find", "expected_action": "Edit > Find"}
+{"app": "kate", "transcript": "search for text", "expected_action": "Edit > Find"}
+{"app": "kate", "transcript": "find next", "expected_action": "Edit > Find Next"}
+{"app": "kate", "transcript": "next match", "expected_action": "Edit > Find Next"}
+{"app": "kate", "transcript": "find previous", "expected_action": "Edit > Find Previous"}
+{"app": "kate", "transcript": "replace text", "expected_action": "Edit > Replace"}
+{"app": "kate", "transcript": "search and replace", "expected_action": "Edit > Replace"}
+{"app": "kate", "transcript": "go to line", "expected_action": "Edit > Go to Line"}
+{"app": "kate", "transcript": "jump to a line number", "expected_action": "Edit > Go to Line"}
+{"app": "kate", "transcript": "comment this out", "expected_action": "Edit > Comment"}
+{"app": "kate", "transcript": "uncomment", "expected_action": "Edit > Uncomment"}
+{"app": "kate", "transcript": "indent", "expected_action": "Edit > Indent"}
+{"app": "kate", "transcript": "unindent", "expected_action": "Edit > Unindent"}
+{"app": "kate", "transcript": "delete this line", "expected_action": "Edit > Delete Line"}
+{"app": "kate", "transcript": "duplicate the line", "expected_action": "Edit > Duplicate Line"}
+{"app": "kate", "transcript": "join the lines", "expected_action": "Edit > Join Lines"}
+{"app": "kate", "transcript": "make it uppercase", "expected_action": "Edit > Uppercase"}
+{"app": "kate", "transcript": "make it lowercase", "expected_action": "Edit > Lowercase"}
+{"app": "kate", "transcript": "zoom in", "expected_action": "View > Zoom In"}
+{"app": "kate", "transcript": "make the text bigger", "expected_action": "View > Zoom In"}
+{"app": "kate", "transcript": "zoom out", "expected_action": "View > Zoom Out"}
+{"app": "kate", "transcript": "turn on word wrap", "expected_action": "View > Word Wrap"}
+{"app": "kate", "transcript": "show line numbers", "expected_action": "View > Show Line Numbers"}
+{"app": "kate", "transcript": "show the minimap", "expected_action": "View > Show Minimap"}
+{"app": "kate", "transcript": "go full screen", "expected_action": "View > Full Screen Mode"}
+{"app": "kate", "transcript": "split the view vertically", "expected_action": "View > Split Vertical"}
+{"app": "kate", "transcript": "split horizontally", "expected_action": "View > Split Horizontal"}
+{"app": "kate", "transcript": "set a bookmark", "expected_action": "Bookmarks > Set Bookmark"}
+{"app": "kate", "transcript": "next bookmark", "expected_action": "Bookmarks > Next Bookmark"}
+{"app": "kate", "transcript": "check spelling", "expected_action": "Tools > Spelling"}
+{"app": "kate", "transcript": "sort the lines", "expected_action": "Tools > Sort"}
+{"app": "kate", "transcript": "open settings", "expected_action": "Settings > Configure Kate"}

@@ -1,0 +1,47 @@
+File > New
+File > Open
+File > Open Recent
+File > Save
+File > Save As
+File > Save All
+File > Reload
+File > Print
+File > Close
+File > Close All
+File > Quit
+Edit > Undo
+Edit > Redo
+Edit > Cut
+Edit > Copy
+Edit > Paste
+Edit > Select All
+Edit > Find
+Edit > Find Next
+Edit > Find Previous
+Edit > Replace
+Edit > Go to Line
+Edit > Comment
+Edit > Uncomment
+Edit > Indent
+Edit > Unindent
+Edit > Delete Line
+Edit > Duplicate Line
+Edit > Join Lines
+Edit > Uppercase
+Edit > Lowercase
+View > Zoom In
+View > Zoom Out
+View > Word Wrap
+View > Show Line Numbers
+View > Show Minimap
+View > Full Screen Mode
+View > Split Vertical
+View > Split Horizontal
+View > Close Current View
+Bookmarks > Set Bookmark
+Bookmarks > Next Bookmark
+Tools > Spelling
+Tools > Sort
+Settings > Configure Kate
+Settings > Show Menu Bar
+Help > About Kate
