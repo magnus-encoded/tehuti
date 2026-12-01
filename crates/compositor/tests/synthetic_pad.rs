@@ -889,7 +889,7 @@ mod synthetic_pad {
                     compositor.cursor_location().is_some(),
                     "mouse mode draws a cursor"
                 );
-                assert_eq!(compositor.visible_notice_text().as_deref(), Some("MOUSE MODE"));
+                assert_eq!(compositor.visible_notice_text().as_deref(), Some("🖱"));
                 sent = true;
             }
             client.has_ended()
@@ -1100,8 +1100,37 @@ mod synthetic_pad {
         assert!(app.keys.is_empty(), "restore must not type into the session");
     }
 
+    fn enable_host_pointer_mode(compositor: &mut Compositor, mode: &str) {
+        match mode {
+            "pad" => toggle_pointer_mode(compositor),
+            "voice" => compositor.say(tehuti_protocol::Text::new("mouse mode".into()).unwrap()),
+            _ => {}
+        }
+    }
+
+    fn assert_shared_pointer_position(compositor: &mut Compositor) {
+        assert_eq!(compositor.cursor_location(), Some((112.5, 107.25)));
+        compositor.sample_sticks(tehuti_core::dispatch::Sticks {
+            left: (1000, 0),
+            right: (0, 0),
+        });
+        compositor.handle(&Event::Tick {
+            elapsed: Duration::from_millis(10),
+        });
+        assert_eq!(compositor.cursor_location(), Some((122.5, 107.25)));
+        compositor.sample_sticks(tehuti_core::dispatch::Sticks::default());
+        compositor.host_pointer_motion(-10.0, 0.0);
+        assert_eq!(compositor.cursor_location(), Some((112.5, 107.25)));
+    }
+
     #[test]
     fn host_relative_motion_and_left_button_reach_the_focused_client() {
+        for mode in ["off", "pad", "voice"] {
+            host_relative_motion_and_left_button_reach_the_focused_client_in_mode(mode);
+        }
+    }
+
+    fn host_relative_motion_and_left_button_reach_the_focused_client_in_mode(mode: &str) {
         use tehuti_core::dispatch::PointerButton;
         use wayland_client::protocol::wl_pointer::ButtonState as PointerState;
         let mut display: Display<Compositor> = Display::new().unwrap();
@@ -1110,7 +1139,8 @@ mod synthetic_pad {
             ["pointer-test", "other-window"]
                 .map(|app_id| {
                     tehuti_protocol::parse_context(&format!(
-                        "app_id = '{app_id}'\n[buttons]\n[pointer]\nphysical = true"
+                        "app_id = '{app_id}'\n[buttons]\n[pointer]\nphysical = {}",
+                        mode == "off"
                     ))
                     .unwrap()
                 })
@@ -1127,9 +1157,13 @@ mod synthetic_pad {
         let mut sent = false;
         harness.serve_turns(&mut display, &mut compositor, |compositor| {
             if !sent && receiver.try_recv().is_ok() {
+                enable_host_pointer_mode(compositor, mode);
                 compositor.apply_layout_command(tehuti_core::layout::Command::FocusColumnFirst);
                 compositor.host_pointer_motion(10.0, 5.0);
                 compositor.host_pointer_motion(2.5, 2.25);
+                if mode != "off" {
+                    assert_shared_pointer_position(compositor);
+                }
                 compositor.host_pointer_button(PointerButton::Left, true);
                 compositor.host_pointer_button(PointerButton::Left, false);
                 sent = true;
@@ -1148,13 +1182,20 @@ mod synthetic_pad {
 
     #[test]
     fn host_scroll_reaches_the_surface_under_the_pointer() {
+        for mode in ["off", "pad", "voice"] {
+            host_scroll_reaches_the_surface_under_the_pointer_in_mode(mode);
+        }
+    }
+
+    fn host_scroll_reaches_the_surface_under_the_pointer_in_mode(mode: &str) {
         let mut display: Display<Compositor> = Display::new().unwrap();
         let mut compositor = Compositor::new(&display.handle()).unwrap();
         compositor.set_contexts(
             ["pointer-test", "other-window"]
                 .map(|app_id| {
                     tehuti_protocol::parse_context(&format!(
-                        "app_id = '{app_id}'\n[buttons]\n[pointer]\nphysical = true"
+                        "app_id = '{app_id}'\n[buttons]\n[pointer]\nphysical = {}",
+                        mode == "off"
                     ))
                     .unwrap()
                 })
@@ -1171,6 +1212,7 @@ mod synthetic_pad {
         let mut sent = false;
         harness.serve_turns(&mut display, &mut compositor, |compositor| {
             if !sent && receiver.try_recv().is_ok() {
+                enable_host_pointer_mode(compositor, mode);
                 compositor.host_pointer_scroll(0.0, 7.5);
                 sent = true;
             }
@@ -1190,6 +1232,16 @@ mod synthetic_pad {
 
     #[test]
     fn host_absolute_motion_and_right_button_reach_the_surface_under_the_pointer() {
+        for mode in ["off", "pad", "voice"] {
+            host_absolute_motion_and_right_button_reach_the_surface_under_the_pointer_in_mode(mode);
+        }
+    }
+
+    #[expect(
+        clippy::float_arithmetic,
+        reason = "absolute coordinates scale with the output"
+    )]
+    fn host_absolute_motion_and_right_button_reach_the_surface_under_the_pointer_in_mode(mode: &str) {
         use tehuti_core::dispatch::PointerButton;
         use wayland_client::protocol::wl_pointer::ButtonState as PointerState;
         let mut display: Display<Compositor> = Display::new().unwrap();
@@ -1199,14 +1251,18 @@ mod synthetic_pad {
             ["pointer-test", "other-window"]
                 .map(|app_id| {
                     tehuti_protocol::parse_context(&format!(
-                        "app_id = '{app_id}'\n[buttons]\n[pointer]\nphysical = true"
+                        "app_id = '{app_id}'\n[buttons]\n[pointer]\nphysical = {}",
+                        mode == "off"
                     ))
                     .unwrap()
                 })
                 .to_vec(),
         );
-        let mode = compositor.output.as_ref().unwrap().current_mode().unwrap();
-        let expected = (f64::from(mode.size.w) * 0.05, f64::from(mode.size.h) * 0.1);
+        let output_mode = compositor.output.as_ref().unwrap().current_mode().unwrap();
+        let expected = (
+            f64::from(output_mode.size.w) * 0.05,
+            f64::from(output_mode.size.h) * 0.1,
+        );
         let (server, stream) = UnixStream::pair().unwrap();
         let _client = display
             .handle()
@@ -1218,6 +1274,7 @@ mod synthetic_pad {
         let mut sent = false;
         harness.serve_turns(&mut display, &mut compositor, |compositor| {
             if !sent && receiver.try_recv().is_ok() {
+                enable_host_pointer_mode(compositor, mode);
                 compositor.apply_layout_command(tehuti_core::layout::Command::FocusColumnFirst);
                 compositor.host_pointer_absolute(0.05, 0.1);
                 assert_eq!(compositor.cursor_location(), Some(expected));

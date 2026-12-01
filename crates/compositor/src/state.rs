@@ -1071,7 +1071,7 @@ impl Compositor {
                     .or_else(|| self.notice_text.clone())
                     .unwrap_or_else(|| "NO SPEECH MAPPING".into())
             }),
-            Overlay::MouseNotice => self.mouse_mode.then(|| "MOUSE MODE".into()),
+            Overlay::MouseNotice => self.mouse_mode.then(|| "🖱".into()),
             Overlay::Adjuster
             | Overlay::Cursor
             | Overlay::Settings
@@ -1748,10 +1748,21 @@ impl Compositor {
     }
 
     fn physical_pointer_enabled(&self) -> bool {
-        self.speech_context
-            .as_deref()
-            .and_then(|app_id| tehuti_core::own_context(self.contexts(), app_id, &self.speech_title))
-            .is_some_and(tehuti_protocol::Context::physical_pointer)
+        self.mouse_mode
+            || self
+                .speech_context
+                .as_deref()
+                .and_then(|app_id| tehuti_core::own_context(self.contexts(), app_id, &self.speech_title))
+                .is_some_and(tehuti_protocol::Context::physical_pointer)
+    }
+
+    #[expect(
+        clippy::float_arithmetic,
+        reason = "opacity follows a two second cosine pulse"
+    )]
+    pub(crate) fn mouse_notice_opacity(&self) -> f32 {
+        let phase = (self.clock_elapsed().as_secs_f32() % 2.0) * core::f32::consts::PI;
+        0.30_f32.mul_add(-phase.cos(), 0.55)
     }
 
     pub fn host_pointer_motion(&mut self, delta_x: f64, delta_y: f64) {
@@ -3282,7 +3293,12 @@ impl Compositor {
             DispatchEffect::Click { button, pressed } => self.pointer_click(button, pressed),
             DispatchEffect::MouseMode(active) => {
                 self.mouse_mode = active;
-                self.show_notice(if active { "MOUSE MODE" } else { "MOUSE MODE OFF" });
+                if !active {
+                    self.show_notice("MOUSE MODE OFF");
+                } else if self.notice_text.as_deref() == Some("MOUSE MODE OFF") {
+                    self.notice_text = None;
+                    self.notice_until = None;
+                }
                 self.move_pointer();
             }
             DispatchEffect::PollSources => {
