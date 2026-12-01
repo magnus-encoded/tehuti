@@ -133,6 +133,44 @@ mod tests {
     }
 
     #[test]
+    fn slow_ddc_writes_skip_superseded_nudges() {
+        let sysfs = tempfile::tempdir().unwrap();
+        let (sent, received) = mpsc::channel();
+        let (resume, blocked) = mpsc::channel();
+        let mut first_write = true;
+        let backend = Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), move |args| {
+            if args[0] == "setvcp" {
+                sent.send(args.to_vec()).unwrap();
+                if first_write {
+                    first_write = false;
+                    blocked.recv_timeout(Duration::from_secs(2)).unwrap();
+                }
+            }
+            Ok("VCP 10 C 40 100\n".into())
+        })
+        .unwrap();
+        backend.request(Request::Set(45)).unwrap();
+        assert_eq!(
+            received.recv_timeout(Duration::from_secs(2)).unwrap(),
+            ["setvcp", "10", "45"]
+        );
+        for value in [50, 55, 60, 65] {
+            backend.request(Request::Set(value)).unwrap();
+        }
+        backend.request(Request::Read).unwrap();
+        resume.send(()).unwrap();
+        assert_eq!(
+            received.recv_timeout(Duration::from_secs(2)).unwrap(),
+            ["setvcp", "10", "65"]
+        );
+        assert_eq!(
+            collect_replies(&backend, 3),
+            [Reply::Set(Ok(())), Reply::Set(Ok(())), Reply::Read(Ok(40))]
+        );
+        assert!(received.try_recv().is_err());
+    }
+
+    #[test]
     fn missing_backlight_device_shows_clear_notice_without_crashing() {
         let sysfs = tempfile::tempdir().unwrap();
         let backend =
