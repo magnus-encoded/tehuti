@@ -244,6 +244,14 @@ mod tests {
         )?;
         let without = image::open(before)?.to_rgba8();
         let with = image::open(&path)?.to_rgba8();
+        assert!(
+            with.pixels().any(|pixel| pixel.0 == [80, 200, 220, 255]),
+            "the held preview draws the mic vector"
+        );
+        assert!(
+            with.pixels().any(|pixel| pixel.0 == [245, 190, 110, 255]),
+            "the held preview draws the speaker vector"
+        );
         let changed = without
             .pixels()
             .zip(with.pixels())
