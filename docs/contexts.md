@@ -250,6 +250,18 @@ claims. Modal screens such as the on-screen keyboard, mouse mode and the
 settings pages take buttons only while open and are not reported. It exits 1 when any file has an error, and 0
 when only warnings remain. It never starts a session.
 
+### Number phrases
+
+A trailing `<number>` slot captures an unsigned 32-bit decimal integer or a
+spoken number from zero to twenty. It substitutes decimal digits for `{number}`
+in a text action or the text steps of a sequence. Exact phrases take priority.
+The slot belongs to the phrase; sequence steps remain `{ key, mods }` or `{ text }`.
+
+```toml
+[speech]
+"Window <number>" = { sequence = [{ key = "b", mods = ["ctrl"] }, { text = "{number}" }] }
+```
+
 ### Fuzzy speech matching
 
 Whisper often spells a phrase loosely, such as "Open Pokeman Red" for

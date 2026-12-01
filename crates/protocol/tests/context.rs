@@ -1122,6 +1122,62 @@ text = "a\u0000b"
         assert!(bad_hold.is_err(), "hold is not valid inside a sequence step");
     }
 
+    #[test]
+    fn number_slots_expand_text_without_changing_sequence_steps() {
+        use tehuti_protocol::{Action, Text};
+        let context = parse_context(
+            "app_id = 'test'\n[speech]\n'Window <number>' = { sequence = [{ key = 'b', mods = ['ctrl'] }, { text = '{number}' }] }\n'Count <number>' = { text = 'count {number}' }\n'Window three' = { text = 'exact' }",
+        ).unwrap();
+        for (heard, expected) in [
+            ("window zero", "0"),
+            ("Window 9!", "9"),
+            ("window twenty", "20"),
+            ("window 42", "42"),
+            ("window 4294967295", "4294967295"),
+        ] {
+            assert_eq!(
+                context.mapped_speech_action(heard),
+                Some(tmux_text_chord(expected)),
+                "{heard}"
+            );
+        }
+        assert_eq!(
+            context.mapped_speech_action("window three"),
+            Some(Action::Text {
+                text: Text::new("exact".into()).unwrap()
+            })
+        );
+        assert_eq!(
+            context.mapped_speech_action("count seven"),
+            Some(Action::Text {
+                text: Text::new("count 7".into()).unwrap()
+            })
+        );
+        for heard in [
+            "window",
+            "window <number>",
+            "window -1",
+            "window 1.5",
+            "window three panes",
+            "window 4294967296",
+        ] {
+            assert_eq!(context.mapped_speech_action(heard), None, "{heard}");
+        }
+        for mapping in [
+            "{ key = 'a' }",
+            "{ sequence = [{ text = 'literal' }] }",
+            "{ sequence = [{ number = true }] }",
+            "{ sequence = [{ key = 'a', number = true }] }",
+        ] {
+            assert!(
+                parse_context(&format!(
+                    "app_id = 'test'\n[speech]\n'Window <number>' = {mapping}"
+                ))
+                .is_err()
+            );
+        }
+    }
+
     fn tmux_key_chord(key: KeyName) -> tehuti_protocol::Action {
         use tehuti_protocol::{Action, Modifier, SequenceStep};
         Action::Sequence {
@@ -1187,8 +1243,8 @@ text = "a\u0000b"
         for (phrase, expected) in [
             ("Split right", tmux_text_chord("%")),
             ("Split below", tmux_text_chord("\"")),
-            ("Window three", tmux_key_chord(KeyName::Digit3)),
-            ("window 3", tmux_key_chord(KeyName::Digit3)),
+            ("Window three", tmux_text_chord("3")),
+            ("window 3", tmux_text_chord("3")),
             ("Zoom pane", tmux_key_chord(KeyName::Z)),
             ("Detach", tmux_key_chord(KeyName::D)),
             ("New window", tmux_key_chord(KeyName::C)),

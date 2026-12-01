@@ -15,7 +15,7 @@
 #   Y (north)       Left unmapped so the terminal on-screen keyboard opens on Y
 #
 # Voice phrases (destinations):
-#   "Split right", "Split below", "Window zero".."Window nine", "New window",
+#   "Split right", "Split below", "Window <number>", "New window",
 #   "Zoom pane", "Detach", "Close pane", "Copy mode", "Paste buffer", "Copy", "Paste".
 #
 # Terminal copy/paste overrides:
@@ -55,16 +55,7 @@ hotwords = [
 ]
 "Split right" = { sequence = [{ key = "b", mods = ["ctrl"] }, { text = "%" }] }
 "Split below" = { sequence = [{ key = "b", mods = ["ctrl"] }, { text = "\"" }] }
-"Window zero" = { sequence = [{ key = "b", mods = ["ctrl"] }, { key = "0" }] }
-"Window one" = { sequence = [{ key = "b", mods = ["ctrl"] }, { key = "1" }] }
-"Window two" = { sequence = [{ key = "b", mods = ["ctrl"] }, { key = "2" }] }
-"Window three" = { sequence = [{ key = "b", mods = ["ctrl"] }, { key = "3" }] }
-"Window four" = { sequence = [{ key = "b", mods = ["ctrl"] }, { key = "4" }] }
-"Window five" = { sequence = [{ key = "b", mods = ["ctrl"] }, { key = "5" }] }
-"Window six" = { sequence = [{ key = "b", mods = ["ctrl"] }, { key = "6" }] }
-"Window seven" = { sequence = [{ key = "b", mods = ["ctrl"] }, { key = "7" }] }
-"Window eight" = { sequence = [{ key = "b", mods = ["ctrl"] }, { key = "8" }] }
-"Window nine" = { sequence = [{ key = "b", mods = ["ctrl"] }, { key = "9" }] }
+"Window <number>" = { sequence = [{ key = "b", mods = ["ctrl"] }, { text = "{number}" }] }
 "New window" = { sequence = [{ key = "b", mods = ["ctrl"] }, { key = "c" }] }
 "Zoom pane" = { sequence = [{ key = "b", mods = ["ctrl"] }, { key = "z" }] }
 "Detach" = { sequence = [{ key = "b", mods = ["ctrl"] }, { key = "d" }] }
