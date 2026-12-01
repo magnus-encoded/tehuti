@@ -1,0 +1,285 @@
+#!/usr/bin/env bash
+# Build, launch, inspect, drive and tear down private headless Tehuti test sessions.
+# Every session runs under its own XDG_RUNTIME_DIR with --test-driver; nothing here talks
+# to the owner's live session. Run with no arguments for usage.
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+verify-tehuti build [--remote HOST] [REF]   Build tehuti + tehuti-drive; prints the binary directory
+verify-tehuti launch [--bin DIR] [--size WxH] [--contexts DIR] [--terminal] [--wallpaper]
+                                            Start a headless session; prints RUN (the run id)
+verify-tehuti doctor RUN                    Read-only: is this session ours, alive and answering?
+verify-tehuti drive RUN ARGS...             tehuti-drive ARGS against RUN, logged to transcript.log
+verify-tehuti capture RUN NAME              Save NAME.png and NAME.scene.json into the evidence dir
+verify-tehuti cleanup RUN                   Stop RUN, kill only its own processes, keep evidence
+verify-tehuti list                          Show runs and whether their compositor is alive
+Evidence: $VERIFY_TEHUTI_HOME/RUN (default <main checkout>/.scratch/verify-tehuti/RUN).
+EOF
+}
+
+die() { echo "verify-tehuti: $*" >&2; exit 1; }
+
+# The main checkout, also from a linked worktree, so every lane shares one evidence home.
+main_checkout() {
+    local common
+    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || die "run inside a Tehuti checkout"
+    dirname "$common"
+}
+home_dir() { echo "${VERIFY_TEHUTI_HOME:-$(main_checkout)/.scratch/verify-tehuti}"; }
+run_dir() {
+    local run=${1:?run id required}
+    local dir
+    dir="$(home_dir)/$run"
+    [ -f "$dir/run.env" ] || die "no run $run under $(home_dir)"
+    echo "$dir"
+}
+load_run() {
+    RUN_DIR=$(run_dir "$1")
+    # shellcheck disable=SC1091
+    . "$RUN_DIR/run.env"
+}
+
+# True when PID is the compositor this run started: right binary, test-driver flag, our runtime dir.
+is_ours() {
+    local pid=$1
+    [ -d "/proc/$pid" ] || return 1
+    [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$BIN/tehuti" ] || return 1
+    tr '\0' '\n' <"/proc/$pid/cmdline" | grep -qx -- --test-driver || return 1
+    tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$RUNTIME"
+}
+
+descendants() {
+    local parent=$1 child
+    for child in $(pgrep -P "$parent" || true); do
+        echo "$child"
+        descendants "$child"
+    done
+}
+
+cmd_build() {
+    local host='' ref=''
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --remote) host=${2:?--remote needs an ssh host}; shift 2 ;;
+            *) ref=$1; shift ;;
+        esac
+    done
+    local main out
+    main=$(main_checkout)
+    if [ -z "$host" ]; then
+        [ -z "$ref" ] || die "a local build compiles the current checkout; check out REF in your worktree first"
+        local top target
+        top=$(git rev-parse --show-toplevel)
+        target=${CARGO_TARGET_DIR:-$main/.worktrees/.target-verify-tehuti}
+        case $target in /tmp/*|/dev/shm/*) die "CARGO_TARGET_DIR must not be on tmpfs: $target" ;; esac
+        echo "building $(git -C "$top" log -1 --oneline) into $target (1 job, niced)" >&2
+        (cd "$top" && CARGO_TARGET_DIR=$target CARGO_BUILD_JOBS=1 nice -n 19 cargo build --locked -p tehuti --bins >&2)
+        out=$target/debug
+        [ -f "$out/wallpapers.pak" ] || "$out/pack-wallpapers" "$top/assets/wallpapers" "$out/wallpapers.pak" >&2
+        echo "$out"
+        return
+    fi
+    ref=${ref:-main}
+    local url
+    url=$(git -C "$main" remote get-url origin)
+    case $url in git@github.com:*) url="https://github.com/${url#git@github.com:}" ;; esac
+    # Own checkout and target there, serialised by a lock; the login shell may not be sh.
+    local sha
+    sha=$(ssh -o BatchMode=yes "$host" sh -s <<EOF | tail -n 1
+set -e
+mkdir -p "\$HOME/build"
+exec 9>"\$HOME/build/verify-tehuti.lock"
+flock 9
+[ -d "\$HOME/build/tehuti-verify" ] || git clone -q "$url" "\$HOME/build/tehuti-verify"
+cd "\$HOME/build/tehuti-verify"
+git fetch -q origin '+refs/pull/*/head:refs/remotes/origin/pr/*' '+refs/heads/*:refs/remotes/origin/*'
+if git rev-parse -q --verify "origin/$ref^{commit}" >/dev/null; then git checkout -q --detach "origin/$ref"; else git checkout -q --detach "$ref"; fi
+echo "building \$(git log -1 --oneline) with \$(rustc --version)" >&2
+nice -n 10 cargo build -q --locked --release -p tehuti --bins >&2
+target/release/pack-wallpapers assets/wallpapers target/release/wallpapers.pak >&2
+git rev-parse HEAD
+EOF
+)
+    [ -n "$sha" ] || die "remote build failed"
+    out=$main/.worktrees/verify-tehuti-bin/$sha
+    mkdir -p "$out"
+    for file in tehuti tehuti-drive pack-wallpapers wallpapers.pak; do
+        scp -q "$host:build/tehuti-verify/target/release/$file" "$out/$file.part"
+        mv "$out/$file.part" "$out/$file"
+    done
+    echo "$out"
+}
+
+cmd_launch() {
+    local bin='' size=1280x720 contexts='' terminal=0 wallpaper=0
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --bin) bin=${2:?}; shift 2 ;;
+            --size) size=${2:?}; shift 2 ;;
+            --contexts) contexts=${2:?}; shift 2 ;;
+            --terminal) terminal=1; shift ;;
+            --wallpaper) wallpaper=1; shift ;;
+            *) die "unknown launch option $1" ;;
+        esac
+    done
+    bin=${bin:-${VERIFY_TEHUTI_BIN:-}}
+    [ -n "$bin" ] || die "pass --bin DIR (from verify-tehuti build) or set VERIFY_TEHUTI_BIN"
+    bin=$(realpath "$bin")
+    [ -x "$bin/tehuti" ] && [ -x "$bin/tehuti-drive" ] || die "$bin needs tehuti and tehuti-drive from one build"
+    [ -n "${XDG_RUNTIME_DIR:-}" ] || die "XDG_RUNTIME_DIR is unset"
+    local run dir runtime
+    run=$(date +%Y%m%d-%H%M%S)-$$
+    dir="$(home_dir)/$run"
+    # Short private path for the Wayland and driver sockets; tehuti-drive creates it fresh.
+    mkdir -p "$XDG_RUNTIME_DIR/verify-tehuti"
+    runtime=$XDG_RUNTIME_DIR/verify-tehuti/$run
+    mkdir -p "$dir/pictures"
+    if [ -z "$contexts" ]; then
+        contexts=$dir/contexts
+        mkdir -p "$contexts"
+        printf 'app_id = "*"\nbuttons = {}\n' >"$contexts/context.toml"
+        cat >"$contexts/destinations.toml" <<'TOML'
+[[destinations]]
+name = "Library"
+[[destinations.routes]]
+steps = [{ icon = "book", target = { kind = "action", value = { type = "notice", text = "Library" } } }]
+[[destinations]]
+name = "Library notes"
+[[destinations.routes]]
+steps = [{ icon = "book", target = { kind = "action", value = { type = "notice", text = "Notes" } } }]
+TOML
+    fi
+    if [ "$wallpaper" = 1 ]; then
+        [ -f "$bin/wallpapers.pak" ] || die "--wallpaper needs $bin/wallpapers.pak"
+        mkdir -p "$dir/wallpaper-seed"
+        cp "$bin/wallpapers.pak" "$dir/wallpaper-seed/"
+        printf apteribis >"$dir/wallpaper-seed/wallpaper"
+        export TEHUTI_DRIVE_WALLPAPER_SEED=$dir/wallpaper-seed TEHUTI_ALL_WALLPAPERS=1
+    fi
+    cat >"$dir/run.env" <<EOF
+RUN=$run
+BIN=$bin
+RUNTIME=$runtime
+SOCKET=$runtime/tehuti-drive.sock
+CONTEXTS=$contexts
+SIZE=$size
+EOF
+    echo "VERSION=\"$(env -u XDG_RUNTIME_DIR "$bin/tehuti" --version 2>/dev/null | head -n 1)\"" >>"$dir/run.env"
+    local client=()
+    if [ "$terminal" = 1 ]; then
+        command -v foot >/dev/null || die "--terminal needs foot"
+        client=(-- foot --config=/dev/null --override=resize-by-cells=no --title='Verify terminal'
+            sh -c 'printf "Verify terminal\n"; exec sleep 3600')
+    fi
+    local reply
+    # A private HOME too: recordings, projects and the bar font otherwise reach the owner's files.
+    mkdir -p "$dir/home"
+    reply=$(cd "$dir" && env HOME="$dir/home" XDG_CACHE_HOME="$dir/home/.cache" XDG_PICTURES_DIR="$dir/pictures" \
+        XKB_DEFAULT_LAYOUT=us XKB_DEFAULT_VARIANT= XKB_DEFAULT_OPTIONS= \
+        "$bin/tehuti-drive" --socket "$runtime/tehuti-drive.sock" start "$contexts" --headless --size "$size" "${client[@]}") || {
+        [ -f "$runtime/session.log" ] && cp "$runtime/session.log" "$dir/session.log"
+        die "start failed; see $dir/session.log"
+    }
+    local pid
+    pid=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["pid"])' <<<"$reply")
+    echo "PID=$pid" >>"$dir/run.env"
+    printf '$ start (pid %s)\n%s\n' "$pid" "$reply" >"$dir/transcript.log"
+    load_run "$run"
+    if [ "$terminal" = 1 ]; then
+        cmd_drive "$run" wait-for /windows/0/mapped true 15000 >/dev/null
+    else
+        cmd_drive "$run" wait-for /windows '[]' >/dev/null
+    fi
+    echo "$run"
+}
+
+cmd_doctor() {
+    load_run "$1"
+    local fail=0
+    check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
+    check "compositor pid $PID alive" '[ -d /proc/$PID ]'
+    check "pid $PID is $BIN/tehuti --test-driver under $RUNTIME" 'is_ours $PID'
+    check "driver socket $SOCKET exists, owned by $(id -un)" '[ -S "$SOCKET" ] && [ -O "$SOCKET" ]'
+    check "binary still reports: $VERSION" '[ "$(env -u XDG_RUNTIME_DIR "$BIN/tehuti" --version 2>/dev/null | head -n 1)" = "$VERSION" ]'
+    local scene
+    if scene=$("$BIN/tehuti-drive" --socket "$SOCKET" scene --json 2>&1); then
+        echo "ok   scene answers: $(python3 -c 'import json,sys; s=json.load(sys.stdin); print("version", s["version"], "windows", len(s["windows"]), "overlays", s["overlays"], "bar", s["bar"])' <<<"$scene")"
+    else
+        echo "FAIL scene: $scene"; fail=1
+    fi
+    echo "evidence $RUN_DIR"
+    return $fail
+}
+
+cmd_drive() {
+    local run=$1; shift
+    load_run "$run"
+    local out status=0
+    out=$(cd "$RUN_DIR" && env XDG_PICTURES_DIR="$RUN_DIR/pictures" "$BIN/tehuti-drive" --socket "$SOCKET" "$@" 2>&1) || status=$?
+    printf '$ tehuti-drive %s\n%s\n[exit %s]\n' "$*" "$out" "$status" >>"$RUN_DIR/transcript.log"
+    echo "$out"
+    return $status
+}
+
+cmd_capture() {
+    local run=$1 name=${2:?capture needs a NAME}
+    load_run "$run"
+    cmd_drive "$run" shot "$RUN_DIR/$name.png" >/dev/null
+    cmd_drive "$run" scene --json | python3 -m json.tool >"$RUN_DIR/$name.scene.json"
+    echo "$RUN_DIR/$name.png"
+    echo "$RUN_DIR/$name.scene.json"
+}
+
+cmd_cleanup() {
+    load_run "$1"
+    local pids=()
+    if is_ours "$PID"; then
+        mapfile -t pids < <(descendants "$PID")
+        "$BIN/tehuti-drive" --socket "$SOCKET" stop >/dev/null 2>&1 || true
+        for _ in $(seq 50); do is_ours "$PID" || break; sleep 0.1; done
+        if is_ours "$PID"; then kill -TERM "$PID"; sleep 1; fi
+        if is_ours "$PID"; then kill -KILL "$PID"; fi
+    fi
+    # Clients the compositor started; each is checked to still be ours before the signal.
+    local child
+    for child in "${pids[@]}"; do
+        if [ -d "/proc/$child" ] && tr '\0' '\n' <"/proc/$child/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$RUNTIME"; then
+            kill -TERM "$child" 2>/dev/null || true
+        fi
+    done
+    [ -f "$RUNTIME/session.log" ] && cp "$RUNTIME/session.log" "$RUN_DIR/session.log"
+    case $RUNTIME in "$XDG_RUNTIME_DIR"/verify-tehuti/?*) rm -rf "$RUNTIME" ;; esac
+    rm -rf "$RUN_DIR/wallpaper-seed"
+    if [ -d "/proc/$PID" ] && is_ours "$PID"; then die "pid $PID survived cleanup"; fi
+    echo "stopped $RUN; evidence kept:"
+    ls -1 "$RUN_DIR"
+}
+
+cmd_list() {
+    local dir
+    for dir in "$(home_dir)"/*/; do
+        [ -f "$dir/run.env" ] || continue
+        (
+            # shellcheck disable=SC1091
+            . "$dir/run.env"
+            state=stopped
+            is_ours "${PID:-0}" && state="alive pid $PID"
+            echo "$RUN  $state  $dir"
+        )
+    done
+}
+
+command=${1:-}
+[ $# -gt 0 ] && shift
+case $command in
+    build) cmd_build "$@" ;;
+    launch) cmd_launch "$@" ;;
+    doctor) cmd_doctor "$@" ;;
+    drive) cmd_drive "$@" ;;
+    capture) cmd_capture "$@" ;;
+    cleanup) cmd_cleanup "$@" ;;
+    list) cmd_list ;;
+    ''|-h|--help|help) usage ;;
+    *) usage >&2; exit 2 ;;
+esac
