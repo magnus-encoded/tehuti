@@ -491,7 +491,7 @@ mod toggles {
         ] {
             state = apply_action(state, action);
         }
-        assert!(mode_segments(&state).is_empty());
+        assert_eq!(mode_segments(&state), Vec::new());
         let reopened = open_toggles_page(state);
         assert_eq!(reopened.settings().page, Page::Toggles);
     }
