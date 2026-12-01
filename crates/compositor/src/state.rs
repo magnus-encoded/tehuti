@@ -74,6 +74,7 @@ const fn dispatch_elapsed(input: &DispatchInput) -> core::time::Duration {
         | DispatchInput::Launcher(_)
         | DispatchInput::CloseInvitation
         | DispatchInput::ChoiceList(_)
+        | DispatchInput::Choice(_)
         | DispatchInput::FocusTitle { .. }
         | DispatchInput::DisplayModes { .. }
         | DispatchInput::BarFont(_)
@@ -2120,6 +2121,21 @@ impl Compositor {
 
     pub fn open_choice_list(&mut self, slots: tehuti_core::choice_list::Slots) {
         let _rejection = self.dispatch(DispatchInput::ChoiceList(slots));
+    }
+
+    /// Opens the shared choice overlay; read its answer from [`Self::choice`].
+    pub fn open_choice(&mut self, choice: tehuti_core::choice::Choice) {
+        let _rejection = self.dispatch(DispatchInput::Choice(Box::new(choice)));
+    }
+
+    #[must_use]
+    pub fn guide_preview(&self) -> Option<tehuti_core::guide_preview::ChordSet> {
+        self.dispatch.core().guide_preview()
+    }
+
+    #[must_use]
+    pub const fn choice(&self) -> Option<&tehuti_core::choice::Open> {
+        self.dispatch.choice()
     }
 
     #[must_use]

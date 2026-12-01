@@ -6926,7 +6926,7 @@ fn a_guide_press_shows_the_guide_chords_at_once() {
 }
 
 #[test]
-fn a_face_button_in_the_window_after_a_guide_tap_runs_its_chord_and_keeps_the_level() {
+fn a_face_button_in_the_window_after_a_guide_tap_runs_its_chord_and_undoes_the_level_switch() {
     let mut world = World::default();
     let state = configured(Vec::new(), "app");
     let state = tap_button(&mut world, state, ButtonName::Guide);
@@ -7033,4 +7033,89 @@ fn the_preview_shows_live_mute_state() {
         preview.slot(ButtonName::West).map(|slot| slot.symbol),
         Some(crate::guide_preview::ChordSymbol::SpeakerMuted)
     );
+}
+
+#[test]
+fn a_yes_no_choice_owns_the_pad_over_the_keyboard_and_answers_by_role() {
+    use crate::choice::{Choice, Entry, Outcome};
+    for family in [
+        crate::pad::PadFamily::Letters,
+        crate::pad::PadFamily::Symbols,
+        crate::pad::PadFamily::Nintendo,
+    ] {
+        for (role, answer) in [(crate::pad::Role::Confirm, 0), (crate::pad::Role::Back, 1)] {
+            let mut world = World::default();
+            let mut state = State::default();
+            state.core_mut().set_pad_family(family);
+            state = world.run(state, speech_event("keyboard"));
+            state = world.run(
+                state,
+                Input::Choice(Box::new(Choice::yes_no(
+                    "Close the window?",
+                    Entry::new("Close"),
+                    Entry::new("Keep"),
+                ))),
+            );
+            world.trace.clear();
+            state = tap_button(&mut world, state, family.button(role));
+            assert_eq!(
+                state.choice().map(crate::choice::Open::outcome),
+                Some(Outcome::Picked(answer)),
+                "{role:?} on {family:?}"
+            );
+            assert!(state.keyboard().is_open(), "the keyboard stays open below");
+            assert!(
+                !world.trace.iter().any(|effect| matches!(
+                    effect,
+                    Effect::Apply(_) | Effect::Chord(_) | Effect::ConfirmSecret(_)
+                )),
+                "choice presses and releases stay above lower layers"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_choice_cancels_when_a_passthrough_context_owns_the_pad() {
+    let mut world = World::default();
+    let context =
+        tehuti_protocol::parse_context("app_id = 'example-game'\nbuttons = {}\n[pad]\npassthrough = true")
+            .unwrap();
+    let state = configured(vec![context], "example-game");
+    let choice = crate::choice::Choice::new("Pick", vec![crate::choice::Entry::new("One")]);
+    let state = world.run(state, Input::Choice(Box::new(choice)));
+    assert_eq!(
+        state.choice().map(crate::choice::Open::outcome),
+        Some(crate::choice::Outcome::Cancelled),
+        "a passthrough game keeps the pad"
+    );
+}
+
+#[test]
+fn the_right_stick_scrolls_an_open_choice_list_as_time_passes() {
+    use crate::choice::{Choice, Entry};
+    let mut world = World::default();
+    let entries = (0..60).map(|index| Entry::new(format!("App {index}"))).collect();
+    let state = world.run(
+        State::default(),
+        Input::Choice(Box::new(Choice::new("Open", entries).named())),
+    );
+    let state = world.run(
+        state,
+        Input::Sticks(Sticks {
+            left: (0, 0),
+            right: (0, 1000),
+        }),
+    );
+    let state = world.run(
+        state,
+        Input::Tick {
+            elapsed: Duration::from_secs(1),
+        },
+    );
+    let selected = state
+        .choice()
+        .and_then(crate::choice::Open::selected)
+        .unwrap_or_default();
+    assert!(selected > 10, "a second at full push moved {selected} rows");
 }
