@@ -152,7 +152,14 @@ mod tests {
                 compositor.handle(&Event::Tick {
                     elapsed: Duration::ZERO,
                 });
-                if compositor.visible_notice_text().as_deref() == Some("NO BACKLIGHT DEVICE") {
+                if compositor.visible_notice_text().as_deref() == Some("NO BACKLIGHT DEVICE")
+                    && compositor.adjuster().is_none()
+                    && !compositor
+                        .voice_bar()
+                        .segments()
+                        .iter()
+                        .any(|segment| segment.text.starts_with("brightness "))
+                {
                     break;
                 }
                 std::thread::yield_now();
