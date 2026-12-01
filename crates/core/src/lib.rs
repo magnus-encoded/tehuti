@@ -1457,6 +1457,7 @@ pub mod vpad;
 pub mod keyboard;
 pub mod menu;
 
+pub mod choice;
 pub mod choice_list;
 
 mod spoken_keys;

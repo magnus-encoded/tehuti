@@ -53,6 +53,8 @@ pub enum Input {
     WindowSize(Option<u32>),
     Adjusters(Vec<(usize, tehuti_protocol::Adjuster)>),
     ChoiceList(crate::choice_list::Slots),
+    /// Opens the shared choice overlay; its outcome stays readable through [`State::choice`].
+    Choice(Box<crate::choice::Choice>),
     DisplayModes {
         modes: Vec<String>,
         current: usize,
@@ -359,6 +361,9 @@ pub struct State {
     settings: Settings,
     launcher: Option<crate::launcher::Launcher>,
     choice_list: Option<crate::choice_list::List>,
+    choice: Option<crate::choice::Open>,
+    /// The right stick's last vertical sample; ticks scroll an open choice list with it.
+    choice_stick: i16,
     choice_buttons: Vec<ButtonName>,
     overlay_stack: Vec<Overlay>,
     secret_prompt: SecretPrompt,
@@ -392,6 +397,8 @@ impl State {
             settings: Settings::default(),
             launcher: None,
             choice_list: None,
+            choice: None,
+            choice_stick: 0,
             choice_buttons: Vec::new(),
             overlay_stack: Vec::new(),
             secret_prompt: SecretPrompt::Hidden,
@@ -502,8 +509,19 @@ impl State {
             .or(self.choice_list.as_ref())
     }
 
+    /// The shared choice overlay, open or answered.
+    #[must_use]
+    pub const fn choice(&self) -> Option<&crate::choice::Open> {
+        self.choice.as_ref()
+    }
+
+    fn choice_open(&self) -> bool {
+        self.choice.as_ref().is_some_and(crate::choice::Open::is_open)
+    }
+
+    /// True while either the choice list or the shared choice owns the pad.
     fn choice_list_open(&self) -> bool {
-        self.choice_list().is_some_and(crate::choice_list::List::is_open)
+        self.choice_open() || self.choice_list().is_some_and(crate::choice_list::List::is_open)
     }
 
     /// Frames still waiting for replies or resumption.
@@ -847,6 +865,7 @@ fn step_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
             state.choice_list = Some(crate::choice_list::List::new(slots));
             (state, Vec::new())
         }
+        Input::Choice(choice) => open_choice(state, *choice),
         input @ (Input::DisplayModes { .. }
         | Input::BarFont(_)
         | Input::ModalityLog(_)
@@ -897,6 +916,13 @@ fn open_launcher(mut state: State, launcher: crate::launcher::Launcher) -> (Stat
     (state, effects)
 }
 
+fn open_choice(mut state: State, choice: crate::choice::Choice) -> (State, Vec<Effect>) {
+    state.choice = Some(crate::choice::Open::new(choice));
+    let mut effects = Vec::new();
+    release_pad(&mut state, Handoff::Open(Overlay::ChoiceList), &mut effects);
+    (state, effects)
+}
+
 fn frame_input(state: State, input: Input) -> (State, Vec<Effect>) {
     let tasks = match input {
         Input::Tick { elapsed } => tick_tasks(elapsed).into(),
@@ -919,6 +945,7 @@ fn frame_input(state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::Brightness(_)
         | Input::WindowSize(_)
         | Input::ChoiceList(_)
+        | Input::Choice(_)
         | Input::DisplayModes { .. }
         | Input::Wallpapers { .. }
         | Input::WallpaperSaved(_)
@@ -961,7 +988,10 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
     let mut effects = Vec::new();
     match input {
         Input::SecretPrompt(visible) => state.secret_prompt = SecretPrompt::from(*visible),
-        Input::Sticks(sticks) => adjuster_sticks(&mut state, *sticks),
+        Input::Sticks(sticks) => {
+            state.choice_stick = sticks.right.1;
+            adjuster_sticks(&mut state, *sticks);
+        }
         Input::TextField {
             active,
             changed,
@@ -988,6 +1018,7 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
         | Input::Brightness(_)
         | Input::WindowSize(_)
         | Input::ChoiceList(_)
+        | Input::Choice(_)
         | Input::DisplayModes { .. }
         | Input::Wallpapers { .. }
         | Input::WallpaperSaved(_)
@@ -1079,6 +1110,7 @@ fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::Brightness(_)
         | Input::WindowSize(_)
         | Input::ChoiceList(_)
+        | Input::Choice(_)
         | Input::Tick { .. }
         | Input::Event { .. }
         | Input::ClockRead(_)
@@ -1228,6 +1260,9 @@ fn finish_handoff(state: &mut State, handoff: Handoff, effects: &mut Vec<Effect>
             state.settings.close(effects);
             if let Some(list) = &mut state.choice_list {
                 list.cancel();
+            }
+            if let Some(choice) = &mut state.choice {
+                choice.cancel();
             }
         }
         Handoff::Open(Overlay::SystemMenu) => {
@@ -1668,6 +1703,12 @@ fn route_event(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
     {
         effects.push(Effect::DismissInfo);
     }
+    if let Event::Tick { elapsed } = &event
+        && let Some(choice) = &mut state.choice
+    {
+        choice.right_stick(state.choice_stick, *elapsed);
+        choice.tick(*elapsed);
+    }
     if launcher_event(state, &event, effects) {
         return;
     }
@@ -1956,7 +1997,9 @@ fn overlay_input(
 ) -> bool {
     match layer {
         Overlay::ChoiceList => {
-            if state
+            if state.choice_open() {
+                choice_input(state, event)
+            } else if state
                 .launcher
                 .as_ref()
                 .is_some_and(|launcher| launcher.list().is_open())
@@ -2054,6 +2097,27 @@ fn launcher_step(state: &mut State, event: &Event, effects: &mut Vec<Effect>) ->
             true
         }
         Event::Focus { .. } => false,
+    }
+}
+
+fn choice_input(state: &mut State, event: &Event) -> bool {
+    let family = state.core.pad_family();
+    let Some(choice) = state.choice.as_mut() else {
+        return false;
+    };
+    match event {
+        Event::Button { name, state: button } => {
+            if state.core.push_to_talk(*name) {
+                return false;
+            }
+            if *button == ButtonState::Pressed && !state.choice_buttons.contains(name) {
+                state.choice_buttons.push(*name);
+                choice.press(*name, family);
+            }
+            true
+        }
+        Event::Speech { .. } => true,
+        Event::Focus { .. } | Event::Tick { .. } => false,
     }
 }
 
