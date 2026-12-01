@@ -107,6 +107,17 @@ south = "Primary"
                 | Effect::LauncherUsed(_)
                 | Effect::OpenLauncher(_)
                 | Effect::AdjusterValue { .. }
+                | Effect::ReadBrightness
+                | Effect::SetMute(_)
+                | Effect::ToggleMute
+                | Effect::SetMicrophoneMute(_)
+                | Effect::ToggleMicrophoneMute
+                | Effect::NextAudioOutput
+                | Effect::SelectAudioOutput(_)
+                | Effect::SetBrightness(_)
+                | Effect::ShowInfo(_)
+                | Effect::DismissInfo
+                | Effect::SettingsModalityLog(_)
                 | Effect::ReadVolume
                 | Effect::ReadWindowSize(_)
                 | Effect::SetWindowSize { .. }
@@ -526,7 +537,18 @@ south = "Primary"
                     matches!(
                         effect,
                         Effect::MouseMode(_)
-                            | Effect::ReadVolume
+                            | Effect::ReadBrightness
+                | Effect::SetMute(_)
+                | Effect::ToggleMute
+                | Effect::SetMicrophoneMute(_)
+                | Effect::ToggleMicrophoneMute
+                | Effect::NextAudioOutput
+                | Effect::SelectAudioOutput(_)
+                | Effect::SetBrightness(_)
+                | Effect::ShowInfo(_)
+                | Effect::DismissInfo
+                | Effect::SettingsModalityLog(_)
+                | Effect::ReadVolume
                             | Effect::ReadWindowSize(_)
                             | Effect::RunMenuCommand(_)
                             | Effect::OpenLauncher(_)

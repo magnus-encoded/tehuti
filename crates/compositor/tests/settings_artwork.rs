@@ -66,7 +66,7 @@ mod tests {
         settings.page = Page::Input;
         settings.input.focus = tehuti_core::tiles::Focus { row: 2, col: 0 };
         let pixels = pixels_of(&settings)?;
-        for (x, y) in [(100, 223), (100, 400), (81, 300), (258, 300)] {
+        for (x, y) in [(100, 223), (100, 395), (81, 300), (253, 300)] {
             assert_eq!(
                 pixel_at(&pixels, x, y),
                 CYAN,

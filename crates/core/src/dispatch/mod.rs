@@ -25,6 +25,9 @@ pub use settings::{Category, OPEN_PHRASE as OPEN_SETTINGS_PHRASE, Page, Settings
 mod adjustment;
 use adjustment::{adjuster_effect, adjuster_input, adjuster_phrase, adjuster_sticks, remember_adjuster};
 
+mod sound;
+use sound::{apply_microphone_mute, apply_mute, apply_output_selected, sound_chord, sound_phrase};
+
 mod mouse;
 pub use mouse::{PointerButton, Sticks};
 
@@ -38,6 +41,14 @@ pub enum Input {
     /// Closes the session-start invitation once a window exists.
     CloseInvitation,
     Volume(Option<u8>),
+    /// Reply to [`Effect::SetMute`] or [`Effect::ToggleMute`]: whether the sink is muted.
+    AudioMuted(Option<bool>),
+    /// Reply to [`Effect::SetMicrophoneMute`] or [`Effect::ToggleMicrophoneMute`].
+    MicrophoneMuted(Option<bool>),
+    /// Reply to [`Effect::NextAudioOutput`] or [`Effect::SelectAudioOutput`].
+    AudioOutputSelected(Result<crate::sound::AudioOutput, String>),
+    /// Hardware brightness reading, or `None` when a read or write fails.
+    Brightness(Option<u8>),
     /// Reply to [`Effect::ReadWindowSize`]: the focused window's size in millionths of the screen.
     WindowSize(Option<u32>),
     Adjusters(Vec<(usize, tehuti_protocol::Adjuster)>),
@@ -50,6 +61,7 @@ pub enum Input {
     WallpaperSaved(usize),
     DisplayScale(core::num::NonZeroU32),
     BarFont(crate::bar::Font),
+    ModalityLog(bool),
     Wallpapers {
         names: Vec<String>,
         locked: Vec<bool>,
@@ -143,6 +155,8 @@ pub enum Effect {
         finished: bool,
     },
     ReadVolume,
+    /// Query: read hardware brightness percentage. Reply [`Input::Brightness`].
+    ReadBrightness,
     /// Query: read the focused window's size. Reply [`Input::WindowSize`].
     ReadWindowSize(crate::adjuster::SizeAxis),
     /// Sets the focused window's size to a fraction of the screen, in millionths.
@@ -151,12 +165,31 @@ pub enum Effect {
         millionths: u32,
     },
     SetVolume(u8),
+    /// Sets default audio sink mute state ("mute" / "unmute").
+    SetMute(bool),
+    /// Toggles default audio sink mute (`Guide + West`).
+    ToggleMute,
+    /// Sets default audio source mute state ("microphone mute" / "microphone on").
+    SetMicrophoneMute(bool),
+    /// Toggles default audio source mute (`Guide + North`).
+    ToggleMicrophoneMute,
+    /// Cycles to the next audio output (`Guide + East`).
+    NextAudioOutput,
+    /// Switches to the audio output matching a spoken name ("speaker <name>").
+    SelectAudioOutput(String),
+    /// Sets hardware brightness to a clamped percentage.
+    SetBrightness(u8),
     PasswordSpeechIgnored,
+    /// Show the requested quick info notice (time, date or battery).
+    ShowInfo(crate::quick_info::InfoItem),
+    /// Dismiss an active quick info notice.
+    DismissInfo,
     RunMenuCommand(crate::menu::Command),
     SettingsMode(usize),
     PersistMode(usize),
     SettingsScale(core::num::NonZeroU32),
     SettingsBarFont(crate::bar::Font),
+    SettingsModalityLog(bool),
     WallpaperPreview(usize),
     WallpaperSave(usize),
     UnlockWallpapers,
@@ -332,13 +365,12 @@ pub struct State {
     overlay_stack: Vec<Overlay>,
     secret_prompt: SecretPrompt,
     adjuster: Option<crate::adjuster::Gauge>,
-    volume_pending: crate::adjuster::VolumeRead,
-    /// The axis whose size read is pending; set together with `volume_pending`.
-    size_pending: Option<crate::adjuster::SizeAxis>,
+    pending_read: crate::adjuster::PendingRead,
     adjusters: Vec<(usize, tehuti_protocol::Adjuster)>,
     adjuster_buttons: Vec<ButtonName>,
     /// The left stick's last vertical sample, so a gauge opens already moving.
     adjuster_stick: i16,
+    quick_info: crate::quick_info::QuickInfo,
 }
 
 impl State {
@@ -368,12 +400,18 @@ impl State {
             overlay_stack: Vec::new(),
             secret_prompt: SecretPrompt::Hidden,
             adjuster: None,
-            volume_pending: crate::adjuster::VolumeRead::Idle,
-            size_pending: None,
+            pending_read: crate::adjuster::PendingRead::Idle,
             adjusters: Vec::new(),
             adjuster_buttons: Vec::new(),
             adjuster_stick: 0,
+            quick_info: crate::quick_info::QuickInfo::default(),
         }
+    }
+
+    /// The quick info item currently displayed, if any.
+    #[must_use]
+    pub const fn quick_info(&self) -> Option<crate::quick_info::InfoItem> {
+        self.quick_info.shown()
     }
 
     #[must_use]
@@ -381,7 +419,7 @@ impl State {
         let tool_open = self.keyboard.is_open() || self.mouse.active();
         self.help_overlay.is_some()
             || self.adjuster.is_some()
-            || self.volume_pending == crate::adjuster::VolumeRead::Pending
+            || self.pending_read.is_pending()
             || (self.tool_pad == ToolPad::Held && tool_open)
     }
 
@@ -408,6 +446,12 @@ impl State {
         &mut self.core
     }
 
+    /// Whether a transcript maps to nothing; see [`crate::speech_falls_through`].
+    #[must_use]
+    pub fn speech_falls_through(&self, phrase: &str) -> bool {
+        crate::speech_falls_through(&self.core, phrase)
+    }
+
     /// The phrases a model may choose from for a transcript that matches nothing; see
     /// [`crate::unmatched_speech_commands`].
     #[must_use]
@@ -419,6 +463,16 @@ impl State {
     #[must_use]
     pub const fn keyboard(&self) -> &crate::keyboard::Keyboard {
         &self.keyboard
+    }
+
+    /// Ends text entry when the desktop session exits.
+    pub fn close_keyboard(&mut self) {
+        self.keyboard.close();
+    }
+
+    /// Drains completed keyboard sessions.
+    pub fn take_keyboard_summaries(&mut self) -> Vec<crate::keyboard::SessionSummary> {
+        self.keyboard.take_summaries()
     }
 
     /// Drains the keyboard's explicit live replacements.
@@ -579,6 +633,7 @@ fn leave_gap(state: &mut State) -> Vec<Effect> {
 /// Holds a passthrough window's pad through a short focus gap to no window.
 fn focus_gap(state: &mut State, input: Input) -> GapStep {
     if input == Input::FocusedWindowClosed {
+        state.keyboard.close();
         if matches!(state.focus_gap, FocusGap::Away(_)) {
             return GapStep::Done(leave_gap(state));
         }
@@ -636,6 +691,15 @@ fn focus_gap(state: &mut State, input: Input) -> GapStep {
 /// Advances routing by one input. Performs no I/O.
 #[must_use]
 pub fn step(mut state: State, input: Input) -> (State, Vec<Effect>) {
+    if matches!(
+        &input,
+        Input::Event {
+            event: Event::Button { .. },
+            ..
+        } | Input::Sticks(_)
+    ) {
+        state.keyboard.record_input();
+    }
     let (input, mut gap) = match focus_gap(&mut state, input) {
         GapStep::Done(effects) => return (state, effects),
         GapStep::Route(input, effects) => (*input, effects),
@@ -671,8 +735,8 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
             ..
         } | Input::ControllerDisconnected
     ) {
-        if state.volume_pending == crate::adjuster::VolumeRead::Pending {
-            state.volume_pending = crate::adjuster::VolumeRead::Cancelled;
+        if state.pending_read.is_pending() {
+            state.pending_read = crate::adjuster::PendingRead::Idle;
         }
         if let Some(mut gauge) = state.adjuster.take() {
             gauge.revert();
@@ -680,13 +744,29 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
         }
         state.help_overlay = None;
     }
+    let depth = state.frames.len();
+    let is_reply = matches!(
+        input,
+        Input::ClockRead(_)
+            | Input::PluginActive(_)
+            | Input::PluginRequest(_)
+            | Input::Supervised(_)
+            | Input::SecretConfirmation(_)
+            | Input::SpeechSent(_)
+            | Input::SpeechPolled(_)
+            | Input::Resume
+    );
     let (mut state, mut routed) = step_input(state, input);
     let mut effects = released;
     effects.append(&mut routed);
     release_on_open(&mut state, &mut effects);
     release_passthrough_overlays(&mut state, &mut effects);
     state.overlay_stack = open_overlays(&state);
-    run(state, effects)
+    if (is_reply && state.frames.len() == depth) || state.frames.len() > depth {
+        run(state, effects)
+    } else {
+        (state, effects)
+    }
 }
 
 /// Applies the focused context’s draft retention and terminal layout.
@@ -705,20 +785,39 @@ fn sync_keyboard_config(state: &mut State) {
 
 /// Opens the volume gauge once the pending read arrives.
 fn volume_read(mut state: State, value: Option<u8>) -> State {
-    if core::mem::take(&mut state.volume_pending) == crate::adjuster::VolumeRead::Pending {
+    if state.pending_read == crate::adjuster::PendingRead::Volume {
+        state.pending_read = crate::adjuster::PendingRead::Idle;
         state.adjuster = value.map(crate::adjuster::Gauge::volume);
         adjustment::seed_stick(&mut state);
     }
     state
 }
 
+/// Opens the brightness gauge once the pending read arrives.
+fn brightness_read(mut state: State, value: Option<u8>) -> State {
+    if state.pending_read == crate::adjuster::PendingRead::Brightness {
+        state.pending_read = crate::adjuster::PendingRead::Idle;
+        state.adjuster = value.map(crate::adjuster::Gauge::brightness);
+        adjustment::seed_stick(&mut state);
+    }
+    if value.is_none() {
+        state.core.clear_bar_feedback();
+        if state
+            .adjuster
+            .as_ref()
+            .is_some_and(crate::adjuster::Gauge::is_brightness)
+        {
+            state.adjuster = None;
+        }
+    }
+    state
+}
+
 /// Opens a size stepper once the pending read arrives.
 fn size_read(mut state: State, value: Option<u32>) -> State {
-    let axis = state.size_pending.take();
-    if core::mem::take(&mut state.volume_pending) == crate::adjuster::VolumeRead::Pending {
-        state.adjuster = axis
-            .zip(value)
-            .map(|(axis, current)| crate::adjuster::Gauge::size(axis, current));
+    if let crate::adjuster::PendingRead::Size(axis) = state.pending_read {
+        state.pending_read = crate::adjuster::PendingRead::Idle;
+        state.adjuster = value.map(|current| crate::adjuster::Gauge::size(axis, current));
     }
     state
 }
@@ -745,6 +844,19 @@ fn step_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
             (state, Vec::new())
         }
         Input::Volume(value) => (volume_read(state, value), Vec::new()),
+        Input::AudioMuted(muted) => {
+            apply_mute(&mut state, muted);
+            (state, Vec::new())
+        }
+        Input::MicrophoneMuted(muted) => {
+            apply_microphone_mute(&mut state, muted);
+            (state, Vec::new())
+        }
+        Input::AudioOutputSelected(result) => {
+            apply_output_selected(&mut state, result);
+            (state, Vec::new())
+        }
+        Input::Brightness(value) => (brightness_read(state, value), Vec::new()),
         Input::WindowSize(value) => (size_read(state, value), Vec::new()),
         Input::ChoiceList(slots) => {
             state.launcher = None;
@@ -753,6 +865,7 @@ fn step_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         }
         input @ (Input::DisplayModes { .. }
         | Input::BarFont(_)
+        | Input::ModalityLog(_)
         | Input::DisplayScale(_)
         | Input::Wallpapers { .. }
         | Input::WallpaperSaved(_)
@@ -816,12 +929,17 @@ fn frame_input(state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::CloseInvitation
         | Input::Adjusters(_)
         | Input::Volume(_)
+        | Input::AudioMuted(_)
+        | Input::MicrophoneMuted(_)
+        | Input::AudioOutputSelected(_)
+        | Input::Brightness(_)
         | Input::WindowSize(_)
         | Input::ChoiceList(_)
         | Input::DisplayModes { .. }
         | Input::Wallpapers { .. }
         | Input::WallpaperSaved(_)
         | Input::BarFont(_)
+        | Input::ModalityLog(_)
         | Input::DisplayScale(_)
         | Input::ModeApplied(_)
         | Input::ControllerBindings(_)
@@ -851,6 +969,10 @@ fn frame_input(state: State, input: Input) -> (State, Vec<Effect>) {
     run_tasks(state, tasks, Vec::new())
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one exhaustive match over every input, updating state only"
+)]
 fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
     let mut effects = Vec::new();
     match input {
@@ -876,12 +998,17 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
         | Input::CloseInvitation
         | Input::Adjusters(_)
         | Input::Volume(_)
+        | Input::AudioMuted(_)
+        | Input::MicrophoneMuted(_)
+        | Input::AudioOutputSelected(_)
+        | Input::Brightness(_)
         | Input::WindowSize(_)
         | Input::ChoiceList(_)
         | Input::DisplayModes { .. }
         | Input::Wallpapers { .. }
         | Input::WallpaperSaved(_)
         | Input::BarFont(_)
+        | Input::ModalityLog(_)
         | Input::DisplayScale(_)
         | Input::ModeApplied(_)
         | Input::ControllerBindings(_)
@@ -920,11 +1047,16 @@ fn run_tasks(mut state: State, tasks: Vec<Task>, effects: Vec<Effect>) -> (State
 }
 
 /// Inputs that only update the settings view.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one exhaustive match over every input, handling settings variants"
+)]
 fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
     let mut effects = Vec::new();
     match input {
         Input::DisplayModes { modes, current } => state.settings.configure(modes, current),
         Input::BarFont(font) => state.settings.bar_font = font,
+        Input::ModalityLog(enabled) => state.settings.modality_log = enabled,
         Input::DisplayScale(scale) => state.settings.scale = scale,
         Input::Wallpapers {
             names,
@@ -957,6 +1089,10 @@ fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::CloseInvitation
         | Input::Adjusters(_)
         | Input::Volume(_)
+        | Input::AudioMuted(_)
+        | Input::MicrophoneMuted(_)
+        | Input::AudioOutputSelected(_)
+        | Input::Brightness(_)
         | Input::WindowSize(_)
         | Input::ChoiceList(_)
         | Input::Tick { .. }
@@ -1008,6 +1144,7 @@ fn disconnect_controller(state: &mut State, effects: &mut Vec<Effect>) {
     state.choice_buttons.clear();
     state.help_buttons.clear();
     state.help_overlay = None;
+    state.quick_info.clear_buttons();
     state.core.controller_disconnected();
 }
 
@@ -1073,8 +1210,8 @@ fn release_layer(state: &mut State, layer: Overlay, handoff: Handoff, effects: &
             }
         }
         Overlay::Adjuster => {
-            if state.volume_pending == crate::adjuster::VolumeRead::Pending {
-                state.volume_pending = crate::adjuster::VolumeRead::Cancelled;
+            if state.pending_read.is_pending() {
+                state.pending_read = crate::adjuster::PendingRead::Idle;
             }
             if let Some(mut gauge) = state.adjuster.take() {
                 gauge.revert();
@@ -1145,9 +1282,7 @@ fn open_overlays(state: &State) -> Vec<Overlay> {
         .into_iter()
         .filter(|layer| match layer {
             Overlay::HelpOverlay => state.help_overlay.is_some(),
-            Overlay::Adjuster => {
-                state.adjuster.is_some() || state.volume_pending == crate::adjuster::VolumeRead::Pending
-            }
+            Overlay::Adjuster => state.adjuster.is_some() || state.pending_read.is_pending(),
             Overlay::Settings => state.settings.open,
             Overlay::ChoiceList => state.choice_list_open(),
             Overlay::SystemMenu => state.core.menu().is_some(),
@@ -1376,7 +1511,22 @@ fn finish_route(
             fuzzy,
         });
     }
-    effects.extend(actions.into_iter().map(Effect::Apply));
+    emit_actions(&mut state.quick_info, actions, effects);
+}
+
+fn emit_actions(
+    quick_info: &mut crate::quick_info::QuickInfo,
+    actions: Vec<Action>,
+    effects: &mut Vec<Effect>,
+) {
+    for action in actions {
+        if action == Action::CycleInfo {
+            let item = quick_info.cycle();
+            effects.push(Effect::ShowInfo(item));
+        } else {
+            effects.push(Effect::Apply(action));
+        }
+    }
 }
 
 /// Runs the top frame until it emits effects, waits for a reply or empties.
@@ -1496,7 +1646,7 @@ fn adjuster_tick(state: &mut State, event: &Event, effects: &mut Vec<Effect>) ->
     let Event::Tick { elapsed } = event else {
         return false;
     };
-    if state.adjuster.is_none() && state.volume_pending != crate::adjuster::VolumeRead::Pending {
+    if state.adjuster.is_none() && !state.pending_read.is_pending() {
         return false;
     }
     if let Some(actions) = crate::escape_chord(&mut state.core, event) {
@@ -1542,6 +1692,14 @@ fn recording_event(event: &Event, effects: &mut Vec<Effect>) -> bool {
 fn route_event(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
     if matches!(event, Event::Focus { .. }) {
         state.tool_pad = ToolPad::Idle;
+        if matches!(event, Event::Focus { app_id: None, .. }) {
+            state.keyboard.close();
+        }
+    }
+    if let Event::Tick { elapsed } = &event
+        && state.quick_info.tick(*elapsed)
+    {
+        effects.push(Effect::DismissInfo);
     }
     if launcher_event(state, &event, effects) {
         return;
@@ -1590,6 +1748,7 @@ fn route_event(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
         if stick_tick(
             &mut state.core,
             &mut state.mouse,
+            &mut state.quick_info,
             state.keyboard.is_open(),
             elapsed,
             effects,
@@ -1611,16 +1770,14 @@ fn route_event(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
 fn stick_tick(
     core: &mut crate::State,
     mouse: &mut mouse::State,
+    quick_info: &mut crate::quick_info::QuickInfo,
     keyboard_open: bool,
     elapsed: Duration,
     effects: &mut Vec<Effect>,
 ) -> bool {
     if !keyboard_open {
-        effects.extend(
-            core.stick_actions(elapsed, mouse.sticks.left, mouse.sticks.right)
-                .into_iter()
-                .map(Effect::Apply),
-        );
+        let actions = core.stick_actions(elapsed, mouse.sticks.left, mouse.sticks.right);
+        emit_actions(quick_info, actions, effects);
     }
     let mapped = [
         core.maps_stick(tehuti_protocol::Stick::Left),
@@ -1708,19 +1865,27 @@ fn reserved_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -
         name,
         state: ButtonState::Released,
     } = event
-        && (state.choice_buttons.contains(name)
-            || state.adjuster_buttons.contains(name)
-            || state.help_buttons.contains(name))
     {
-        state.adjuster_buttons.retain(|held| held != name);
-        state.choice_buttons.retain(|held| held != name);
-        state.help_buttons.retain(|held| held != name);
-        return true;
+        let quick_info = state.quick_info.release_button(*name);
+        let is_held = state.choice_buttons.contains(name) || state.adjuster_buttons.contains(name) || state.help_buttons.contains(name);
+        if is_held || quick_info {
+            if state.adjuster_buttons.contains(name)
+                && let Some(gauge) = &mut state.adjuster
+            {
+                gauge.release_button(*name);
+            }
+            state.adjuster_buttons.retain(|held| held != name);
+            state.choice_buttons.retain(|held| held != name);
+            state.help_buttons.retain(|held| held != name);
+            return true;
+        }
     }
     sync_keyboard_config(state);
     let dictation = state.keyboard.is_open() && matches!(event, Event::Speech { .. });
     if adjuster_phrase(state, event, dictation, effects)
         || help_overlay_phrase(state, event, dictation)
+        || sound_phrase(state, event, dictation, effects)
+        || quick_info_phrase(state, event, dictation, effects)
         || settings_phrase(state, event, dictation, effects)
         || crate::menu_button_release(&mut state.core, event)
         || reserved_safety(state, event, dictation, effects)
@@ -1761,6 +1926,56 @@ fn help_overlay_phrase(state: &mut State, event: &Event, dictation: bool) -> boo
     true
 }
 
+fn quick_info_phrase(state: &mut State, event: &Event, dictation: bool, effects: &mut Vec<Effect>) -> bool {
+    let blocking_list = state.choice_list_open()
+        && !state
+            .launcher
+            .as_ref()
+            .is_some_and(crate::launcher::Launcher::is_invitation);
+    if dictation
+        || state.keyboard.password_field_active()
+        || state.settings.open
+        || blocking_list
+        || state.core.menu().is_some()
+    {
+        return false;
+    }
+    let Event::Speech { text } = event else {
+        return false;
+    };
+    if !crate::quick_info_default(&state.core, text.as_str()) {
+        return false;
+    }
+    let Some(item) = crate::quick_info::from_phrase(text.as_str()) else {
+        return false;
+    };
+    let shown = state.quick_info.show(item);
+    state.core.keyboard_feedback(shown.voice_name());
+    effects.push(Effect::ShowInfo(shown));
+    true
+}
+
+fn quick_info_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
+    if !state.quick_info.is_open() {
+        return false;
+    }
+    let Event::Button {
+        name,
+        state: ButtonState::Pressed,
+    } = event
+    else {
+        return false;
+    };
+    if *name != state.core.pad_family().button(crate::pad::Role::Back) {
+        return false;
+    }
+    state.quick_info.claim_button(*name);
+    if state.quick_info.dismiss() {
+        effects.push(Effect::DismissInfo);
+    }
+    true
+}
+
 fn settings_phrase(state: &mut State, event: &Event, dictation: bool, effects: &mut Vec<Effect>) -> bool {
     !state.choice_list_open()
         && !dictation
@@ -1771,6 +1986,9 @@ fn settings_phrase(state: &mut State, event: &Event, dictation: bool, effects: &
 fn reserved_safety(state: &mut State, event: &Event, dictation: bool, effects: &mut Vec<Effect>) -> bool {
     if !dictation && emergency_button(state, event) {
         return system_menu(state, event, effects);
+    }
+    if !dictation && state.core.menu().is_none() && sound_chord(state, event, effects) {
+        return true;
     }
     if (dictation || state.core.menu().is_none()) && password_suppresses(state, event) {
         effects.push(Effect::PasswordSpeechIgnored);
@@ -1821,12 +2039,12 @@ fn overlay_input(
         Overlay::Settings => settings_input_layer(state, event, dictation, effects),
         Overlay::SystemMenu => !dictation && system_menu(state, event, effects),
         Overlay::Secret => secret_input(state, event),
+        Overlay::Notice => quick_info_input(state, event, effects),
         Overlay::Keyboard => keyboard(state, event, effects),
         Overlay::Mouse => mouse_event(state, event, effects),
         Overlay::Application
         | Overlay::Cursor
         | Overlay::SecretUnavailable
-        | Overlay::Notice
         | Overlay::MouseNotice
         | Overlay::Bar => false,
     }
@@ -2116,7 +2334,18 @@ fn passthrough_controller(state: &mut State, event: Event, effects: &mut Vec<Eff
             );
         }
     }
+    if sound_chord(state, &event, effects) {
+        return;
+    }
     if tool_word_input(state, &event, effects) {
+        return;
+    }
+    if let Event::Button { name, state: button } = &event
+        && matches!(
+            crate::ownership::owner(&state.core.ownership_view(false), *name, (*button).into()),
+            crate::ownership::Owner::Talk(_)
+        )
+    {
         return;
     }
     route_event(state, event, effects);
@@ -2211,7 +2440,11 @@ fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>)
         effects.push(Effect::Apply(release));
     }
     if state.core.passthrough() {
-        if adjuster_phrase(state, &event, false, effects) {
+        let dictation = state.keyboard.is_open() && matches!(event, Event::Speech { .. });
+        if adjuster_phrase(state, &event, dictation, effects)
+            || sound_phrase(state, &event, dictation, effects)
+            || quick_info_phrase(state, &event, false, effects)
+        {
             return;
         }
         if !state.overlay_owns_pad() {
@@ -2226,6 +2459,13 @@ fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>)
         return;
     };
     match event {
+        Event::Button { name, state: button }
+            if state.core.chord_owner(name, button.into()) == Some(crate::ownership::Why::GuideDpadChord) =>
+        {
+            if let Some(actions) = crate::escape_chord(&mut state.core, &event) {
+                effects.extend(actions.into_iter().map(Effect::Apply));
+            }
+        }
         Event::Button { name, state: button } if state.core.push_to_talk(name) => {
             frame.tasks.push_front(Task::Speech(match button {
                 ButtonState::Pressed => SpeechInput::Press,

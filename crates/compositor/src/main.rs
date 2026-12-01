@@ -52,6 +52,9 @@ pub(crate) struct LoopData {
     applications_watch: Option<tehuti::applications_watch::ApplicationsWatch>,
     menu_watch: Option<tehuti::menu_watch::MenuWatch>,
     driver: Option<tehuti::driver::Driver>,
+    control: Option<tehuti::ctl::Server>,
+    control_directory: PathBuf,
+    control_mode: tehuti::output_mode::Temporary<smithay::output::Mode>,
     frames: Frames,
 }
 
@@ -246,6 +249,31 @@ fn install_skill(path: Option<std::ffi::OsString>) -> Result<ExitCode, Box<dyn E
     Ok(ExitCode::SUCCESS)
 }
 
+/// How many situations the keyboard report lists.
+const KEYBOARD_REPORT_TOP: usize = 20;
+
+fn keyboard_report(path: Option<std::ffi::OsString>) -> Result<ExitCode, Box<dyn Error>> {
+    use std::io::Write;
+    use tehuti::modality_log::{default_path, report};
+    let path = match path {
+        Some(path) => PathBuf::from(path),
+        None => default_path()?,
+    };
+    let (lines, skipped) = report::parse(&report::read_log(&path)?);
+    let text = report::render(&report::build(&lines, skipped), KEYBOARD_REPORT_TOP);
+    write!(std::io::stdout().lock(), "{text}")?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Starts the modality log unless its switch file says `off`; a log that cannot open is skipped with a warning.
+fn start_modality_log(compositor: &mut Compositor) {
+    use tehuti::modality_log::{default_path, switch_from_env};
+    match switch_from_env().and_then(|store| default_path().map(|path| (store, path))) {
+        Ok((store, path)) => compositor.load_modality_log(store, path),
+        Err(error) => warn!(%error, "modality log not started"),
+    }
+}
+
 fn insert_backend(
     event_loop: &EventLoop<'static, LoopData>,
     display: &smithay::reexports::wayland_server::DisplayHandle,
@@ -292,11 +320,16 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         let _flag = arguments.next();
     }
     let (context_directory, program, application) = match tehuti::cli::parse(arguments) {
+        Ok(tehuti::cli::Invocation::Ctl(arguments)) => {
+            tehuti::ctl_cli::stdout(arguments)?;
+            return Ok(ExitCode::SUCCESS);
+        }
         Ok(tehuti::cli::Invocation::Help) => return print_usage(),
         Ok(tehuti::cli::Invocation::Version) => return print_version(),
         Ok(tehuti::cli::Invocation::CheckConfig(rest)) => return check_config(rest.into_iter()),
         Ok(tehuti::cli::Invocation::Config(rest)) => return config_command(&rest),
         Ok(tehuti::cli::Invocation::InstallSkill(path)) => return install_skill(path),
+        Ok(tehuti::cli::Invocation::KeyboardReport(path)) => return keyboard_report(path),
         Ok(tehuti::cli::Invocation::Session {
             context_directory,
             application,
@@ -396,6 +429,12 @@ fn start_session(
     }
     let mut display: Display<Compositor> = Display::new()?;
     let mut compositor = Compositor::new(&display.handle())?;
+    if headless && let Some(root) = std::env::var_os("TEHUTI_TEST_BACKLIGHT_ROOT") {
+        compositor.set_brightness_backend(tehuti::brightness::Backend::with_sysfs_and_ddc(
+            root.into(),
+            |_| Err(tehuti::brightness::Error::NoDevice),
+        )?);
+    }
     compositor.set_timeline_level(tehuti::timeline_level::TimelineLevel::load());
     match tehuti::display_mode_store::config_root() {
         Ok(root) => compositor.load_bar_font(tehuti::display_mode_store::Store::new(
@@ -404,6 +443,9 @@ fn start_session(
         Err(error) => warn!(%error, "bar font will not be saved"),
     }
     compositor.enable_invitation();
+    if driver.is_none() {
+        start_modality_log(&mut compositor);
+    }
     compositor.set_decorations(tehuti::decorations::from_env());
     compositor.configure_destinations(tehuti::destinations::Paths {
         config: std::path::PathBuf::from(context_directory),
@@ -513,6 +555,15 @@ fn start_session(
             pad_reads_without_input: 0,
             report: tehuti::pacing::Interval::new(tehuti::pacing::STATISTICS_PERIOD),
         },
+        control: match tehuti::ctl::socket_path().and_then(tehuti::ctl::Server::bind) {
+            Ok(server) => Some(server),
+            Err(error) => {
+                warn!(%error, "session control unavailable");
+                None
+            }
+        },
+        control_directory: PathBuf::from(context_directory),
+        control_mode: tehuti::output_mode::Temporary::default(),
         driver,
         frames: if headless {
             Frames::Headless
@@ -629,11 +680,12 @@ fn install_xwayland(
 fn shut_down(mut event_loop: EventLoop<LoopData>, data: LoopData) {
     let LoopData {
         display,
-        compositor,
+        mut compositor,
         redraw,
         seat_active,
         ..
     } = data;
+    let _closed_log = compositor.end_modality_log();
     // The dmabuf importer holds a renderer reference. Release it before the
     // backend, while the Wayland display is still alive.
     drop(compositor);
@@ -655,6 +707,18 @@ fn start_watchdog(data: &LoopData) -> Option<tehuti::watchdog::Heartbeat> {
         .ok()
 }
 
+fn poll_test_session(data: &mut LoopData, signal: &calloop::LoopSignal) {
+    if data.driver.is_some() || matches!(data.frames, Frames::Headless) {
+        poll_nested_control(data);
+    }
+    if let Some(driver) = data.driver.as_mut() {
+        driver.poll(&mut data.compositor);
+        if driver.stopped() {
+            signal.stop();
+        }
+    }
+}
+
 fn run(
     event_loop: &mut EventLoop<LoopData>,
     data: &mut LoopData,
@@ -667,12 +731,7 @@ fn run(
     let result = event_loop.run(Some(tehuti::pacing::LOOP_TIMEOUT), data, |data| {
         heartbeat.iter().for_each(tehuti::watchdog::Heartbeat::beat);
         termination.stop_if_requested(&signal);
-        if let Some(driver) = data.driver.as_mut() {
-            driver.poll(&mut data.compositor);
-            if driver.stopped() {
-                signal.stop();
-            }
-        }
+        poll_test_session(data, &signal);
         if matches!(data.frames, Frames::Headless) {
             if let Some(output) = data.compositor.output.as_ref() {
                 for window in data.compositor.space.elements() {
@@ -1317,6 +1376,47 @@ fn pump_virtual_pads(data: &mut LoopData) {
             }
             controller.watchdog.request_reopen();
         }
+    }
+}
+
+fn poll_nested_control(data: &mut LoopData) {
+    if let Some(mut control) = data.control.take() {
+        control.poll(|command| {
+            if let tehuti::ctl::Command::DisplayMode { mode: value } = command {
+                let request = tehuti::output_mode::Request::parse(&value).ok_or("invalid output mode")?;
+                let output = data.compositor.output.clone().ok_or("no active output")?;
+                let current = output.current_mode().ok_or("no output mode")?;
+                let modes = output.modes();
+                let candidates: Vec<_> = modes
+                    .iter()
+                    .filter_map(|mode| {
+                        Some((
+                            u16::try_from(mode.size.w).ok()?,
+                            u16::try_from(mode.size.h).ok()?,
+                            u32::try_from(mode.refresh).ok()?.checked_div(1000)?,
+                        ))
+                    })
+                    .collect();
+                let target = match request {
+                    tehuti::output_mode::Request::Restore => None,
+                    tehuti::output_mode::Request::Set { .. } => Some(
+                        *request
+                            .closest(&candidates)
+                            .and_then(|index| modes.get(index))
+                            .ok_or("no supported output modes")?,
+                    ),
+                };
+                data.control_mode.apply(current, target, |mode| {
+                    output.change_current_state(Some(mode), None, None, None);
+                    data.compositor.fill_output();
+                    Ok::<_, String>(())
+                })?;
+                Ok(serde_json::json!({}))
+            } else {
+                data.compositor.control(command, &data.control_directory)
+            }
+        });
+        data.control = Some(control);
     }
 }
 

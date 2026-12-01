@@ -165,6 +165,129 @@ mod tests {
         }
     }
 
+    fn capture(socket: &Path, path: &Path) {
+        let reply = drive(socket, &["shot", path.to_str().unwrap()]);
+        assert!(
+            reply.status.success(),
+            "{}",
+            String::from_utf8_lossy(&reply.stderr)
+        );
+    }
+
+    fn assert_no_brightness_level(socket: &Path) {
+        let scene: Value = serde_json::from_slice(&drive(socket, &["scene", "--json"]).stdout).unwrap();
+        assert!(
+            !scene["bar"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|text| text.as_str().unwrap().starts_with("brightness "))
+        );
+    }
+
+    fn wait_for_device_reply(socket: &Path, pointer: &str, expected: &str) {
+        let expected: Value = serde_json::from_str(expected).unwrap();
+        let deadline = std::time::Instant::now()
+            .checked_add(core::time::Duration::from_secs(5))
+            .unwrap();
+        loop {
+            assert!(drive(socket, &["clock", "advance", "0"]).status.success());
+            let scene: Value = serde_json::from_slice(&drive(socket, &["scene", "--json"]).stdout).unwrap();
+            if scene.pointer(pointer) == Some(&expected) {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{pointer} != {expected}: {scene}"
+            );
+            std::thread::sleep(core::time::Duration::from_millis(10));
+        }
+    }
+
+    fn exercise_brightness_fixture(socket: &Path, panel: &Path, shots: &Path) {
+        assert!(drive(socket, &["say", "brightness"]).status.success());
+        wait_for_device_reply(socket, "/bar/1", "\"brightness 40\"");
+        let before = shots.join("pr934-brightness-40.png");
+        capture(socket, &before);
+        assert!(drive(socket, &["press", "dpad_up"]).status.success());
+        wait_for_device_reply(socket, "/bar/1", "\"brightness 45\"");
+        let deadline = std::time::Instant::now()
+            .checked_add(core::time::Duration::from_secs(2))
+            .unwrap();
+        while std::fs::read_to_string(panel.join("brightness")).unwrap() != "225"
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::yield_now();
+        }
+        assert_eq!(std::fs::read_to_string(panel.join("brightness")).unwrap(), "225");
+        let after = shots.join("pr934-brightness-45.png");
+        capture(socket, &after);
+        assert_eq!(image::image_dimensions(&after).unwrap(), (640, 480));
+        assert_ne!(std::fs::read(before).unwrap(), std::fs::read(after).unwrap());
+        std::fs::remove_file(panel.join("brightness")).unwrap();
+        std::fs::create_dir(panel.join("brightness")).unwrap();
+        assert!(drive(socket, &["say", "brightness 65"]).status.success());
+        wait_for_device_reply(socket, "/notice", "\"BRIGHTNESS UNAVAILABLE\"");
+        assert_no_brightness_level(socket);
+        let failed = shots.join("pr934-brightness-failed.png");
+        capture(socket, &failed);
+        std::fs::remove_dir_all(panel).unwrap();
+        assert!(drive(socket, &["say", "brightness 65"]).status.success());
+        wait_for_device_reply(socket, "/notice", "\"NO BACKLIGHT DEVICE\"");
+        assert_no_brightness_level(socket);
+    }
+
+    #[test]
+    fn headless_brightness_fixture_drives_and_captures_the_gauge() {
+        let help = Command::new(env!("CARGO_BIN_EXE_tehuti-drive"))
+            .arg("--help")
+            .output()
+            .unwrap();
+        assert!(String::from_utf8_lossy(&help.stdout).contains("TEHUTI_TEST_BACKLIGHT_ROOT"));
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("config");
+        std::fs::create_dir(&config).unwrap();
+        let panel = root.path().join("backlight/panel0");
+        std::fs::create_dir_all(&panel).unwrap();
+        for (name, value) in [
+            ("type", "raw"),
+            ("max_brightness", "500"),
+            ("actual_brightness", "200"),
+            ("brightness", "200"),
+        ] {
+            std::fs::write(panel.join(name), value).unwrap();
+        }
+        let socket = root.path().join("runtime/tehuti-drive.sock");
+        let start = Command::new(env!("CARGO_BIN_EXE_tehuti-drive"))
+            .arg("--socket")
+            .arg(&socket)
+            .args([
+                "start",
+                config.to_str().unwrap(),
+                "--headless",
+                "--size",
+                "640x480",
+            ])
+            .env("TEHUTI_TEST_BACKLIGHT_ROOT", root.path().join("backlight"))
+            .output()
+            .unwrap();
+        assert!(
+            start.status.success(),
+            "{}",
+            String::from_utf8_lossy(&start.stderr)
+        );
+        let shots =
+            std::env::var_os("SHOT_DIR").map_or_else(|| root.path().to_path_buf(), std::path::PathBuf::from);
+        std::fs::create_dir_all(&shots).unwrap();
+        let checked = std::panic::catch_unwind(|| {
+            exercise_brightness_fixture(&socket, &panel, &shots);
+        });
+        assert!(drive(&socket, &["stop"]).status.success());
+        if let Err(panic) = checked {
+            std::panic::resume_unwind(panic);
+        }
+    }
+
     #[test]
     fn menu_select_moves_the_selection_to_the_entry_with_that_label() {
         let root = tempfile::tempdir().unwrap();

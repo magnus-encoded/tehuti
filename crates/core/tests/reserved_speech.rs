@@ -14,6 +14,15 @@ mod reserved_speech {
             "STOP RECORDING!",
             "What can I say?",
             "WHAT CAN I SAY.",
+            "Mute.",
+            "Unmute!",
+            "Microphone mute.",
+            "Microphone on",
+            "Speaker headphones.",
+            "brightness",
+            "Brightness 40",
+            "brightness maximum",
+            "brightness minimum",
         ] {
             let (_, actions) = tehuti_core::step(
                 tehuti_core::State::default(),

@@ -27,6 +27,7 @@ pub mod say;
 pub mod speech;
 
 pub mod notice;
+pub mod quick_info;
 
 pub mod secret_confirmation;
 pub mod secret_delivery;
@@ -70,6 +71,7 @@ pub mod wallpaper_pack;
 
 pub mod decorations;
 pub mod display_mode_store;
+pub mod image_capture;
 pub mod input_choice_store;
 pub mod remote_hosts;
 mod screenshot;
@@ -97,6 +99,7 @@ pub mod launcher_log;
 
 pub mod adjuster;
 pub mod applications_watch;
+pub mod brightness;
 pub mod driver;
 mod driver_shot;
 pub mod menu_watch;
@@ -106,3 +109,8 @@ pub mod readback;
 
 pub mod recording_encoder;
 pub mod timeline_level;
+
+pub mod ctl;
+pub mod ctl_cli;
+pub mod modality_log;
+pub mod output_mode;
