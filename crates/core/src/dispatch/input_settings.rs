@@ -245,6 +245,8 @@ pub struct InputSettings {
 }
 
 impl InputSettings {
+    pub const MODALITY_LOG_ROW: usize = 4;
+
     /// The controller whose tile or settings row has focus.
     #[must_use]
     pub fn selected_controller(&self) -> Option<&ControllerInfo> {
@@ -253,7 +255,7 @@ impl InputSettings {
 
     /// The tiles in each row; the controller rows may be empty, the microphone row never is.
     #[must_use]
-    pub fn rows(&self) -> [usize; 4] {
+    pub fn rows(&self) -> [usize; 5] {
         [
             self.controllers.len(),
             if self.controllers.is_empty() {
@@ -263,6 +265,7 @@ impl InputSettings {
             },
             self.microphone_options().len(),
             self.remote_hosts.len(),
+            1,
         ]
     }
 

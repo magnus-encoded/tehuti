@@ -1075,7 +1075,8 @@ impl Context {
             | MappingAction::Notify { .. }
             | MappingAction::Layout { .. }
             | MappingAction::Ticker { .. }
-            | MappingAction::UndoDictation { .. } => None,
+            | MappingAction::UndoDictation { .. }
+            | MappingAction::QuickInfo { .. } => None,
         })
     }
 
@@ -1113,7 +1114,8 @@ impl Context {
             | MappingAction::Notify { .. }
             | MappingAction::Layout { .. }
             | MappingAction::Ticker { .. }
-            | MappingAction::UndoDictation { .. } => None,
+            | MappingAction::UndoDictation { .. }
+            | MappingAction::QuickInfo { .. } => None,
         }
     }
 }
@@ -1269,6 +1271,9 @@ enum MappingAction {
     UndoDictation {
         undo_dictation: UndoDictationMapping,
     },
+    QuickInfo {
+        quick_info: QuickInfoMapping,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1321,6 +1326,12 @@ enum TickerMapping {
     Toggle,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+enum QuickInfoMapping {
+    #[serde(rename = "cycle")]
+    Cycle,
+}
+
 impl MappingAction {
     fn actions(&self) -> Vec<Action> {
         match self {
@@ -1342,6 +1353,7 @@ impl MappingAction {
             Self::Layout { layout } => vec![Action::Layout { action: *layout }],
             Self::Ticker { .. } => vec![Action::ToggleTicker],
             Self::UndoDictation { .. } => vec![Action::UndoDictation],
+            Self::QuickInfo { .. } => vec![Action::CycleInfo],
         }
     }
 }
@@ -1659,6 +1671,11 @@ fn speech_entry(
             "speech phrase {mapped:?} cannot hold a key; hold is for buttons"
         ));
     }
+    if matches!(entry.action, MappingAction::QuickInfo { .. }) {
+        return Err(format!(
+            "speech phrase {mapped:?} cannot cycle info; steps belong on the controller"
+        ));
+    }
     record_launch_phrase(launch_phrases, &entry.action, mapped);
     speech_templates::validate(mapped, &entry.action)?;
     Ok(SpeechEntry {
@@ -1748,10 +1765,12 @@ pub enum Action {
     /// Delete the last dictated phrase, or one character once anything else was typed; the core expands it
     /// into backspaces, so it never reaches the compositor.
     UndoDictation,
+    /// Cycle the quick info notice through time, date and battery; reserved for the core.
+    CycleInfo,
 }
 
 /// A tiling action a context maps to a button or phrase, written in kebab case,
-/// such as `layout = "focus-column-left"`.
+/// such as `layout = "focus-column-left"` or `layout = { focus-workspace = 2 }`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 #[cfg_attr(feature = "arbitrary", derive(proptest_derive::Arbitrary))]
@@ -1768,8 +1787,14 @@ pub enum LayoutAction {
     SwitchPresetColumnWidthBack,
     FocusWorkspaceDown,
     FocusWorkspaceUp,
+    /// Focuses the 1-based workspace position on the focused output.
+    FocusWorkspace(core::num::NonZeroU8),
     MoveColumnToWorkspaceDown,
     MoveColumnToWorkspaceUp,
+    /// Moves the focused column to the 1-based workspace position and follows focus to it.
+    MoveColumnToWorkspace(core::num::NonZeroU8),
+    /// Moves the focused column to the 1-based workspace position and stays on the current workspace.
+    MoveColumnToWorkspaceStay(core::num::NonZeroU8),
     ToggleFullscreen,
     MaximizeColumn,
 }
