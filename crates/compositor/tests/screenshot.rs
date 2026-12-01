@@ -151,6 +151,15 @@ mod tests {
             compositor.visible_notice_text().as_deref(),
             Some("MOUSE MODE OFF")
         );
+        driver
+            .execute(
+                &mut compositor,
+                Request::Say {
+                    text: "mouse mode".into(),
+                },
+            )
+            .unwrap();
+        assert_eq!(compositor.visible_notice_text().as_deref(), Some("🖱"));
     }
 
     #[test]
