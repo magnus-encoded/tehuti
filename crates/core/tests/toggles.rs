@@ -478,6 +478,24 @@ mod toggles {
         }
     }
 
+    #[test]
+    fn settings_confirm_works_after_turning_off_the_last_bar_chip() {
+        let mut state = State::default();
+        for action in [
+            StepAction::OpenAndFlip(0),
+            StepAction::ToggleLevel,
+            StepAction::ToggleLevel,
+            StepAction::ToggleLevel,
+            StepAction::FocusBar,
+            StepAction::TurnOffFocusedChip,
+        ] {
+            state = apply_action(state, action);
+        }
+        assert!(mode_segments(&state).is_empty());
+        let reopened = open_toggles_page(state);
+        assert_eq!(reopened.settings().page, Page::Toggles);
+    }
+
     proptest! {
         #[test]
         fn bar_chips_always_match_active_modes_and_voice_names(
