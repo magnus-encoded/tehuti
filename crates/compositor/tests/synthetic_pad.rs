@@ -1103,7 +1103,7 @@ mod synthetic_pad {
     fn enable_host_pointer_mode(compositor: &mut Compositor, mode: &str) {
         match mode {
             "pad" => toggle_pointer_mode(compositor),
-            "voice" => compositor.say(tehuti_protocol::Text::new("mouse mode").unwrap()),
+            "voice" => compositor.say(tehuti_protocol::Text::new("mouse mode".into()).unwrap()),
             _ => {}
         }
     }
