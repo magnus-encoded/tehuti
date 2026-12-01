@@ -333,12 +333,10 @@ fn session_time_runs_to_the_end_or_to_the_last_record_of_a_session_without_end()
         4 * HOUR_MS,
         "1 h ended + 1 h cut off + 2 h open"
     );
+    let span = report.covered.unwrap();
     assert_eq!(
-        report.covered,
-        Some(report::CoveredSpan {
-            first_unix_ms: DECEMBER_1_2026_UTC_MS,
-            last_unix_ms: DECEMBER_1_2026_UTC_MS + 12 * HOUR_MS
-        })
+        (span.first_unix_ms, span.last_unix_ms),
+        (DECEMBER_1_2026_UTC_MS, DECEMBER_1_2026_UTC_MS + 12 * HOUR_MS)
     );
 }
 
