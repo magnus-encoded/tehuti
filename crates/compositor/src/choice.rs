@@ -56,6 +56,7 @@ pub struct Buffer {
 #[derive(Debug)]
 struct Artwork {
     open: Open,
+    chords: Option<tehuti_core::guide_preview::ChordSet>,
     family: PadFamily,
     size: (i32, i32),
     buffer: MemoryRenderBuffer,
@@ -77,7 +78,8 @@ impl Buffer {
         let Some(mode) = output.current_mode() else {
             return Ok(None);
         };
-        let preview = compositor.guide_preview().map(guide_choice);
+        let chords = compositor.guide_preview();
+        let preview = chords.map(|_| Open::new(tehuti_core::choice::Choice::placed("", Vec::new())));
         let Some(open) = compositor
             .choice()
             .filter(|open| open.is_open())
@@ -89,21 +91,30 @@ impl Buffer {
         let size = (mode.size.w, mode.size.h);
         let family = compositor.pad_family();
         if self.cached.as_ref().is_none_or(|previous| {
-            previous.open != *open || previous.family != family || previous.size != size
+            previous.open != *open
+                || previous.chords != chords
+                || previous.family != family
+                || previous.size != size
         }) {
-            self.cached = raster(open, family, size).map(|pixels| Artwork {
-                open: open.clone(),
-                family,
-                size,
-                buffer: MemoryRenderBuffer::from_slice(
-                    &pixels,
-                    Fourcc::Argb8888,
+            self.cached = chords
+                .map_or_else(
+                    || raster(open, family, size),
+                    |set| guide_raster(set, family, size),
+                )
+                .map(|pixels| Artwork {
+                    chords,
+                    open: open.clone(),
+                    family,
                     size,
-                    1,
-                    Transform::Normal,
-                    None,
-                ),
-            });
+                    buffer: MemoryRenderBuffer::from_slice(
+                        &pixels,
+                        Fourcc::Argb8888,
+                        size,
+                        1,
+                        Transform::Normal,
+                        None,
+                    ),
+                });
         }
         let Some(Artwork { buffer, .. }) = &self.cached else {
             return Ok(None);
@@ -126,32 +137,86 @@ impl Buffer {
     }
 }
 
-fn guide_choice(chords: tehuti_core::guide_preview::ChordSet) -> Open {
-    use tehuti_core::guide_preview::{ChordSymbol, FACE_BUTTONS};
-    let slots = [Slot::North, Slot::East, Slot::South, Slot::West];
-    let entries = FACE_BUTTONS
-        .into_iter()
-        .zip(slots)
-        .filter_map(|(button, slot)| {
-            chords.slot(button).map(|chord| {
-                let state = match chord.symbol {
-                    ChordSymbol::Speaker | ChordSymbol::Microphone => "live",
-                    ChordSymbol::SpeakerMuted | ChordSymbol::MicrophoneMuted => "muted",
-                    ChordSymbol::NextSpeaker => "",
-                };
-                let entry = Entry::new(chord.label);
-                (
-                    slot,
-                    if state.is_empty() {
-                        entry
-                    } else {
-                        entry.with_state(state)
-                    },
-                )
-            })
-        })
+/// Guide action icons on four segments, with controller glyphs on their rims.
+#[must_use]
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::as_conversions,
+    clippy::float_arithmetic,
+    reason = "SVG reference coordinates scale to validated output dimensions"
+)]
+pub fn guide_raster(
+    chords: tehuti_core::guide_preview::ChordSet,
+    family: PadFamily,
+    size: (i32, i32),
+) -> Option<Vec<u8>> {
+    use tehuti_core::guide_preview::ChordSymbol;
+    let mut canvas = Canvas::new(size)?;
+    canvas.reference(REFERENCE.0, REFERENCE.1);
+    let mut source = String::from(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">"#,
+    );
+    let centres = [(960, 610), (1090, 740), (960, 870), (830, 740)];
+    let segments = [
+        "960,740 865,645 960,520 1055,645",
+        "960,740 1055,645 1180,740 1055,835",
+        "960,740 1055,835 960,960 865,835",
+        "960,740 865,835 740,740 865,645",
+    ];
+    for ((slot, (x, y)), points) in chords.slots.iter().zip(centres).zip(segments) {
+        let fill = if slot.is_some() { "#253438" } else { "#16181c" };
+        source.push_str(&format!(
+            r##"<polygon points="{points}" fill="{fill}" stroke="#506369" stroke-width="2"/>"##,
+        ));
+        let Some(slot) = slot else { continue };
+        let muted = matches!(
+            slot.symbol,
+            ChordSymbol::SpeakerMuted | ChordSymbol::MicrophoneMuted
+        );
+        let mic = matches!(
+            slot.symbol,
+            ChordSymbol::Microphone | ChordSymbol::MicrophoneMuted
+        );
+        let colour = if muted {
+            "#667477"
+        } else if mic {
+            "#50c8dc"
+        } else {
+            "#f5be6e"
+        };
+        source.push_str(&format!(
+            r##"<g transform="translate({x} {y})"><circle r="61" fill="#182326" stroke="{colour}" stroke-width="3"/><g fill="none" stroke="{colour}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">"##,
+        ));
+        if mic {
+            source.push_str(r#"<rect x="-11" y="-30" width="22" height="40" rx="11"/><path d="M-22 -5v5a22 22 0 0 0 44 0v-5M0 22v14m-14 0h28"/>"#);
+        } else {
+            source.push_str(r#"<path d="M-29 -11h13L3 -27v54l-19 -16h-13z"/>"#);
+            if slot.symbol == ChordSymbol::NextSpeaker {
+                source.push_str(r#"<path d="M14 0h27m-10 -11 11 11-11 11"/>"#);
+            }
+        }
+        if slot.symbol != ChordSymbol::NextSpeaker {
+            source.push_str(r##"<path d="M-33 33 33 -33" stroke="#f09c91" stroke-width="7"/>"##);
+        }
+        source.push_str("</g></g>");
+    }
+    source.push_str("</svg>");
+    let tree = resvg::usvg::Tree::from_str(&source, &resvg::usvg::Options::default()).ok()?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(u32::try_from(size.0).ok()?, u32::try_from(size.1).ok()?)?;
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(size.0 as f32 / 1920.0, size.1 as f32 / 1080.0),
+        &mut pixmap.as_mut(),
+    );
+    canvas.pixels = pixmap
+        .pixels()
+        .iter()
+        .flat_map(|pixel| [pixel.blue(), pixel.green(), pixel.red(), pixel.alpha()])
         .collect();
-    Open::new(tehuti_core::choice::Choice::placed("Guide", entries))
+    for ((x, y), button) in centres.into_iter().zip(tehuti_core::guide_preview::FACE_BUTTONS) {
+        paint_glyph(&mut canvas, (x + 28, y + 28), &family.piece(button), false);
+    }
+    Some(canvas.pixels)
 }
 
 /// Premultiplied BGRA artwork covering an output of `size`, transparent around the choice.
