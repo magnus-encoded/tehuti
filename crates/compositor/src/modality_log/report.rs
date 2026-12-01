@@ -19,6 +19,13 @@ pub struct Situation {
     pub after_unmatched_speech: u64,
 }
 
+/// Wall time of the first and last parsed record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CoveredSpan {
+    pub first_unix_ms: u64,
+    pub last_unix_ms: u64,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Report {
     /// Ranked: most occurrences first, then most fallbacks.
@@ -27,11 +34,9 @@ pub struct Report {
     pub speech: BTreeMap<SpeechOutcome, u64>,
     pub surfaces: BTreeMap<(Surface, Modality), u64>,
     pub sessions: u64,
-    /// Time inside sessions: each session start to its end, or to its last record when it has no end.
+    /// A session without an end record runs to its last record.
     pub session_ms: u64,
-    /// Wall time of the first and last parsed record.
-    pub first_unix_ms: Option<u64>,
-    pub last_unix_ms: Option<u64>,
+    pub covered: Option<CoveredSpan>,
     pub records: u64,
     /// Lines that did not parse, such as a line cut off by a crash.
     pub skipped: u64,
@@ -71,7 +76,7 @@ pub fn build(lines: &[Line], skipped: u64) -> Report {
     };
     let mut tallies: BTreeMap<Key, Tally> = BTreeMap::new();
     let mut last_press: Option<(Key, u64)> = None;
-    let mut clock = SessionClock::default();
+    let mut clock = SessionTimeTally::default();
     for line in lines {
         report.records = report.records.saturating_add(1);
         clock.observe(line);
@@ -127,49 +132,44 @@ pub fn build(lines: &[Line], skipped: u64) -> Report {
     report
 }
 
-/// Counts sessions and sums their time: each start to its end, or to the last record before the next start or the end of the log.
 #[derive(Default)]
-struct SessionClock {
+struct SessionTimeTally {
     sessions: u64,
-    first: Option<u64>,
-    last: Option<u64>,
-    open_since: Option<u64>,
-    total_ms: u64,
+    covered: Option<CoveredSpan>,
+    open_session_start_unix_ms: Option<u64>,
+    session_ms: u64,
 }
 
-impl SessionClock {
+impl SessionTimeTally {
     fn observe(&mut self, line: &Line) {
         let now = line.time_unix_ms;
-        let _first = self.first.get_or_insert(now);
-        match line.record {
-            Record::SessionStart => {
-                self.close_at_last();
-                self.sessions = self.sessions.saturating_add(1);
-                self.open_since = Some(now);
-            }
-            Record::SessionEnd => {
-                self.last = Some(now);
-                self.close_at_last();
-            }
-            Record::Input { .. }
-            | Record::Speech { .. }
-            | Record::Fallback { .. }
-            | Record::SurfaceOpened { .. } => {}
+        if matches!(line.record, Record::SessionStart) {
+            self.close_open_session_at_last_record();
+            self.sessions = self.sessions.saturating_add(1);
+            self.open_session_start_unix_ms = Some(now);
         }
-        self.last = Some(now);
+        self.covered = Some(CoveredSpan {
+            first_unix_ms: self.covered.map_or(now, |span| span.first_unix_ms),
+            last_unix_ms: now,
+        });
+        if matches!(line.record, Record::SessionEnd) {
+            self.close_open_session_at_last_record();
+        }
     }
 
-    const fn close_at_last(&mut self) {
-        if let (Some(start), Some(last)) = (self.open_since.take(), self.last) {
-            self.total_ms = self.total_ms.saturating_add(last.saturating_sub(start));
+    const fn close_open_session_at_last_record(&mut self) {
+        if let (Some(start), Some(span)) = (self.open_session_start_unix_ms.take(), self.covered) {
+            self.session_ms = self
+                .session_ms
+                .saturating_add(span.last_unix_ms.saturating_sub(start));
         }
     }
 
     const fn finish(mut self, report: &mut Report) {
-        self.close_at_last();
+        self.close_open_session_at_last_record();
         report.sessions = self.sessions;
-        report.session_ms = self.total_ms;
-        (report.first_unix_ms, report.last_unix_ms) = (self.first, self.last);
+        report.session_ms = self.session_ms;
+        report.covered = self.covered;
     }
 }
 
@@ -193,7 +193,7 @@ pub fn render(report: &Report, top: usize) -> String {
         "Top keyboard-requiring situations ({} sessions, {} records, {} skipped)",
         report.sessions, report.records, report.skipped
     );
-    let _covers = writeln!(text, "{}", covers(report));
+    let _covers = writeln!(text, "{}", coverage_line(report));
     let _header = writeln!(
         text,
         "{:>4}  {:<24} {:<12} {:>6} {:>8} {:>8} {:>16}",
@@ -207,7 +207,7 @@ pub fn render(report: &Report, top: usize) -> String {
             app_name(situation.app_id.as_deref()),
             situation.key_class.as_str(),
             situation.occurrences,
-            per_hour(situation.occurrences, report.session_ms),
+            occurrences_per_session_hour(situation.occurrences, report.session_ms),
             situation.presses,
             situation.after_unmatched_speech
         );
@@ -238,16 +238,15 @@ pub fn render(report: &Report, top: usize) -> String {
 
 const MS_PER_HOUR: u64 = 3_600_000;
 
-/// The dates and session hours the report covers, so reports of different lengths compare per hour.
-fn covers(report: &Report) -> String {
-    let (Some(first), Some(last)) = (report.first_unix_ms, report.last_unix_ms) else {
+fn coverage_line(report: &Report) -> String {
+    let Some(span) = report.covered else {
         return "Covers: no records".to_owned();
     };
     format!(
         "Covers: {} to {} (UTC), {} h in sessions",
-        utc_date(first),
-        utc_date(last),
-        tenths(report.session_ms, MS_PER_HOUR)
+        utc_date(span.first_unix_ms),
+        utc_date(span.last_unix_ms),
+        ratio_to_one_decimal(report.session_ms, MS_PER_HOUR)
     )
 }
 
@@ -258,22 +257,22 @@ fn utc_date(unix_ms: u64) -> String {
         .map_or_else(|| "?".to_owned(), |time| time.format("%Y-%m-%d").to_string())
 }
 
-/// Occurrences per session hour to one decimal, or `-` without session time.
-fn per_hour(occurrences: u64, session_ms: u64) -> String {
+/// `-` when the log holds no session time.
+fn occurrences_per_session_hour(occurrences: u64, session_ms: u64) -> String {
     if session_ms == 0 {
         return "-".to_owned();
     }
-    tenths(occurrences.saturating_mul(MS_PER_HOUR), session_ms)
+    ratio_to_one_decimal(occurrences.saturating_mul(MS_PER_HOUR), session_ms)
 }
 
-/// `numerator / denominator` rounded to one decimal, in integer arithmetic.
-fn tenths(numerator: u64, denominator: u64) -> String {
-    let scaled = u128::from(numerator)
+/// Integer arithmetic, rounding half up.
+fn ratio_to_one_decimal(numerator: u64, denominator: u64) -> String {
+    let tenths = u128::from(numerator)
         .saturating_mul(10)
         .saturating_add(u128::from(denominator) / 2)
         .checked_div(u128::from(denominator))
         .unwrap_or(0);
-    format!("{}.{}", scaled / 10, scaled % 10)
+    format!("{}.{}", tenths / 10, tenths % 10)
 }
 
 fn or_none(parts: &[String]) -> String {
