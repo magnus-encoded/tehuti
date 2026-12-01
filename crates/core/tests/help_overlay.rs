@@ -692,4 +692,39 @@ app_id = "{app_id}"
             prop_assert_eq!(overlay.selected_index(), 0);
         }
     }
+    #[test]
+    fn sequence_mappings_remain_runnable_in_focused_voice_and_pad_groups() {
+        let context = parse_context("app_id = 'org.example.Editor'\n[buttons]\nsouth = { sequence = [{ key = 'a' }, { text = 'tail' }] }\n[speech]\n'Run steps' = { sequence = [{ key = 'a' }, { text = 'tail' }] }").unwrap();
+        let overlay = HelpOverlay::build(
+            Some(&context),
+            None,
+            None,
+            PadFamily::Letters,
+            Level::App,
+            None,
+            &[ButtonName::Record],
+            &[],
+        );
+        let expected = Target::Action(Action::Sequence {
+            steps: vec![
+                tehuti_protocol::SequenceStep::Key {
+                    key: KeyName::A,
+                    mods: vec![],
+                },
+                tehuti_protocol::SequenceStep::Text {
+                    text: Text::new("tail".into()).unwrap(),
+                },
+            ],
+        });
+        for kind in [GroupKind::FocusedVoice, GroupKind::FocusedPad] {
+            assert!(
+                overlay
+                    .groups()
+                    .iter()
+                    .filter(|group| group.kind == kind)
+                    .flat_map(|group| &group.items)
+                    .any(|item| item.target == expected)
+            );
+        }
+    }
 }

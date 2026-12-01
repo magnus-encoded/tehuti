@@ -830,6 +830,8 @@ fn default_icon(actions: &[Action]) -> Option<&'static str> {
     }
 }
 
+type SpeechGroup = (Origin, Vec<Action>, Option<String>, Vec<String>);
+
 fn speech_entries(
     active: Option<&Context>,
     global: Option<&Context>,
@@ -840,7 +842,7 @@ fn speech_entries(
         return Vec::new();
     }
     let mut seen = std::collections::HashSet::new();
-    let mut groups: Vec<(Origin, Vec<Action>, Option<String>, Vec<String>)> = Vec::new();
+    let mut groups: Vec<SpeechGroup> = Vec::new();
     let contexts: Vec<(Origin, &Context)> = if shown == TickerSpeech::Own {
         active
             .map(|context| (Origin::Focused, context))
@@ -894,9 +896,7 @@ fn speech_entries(
     groups.into_iter().map(format_speech_group).collect()
 }
 
-fn format_speech_group(
-    (origin, action, icon, phrases): (Origin, Vec<Action>, Option<String>, Vec<String>),
-) -> MappedEntry {
+fn format_speech_group((origin, action, icon, phrases): SpeechGroup) -> MappedEntry {
     let mut trigger = phrases
         .iter()
         .take(PHRASES_SHOWN)
@@ -945,8 +945,33 @@ pub fn scroll_offset(step: u64, content: usize, viewport: usize, step_pixels: us
 }
 
 fn single_action(actions: &[Action]) -> Option<Action> {
-    match actions {
-        [action] => Some(action.clone()),
-        _ => None,
+    if let [action] = actions {
+        return Some(action.clone());
     }
+    let steps: Option<Vec<_>> = actions
+        .iter()
+        .map(|action| match action {
+            Action::Key { key, mods } => Some(SequenceStep::Key {
+                key: *key,
+                mods: mods.clone(),
+            }),
+            Action::Text { text } => Some(SequenceStep::Text { text: text.clone() }),
+            Action::Sequence { .. }
+            | Action::Launch { .. }
+            | Action::Close
+            | Action::KeyDown { .. }
+            | Action::KeyUp { .. }
+            | Action::SecretRequest { .. }
+            | Action::Quit
+            | Action::Restart
+            | Action::Notice { .. }
+            | Action::Layout { .. }
+            | Action::ToggleTicker
+            | Action::UndoDictation
+            | Action::CycleInfo => None,
+        })
+        .collect();
+    steps
+        .filter(|steps| !steps.is_empty())
+        .map(|steps| Action::Sequence { steps })
 }

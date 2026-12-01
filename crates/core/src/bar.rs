@@ -282,6 +282,14 @@ impl Bar {
                 tone: Tone::Result,
             });
         }
+        self.append_status_chips(&mut segments);
+        segments.extend(self.adjuster.clone());
+        segments.extend(self.feedback.clone());
+        segments.extend(self.navigation.clone());
+        segments
+    }
+
+    fn append_status_chips(&self, segments: &mut Vec<Segment>) {
         if self.recording {
             segments.push(Segment {
                 text: "REC".into(),
@@ -312,10 +320,6 @@ impl Bar {
                 tone: Tone::Error,
             });
         }
-        segments.extend(self.adjuster.clone());
-        segments.extend(self.feedback.clone());
-        segments.extend(self.navigation.clone());
-        segments
     }
 
     /// Shows or hides the bar's `Update` chip and its D-pad focus highlight.

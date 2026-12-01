@@ -2967,6 +2967,15 @@ fn release_overlay_button(state: &mut State, event: &Event, effects: &mut Vec<Ef
     true
 }
 
+fn passthrough_system_phrase(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
+    let dictation = state.keyboard.is_open() && matches!(event, Event::Speech { .. });
+    adjuster_phrase(state, event, dictation, effects)
+        || help_overlay_phrase(state, event, dictation)
+        || sound_phrase(state, event, dictation, effects)
+        || quick_info_phrase(state, event, false, effects)
+        || mode_toggle_phrase(state, event, dictation, effects)
+}
+
 fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
     if system_voice_request(state, &event, effects) {
         return;
@@ -2984,13 +2993,7 @@ fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>)
         return;
     }
     if state.core.passthrough() {
-        let dictation = state.keyboard.is_open() && matches!(event, Event::Speech { .. });
-        if adjuster_phrase(state, &event, dictation, effects)
-            || help_overlay_phrase(state, &event, dictation)
-            || sound_phrase(state, &event, dictation, effects)
-            || quick_info_phrase(state, &event, false, effects)
-            || mode_toggle_phrase(state, &event, dictation, effects)
-        {
+        if passthrough_system_phrase(state, &event, effects) {
             return;
         }
         if !state.overlay_owns_pad() {
