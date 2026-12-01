@@ -349,6 +349,12 @@ fn sequence_step_pieces(step: &SequenceStep) -> Vec<Piece> {
     }
 }
 
+/// What a sequence of actions does as pieces, each step's pieces in order.
+#[must_use]
+pub fn actions_pieces(actions: &[Action]) -> Vec<Piece> {
+    actions.iter().flat_map(action_pieces).collect()
+}
+
 /// The short name of a layout action; for voice units it matches the phrase voice accepts.
 #[must_use]
 pub(crate) fn layout_text(action: LayoutAction) -> String {
@@ -396,14 +402,16 @@ impl Entry {
         format!("{} -> {}", join(&self.trigger), join(&self.result))
     }
 
-    fn new(trigger: Vec<Piece>, action: &Action, icon: Option<&str>) -> Self {
-        let result = icon.or_else(|| built_in_icon(action)).map_or_else(
-            || action_pieces(action),
+    fn new_actions(trigger: Vec<Piece>, actions: &[Action], icon: Option<&str>) -> Self {
+        let result = icon.or_else(|| default_icon(actions)).map_or_else(
+            || actions_pieces(actions),
             |icon| {
                 vec![Piece::Icon {
                     icon: icon.into(),
-                    fallback: icon_label(icon)
-                        .map_or_else(|| action_pieces(action), |label| vec![Piece::Text(label.into())]),
+                    fallback: icon_label(icon).map_or_else(
+                        || actions_pieces(actions),
+                        |label| vec![Piece::Text(label.into())],
+                    ),
                 }]
             },
         );
@@ -645,7 +653,7 @@ fn normal_button_entry(
     if let Some(entry) = label_entry(active, button, pad) {
         return Some(pad_mapped(Origin::Focused, entry, None));
     }
-    let focused_maps = active.is_some_and(|context| context.action_for(button).is_some());
+    let focused_maps = active.is_some_and(|context| context.actions_for(button).is_some());
     let (origin, context) = if focused_maps {
         (Origin::Focused, active)
     } else if passthrough {
@@ -654,17 +662,17 @@ fn normal_button_entry(
         (Origin::Global, global)
     };
     let action = context
-        .and_then(|context| context.action_for(button))
+        .and_then(|context| context.actions_for(button))
         .or_else(|| {
-            (!passthrough && button == pad.button(crate::pad::Role::Confirm)).then_some(Action::Key {
+            (!passthrough && button == pad.button(crate::pad::Role::Confirm)).then_some(vec![Action::Key {
                 key: KeyName::Enter,
                 mods: Vec::new(),
-            })
+            }])
         })?;
     Some(pad_mapped(
         origin,
         mapped_entry(trigger, context, button, &action),
-        Some(action),
+        single_action(&action),
     ))
 }
 
@@ -691,15 +699,17 @@ fn stick_entries(active: Option<&Context>, pad: PadFamily, modifier: Option<Butt
                 let mut trigger =
                     modifier.map_or_else(Vec::new, |held| vec![pad.piece(held), Piece::Text("+".into())]);
                 trigger.push(Piece::Chip(format!("{side}{}", direction.arrow())));
-                let mut entry = Entry::new(trigger, &mapping.action, None);
-                if let Some(name) = key_name(context, &mapping.action) {
+                let mut entry = Entry::new_actions(trigger, &mapping.actions, None);
+                if let [action] = mapping.actions.as_slice()
+                    && let Some(name) = key_name(context, action)
+                {
                     entry.result = vec![Piece::Text(name.into())];
                 }
                 Some(MappedEntry {
                     origin: Origin::Focused,
                     kind: TriggerKind::Pad,
                     entry,
-                    action: Some(mapping.action.clone()),
+                    action: single_action(&mapping.actions),
                     phrases: Vec::new(),
                 })
             })
@@ -758,10 +768,12 @@ fn mapped_entry(
     trigger: Vec<Piece>,
     context: Option<&Context>,
     button: ButtonName,
-    action: &Action,
+    actions: &[Action],
 ) -> Entry {
-    let mut entry = Entry::new(trigger, action, None);
-    if let Some(name) = context.and_then(|context| key_name(context, action)) {
+    let mut entry = Entry::new_actions(trigger, actions, None);
+    if let [action] = actions
+        && let Some(name) = context.and_then(|context| key_name(context, action))
+    {
         entry.result = vec![Piece::Text(name.into())];
     }
     if context.and_then(|context| context.held_key_for(button)).is_some() {
@@ -811,6 +823,26 @@ fn chord_pieces(chord: &[ButtonName], pad: PadFamily) -> Vec<Piece> {
     pieces
 }
 
+fn default_icon(actions: &[Action]) -> Option<&'static str> {
+    match actions {
+        [single] => built_in_icon(single),
+        _ => None,
+    }
+}
+
+fn format_speech_trigger(phrases: &[String]) -> String {
+    let mut trigger = phrases
+        .iter()
+        .take(PHRASES_SHOWN)
+        .map(|phrase| format!("\"{phrase}\""))
+        .collect::<Vec<_>>()
+        .join(" / ");
+    if phrases.len() > PHRASES_SHOWN {
+        trigger.push_str(" /\u{2026}");
+    }
+    trigger
+}
+
 fn speech_entries(
     active: Option<&Context>,
     global: Option<&Context>,
@@ -821,7 +853,7 @@ fn speech_entries(
         return Vec::new();
     }
     let mut seen = std::collections::HashSet::new();
-    let mut groups: Vec<(Origin, Action, Option<String>, Vec<String>)> = Vec::new();
+    let mut groups: Vec<(Origin, Vec<Action>, Option<String>, Vec<String>)> = Vec::new();
     let contexts: Vec<(Origin, &Context)> = if shown == TickerSpeech::Own {
         active
             .map(|context| (Origin::Focused, context))
@@ -842,7 +874,7 @@ fn speech_entries(
             {
                 continue;
             }
-            let icon = mapping.icon.or_else(|| built_in_icon(&mapping.action));
+            let icon = mapping.icon.or_else(|| default_icon(&mapping.actions));
             if shown == TickerSpeech::Icons && icon.is_none() {
                 continue;
             }
@@ -850,11 +882,11 @@ fn speech_entries(
             let icon = icon.map(str::to_owned);
             match groups.iter_mut().find(|(group_origin, action, group_icon, _)| {
                 (!separate_origins || *group_origin == origin)
-                    && *action == mapping.action
+                    && *action == mapping.actions
                     && *group_icon == icon
             }) {
                 Some((_, _, _, phrases)) => phrases.push(phrase),
-                None => groups.push((origin, mapping.action, icon, vec![phrase])),
+                None => groups.push((origin, mapping.actions, icon, vec![phrase])),
             }
         }
     }
@@ -876,7 +908,7 @@ fn speech_entries(
 }
 
 fn format_speech_group(
-    (origin, action, icon, phrases): (Origin, Action, Option<String>, Vec<String>),
+    (origin, action, icon, phrases): (Origin, Vec<Action>, Option<String>, Vec<String>),
 ) -> MappedEntry {
     let mut trigger = phrases
         .iter()
@@ -887,12 +919,12 @@ fn format_speech_group(
     if phrases.len() > PHRASES_SHOWN {
         trigger.push_str(" /\u{2026}");
     }
-    let entry = Entry::new(vec![Piece::Text(trigger)], &action, icon.as_deref());
+    let entry = Entry::new_actions(vec![Piece::Text(trigger)], &action, icon.as_deref());
     MappedEntry {
         origin,
         kind: TriggerKind::Voice,
         entry,
-        action: Some(action),
+        action: single_action(&action),
         phrases,
     }
 }
@@ -904,7 +936,7 @@ fn display_phrase(phrase: &str) -> String {
     }
     phrase
         .trim()
-        .trim_end_matches(|character: char| !character.is_alphanumeric())
+        .trim_end_matches(|character: char| !character.is_alphanumeric() && character != '>')
         .into()
 }
 
@@ -923,4 +955,8 @@ pub fn scroll_offset(step: u64, content: usize, viewport: usize, step_pixels: us
         .unwrap_or_default()
         .saturating_mul(u64::try_from(step_pixels).unwrap_or_default());
     usize::try_from(moved.checked_rem(period).unwrap_or_default()).unwrap_or_default()
+}
+
+fn single_action(actions: &[Action]) -> Option<Action> {
+    match actions { [action] => Some(action.clone()), _ => None }
 }

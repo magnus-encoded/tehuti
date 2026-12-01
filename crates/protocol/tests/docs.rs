@@ -68,6 +68,7 @@ mod docs {
             ("global", include_str!("../../../examples/global/context.toml")),
             ("mpv", include_str!("../../../examples/mpv/context.toml")),
             ("tmux", include_str!("../../../examples/tmux/context.toml")),
+            ("neovim", include_str!("../../../examples/neovim/context.toml")),
         ] {
             let _context = parse_context(source).unwrap_or_else(|error| panic!("{name}: {error}"));
         }

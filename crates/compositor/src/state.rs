@@ -3454,7 +3454,11 @@ impl Compositor {
             }
             Action::KeyDown { key } => self.press_held_key(*key),
             Action::KeyUp { key } => self.release_held_key(*key),
-            Action::Text { text } => self.deliver_text(text),
+            Action::Text { text } => {
+                let events = self.taps.release_current_epoch();
+                self.apply_tap_events(events);
+                self.deliver_text(text);
+            },
             Action::Sequence { steps } => self.queue_sequence(steps),
             Action::SecretRequest { reference } => {
                 if !self.request_secret_delivery(reference.clone()) {

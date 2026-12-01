@@ -13,8 +13,8 @@ mod quick_info {
         assert_eq!(
             context
                 .stick_mapping(Stick::Right, StickDirection::Up, None)
-                .map(|mapping| &mapping.action),
-            Some(&Action::CycleInfo)
+                .map(|mapping| mapping.actions.as_slice()),
+            Some([Action::CycleInfo].as_slice())
         );
     }
 
