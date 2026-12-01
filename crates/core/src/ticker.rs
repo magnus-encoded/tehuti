@@ -830,19 +830,6 @@ fn default_icon(actions: &[Action]) -> Option<&'static str> {
     }
 }
 
-fn format_speech_trigger(phrases: &[String]) -> String {
-    let mut trigger = phrases
-        .iter()
-        .take(PHRASES_SHOWN)
-        .map(|phrase| format!("\"{phrase}\""))
-        .collect::<Vec<_>>()
-        .join(" / ");
-    if phrases.len() > PHRASES_SHOWN {
-        trigger.push_str(" /\u{2026}");
-    }
-    trigger
-}
-
 fn speech_entries(
     active: Option<&Context>,
     global: Option<&Context>,
@@ -958,5 +945,8 @@ pub fn scroll_offset(step: u64, content: usize, viewport: usize, step_pixels: us
 }
 
 fn single_action(actions: &[Action]) -> Option<Action> {
-    match actions { [action] => Some(action.clone()), _ => None }
+    match actions {
+        [action] => Some(action.clone()),
+        _ => None,
+    }
 }

@@ -1226,7 +1226,6 @@ pub enum SequenceStep {
     Text { text: Text },
 }
 
-
 /// A validated, non-empty ordered list of key or text steps.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(transparent)]
@@ -1759,9 +1758,13 @@ fn normalized_speech_phrase(mapped: &str) -> Result<String, String> {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 #[cfg_attr(feature = "arbitrary", derive(proptest_derive::Arbitrary))]
 pub enum Action {
-    Sequence { steps: Vec<SequenceStep> },
+    Sequence {
+        steps: Vec<SequenceStep>,
+    },
     /// Launch an installed desktop entry.
-    Launch { desktop_entry: Text },
+    Launch {
+        desktop_entry: Text,
+    },
     /// Close the focused client and focus the most recently mapped remaining window.
     Close,
     /// Press and release `key` in the focused client.
@@ -1771,21 +1774,33 @@ pub enum Action {
         mods: Vec<Modifier>,
     },
     /// Press `key` in the focused client and keep it down until [`Action::KeyUp`]; reserved for the core.
-    KeyDown { key: KeyName },
+    KeyDown {
+        key: KeyName,
+    },
     /// Release a key [`Action::KeyDown`] pressed; reserved for the core.
-    KeyUp { key: KeyName },
+    KeyUp {
+        key: KeyName,
+    },
     /// Send Unicode text to the focused client.
-    Text { text: Text },
+    Text {
+        text: Text,
+    },
     /// Ask the compositor to confirm delivery of a named secret reference.
-    SecretRequest { reference: SecretReference },
+    SecretRequest {
+        reference: SecretReference,
+    },
     /// Release the controller and stop the compositor.
     Quit,
     /// Release the controller and restart the compositor in its session.
     Restart,
     /// Display a notice without changing the focused client.
-    Notice { text: Text },
+    Notice {
+        text: Text,
+    },
     /// Change the tiling layout; reserved for the core like `Close`.
-    Layout { action: LayoutAction },
+    Layout {
+        action: LayoutAction,
+    },
     /// Show or hide the mapping ticker; reserved for the core.
     ToggleTicker,
     /// Delete the last dictated phrase, or one character once anything else was typed; the core expands it

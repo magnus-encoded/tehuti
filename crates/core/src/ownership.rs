@@ -537,7 +537,9 @@ impl Owner {
     pub const fn hides_from_pad(self, guide_forwarded: bool) -> bool {
         matches!(
             self,
-            Self::Tehuti(Why::ChordStart | Why::GuideCaptureChord | Why::GuideSoundChord | Why::GuideFaceChord) | Self::Talk(_)
+            Self::Tehuti(
+                Why::ChordStart | Why::GuideCaptureChord | Why::GuideSoundChord | Why::GuideFaceChord
+            ) | Self::Talk(_)
         ) || (matches!(self, Self::Tehuti(Why::EscapeChord)) && !guide_forwarded)
     }
 }

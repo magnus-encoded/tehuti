@@ -1,7 +1,7 @@
 name: check
 on:
   push:
-    branches: [main]
+    branches: [main, tryout/all-open]
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
 jobs:

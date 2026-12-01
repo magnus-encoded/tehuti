@@ -1558,7 +1558,9 @@ impl Compositor {
         let local_guide = button == tehuti_protocol::ButtonName::Guide && !guide_forwarded;
         // Start or right bumper pressed while Guide is held belongs to a Guide chord, and so does its release.
         let chord_button = match owner {
-            Some(Owner::Tehuti(Why::ChordStart | Why::GuideCaptureChord | Why::GuideSoundChord | Why::GuideFaceChord)) => {
+            Some(Owner::Tehuti(
+                Why::ChordStart | Why::GuideCaptureChord | Why::GuideSoundChord | Why::GuideFaceChord,
+            )) => {
                 if !chorded {
                     self.chord_buttons.push(button);
                 }
@@ -3521,7 +3523,7 @@ impl Compositor {
                 let events = self.taps.release_current_epoch();
                 self.apply_tap_events(events);
                 self.deliver_text(text);
-            },
+            }
             Action::Sequence { steps } => self.queue_sequence(steps),
             Action::SecretRequest { reference } => {
                 if !self.request_secret_delivery(reference.clone()) {

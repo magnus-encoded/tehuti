@@ -2410,8 +2410,9 @@ fn overlay_input(
         Overlay::Settings => settings_input_layer(state, event, dictation, effects),
         Overlay::SystemMenu => !dictation && system_menu(state, event, effects),
         Overlay::Secret => secret_input(state, event),
-        Overlay::Bar => bar_update_input(state, event, dictation)
-            || (!dictation && bar_chip_input(state, event, effects)),
+        Overlay::Bar => {
+            bar_update_input(state, event, dictation) || (!dictation && bar_chip_input(state, event, effects))
+        }
         Overlay::Notice => quick_info_input(state, event, effects),
         Overlay::Keyboard => keyboard(state, event, effects),
         Overlay::Mouse => mouse_event(state, event, effects),

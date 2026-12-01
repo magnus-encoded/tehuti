@@ -50,7 +50,13 @@ impl Category {
     #[must_use]
     pub const fn visible(has_previous_version: bool) -> &'static [Self] {
         if has_previous_version {
-            &[Self::Display, Self::Input, Self::Wallpaper, Self::Toggles, Self::PreviousVersion]
+            &[
+                Self::Display,
+                Self::Input,
+                Self::Wallpaper,
+                Self::Toggles,
+                Self::PreviousVersion,
+            ]
         } else {
             &Self::ALL
         }

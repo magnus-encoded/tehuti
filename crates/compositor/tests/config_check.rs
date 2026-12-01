@@ -593,5 +593,4 @@ order = 1
             .unwrap();
         assert!(output.status.success(), "binary check failed: {output:?}");
     }
-
 }

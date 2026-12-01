@@ -1474,9 +1474,11 @@ fn escape_chord(state: &mut State, event: &Event) -> Option<Vec<Action>> {
                     Some(Vec::new())
                 }
                 Some(ownership::Why::GuideDpadChord) => Some(guide_dpad(state, *name, *button_state)),
-                Some(ownership::Why::GuideCaptureChord | ownership::Why::GuideSoundChord | ownership::Why::GuideFaceChord) => {
-                    Some(guide_button_chord(state, *name, *button_state))
-                }
+                Some(
+                    ownership::Why::GuideCaptureChord
+                    | ownership::Why::GuideSoundChord
+                    | ownership::Why::GuideFaceChord,
+                ) => Some(guide_button_chord(state, *name, *button_state)),
                 _ if *name == ButtonName::Start => {
                     state.start_held = *button_state == ButtonState::Pressed;
                     if state.start_held {
