@@ -1,0 +1,6 @@
+app: terminal
+launch: --terminal
+
+say: open library
+expect: pointer /launcher/rows/0/name "Library"
+expect: pointer /launcher/selection 0

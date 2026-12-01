@@ -1,0 +1,7 @@
+# Existing phrases whose effect shows in the scene. Proves the runner until the catalogue exists.
+app: terminal
+launch: --terminal
+
+say: keyboard
+expect: pointer /overlays/keyboard true
+expect: pointer /bar ["Foot","Verify terminal","Keyboard"]
