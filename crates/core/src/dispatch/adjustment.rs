@@ -211,6 +211,7 @@ pub(super) fn seed_stick(state: &mut State) {
 }
 
 pub(super) fn adjuster_sticks(state: &mut State, sticks: Sticks) {
+    state.capture.stick_sample = sticks.left;
     state.adjuster_stick = sticks.left.1;
     if state.pending_read.is_pending() {
         return;
