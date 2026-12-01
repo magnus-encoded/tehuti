@@ -292,8 +292,8 @@ impl Strip {
     }
 }
 
-/// Whether a symbol drawn on a dark button lights a point, in half pixels from the centre.
-fn on_button(shape: Shape, horizontal: i32, vertical: i32) -> bool {
+/// Whether a symbol drawn on a dark button lights a point, in half pixels from the centre (12 is the rim).
+pub(crate) fn on_button(shape: Shape, horizontal: i32, vertical: i32) -> bool {
     match shape {
         Shape::Cross => {
             horizontal.abs() <= 6 && vertical.abs() <= 6 && horizontal.abs().abs_diff(vertical.abs()) <= 2

@@ -253,6 +253,7 @@ mod recording {
                     .iter()
                     .any(|segment| segment.text == "REC")
             );
+            save_recording_indicator(&mut compositor, &home);
             // Repeated starts leave one encoder and one recording folder.
             compositor.say(Text::new("start recording".into()).unwrap());
         }
@@ -590,6 +591,17 @@ mod recording {
         fn finish(&mut self) -> std::io::Result<()> {
             Ok(())
         }
+    }
+
+    fn save_recording_indicator(compositor: &mut Compositor, home: &std::path::Path) {
+        let Some(shot_dir) = std::env::var_os("SHOT_DIR") else {
+            return;
+        };
+        let mut driver = tehuti::driver::Driver::bind(home, tehuti::backend::Backend::Nested).unwrap();
+        let path = std::path::PathBuf::from(shot_dir).join("recording-indicator.png");
+        let _saved = driver
+            .execute(compositor, tehuti::driver::Request::Shot { path })
+            .unwrap();
     }
 
     #[test]
