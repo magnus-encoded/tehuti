@@ -733,6 +733,9 @@ fn speech_entries(active: Option<&Context>, global: Option<&Context>, shown: Tic
 
 /// The phrase without the punctuation the speech engine ends a sentence with.
 fn display_phrase(phrase: &str) -> String {
+    if phrase.trim().ends_with("<number>") {
+        return phrase.trim().into();
+    }
     phrase
         .trim()
         .trim_end_matches(|character: char| !character.is_alphanumeric())
