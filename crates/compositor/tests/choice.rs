@@ -186,7 +186,8 @@ mod tests {
     }
 
     #[test]
-    fn headless_guide_hold_draws_the_current_chords_after_400_ms() -> Result<(), Box<dyn core::error::Error>> {
+    fn headless_guide_hold_draws_the_current_chords_after_400_ms() -> Result<(), Box<dyn core::error::Error>>
+    {
         let root = tempfile::tempdir()?;
         let display = Display::<Compositor>::new()?;
         let mut compositor = Compositor::new(&display.handle())?;
