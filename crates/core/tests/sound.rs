@@ -105,6 +105,7 @@ mod tests {
                     | Effect::SetBrightness(_)
                     | Effect::ShowInfo(_)
                     | Effect::DismissInfo
+                    | Effect::ModeToggleChanged { .. }
                     | Effect::SpeechRouted { .. } => {}
                 }
             }

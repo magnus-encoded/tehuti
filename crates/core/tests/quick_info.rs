@@ -75,6 +75,7 @@ mod quick_info {
             | Effect::ToggleMicrophoneMute
             | Effect::NextAudioOutput
             | Effect::SelectAudioOutput(_)
+            | Effect::ModeToggleChanged { .. }
             | Effect::SpeechRouted { .. } => None,
         }
     }
