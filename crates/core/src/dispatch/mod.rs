@@ -1882,7 +1882,7 @@ fn reserved_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -
             state.adjuster_buttons.retain(|held| held != name);
             state.choice_buttons.retain(|held| held != name);
             state.bar_buttons.retain(|held| held != name);
-            settings_event(state, event, effects);
+            let _consumed = settings_event(state, event, effects);
             return true;
         }
     }
