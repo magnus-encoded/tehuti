@@ -134,14 +134,14 @@ mod tests {
 
     #[test]
     fn missing_backlight_device_shows_clear_notice_without_crashing() {
-        let sysfs = tempfile::tempdir().unwrap();
-        let backend =
-            Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), |_| Err(Error::NoDevice)).unwrap();
-        let display = Display::<Compositor>::new().unwrap();
-        let mut compositor = Compositor::new(&display.handle()).unwrap();
-        compositor.set_brightness_backend(backend);
-
         for phrase in ["brightness", "Brightness 40"] {
+            let sysfs = tempfile::tempdir().unwrap();
+            let backend =
+                Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), |_| Err(Error::NoDevice)).unwrap();
+            let display = Display::<Compositor>::new().unwrap();
+            let mut compositor = Compositor::new(&display.handle()).unwrap();
+            compositor.set_brightness_backend(backend);
+
             compositor.handle(&Event::Speech {
                 text: Text::new(phrase.into()).unwrap(),
             });
