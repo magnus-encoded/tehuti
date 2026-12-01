@@ -5789,7 +5789,7 @@ mod tests {
         let dropped = compositor.resolve_keysym("d").unwrap().raw();
         for _ in 0..MAX_SEQUENCE_STEPS {
             compositor.advance_clocks(Duration::from_millis(40));
-            compositor.release_timer_fired();
+            assert!(compositor.release_timer_fired().is_some());
             assert!(is_down(&compositor, follow));
             assert!(!is_down(&compositor, dropped));
         }
