@@ -234,7 +234,11 @@ fn report_voice_only(report: &mut Report, loaded: &[(PathBuf, tehuti_protocol::C
             .filter(|mapping| {
                 matches!(
                     mapping.actions.as_slice(),
-                    [Action::Layout { .. } | Action::Close | Action::ToggleTicker | Action::UndoDictation | Action::CycleInfo]
+                    [Action::Layout { .. }
+                        | Action::Close
+                        | Action::ToggleTicker
+                        | Action::UndoDictation
+                        | Action::CycleInfo]
                 )
             })
             .filter(|mapping| {
