@@ -1237,6 +1237,10 @@ mod synthetic_pad {
         }
     }
 
+    #[expect(
+        clippy::float_arithmetic,
+        reason = "absolute coordinates scale with the output"
+    )]
     fn host_absolute_motion_and_right_button_reach_the_surface_under_the_pointer_in_mode(mode: &str) {
         use tehuti_core::dispatch::PointerButton;
         use wayland_client::protocol::wl_pointer::ButtonState as PointerState;
