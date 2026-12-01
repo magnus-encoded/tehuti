@@ -27,6 +27,11 @@ pub struct Report {
     pub speech: BTreeMap<SpeechOutcome, u64>,
     pub surfaces: BTreeMap<(Surface, Modality), u64>,
     pub sessions: u64,
+    /// Time inside sessions: each session start to its end, or to its last record when it has no end.
+    pub session_ms: u64,
+    /// Wall time of the first and last parsed record.
+    pub first_unix_ms: Option<u64>,
+    pub last_unix_ms: Option<u64>,
     pub records: u64,
     /// Lines that did not parse, such as a line cut off by a crash.
     pub skipped: u64,
@@ -66,11 +71,12 @@ pub fn build(lines: &[Line], skipped: u64) -> Report {
     };
     let mut tallies: BTreeMap<Key, Tally> = BTreeMap::new();
     let mut last_press: Option<(Key, u64)> = None;
+    let mut clock = SessionClock::default();
     for line in lines {
         report.records = report.records.saturating_add(1);
+        clock.observe(line);
         match &line.record {
-            Record::SessionStart => report.sessions = report.sessions.saturating_add(1),
-            Record::SessionEnd => {}
+            Record::SessionStart | Record::SessionEnd => {}
             Record::Input {
                 modality,
                 app_id,
@@ -99,6 +105,7 @@ pub fn build(lines: &[Line], skipped: u64) -> Report {
             } => bump(report.surfaces.entry((*surface, *modality)).or_default()),
         }
     }
+    clock.finish(&mut report);
     report.situations = tallies
         .into_iter()
         .map(|((app_id, key_class), tally)| Situation {
@@ -118,6 +125,52 @@ pub fn build(lines: &[Line], skipped: u64) -> Report {
             .then(left.key_class.cmp(&right.key_class))
     });
     report
+}
+
+/// Counts sessions and sums their time: each start to its end, or to the last record before the next start or the end of the log.
+#[derive(Default)]
+struct SessionClock {
+    sessions: u64,
+    first: Option<u64>,
+    last: Option<u64>,
+    open_since: Option<u64>,
+    total_ms: u64,
+}
+
+impl SessionClock {
+    fn observe(&mut self, line: &Line) {
+        let now = line.time_unix_ms;
+        let _first = self.first.get_or_insert(now);
+        match line.record {
+            Record::SessionStart => {
+                self.close_at_last();
+                self.sessions = self.sessions.saturating_add(1);
+                self.open_since = Some(now);
+            }
+            Record::SessionEnd => {
+                self.last = Some(now);
+                self.close_at_last();
+            }
+            Record::Input { .. }
+            | Record::Speech { .. }
+            | Record::Fallback { .. }
+            | Record::SurfaceOpened { .. } => {}
+        }
+        self.last = Some(now);
+    }
+
+    const fn close_at_last(&mut self) {
+        if let (Some(start), Some(last)) = (self.open_since.take(), self.last) {
+            self.total_ms = self.total_ms.saturating_add(last.saturating_sub(start));
+        }
+    }
+
+    const fn finish(mut self, report: &mut Report) {
+        self.close_at_last();
+        report.sessions = self.sessions;
+        report.session_ms = self.total_ms;
+        (report.first_unix_ms, report.last_unix_ms) = (self.first, self.last);
+    }
 }
 
 const fn bump(count: &mut u64) {
@@ -140,19 +193,21 @@ pub fn render(report: &Report, top: usize) -> String {
         "Top keyboard-requiring situations ({} sessions, {} records, {} skipped)",
         report.sessions, report.records, report.skipped
     );
+    let _covers = writeln!(text, "{}", covers(report));
     let _header = writeln!(
         text,
-        "{:>4}  {:<24} {:<12} {:>6} {:>8} {:>16}",
-        "rank", "app", "kind", "times", "presses", "after failed say"
+        "{:>4}  {:<24} {:<12} {:>6} {:>8} {:>8} {:>16}",
+        "rank", "app", "kind", "times", "per hour", "presses", "after failed say"
     );
     for (rank, situation) in report.situations.iter().take(top).enumerate() {
         let _row = writeln!(
             text,
-            "{:>4}  {:<24} {:<12} {:>6} {:>8} {:>16}",
+            "{:>4}  {:<24} {:<12} {:>6} {:>8} {:>8} {:>16}",
             rank.saturating_add(1),
             app_name(situation.app_id.as_deref()),
             situation.key_class.as_str(),
             situation.occurrences,
+            per_hour(situation.occurrences, report.session_ms),
             situation.presses,
             situation.after_unmatched_speech
         );
@@ -179,6 +234,46 @@ pub fn render(report: &Report, top: usize) -> String {
         .collect();
     let _surfaces = writeln!(text, "Opened: {}", or_none(&surfaces));
     text
+}
+
+const MS_PER_HOUR: u64 = 3_600_000;
+
+/// The dates and session hours the report covers, so reports of different lengths compare per hour.
+fn covers(report: &Report) -> String {
+    let (Some(first), Some(last)) = (report.first_unix_ms, report.last_unix_ms) else {
+        return "Covers: no records".to_owned();
+    };
+    format!(
+        "Covers: {} to {} (UTC), {} h in sessions",
+        utc_date(first),
+        utc_date(last),
+        tenths(report.session_ms, MS_PER_HOUR)
+    )
+}
+
+fn utc_date(unix_ms: u64) -> String {
+    i64::try_from(unix_ms)
+        .ok()
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .map_or_else(|| "?".to_owned(), |time| time.format("%Y-%m-%d").to_string())
+}
+
+/// Occurrences per session hour to one decimal, or `-` without session time.
+fn per_hour(occurrences: u64, session_ms: u64) -> String {
+    if session_ms == 0 {
+        return "-".to_owned();
+    }
+    tenths(occurrences.saturating_mul(MS_PER_HOUR), session_ms)
+}
+
+/// `numerator / denominator` rounded to one decimal, in integer arithmetic.
+fn tenths(numerator: u64, denominator: u64) -> String {
+    let scaled = u128::from(numerator)
+        .saturating_mul(10)
+        .saturating_add(u128::from(denominator) / 2)
+        .checked_div(u128::from(denominator))
+        .unwrap_or(0);
+    format!("{}.{}", scaled / 10, scaled % 10)
 }
 
 fn or_none(parts: &[String]) -> String {

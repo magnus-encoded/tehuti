@@ -302,3 +302,67 @@ fn the_switch_file_turns_the_log_off_and_absence_leaves_it_on() {
     std::fs::write(root.path().join("modality-log"), "on\n").unwrap();
     assert!(enabled(&switch), "on");
 }
+
+const HOUR_MS: u64 = 3_600_000;
+/// 2026-12-01T00:00:00Z.
+const DEC_1_MS: u64 = 1_796_083_200_000;
+
+fn keyboard_press(time: u64, app: &str) -> String {
+    format!(
+        "{{\"time_unix_ms\":{time},\"name\":\"input\",\"modality\":\"keyboard\",\"app_id\":\"{app}\",\"key_class\":\"navigation\"}}"
+    )
+}
+
+fn session_line(time: u64, name: &str) -> String {
+    format!("{{\"time_unix_ms\":{time},\"name\":\"{name}\"}}")
+}
+
+#[test]
+fn session_time_runs_to_the_end_or_to_the_last_record_of_a_session_without_end() {
+    let lines = [
+        session_line(DEC_1_MS, "session_start"),
+        session_line(DEC_1_MS + HOUR_MS, "session_end"),
+        session_line(DEC_1_MS + 5 * HOUR_MS, "session_start"),
+        keyboard_press(DEC_1_MS + 6 * HOUR_MS, "editor"),
+        session_line(DEC_1_MS + 10 * HOUR_MS, "session_start"),
+        keyboard_press(DEC_1_MS + 12 * HOUR_MS, "editor"),
+    ];
+    let (parsed, skipped) = parse(&lines.join("\n"));
+    let report = build(&parsed, skipped);
+    assert_eq!(
+        report.session_ms,
+        4 * HOUR_MS,
+        "1 h ended + 1 h cut off + 2 h open"
+    );
+    assert_eq!(
+        (report.first_unix_ms, report.last_unix_ms),
+        (Some(DEC_1_MS), Some(DEC_1_MS + 12 * HOUR_MS))
+    );
+}
+
+#[test]
+fn the_rendered_report_states_its_dates_and_hours_and_rates_each_situation_per_hour() {
+    let lines = [
+        session_line(DEC_1_MS, "session_start"),
+        keyboard_press(DEC_1_MS + 60_000, "editor"),
+        keyboard_press(DEC_1_MS + 600_000, "editor"),
+        keyboard_press(DEC_1_MS + 1_200_000, "editor"),
+        session_line(DEC_1_MS + 2 * HOUR_MS, "session_end"),
+    ];
+    let (parsed, skipped) = parse(&lines.join("\n"));
+    let text = render(&build(&parsed, skipped), 10);
+    assert!(
+        text.contains("Covers: 2026-12-01 to 2026-12-01 (UTC), 2.0 h in sessions"),
+        "{text}"
+    );
+    let row = text.lines().find(|line| line.contains("editor")).unwrap();
+    assert!(row.contains(" 1.5 "), "3 times in 2 h: {row}");
+}
+
+#[test]
+fn a_report_without_session_time_shows_no_rate() {
+    let (parsed, skipped) = parse(&keyboard_press(DEC_1_MS, "editor"));
+    let text = render(&build(&parsed, skipped), 10);
+    let row = text.lines().find(|line| line.contains("editor")).unwrap();
+    assert!(row.contains(" - "), "{row}");
+}
