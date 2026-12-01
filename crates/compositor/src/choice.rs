@@ -1,6 +1,7 @@
 //! Artwork for the shared choice overlay: diamond, double diamond and list.
 
 use crate::settings::canvas::Canvas;
+use core::fmt::Write;
 use smithay::{
     backend::{
         allocator::Fourcc,
@@ -15,7 +16,6 @@ use smithay::{
     output::Output,
     utils::Transform,
 };
-use std::fmt::Write;
 use tehuti_core::{
     choice::{Entry, Layout, Open, Slot},
     pad::{PadFamily, Role},
