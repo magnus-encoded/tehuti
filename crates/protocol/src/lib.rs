@@ -1121,7 +1121,20 @@ impl Context {
 }
 
 fn single_action(mut actions: Vec<Action>) -> Option<Action> {
-    (actions.len() == 1).then(|| actions.pop()).flatten()
+    if actions.len() == 1 {
+        return actions.pop();
+    }
+    let steps: Option<Vec<_>> = actions
+        .into_iter()
+        .map(|action| match action {
+            Action::Key { key, mods } => Some(SequenceStep::Key { key, mods }),
+            Action::Text { text } => Some(SequenceStep::Text { text }),
+            _ => None,
+        })
+        .collect();
+    steps
+        .filter(|steps| !steps.is_empty())
+        .map(|steps| Action::Sequence { steps })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

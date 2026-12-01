@@ -646,7 +646,7 @@ fn normal_button_entry(
     {
         return Some(pad_mapped(
             Origin::Global,
-            Entry::new(trigger, &action, None),
+            Entry::new_actions(trigger, &[action.clone()], None),
             Some(action),
         ));
     }
@@ -738,7 +738,7 @@ fn guide_chord_entries(pad: PadFamily, level: crate::Level) -> Vec<MappedEntry> 
             Some(MappedEntry {
                 origin: Origin::Global,
                 kind: TriggerKind::Pad,
-                entry: Entry::new(trigger, &Action::Layout { action }, None),
+                entry: Entry::new_actions(trigger, &[Action::Layout { action }], None),
                 action: Some(Action::Layout { action }),
                 phrases: Vec::new(),
             })

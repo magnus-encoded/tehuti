@@ -21,7 +21,7 @@ pub enum Overlay {
 }
 
 /// Topmost first. Spatial placement of controls follows ADR 0005.
-pub const STACK: [Overlay; 14] = [
+pub const STACK: [Overlay; 15] = [
     Overlay::Cursor,
     Overlay::UpdateConfirmation,
     Overlay::Settings,

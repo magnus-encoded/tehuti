@@ -1159,7 +1159,7 @@ text = "a\u0000b"
             "window -1",
             "window 1.5",
             "window three panes",
-            "window 4294967296",
+            "window 18446744073709551616",
         ] {
             assert_eq!(context.mapped_speech_action(heard), None, "{heard}");
         }

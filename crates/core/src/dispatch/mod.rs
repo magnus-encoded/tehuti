@@ -2985,6 +2985,7 @@ fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>)
     if state.core.passthrough() {
         let dictation = state.keyboard.is_open() && matches!(event, Event::Speech { .. });
         if adjuster_phrase(state, &event, dictation, effects)
+            || help_overlay_phrase(state, &event, dictation)
             || sound_phrase(state, &event, dictation, effects)
             || quick_info_phrase(state, &event, false, effects)
             || mode_toggle_phrase(state, &event, dictation, effects)
