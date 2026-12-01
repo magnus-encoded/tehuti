@@ -264,6 +264,7 @@ impl State {
     #[must_use]
     pub fn guide_preview(&self) -> Option<guide_preview::ChordSet> {
         self.guide_preview
+            .filter(|preview| preview.visible())
             .map(|_| guide_preview::ChordSet::guide(self.bar.muted(), self.bar.mic_muted()))
     }
 
@@ -1293,7 +1294,9 @@ fn guide_button(state: &mut State, button_state: ButtonState) {
                 state.guide_preview = None;
             } else if state.guide_held.is_none() {
                 state.guide_tap = (!state.start_held).then_some(core::time::Duration::ZERO);
-                state.guide_preview = (!state.start_held).then_some(guide_preview::Preview::Held);
+                state.guide_preview = (!state.start_held).then_some(guide_preview::Preview::Pending {
+                    elapsed: core::time::Duration::ZERO,
+                });
             }
             let _held = state.guide_held.get_or_insert(core::time::Duration::ZERO);
         }
@@ -1306,8 +1309,10 @@ fn guide_button(state: &mut State, button_state: ButtonState) {
             if tapped {
                 switch_level(state);
             }
-            if state.guide_preview == Some(guide_preview::Preview::Held) {
-                state.guide_preview = Some(guide_preview::Preview::released(tapped));
+            if let Some(preview @ (guide_preview::Preview::Held | guide_preview::Preview::Pending { .. })) =
+                state.guide_preview
+            {
+                state.guide_preview = Some(preview.release(tapped));
             }
         }
     }

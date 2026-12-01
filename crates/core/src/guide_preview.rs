@@ -1,5 +1,4 @@
-//! The Guide face-button preview (#960): the Guide chord set, shown from the Guide press until a short window after its
-//! release, during which a face button runs its chord without Guide held.
+//! Guide chords appear after a continuous hold; the release window accepts chords even after an unseen tap.
 
 use core::time::Duration;
 
@@ -9,6 +8,9 @@ use crate::sound::SoundStep;
 
 /// How long after Guide comes up the preview still takes a face button.
 pub const GUIDE_PREVIEW_WINDOW: Duration = Duration::from_millis(1500);
+
+/// Continuous Guide hold required before drawing the chords.
+pub const GUIDE_PREVIEW_HOLD: Duration = Duration::from_millis(400);
 
 /// The face buttons in diamond order: North on top, then East, South and West clockwise.
 pub const FACE_BUTTONS: [ButtonName; 4] = [
@@ -100,9 +102,12 @@ const fn sound_slot(step: SoundStep, muted: bool, mic_muted: bool) -> ChordSlot 
 pub enum Preview {
     /// Guide is down.
     Held,
+    /// Guide is down, but the artwork is still waiting for the hold threshold.
+    Pending { elapsed: Duration },
     /// Guide is up; the face buttons still belong to the preview until `remaining` runs out.
     Window {
         remaining: Duration,
+        visible: bool,
         /// The release was a Guide tap that switched the level, so a pick switches it back.
         level_switched: bool,
     },
@@ -114,6 +119,7 @@ impl Preview {
     pub const fn released(level_switched: bool) -> Self {
         Self::Window {
             remaining: GUIDE_PREVIEW_WINDOW,
+            visible: false,
             level_switched,
         }
     }
@@ -123,16 +129,46 @@ impl Preview {
     pub const fn ticked(self, elapsed: Duration) -> Option<Self> {
         match self {
             Self::Held => Some(Self::Held),
+            Self::Pending { elapsed: held } => {
+                let held = held.saturating_add(elapsed);
+                Some(if held.as_millis() >= GUIDE_PREVIEW_HOLD.as_millis() {
+                    Self::Held
+                } else {
+                    Self::Pending { elapsed: held }
+                })
+            }
             Self::Window {
                 remaining,
+                visible,
                 level_switched,
             } => match remaining.checked_sub(elapsed) {
                 Some(left) if !left.is_zero() => Some(Self::Window {
                     remaining: left,
+                    visible,
                     level_switched,
                 }),
                 _ => None,
             },
+        }
+    }
+
+    /// Whether the continuous hold has made the artwork visible.
+    #[must_use]
+    pub const fn visible(self) -> bool {
+        match self {
+            Self::Held => true,
+            Self::Pending { .. } => false,
+            Self::Window { visible, .. } => visible,
+        }
+    }
+
+    /// Keeps the artwork visible after a hold, while a tap's window stays hidden.
+    #[must_use]
+    pub const fn release(self, level_switched: bool) -> Self {
+        Self::Window {
+            remaining: GUIDE_PREVIEW_WINDOW,
+            visible: self.visible(),
+            level_switched,
         }
     }
 

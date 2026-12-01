@@ -214,33 +214,16 @@ fn paint_diamonds(
         .saturating_add(gap.saturating_mul(count.saturating_sub(1)));
     let diamond_height = CARD_HEIGHT.saturating_mul(3).saturating_add(24);
     let panel_height = diamond_height.saturating_add(120);
-    let panel_width = total.saturating_add(80);
-    let panel_left = REFERENCE.0.saturating_sub(panel_width) / 2;
     let panel_top = REFERENCE
         .1
         .saturating_sub(BAR_CLEARANCE)
         .saturating_sub(panel_height)
         .saturating_sub(40);
-    canvas.rounded_rectangle((panel_left, panel_top, panel_width, panel_height), 18, EDGE);
-    canvas.rounded_rectangle(
-        (
-            panel_left.saturating_add(1),
-            panel_top.saturating_add(1),
-            panel_width.saturating_sub(2),
-            panel_height.saturating_sub(2),
-        ),
-        17,
-        PANEL,
-    );
-    canvas.ellipsized_line(
-        (
-            panel_left.saturating_add(40),
-            panel_top.saturating_add(24),
-            panel_width.saturating_sub(80),
-            QUESTION_SIZE.saturating_add(8),
-        ),
-        &[(open.choice().question(), WHITE)],
+    canvas.centred(
+        (REFERENCE.0, panel_top.saturating_add(35).saturating_mul(2)),
+        open.choice().question(),
         QUESTION_SIZE,
+        WHITE,
     );
     let first_centre = REFERENCE.0.saturating_sub(total) / 2;
     let centre_y = panel_top.saturating_add(84).saturating_add(diamond_height / 2);
@@ -257,52 +240,39 @@ fn paint_diamonds(
 }
 
 fn paint_card(canvas: &mut Canvas, corner: (usize, usize), glyph: &Piece, entry: Option<&Entry>) {
-    let (x, y) = corner;
-    let fill = if entry.is_some() { CARD } else { EMPTY_CARD };
-    canvas.rounded_rectangle(
-        (x, y, CARD_WIDTH, CARD_HEIGHT),
-        12,
-        if entry.is_some() { EDGE } else { FAINT },
+    let centre = (
+        corner.0.saturating_add(CARD_WIDTH / 2),
+        corner.1.saturating_add(CARD_HEIGHT / 2),
     );
-    canvas.rounded_rectangle(
-        (
-            x.saturating_add(1),
-            y.saturating_add(1),
-            CARD_WIDTH.saturating_sub(2),
-            CARD_HEIGHT.saturating_sub(2),
-        ),
-        11,
-        fill,
+    canvas.circle(centre, 75, if entry.is_some() { EDGE } else { FAINT });
+    canvas.circle(centre, 74, if entry.is_some() { CARD } else { EMPTY_CARD });
+    paint_glyph(
+        canvas,
+        (centre.0.saturating_sub(GLYPH / 2), centre.1.saturating_sub(46)),
+        glyph,
+        entry.is_none(),
     );
-    let glyph_top = y.saturating_add(CARD_HEIGHT.saturating_sub(GLYPH) / 2);
-    paint_glyph(canvas, (x.saturating_add(16), glyph_top), glyph, entry.is_none());
     let Some(entry) = entry else {
         return;
     };
-    let text_left = x.saturating_add(16).saturating_add(GLYPH).saturating_add(14);
-    let text_width = CARD_WIDTH
-        .saturating_sub(text_left.saturating_sub(x))
-        .saturating_sub(12);
-    let label_top = if entry.state.is_some() {
-        y.saturating_add(14)
-    } else {
-        y.saturating_add(CARD_HEIGHT.saturating_sub(LABEL_SIZE.saturating_add(6)) / 2)
-    };
-    canvas.ellipsized_line(
-        (text_left, label_top, text_width, LABEL_SIZE.saturating_add(8)),
-        &[(entry.label.as_str(), WHITE)],
-        LABEL_SIZE,
+    canvas.centred(
+        (
+            centre.0.saturating_mul(2),
+            centre.1.saturating_add(10).saturating_mul(2),
+        ),
+        &entry.label,
+        20,
+        WHITE,
     );
     if let Some(state) = &entry.state {
-        canvas.ellipsized_line(
+        canvas.centred(
             (
-                text_left,
-                y.saturating_add(54),
-                text_width,
-                STATE_SIZE.saturating_add(6),
+                centre.0.saturating_mul(2),
+                centre.1.saturating_add(38).saturating_mul(2),
             ),
-            &[(state.as_str(), DIM)],
+            state,
             STATE_SIZE,
+            DIM,
         );
     }
 }
@@ -352,9 +322,14 @@ fn paint_glyph(canvas: &mut Canvas, corner: (usize, usize), piece: &Piece, dim: 
     let colour = if dim { FAINT } else { [blue, green, red, 255] };
     match shape {
         Shape::Disc(letter) => {
-            plot(canvas, corner, colour, |horizontal, vertical| {
-                within(horizontal, vertical, 12)
-            });
+            canvas.circle(
+                (
+                    corner.0.saturating_add(GLYPH / 2),
+                    corner.1.saturating_add(GLYPH / 2),
+                ),
+                GLYPH / 2,
+                colour,
+            );
             let ink = if dim { DIM } else { BUTTON };
             let doubled = (
                 corner.0.saturating_mul(2).saturating_add(GLYPH),

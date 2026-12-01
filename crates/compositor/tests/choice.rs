@@ -58,6 +58,20 @@ mod tests {
     }
 
     #[test]
+    fn diamond_buttons_have_clear_corners_and_smooth_circular_edges()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let pixels = tehuti::choice::raster(&Open::new(yes_no()), PadFamily::Letters, SIZE)
+            .ok_or("missing artwork")?;
+        let alpha = |x: usize, y: usize| pixels[(y * 1920 + x) * 4 + 3];
+        assert_eq!(alpha(720, 707), 0, "the West button's corner stays clear");
+        assert!(
+            (707..782).any(|y| (720..795).any(|x| matches!(alpha(x, y), 1..=239))),
+            "the circular edge has fractional coverage"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn every_layout_draws_inside_a_transparent_frame() -> Result<(), Box<dyn core::error::Error>> {
         for choice in [yes_no(), eight(), apps()] {
             let pixels = tehuti::choice::raster(&Open::new(choice), PadFamily::Letters, SIZE)
