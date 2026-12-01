@@ -15,6 +15,7 @@ use smithay::{
     output::Output,
     utils::Transform,
 };
+use std::fmt::Write;
 use tehuti_core::{
     choice::{Entry, Layout, Open, Slot},
     pad::{PadFamily, Role},
@@ -137,37 +138,26 @@ impl Buffer {
     }
 }
 
-/// Guide action icons on four segments, with controller glyphs on their rims.
-#[must_use]
-#[expect(
-    clippy::cast_precision_loss,
-    clippy::as_conversions,
-    clippy::float_arithmetic,
-    reason = "SVG reference coordinates scale to validated output dimensions"
-)]
-pub fn guide_raster(
-    chords: tehuti_core::guide_preview::ChordSet,
-    family: PadFamily,
-    size: (i32, i32),
-) -> Option<Vec<u8>> {
+const GUIDE_CENTRES: [(usize, usize); 4] = [(960, 610), (1090, 740), (960, 870), (830, 740)];
+
+fn guide_svg(chords: tehuti_core::guide_preview::ChordSet) -> Option<String> {
     use tehuti_core::guide_preview::ChordSymbol;
-    let mut canvas = Canvas::new(size)?;
-    canvas.reference(REFERENCE.0, REFERENCE.1);
     let mut source = String::from(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">"#,
     );
-    let centres = [(960, 610), (1090, 740), (960, 870), (830, 740)];
     let segments = [
         "960,740 865,645 960,520 1055,645",
         "960,740 1055,645 1180,740 1055,835",
         "960,740 1055,835 960,960 865,835",
         "960,740 865,835 740,740 865,645",
     ];
-    for ((slot, (x, y)), points) in chords.slots.iter().zip(centres).zip(segments) {
+    for ((slot, (x, y)), points) in chords.slots.iter().zip(GUIDE_CENTRES).zip(segments) {
         let fill = if slot.is_some() { "#253438" } else { "#16181c" };
-        source.push_str(&format!(
+        write!(
+            source,
             r##"<polygon points="{points}" fill="{fill}" stroke="#506369" stroke-width="2"/>"##,
-        ));
+        )
+        .ok()?;
         let Some(slot) = slot else { continue };
         let muted = matches!(
             slot.symbol,
@@ -184,9 +174,9 @@ pub fn guide_raster(
         } else {
             "#f5be6e"
         };
-        source.push_str(&format!(
+        write!(source,
             r##"<g transform="translate({x} {y})"><circle r="61" fill="#182326" stroke="{colour}" stroke-width="3"/><g fill="none" stroke="{colour}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">"##,
-        ));
+        ).ok()?;
         if mic {
             source.push_str(r#"<rect x="-11" y="-30" width="22" height="40" rx="11"/><path d="M-22 -5v5a22 22 0 0 0 44 0v-5M0 22v14m-14 0h28"/>"#);
         } else {
@@ -201,6 +191,25 @@ pub fn guide_raster(
         source.push_str("</g></g>");
     }
     source.push_str("</svg>");
+    Some(source)
+}
+
+/// Guide action icons on four segments, with controller glyphs on their rims.
+#[must_use]
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::as_conversions,
+    clippy::float_arithmetic,
+    reason = "SVG reference coordinates scale to validated output dimensions"
+)]
+pub fn guide_raster(
+    chords: tehuti_core::guide_preview::ChordSet,
+    family: PadFamily,
+    size: (i32, i32),
+) -> Option<Vec<u8>> {
+    let mut canvas = Canvas::new(size)?;
+    canvas.reference(REFERENCE.0, REFERENCE.1);
+    let source = guide_svg(chords)?;
     let tree = resvg::usvg::Tree::from_str(&source, &resvg::usvg::Options::default()).ok()?;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(u32::try_from(size.0).ok()?, u32::try_from(size.1).ok()?)?;
     resvg::render(
@@ -213,8 +222,16 @@ pub fn guide_raster(
         .iter()
         .flat_map(|pixel| [pixel.blue(), pixel.green(), pixel.red(), pixel.alpha()])
         .collect();
-    for ((x, y), button) in centres.into_iter().zip(tehuti_core::guide_preview::FACE_BUTTONS) {
-        paint_glyph(&mut canvas, (x + 28, y + 28), &family.piece(button), false);
+    for ((x, y), button) in GUIDE_CENTRES
+        .into_iter()
+        .zip(tehuti_core::guide_preview::FACE_BUTTONS)
+    {
+        paint_glyph(
+            &mut canvas,
+            (x.saturating_add(28), y.saturating_add(28)),
+            &family.piece(button),
+            false,
+        );
     }
     Some(canvas.pixels)
 }
