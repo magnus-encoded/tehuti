@@ -646,7 +646,7 @@ fn normal_button_entry(
     {
         return Some(pad_mapped(
             Origin::Global,
-            Entry::new_actions(trigger, &[action.clone()], None),
+            Entry::new_actions(trigger, core::slice::from_ref(&action), None),
             Some(action),
         ));
     }

@@ -1129,7 +1129,19 @@ fn single_action(mut actions: Vec<Action>) -> Option<Action> {
         .map(|action| match action {
             Action::Key { key, mods } => Some(SequenceStep::Key { key, mods }),
             Action::Text { text } => Some(SequenceStep::Text { text }),
-            _ => None,
+            Action::Sequence { .. }
+            | Action::Launch { .. }
+            | Action::Close
+            | Action::KeyDown { .. }
+            | Action::KeyUp { .. }
+            | Action::SecretRequest { .. }
+            | Action::Quit
+            | Action::Restart
+            | Action::Notice { .. }
+            | Action::Layout { .. }
+            | Action::ToggleTicker
+            | Action::UndoDictation
+            | Action::CycleInfo => None,
         })
         .collect();
     steps

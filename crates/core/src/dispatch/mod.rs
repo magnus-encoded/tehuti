@@ -2411,7 +2411,7 @@ fn overlay_input(
         Overlay::SystemMenu => !dictation && system_menu(state, event, effects),
         Overlay::Secret => secret_input(state, event),
         Overlay::Bar => {
-            bar_update_input(state, event, dictation) || (!dictation && bar_chip_input(state, event, effects))
+            (!dictation && bar_chip_input(state, event, effects)) || bar_update_input(state, event, dictation)
         }
         Overlay::Notice => quick_info_input(state, event, effects),
         Overlay::Keyboard => keyboard(state, event, effects),
@@ -2938,7 +2938,7 @@ fn system_voice_request(state: &mut State, event: &Event, effects: &mut Vec<Effe
             || (!state.keyboard.is_open() && update_phrase(state, event, effects)))
 }
 
-fn release_overlay_button(state: &mut State, event: &Event) -> bool {
+fn release_overlay_button(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
     let Event::Button {
         name,
         state: ButtonState::Released,
@@ -2963,6 +2963,7 @@ fn release_overlay_button(state: &mut State, event: &Event) -> bool {
     state.choice_buttons.retain(|held| held != name);
     state.help_buttons.retain(|held| held != name);
     state.bar_buttons.retain(|held| held != name);
+    let _consumed = settings_event(state, event, effects);
     true
 }
 
@@ -2979,7 +2980,7 @@ fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>)
     {
         effects.push(Effect::Apply(release));
     }
-    if release_overlay_button(state, &event) {
+    if release_overlay_button(state, &event, effects) {
         return;
     }
     if state.core.passthrough() {
