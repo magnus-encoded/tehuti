@@ -25,7 +25,16 @@ pub(crate) fn validate(phrase: &str, action: &MappingAction) -> Result<(), Strin
             MappingAction::Sequence { sequence } => sequence.0.iter().any(
                 |step| matches!(step, SequenceStep::Text { text } if text.as_str().contains("{number}")),
             ),
-            _ => false,
+            MappingAction::Key { .. }
+            | MappingAction::Secret { .. }
+            | MappingAction::Launch { .. }
+            | MappingAction::Close { .. }
+            | MappingAction::Restart { .. }
+            | MappingAction::Notify { .. }
+            | MappingAction::Layout { .. }
+            | MappingAction::Ticker { .. }
+            | MappingAction::UndoDictation { .. }
+            | MappingAction::QuickInfo { .. } => false,
         };
         if !has_slot {
             return Err("number template needs text containing {number}".into());
@@ -65,7 +74,19 @@ pub(crate) fn expand(
                     }
                 }
             }
-            _ => return None,
+            Action::Launch { .. }
+            | Action::Close
+            | Action::Key { .. }
+            | Action::KeyDown { .. }
+            | Action::KeyUp { .. }
+            | Action::SecretRequest { .. }
+            | Action::Quit
+            | Action::Restart
+            | Action::Notice { .. }
+            | Action::Layout { .. }
+            | Action::ToggleTicker
+            | Action::UndoDictation
+            | Action::CycleInfo => return None,
         }
         return Some(action);
     }
