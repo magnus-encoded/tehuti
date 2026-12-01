@@ -183,6 +183,10 @@ pub struct Compositor {
     speech_context: Option<String>,
     speech_resolver: Option<crate::speech::resolver_worker::Link>,
     modality_log: Option<crate::modality_log::SessionRecorder>,
+    intent_take: Option<crate::modality_log::intent::Take>,
+    intent_started: Option<core::time::Duration>,
+    intent_stopped: Option<core::time::Duration>,
+    intent_input: IntentInput,
     speech_title: String,
     warned_hotwords: crate::speech_vocabulary::OverCapWarned,
     launch_socket: Option<std::ffi::OsString>,
@@ -232,6 +236,12 @@ pub struct Compositor {
     display: DisplayHandle,
     /// Commits held back because their client buffer is not ready yet.
     waiting_buffers: crate::buffer_gate::Waiting,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum IntentInput {
+    Other,
+    PadPress,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -373,6 +383,10 @@ impl Compositor {
             speech_context: None,
             speech_resolver: None,
             modality_log: None,
+            intent_take: None,
+            intent_started: None,
+            intent_stopped: None,
+            intent_input: IntentInput::Other,
             speech_title: String::new(),
             warned_hotwords: crate::speech_vocabulary::OverCapWarned::default(),
             surfaces: CompositorState::new_v6::<Self>(display),
@@ -910,6 +924,90 @@ impl Compositor {
         });
     }
 
+    fn intent_target(&self) -> Option<String> {
+        self.keyboard
+            .current_focus()
+            .map(|surface| format!("{:?}", smithay::reexports::wayland_server::Resource::id(&surface)))
+            .or_else(|| self.speech_context.clone())
+    }
+
+    fn begin_intent(&mut self, text: &str) {
+        use crate::modality_log::intent::{Resolver, Take};
+        if self.modality_log.is_none() || self.dispatch.keyboard().password_field_active() {
+            self.intent_take = None;
+            return;
+        }
+        let context = self
+            .speech_context
+            .as_deref()
+            .and_then(|app| tehuti_core::own_context(self.contexts(), app, &self.speech_title));
+        let offered = context
+            .into_iter()
+            .chain(
+                self.contexts()
+                    .iter()
+                    .filter(|candidate| candidate.app_id() == "*"),
+            )
+            .flat_map(|context| {
+                context
+                    .speech_mappings()
+                    .map(|mapping| (mapping.phrase.to_owned(), None))
+            })
+            .collect();
+        let now = self.modality_stamp();
+        let context = context.map(|context| context.app_id().to_owned());
+        self.intent_started = Some(now.elapsed);
+        self.intent_take = Some(Take {
+            time_unix_ms: now.unix_ms,
+            app: self.speech_context.clone(),
+            target: self.intent_target(),
+            context,
+            pad_layer: format!("{:?}", self.dispatch.core().level()).to_lowercase(),
+            locale: std::env::var("LANG").unwrap_or_else(|_| "und".into()),
+            transcript: text.to_owned(),
+            resolved_by: Resolver::None,
+            offered,
+            chosen: None,
+            outcome: "none".into(),
+            backend: if self.intent_stopped.is_some() {
+                "unknown"
+            } else {
+                "typed"
+            }
+            .into(),
+            decode_ms: self
+                .intent_stopped
+                .map(|stop| u64::try_from(now.elapsed.saturating_sub(stop).as_millis()).unwrap_or(u64::MAX)),
+            latency_ms: None,
+            correction: None,
+        });
+    }
+
+    fn finish_intent(&mut self) {
+        let stamp = self.modality_stamp();
+        if let Some(mut take) = self.intent_take.take() {
+            take.latency_ms = self.intent_stopped.or(self.intent_started).map(|start| {
+                u64::try_from(stamp.elapsed.saturating_sub(start).as_millis()).unwrap_or(u64::MAX)
+            });
+            if let Some(log) = self.modality_log.as_mut() {
+                log.take(take, stamp);
+            }
+        }
+        self.intent_stopped = None;
+        self.intent_started = None;
+    }
+
+    fn correct_intent(&mut self, kind: crate::modality_log::intent::CorrectionKind, followed: Option<&str>) {
+        if self.dispatch.keyboard().password_field_active() {
+            return;
+        }
+        let stamp = self.modality_stamp();
+        let target = self.intent_target();
+        if let Some(log) = self.modality_log.as_mut() {
+            log.correct(kind, target.as_deref(), followed, stamp);
+        }
+    }
+
     fn speech_outcome(&self, text: &str) -> crate::modality_log::SpeechOutcome {
         use crate::modality_log::SpeechOutcome;
         if self.dispatch.keyboard().is_open() || self.dispatch.keyboard().password_field_active() {
@@ -1154,7 +1252,22 @@ impl Compositor {
         }
         if self.speech_context != waiting.target {
             tracing::warn!("focus moved while speech was held; the utterance is discarded");
+            self.finish_intent();
             return;
+        }
+        if let Some(take) = self.intent_take.as_mut() {
+            if let Some(answer) = answer {
+                take.offered = answer
+                    .ranked
+                    .iter()
+                    .map(|ranked| (ranked.command.clone(), Some(ranked.probability)))
+                    .collect();
+            }
+            take.resolved_by = if matches!(resolution, Resolution::Run(_)) {
+                crate::modality_log::intent::Resolver::Ranker
+            } else {
+                crate::modality_log::intent::Resolver::Text
+            };
         }
         let spoken = match resolution {
             Resolution::Run(command) => command,
@@ -1751,6 +1864,8 @@ impl Compositor {
     /// Runs one event through the core dispatch step and carries out its effects.
     pub fn handle(&mut self, event: &Event) {
         self.settle_restored_focus();
+        self.prepare_intent_event(event);
+        let intent_draft = self.dispatch.keyboard().draft().to_owned();
         self.prepare_button_event(event);
         if matches!(
             event,
@@ -1780,6 +1895,7 @@ impl Compositor {
                 .and_then(|_| text.as_str().get(13..))
         {
             self.save_destination(name.trim().trim_end_matches(['.', '!', '?']));
+            self.finish_intent();
             return;
         }
         if self.hold_for_resolver(event) {
@@ -1800,7 +1916,49 @@ impl Compositor {
         };
         let _rejection = self.dispatch(input);
         self.after_event(event);
+        self.finish_intent_event(event, &intent_draft);
         self.record_screen();
+    }
+
+    fn prepare_intent_event(&mut self, event: &Event) {
+        self.intent_input = if matches!(
+            event,
+            Event::Button {
+                state: tehuti_protocol::ButtonState::Pressed,
+                ..
+            }
+        ) {
+            IntentInput::PadPress
+        } else {
+            IntentInput::Other
+        };
+        if let Event::Speech { text } = event {
+            if self.intent_take.is_none() {
+                self.begin_intent(text.as_str());
+            }
+            if text.as_str().trim().eq_ignore_ascii_case("undo") {
+                self.correct_intent(crate::modality_log::intent::CorrectionKind::Undo, None);
+            }
+        }
+        if matches!(
+            event,
+            Event::Button {
+                name: tehuti_protocol::ButtonName::East,
+                state: tehuti_protocol::ButtonState::Pressed
+            }
+        ) {
+            self.correct_intent(crate::modality_log::intent::CorrectionKind::Cancel, None);
+        }
+    }
+
+    fn finish_intent_event(&mut self, event: &Event, intent_draft: &str) {
+        if self.intent_input == IntentInput::PadPress && self.dispatch.keyboard().draft() != intent_draft {
+            self.correct_intent(crate::modality_log::intent::CorrectionKind::OskEdit, None);
+        }
+        if matches!(event, Event::Speech { .. }) {
+            self.finish_intent();
+        }
+        self.intent_input = IntentInput::Other;
     }
 
     fn settle_restored_focus(&mut self) {
@@ -2079,6 +2237,9 @@ impl Compositor {
                 }
             }
             tehuti_core::speech::SpeechEffect::Stop { session, transcribe } => {
+                if *transcribe {
+                    self.intent_stopped = Some(self.modality_stamp().elapsed);
+                }
                 tracing::info!(session, transcribe, "speech session stopped");
             }
             tehuti_core::speech::SpeechEffect::Speech { .. }
@@ -2977,6 +3138,19 @@ impl Compositor {
                         "speech fuzzy matched"
                     );
                 }
+                if let Some(take) = self.intent_take.as_mut() {
+                    take.resolved_by = if take.resolved_by == crate::modality_log::intent::Resolver::Ranker {
+                        crate::modality_log::intent::Resolver::Ranker
+                    } else if plugin {
+                        crate::modality_log::intent::Resolver::Plugin
+                    } else if matches!(first, Some(Action::Text { .. })) {
+                        crate::modality_log::intent::Resolver::Text
+                    } else if first.is_some() {
+                        crate::modality_log::intent::Resolver::Phrase
+                    } else {
+                        crate::modality_log::intent::Resolver::None
+                    };
+                }
                 log_speech_route(&text, first.as_ref(), plugin);
             }
         }
@@ -3099,6 +3273,7 @@ impl Compositor {
 
     /// Carries out one action from the core step.
     fn apply(&mut self, action: &Action) {
+        self.record_intent_action(action);
         match action {
             Action::Key { key, mods } => {
                 self.tap_with_modifiers(*key, mods);
@@ -3148,6 +3323,29 @@ impl Compositor {
             Action::ToggleTicker => self.dispatch.core_mut().toggle_ticker(),
             // The core expands these before any action reaches here.
             Action::UndoDictation | Action::CycleInfo => {}
+        }
+    }
+
+    fn record_intent_action(&mut self, action: &Action) {
+        let shown = if matches!(action, Action::Text { .. }) {
+            "text".to_owned()
+        } else {
+            format!("{action:?}")
+        };
+        if let Some(take) = self.intent_take.as_mut() {
+            take.chosen = Some(shown.clone());
+            take.outcome = "ran".into();
+            if matches!(action, Action::Text { .. }) {
+                take.resolved_by = crate::modality_log::intent::Resolver::Text;
+            }
+        } else if self.intent_input == IntentInput::PadPress && !self.dispatch.keyboard().is_open() {
+            self.correct_intent(
+                crate::modality_log::intent::CorrectionKind::PadAction,
+                Some(&shown),
+            );
+        }
+        if matches!(action, Action::UndoDictation) {
+            self.correct_intent(crate::modality_log::intent::CorrectionKind::Undo, None);
         }
     }
 
@@ -3428,6 +3626,9 @@ impl Compositor {
                     stamp,
                 );
             }
+        }
+        if pressed && keycode.raw() == 9 {
+            self.correct_intent(crate::modality_log::intent::CorrectionKind::Cancel, None);
         }
         self.recording_modality(crate::modality_log::Modality::Keyboard, |compositor| {
             compositor.route_host_key(keycode, pressed);

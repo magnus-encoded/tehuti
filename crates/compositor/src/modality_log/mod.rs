@@ -1,7 +1,6 @@
 //! The modality log: which input kind carried each action, kept on this machine to show where the keyboard is still needed.
 //!
-//! A record holds an input kind, a key class, the focused app id and a time. It never holds typed text, key codes
-//! of text keys or transcripts: the record types have no field that could carry them.
+//! Take records include local transcripts except in password fields.
 
 use core::time::Duration;
 use std::{
@@ -10,6 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub mod intent;
 pub mod report;
 
 /// The input kind that carried one action.
@@ -106,6 +106,16 @@ pub enum SpeechOutcome {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "name", rename_all = "snake_case")]
 pub enum Record {
+    Take {
+        #[serde(rename = "id")]
+        take_id: u64,
+        take: Box<intent::Take>,
+    },
+    Correction {
+        #[serde(rename = "id")]
+        take_id: u64,
+        correction: intent::Correction,
+    },
     SessionStart,
     SessionEnd,
     Input {
@@ -247,6 +257,8 @@ pub struct Recorder<S: Sink> {
     held_command_modifiers: Vec<u32>,
     fallback: FallbackWatch,
     failing: bool,
+    take_id: u64,
+    pending_takes: Vec<(u64, intent::Take, Duration)>,
 }
 
 impl<S: Sink> Recorder<S> {
@@ -258,6 +270,8 @@ impl<S: Sink> Recorder<S> {
             held_command_modifiers: Vec::new(),
             fallback: FallbackWatch::default(),
             failing: false,
+            take_id: when.unix_ms,
+            pending_takes: Vec::new(),
         };
         recorder.write(when, Record::SessionStart);
         recorder
@@ -349,6 +363,66 @@ impl<S: Sink> Recorder<S> {
                 app_id: app_id.map(str::to_owned),
             },
         );
+    }
+
+    /// Records one completed speech outcome and watches it for corrections.
+    pub fn take(&mut self, take: intent::Take, when: Stamp) {
+        self.pending_takes.retain(|(_, _, recorded_at)| {
+            when.elapsed.saturating_sub(*recorded_at).as_millis() <= u128::from(intent::WINDOW_MS)
+        });
+        if self
+            .pending_takes
+            .last()
+            .is_some_and(|(_, prior, _)| prior.target == take.target && prior.transcript == take.transcript)
+        {
+            self.correct(
+                intent::CorrectionKind::Repeated,
+                take.target.as_deref(),
+                take.chosen.as_deref(),
+                when,
+            );
+        }
+        self.take_id = self.take_id.saturating_add(1);
+        self.write(
+            when,
+            Record::Take {
+                take_id: self.take_id,
+                take: Box::new(take.clone()),
+            },
+        );
+        self.pending_takes.push((self.take_id, take, when.elapsed));
+    }
+
+    /// The latest eligible take on this target owns the correction.
+    pub fn correct(
+        &mut self,
+        kind: intent::CorrectionKind,
+        target: Option<&str>,
+        followed: Option<&str>,
+        when: Stamp,
+    ) {
+        let candidate = self.pending_takes.iter().rposition(|(_, take, recorded_at)| {
+            take.target.as_deref() == target
+                && when
+                    .elapsed
+                    .checked_sub(*recorded_at)
+                    .is_some_and(|age| age.as_millis() <= u128::from(intent::WINDOW_MS))
+                && (kind != intent::CorrectionKind::OskEdit || take.resolved_by == intent::Resolver::Text)
+                && (kind != intent::CorrectionKind::PadAction || take.chosen.as_deref() != followed)
+        });
+        if let Some(index) = candidate {
+            let (take_id, _, _) = self.pending_takes.remove(index);
+            self.write(
+                when,
+                Record::Correction {
+                    take_id,
+                    correction: intent::Correction {
+                        kind,
+                        followed: followed.map(str::to_owned),
+                    },
+                },
+            );
+        }
     }
 
     fn write(&mut self, when: Stamp, record: Record) {

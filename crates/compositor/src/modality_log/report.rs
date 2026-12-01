@@ -70,7 +70,7 @@ pub fn build(lines: &[Line], skipped: u64) -> Report {
         report.records = report.records.saturating_add(1);
         match &line.record {
             Record::SessionStart => report.sessions = report.sessions.saturating_add(1),
-            Record::SessionEnd => {}
+            Record::SessionEnd | Record::Take { .. } | Record::Correction { .. } => {}
             Record::Input {
                 modality,
                 app_id,
