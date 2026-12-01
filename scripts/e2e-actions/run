@@ -6,11 +6,11 @@ Exit 0 only when every step of every file passes. See README.md for the format.
 """
 import argparse, glob, json, os, subprocess, sys, time
 
-COMMON = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"],
                         capture_output=True, text=True, check=True).stdout.strip()
-MAIN = os.path.dirname(COMMON)
 VT = os.environ.get("VERIFY_TEHUTI") or os.path.join(
-    MAIN, ".claude/skills/verify-tehuti/scripts/verify-tehuti")
+    ROOT, ".claude/skills/verify-tehuti/scripts/verify-tehuti")
+os.environ.setdefault("VERIFY_TEHUTI_HOME", os.path.join(ROOT, ".scratch/verify-tehuti"))
 TIMEOUT_MS = 2000
 
 
@@ -23,7 +23,9 @@ def vt(*args, check=True):
 
 def parse(path):
     app, launch, steps = os.path.basename(path), [], []
-    for raw in open(path):
+    with open(path) as source:
+        lines = source.readlines()
+    for raw in lines:
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
@@ -44,6 +46,23 @@ def parse(path):
 
 def scene(run):
     return json.loads(vt("drive", run, "scene", "--json").stdout)
+
+
+def reset(run):
+    """Dismiss shell surfaces through Back, then restore the App level."""
+    for _ in range(32):
+        current = scene(run)
+        if current["launcher"] is None and not any(current["overlays"].values()):
+            break
+        vt("drive", run, "press", "B")
+    else:
+        raise RuntimeError(f"cannot dismiss overlays: {json.dumps(scene(run))}")
+    if current["level"] != "App":
+        vt("drive", run, "press", "guide")
+    vt("drive", run, "wait-for", "/level", '"App"', str(TIMEOUT_MS))
+    vt("drive", run, "wait-for", "/launcher", "null", str(TIMEOUT_MS))
+    for overlay in current["overlays"]:
+        vt("drive", run, "wait-for", f"/overlays/{overlay}", "false", str(TIMEOUT_MS))
 
 
 def check(run, evdir, before, expect):
@@ -85,11 +104,12 @@ def run_file(path, bin_dir):
     args = ["launch", *launch] + (["--bin", bin_dir] if bin_dir else [])
     run = vt(*args).stdout.strip().splitlines()[-1]
     evdir = os.path.join(os.environ.get("VERIFY_TEHUTI_HOME") or
-                         os.path.join(MAIN, ".scratch/verify-tehuti"), run)
+                         os.path.join(ROOT, ".scratch/verify-tehuti"), run)
     results = []
     try:
         for i, st in enumerate(steps, 1):
             name = f"{i:02d}-{''.join(c if c.isalnum() else '-' for c in st['say'])[:30]}"
+            reset(run)
             before = scene(run)
             vt("drive", run, "say", st["say"])
             fails = [r for r in (check(run, evdir, before, e) for e in st["expect"]) if r]
@@ -119,4 +139,5 @@ def main():
     sys.exit(1 if bad else 0)
 
 
-main()
+if __name__ == "__main__":
+    main()

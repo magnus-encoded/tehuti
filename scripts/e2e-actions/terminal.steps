@@ -5,3 +5,7 @@ launch: --terminal
 say: keyboard
 expect: pointer /overlays/keyboard true
 expect: pointer /bar ["Foot","Verify terminal","Keyboard"]
+
+say: open library
+expect: pointer /launcher/rows/0/name "Library"
+expect: pointer /launcher/selection 0
