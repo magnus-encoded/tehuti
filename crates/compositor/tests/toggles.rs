@@ -84,6 +84,9 @@ mod toggles {
 
         let (audio_tx, audio_rx) = mpsc::channel();
         let audio_backend = volume::Backend::with_command(move |args| {
+            if args.first().is_some_and(|arg| arg == "get-volume") {
+                return Ok("Volume: 1.00".into());
+            }
             audio_tx.send(args.to_vec()).map_err(|error| error.to_string())?;
             Ok(String::new())
         })

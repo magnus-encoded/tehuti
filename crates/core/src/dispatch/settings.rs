@@ -57,6 +57,7 @@ pub struct Settings {
     pub toggles: crate::toggles::Toggles,
     /// The focused tile on the Toggles page.
     pub toggles_focus: usize,
+    pub modality_log: bool,
     /// The focused tile of the Display page.
     pub display_focus: Focus,
     /// The resolution tile whose refresh rates the second row shows.
@@ -604,6 +605,7 @@ impl Settings {
                 None => {}
             },
             REMOTE_ROW => self.connect_remote(focus.col, effects),
+            InputSettings::MODALITY_LOG_ROW => effects.push(Effect::SettingsModalityLog(!self.modality_log)),
             _ => {}
         }
     }
@@ -901,6 +903,7 @@ impl Default for Settings {
             input: InputSettings::default(),
             toggles: crate::toggles::Toggles::new(),
             toggles_focus: 0,
+            modality_log: true,
             display_focus: Focus::default(),
             display_resolution: 0,
             current: 0,

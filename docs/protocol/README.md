@@ -533,6 +533,16 @@ keymap as Wayland clients (tested). Key taps therefore reach X11 clients as
 ordinary key events. Text-input-v3 is a Wayland protocol. An X11 client may not
 enable it. Text then arrives through the keyboard fallback.
 
+A tiled client that requests maximization receives Maximized together with the
+four tiled states at its tile size. Unmaximizing clears Maximized; fullscreen
+clears the maximize request, so leaving fullscreen returns to a tiled state.
+
+Tehuti uses upstream `xwayland-satellite`, with no fork or patched build. Satellite
+maximize forwarding and X11 state reporting are tracked in
+[#956](https://github.com/magnus-encoded/tehuti/issues/956). Until upstream releases
+that patch, keep the game setting that disables client maximization as the
+workaround. Tehuti's configure handling alone does not fix X11 state reporting.
+
 Contexts can launch an installed desktop entry, close the focused window, or
 show an overlay notice. Both pressed-button mappings and exact phrase mappings
 accept these TOML values:
@@ -874,6 +884,12 @@ When several plugins qualify, the first in manifest order shows. A plugin exit
 clears its status.
 
 ## Mode toggles
+
+The built-in modes are `stay awake`, `microphone mute` and `do not disturb`.
+Voice names a destination with `<name> on` or `<name> off`. The Toggles settings
+page lists each mode and its state; the D-pad steps and Confirm flips it. At
+columns level, D-pad Down focuses active bar chips, Left and Right step between
+them, and Confirm turns the focused mode off. Inactive modes have no chip.
 
 A manifest can register up to 32 named mode toggles ahead of time, with `active`
 defaulting to `false`:

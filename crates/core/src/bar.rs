@@ -62,6 +62,9 @@ pub struct Bar {
     status: Option<String>,
     recording: bool,
     mode_chips: Vec<(String, bool)>,
+    muted: bool,
+    mic_muted: bool,
+    adjuster: Option<Segment>,
     navigation: Option<Segment>,
     remaining: Option<Duration>,
     level: crate::Level,
@@ -148,6 +151,9 @@ impl Bar {
             status: None,
             recording: false,
             mode_chips: Vec::new(),
+            muted: false,
+            mic_muted: false,
+            adjuster: None,
             navigation: None,
             remaining: None,
             level: crate::Level::App,
@@ -286,6 +292,19 @@ impl Bar {
                 tone: if *focused { Tone::ModeFocused } else { Tone::Mode },
             });
         }
+        if self.muted {
+            segments.push(Segment {
+                text: crate::sound::SoundCommand::mute_signpost(true).into(),
+                tone: Tone::Error,
+            });
+        }
+        if self.mic_muted {
+            segments.push(Segment {
+                text: crate::sound::SoundCommand::microphone_signpost(true).into(),
+                tone: Tone::Error,
+            });
+        }
+        segments.extend(self.adjuster.clone());
         segments.extend(self.feedback.clone());
         segments.extend(self.navigation.clone());
         segments
@@ -318,6 +337,62 @@ impl Bar {
         self
     }
 
+    /// Whether speaker mute is shown on the bar.
+    #[must_use]
+    pub const fn muted(&self) -> bool {
+        self.muted
+    }
+
+    /// Whether microphone mute is shown on the bar.
+    #[must_use]
+    pub const fn mic_muted(&self) -> bool {
+        self.mic_muted
+    }
+
+    /// Keeps the speaker mute indicator visible at every navigation level.
+    #[must_use]
+    pub const fn with_muted(mut self, muted: bool) -> Self {
+        self.muted = muted;
+        self
+    }
+
+    /// Keeps the microphone mute indicator visible at every navigation level.
+    #[must_use]
+    pub const fn with_mic_muted(mut self, muted: bool) -> Self {
+        self.mic_muted = muted;
+        self
+    }
+
+    pub(crate) fn set_muted(&mut self, muted: bool) {
+        self.muted = muted;
+        self.generation = self.generation.saturating_add(1);
+        if muted {
+            self.feedback = None;
+            self.remaining = None;
+        } else {
+            self.result(crate::sound::SoundCommand::mute_signpost(false), Tone::Result);
+        }
+    }
+
+    pub(crate) fn set_mic_muted(&mut self, muted: bool) {
+        self.mic_muted = muted;
+        self.generation = self.generation.saturating_add(1);
+        if muted {
+            self.feedback = None;
+            self.remaining = None;
+        } else {
+            self.result(
+                crate::sound::SoundCommand::microphone_signpost(false),
+                Tone::Result,
+            );
+        }
+    }
+
+    pub(crate) fn sound_feedback(&mut self, text: &str, error: bool) {
+        self.generation = self.generation.saturating_add(1);
+        self.result(text, if error { Tone::Error } else { Tone::Result });
+    }
+
     /// Shows a plugin's status text at app level.
     #[must_use]
     pub fn with_status(mut self, status: String) -> Self {
@@ -341,6 +416,16 @@ impl Bar {
     #[must_use]
     pub fn with_destination(mut self, name: String) -> Self {
         self.context = Some(name);
+        self
+    }
+
+    /// Shows an active adjuster's spoken unit name on the bar while adjusting.
+    #[must_use]
+    pub fn with_adjuster(mut self, text: String) -> Self {
+        self.adjuster = Some(Segment {
+            text,
+            tone: Tone::Live,
+        });
         self
     }
 
@@ -462,7 +547,7 @@ impl Bar {
     }
 
     /// Drops "Transcribing…" or "Resolving…" when the turn it waited on ended without a replacement.
-    fn clear_waiting(&mut self) {
+    pub(crate) fn clear_waiting(&mut self) {
         if self
             .feedback
             .as_ref()
@@ -472,6 +557,11 @@ impl Bar {
             self.feedback = None;
             self.remaining = None;
         }
+    }
+
+    pub(crate) fn clear_feedback(&mut self) {
+        self.feedback = None;
+        self.remaining = None;
     }
 
     fn live(&mut self, text: &str) {
@@ -511,9 +601,10 @@ impl Bar {
                 }
                 Action::SecretRequest { .. } => ("Confirm secret".into(), Tone::Result),
                 Action::Close => ("Closed".into(), Tone::Result),
-                Action::Layout { .. } => ("Layout".into(), Tone::Result),
+                Action::Layout { action } => (crate::ticker::layout_text(*action), Tone::Result),
                 Action::ToggleTicker => ("Ticker".into(), Tone::Result),
                 Action::UndoDictation => ("Undone".into(), Tone::Result),
+                Action::CycleInfo => ("Info".into(), Tone::Result),
                 Action::Quit => ("Quitting".into(), Tone::Result),
                 Action::Restart => ("Restarting".into(), Tone::Result),
             };
