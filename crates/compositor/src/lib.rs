@@ -111,6 +111,7 @@ pub mod readback;
 
 pub mod recording_encoder;
 pub mod timeline_level;
+pub mod update;
 
 pub mod ctl;
 pub mod ctl_cli;

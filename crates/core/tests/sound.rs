@@ -105,6 +105,9 @@ mod tests {
                     | Effect::SetBrightness(_)
                     | Effect::ShowInfo(_)
                     | Effect::DismissInfo
+                    | Effect::ApplyUpdate
+                    | Effect::ApplyRollback
+                    | Effect::UpdateNotice(_)
                     | Effect::SpeechRouted { .. } => {}
                 }
             }
