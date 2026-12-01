@@ -34,7 +34,8 @@ pub struct Correction {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Take {
-    pub at: u64,
+    #[serde(rename = "at")]
+    pub time_unix_ms: u64,
     pub app: Option<String>,
     pub target: Option<String>,
     pub context: Option<String>,
@@ -59,11 +60,11 @@ pub fn takes(lines: &[Line], since: Option<u64>, now: u64) -> Vec<Take> {
     let mut session = 0_u64;
     for line in lines {
         match &line.record {
-            Record::Take { id, take } => {
-                takes.insert((session, *id), take.as_ref().clone());
+            Record::Take { take_id, take } => {
+                let _previous = takes.insert((session, *take_id), take.as_ref().clone());
             }
-            Record::Correction { id, correction } => {
-                if let Some(take) = takes.get_mut(&(session, *id)) {
+            Record::Correction { take_id, correction } => {
+                if let Some(take) = takes.get_mut(&(session, *take_id)) {
                     take.correction = Some(correction.clone());
                 }
             }
@@ -78,8 +79,8 @@ pub fn takes(lines: &[Line], since: Option<u64>, now: u64) -> Vec<Take> {
     takes
         .into_values()
         .filter(|take| {
-            since.is_none_or(|since| take.at >= since)
-                && (take.correction.is_some() || now.saturating_sub(take.at) > WINDOW_MS)
+            since.is_none_or(|since| take.time_unix_ms >= since)
+                && (take.correction.is_some() || now.saturating_sub(take.time_unix_ms) > WINDOW_MS)
         })
         .collect()
 }
