@@ -98,7 +98,7 @@ mod tests {
         let mut compositor = Compositor::new(&display.handle()).unwrap();
         tehuti::driver::headless_output(&display.handle(), &mut compositor).unwrap();
         let mut driver = Driver::bind(directory.path(), tehuti::backend::Backend::Nested).unwrap();
-        driver
+        let _enabled = driver
             .execute(
                 &mut compositor,
                 Request::Say {
@@ -107,16 +107,44 @@ mod tests {
             )
             .unwrap();
         assert_eq!(compositor.visible_notice_text().as_deref(), Some("🖱"));
+        let shots = mouse_sign_frames(&mut driver, &mut compositor, directory.path());
+        assert_eq!(shots[0], shots[4], "the pulse repeats after two seconds");
+        assert_eq!(shots[1], shots[3], "the pulse rises and falls symmetrically");
+        assert_ne!(shots[0], shots[1]);
+        assert_ne!(shots[1], shots[2]);
+        // The dark mouse outline over blue retains the desktop even at peak opacity.
+        for (phase, minimum, maximum) in [(0, 160, 166), (2, 70, 76)] {
+            let blue = shots[phase].pixels().map(|pixel| pixel[2]).min().unwrap();
+            assert!((minimum..=maximum).contains(&blue), "phase {phase}: {blue}");
+        }
+        for expected in ["MOUSE MODE OFF", "🖱"] {
+            let _toggled = driver
+                .execute(
+                    &mut compositor,
+                    Request::Say {
+                        text: "mouse mode".into(),
+                    },
+                )
+                .unwrap();
+            assert_eq!(compositor.visible_notice_text().as_deref(), Some(expected));
+        }
+    }
+
+    fn mouse_sign_frames(
+        driver: &mut Driver,
+        compositor: &mut Compositor,
+        directory: &std::path::Path,
+    ) -> Vec<image::RgbaImage> {
         let mut shots = Vec::new();
         for phase in 0..5 {
             if phase > 0 {
-                driver
-                    .execute(&mut compositor, Request::Advance { milliseconds: 500 })
+                let _advanced = driver
+                    .execute(compositor, Request::Advance { milliseconds: 500 })
                     .unwrap();
             }
-            let path = directory.path().join(format!("mouse-sign-{phase}.png"));
-            driver
-                .execute(&mut compositor, Request::Shot { path: path.clone() })
+            let path = directory.join(format!("mouse-sign-{phase}.png"));
+            let _captured = driver
+                .execute(compositor, Request::Shot { path: path.clone() })
                 .unwrap();
             let shot = image::open(&path).unwrap().to_rgba8();
             assert_eq!(*shot.get_pixel(16, 16), image::Rgba([10, 120, 200, 255]));
@@ -127,39 +155,10 @@ mod tests {
             {
                 let destination = std::path::PathBuf::from(destination);
                 std::fs::create_dir_all(&destination).unwrap();
-                std::fs::copy(path, destination.join("issue-979-mouse-sign.png")).unwrap();
+                let _copied = std::fs::copy(path, destination.join("issue-979-mouse-sign.png")).unwrap();
             }
         }
-        assert_eq!(shots[0], shots[4], "the pulse repeats after two seconds");
-        assert_eq!(shots[1], shots[3], "the pulse rises and falls symmetrically");
-        assert_ne!(shots[0], shots[1]);
-        assert_ne!(shots[1], shots[2]);
-        // The dark mouse outline over blue retains the desktop even at peak opacity.
-        for (phase, minimum, maximum) in [(0, 160, 166), (2, 70, 76)] {
-            let blue = shots[phase].pixels().map(|pixel| pixel[2]).min().unwrap();
-            assert!((minimum..=maximum).contains(&blue), "phase {phase}: {blue}");
-        }
-        driver
-            .execute(
-                &mut compositor,
-                Request::Say {
-                    text: "mouse mode".into(),
-                },
-            )
-            .unwrap();
-        assert_eq!(
-            compositor.visible_notice_text().as_deref(),
-            Some("MOUSE MODE OFF")
-        );
-        driver
-            .execute(
-                &mut compositor,
-                Request::Say {
-                    text: "mouse mode".into(),
-                },
-            )
-            .unwrap();
-        assert_eq!(compositor.visible_notice_text().as_deref(), Some("🖱"));
+        shots
     }
 
     #[test]
