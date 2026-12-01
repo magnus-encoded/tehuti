@@ -42,6 +42,7 @@ def main():
     cats = {}
     cases = load(a.cases)
     per = {}
+    difficulty = {}
     lat = []
     for c in cases:
         app = c["app"]
@@ -56,10 +57,11 @@ def main():
         ranked = json.loads(r.stdout)["ranked"]
         top = ranked[0] if ranked else None
         ok = {c["expected_action"], *c.get("kept_ok", [])}
-        s = per.setdefault(app, {"n": 0, "top1": 0, "kept": 0})
-        s["n"] += 1
-        s["top1"] += top == c["expected_action"]
-        s["kept"] += top in ok
+        for groups, key in ((per, app), (difficulty, c["difficulty"])):
+            s = groups.setdefault(key, {"n": 0, "top1": 0, "kept": 0})
+            s["n"] += 1
+            s["top1"] += top == c["expected_action"]
+            s["kept"] += top in ok
         lat.append(ms)
     n = len(cases)
     t1 = sum(s["top1"] for s in per.values())
@@ -67,10 +69,14 @@ def main():
     res = {"cases": n, "top1": t1 / n, "kept_set": kp / n,
            "latency_ms_p50": pct(lat, 50), "latency_ms_p95": pct(lat, 95),
            "per_app": {k: {"cases": s["n"], "top1": s["top1"] / s["n"], "kept_set": s["kept"] / s["n"]}
-                       for k, s in per.items()}}
+                       for k, s in per.items()},
+           "per_difficulty": {k: {"cases": s["n"], "top1": s["top1"] / s["n"], "kept_set": s["kept"] / s["n"]}
+                              for k, s in difficulty.items()}}
     print(f"cases {n}  top-1 {res['top1']:.3f}  kept-set {res['kept_set']:.3f}  "
           f"p50 {res['latency_ms_p50']:.1f} ms  p95 {res['latency_ms_p95']:.1f} ms")
     for k, s in res["per_app"].items():
+        print(f"  {k}: top-1 {s['top1']:.3f}  kept-set {s['kept_set']:.3f}  ({s['cases']} cases)")
+    for k, s in res["per_difficulty"].items():
         print(f"  {k}: top-1 {s['top1']:.3f}  kept-set {s['kept_set']:.3f}  ({s['cases']} cases)")
     if a.out:
         Path(a.out).write_text(json.dumps(res, indent=2) + "\n")
