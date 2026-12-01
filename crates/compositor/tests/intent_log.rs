@@ -3,10 +3,10 @@ mod intent_log {
     use core::time::Duration;
     use tehuti::modality_log::{Line, Record, Recorder, Stamp, intent};
 
-    fn stamp(ms: u64) -> Stamp {
+    fn stamp(milliseconds: u64) -> Stamp {
         Stamp {
-            elapsed: Duration::from_millis(ms),
-            unix_ms: ms,
+            elapsed: Duration::from_millis(milliseconds),
+            unix_ms: milliseconds,
         }
     }
 
@@ -29,7 +29,11 @@ mod intent_log {
             intent::CorrectionKind::PadAction,
         ] {
             let mut log = Recorder::start(Vec::<String>::new(), stamp(0));
-            log.take(take()?, stamp(100));
+            let mut recorded = take()?;
+            if kind == intent::CorrectionKind::OskEdit {
+                recorded.resolved_by = intent::Resolver::Text;
+            }
+            log.take(recorded, stamp(100));
             log.correct(kind, Some("window-2"), Some("open"), stamp(200));
             log.correct(kind, Some("window-1"), Some("open"), stamp(10_100));
             let lines = log.end(stamp(10_101));
@@ -71,7 +75,7 @@ mod intent_log {
             .iter()
             .map(|line| serde_json::from_str::<Line>(line))
             .collect::<Result<Vec<_>, _>>()?;
-        assert!(intent::takes(&parsed, None, 10_100).is_empty());
+        assert_eq!(intent::takes(&parsed, None, 10_100), Vec::<intent::Take>::new());
         let takes = intent::takes(&parsed, None, 10_101);
         let report = intent::render(&takes);
         assert!(report.contains("1/1"), "{report}");
@@ -79,7 +83,10 @@ mod intent_log {
             report.contains("editor") && report.contains("phrase") && report.contains("20"),
             "{report}"
         );
-        assert!(intent::takes(&parsed, Some(101), 20_000).is_empty());
+        assert_eq!(
+            intent::takes(&parsed, Some(101), 20_000),
+            Vec::<intent::Take>::new()
+        );
         assert!(matches!(
             parsed.get(1).map(|line| &line.record),
             Some(Record::Take { .. })
