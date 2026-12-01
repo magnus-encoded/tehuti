@@ -580,7 +580,9 @@ struct SpeechEntry {
 
 impl SpeechEntry {
     fn is_template(&self) -> bool {
-        self.phrase.ends_with("<name>") || self.phrase.ends_with("<project>")
+        self.phrase.ends_with("<name>")
+            || self.phrase.ends_with("<project>")
+            || self.phrase.ends_with("<number>")
     }
 }
 
@@ -1047,8 +1049,8 @@ impl Context {
             | MappingAction::Layout { .. }
             | MappingAction::Ticker { .. }
             | MappingAction::UndoDictation { .. }
-            | MappingAction::QuickInfo { .. }
-            | MappingAction::Sequence { .. } => None,
+            | MappingAction::Sequence { .. }
+            | MappingAction::QuickInfo { .. } => None,
         })
     }
 
@@ -1072,8 +1074,8 @@ impl Context {
             | MappingAction::Layout { .. }
             | MappingAction::Ticker { .. }
             | MappingAction::UndoDictation { .. }
-            | MappingAction::QuickInfo { .. }
-            | MappingAction::Sequence { .. } => None,
+            | MappingAction::Sequence { .. }
+            | MappingAction::QuickInfo { .. } => None,
         }
     }
 }
