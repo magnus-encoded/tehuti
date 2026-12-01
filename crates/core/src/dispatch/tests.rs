@@ -6914,11 +6914,15 @@ fn toggles_mute(world: &World) -> bool {
 }
 
 #[test]
-fn a_guide_press_shows_the_guide_chords_at_once() {
+fn a_guide_hold_draws_only_after_400_continuous_milliseconds() {
     let mut world = World::default();
     let state = configured(Vec::new(), "app");
     assert_eq!(state.core().guide_preview(), None);
     let state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Pressed));
+    assert_eq!(state.core().guide_preview(), None);
+    let state = ticked(&mut world, state, Duration::from_millis(399));
+    assert_eq!(state.core().guide_preview(), None);
+    let state = ticked(&mut world, state, Duration::from_millis(1));
     assert_eq!(
         state.core().guide_preview(),
         Some(crate::guide_preview::ChordSet::guide(false, false))
@@ -6926,11 +6930,27 @@ fn a_guide_press_shows_the_guide_chords_at_once() {
 }
 
 #[test]
+fn a_guide_tap_never_draws_even_when_the_chord_window_is_ticked() {
+    let mut world = World::default();
+    let state = configured(Vec::new(), "app");
+    let state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Pressed));
+    assert_eq!(state.core().guide_preview(), None);
+    let state = ticked(&mut world, state, Duration::from_millis(100));
+    let state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Released));
+    assert_eq!(state.core().guide_preview(), None);
+    let state = ticked(&mut world, state, Duration::from_millis(400));
+    assert_eq!(state.core().guide_preview(), None);
+    let state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Pressed));
+    let state = ticked(&mut world, state, Duration::from_millis(399));
+    assert_eq!(state.core().guide_preview(), None);
+}
+
+#[test]
 fn a_face_button_in_the_window_after_a_guide_tap_runs_its_chord_and_undoes_the_level_switch() {
     let mut world = World::default();
     let state = configured(Vec::new(), "app");
     let state = tap_button(&mut world, state, ButtonName::Guide);
-    assert!(state.core().guide_preview().is_some());
+    assert_eq!(state.core().guide_preview(), None);
     let state = ticked(&mut world, state, Duration::from_secs(1));
     world.trace.clear();
     let state = world.run(state, pad_button(ButtonName::West, ButtonState::Pressed));
@@ -7028,6 +7048,7 @@ fn the_preview_shows_live_mute_state() {
     let state = configured(Vec::new(), "app");
     let state = world.run(state, Input::AudioMuted(Some(true)));
     let state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Pressed));
+    let state = ticked(&mut world, state, Duration::from_millis(400));
     let preview = state.core().guide_preview().unwrap();
     assert_eq!(
         preview.slot(ButtonName::West).map(|slot| slot.symbol),
