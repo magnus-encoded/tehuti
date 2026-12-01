@@ -1473,7 +1473,7 @@ impl Compositor {
     )]
     pub(crate) fn mouse_notice_opacity(&self) -> f32 {
         let phase = (self.clock_elapsed().as_secs_f32() % 2.0) * core::f32::consts::PI;
-        0.55 - 0.30 * phase.cos()
+        0.30_f32.mul_add(-phase.cos(), 0.55)
     }
 
     pub fn host_pointer_motion(&mut self, delta_x: f64, delta_y: f64) {
@@ -2925,6 +2925,9 @@ impl Compositor {
                 self.mouse_mode = active;
                 if !active {
                     self.show_notice("MOUSE MODE OFF");
+                } else if self.notice_text.as_deref() == Some("MOUSE MODE OFF") {
+                    self.notice_text = None;
+                    self.notice_until = None;
                 }
                 self.move_pointer();
             }
