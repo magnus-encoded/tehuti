@@ -381,3 +381,56 @@ proptest! {
         prop_assert_eq!(open.outcome(), answer, "the first answer stands");
     }
 }
+
+#[test]
+fn placed_entries_keep_their_slots_and_leave_the_rest_empty() {
+    let open = Open::new(Choice::placed(
+        "Guide",
+        vec![
+            (Slot::North, Entry::new("Close")),
+            (Slot::West, Entry::new("Keyboard")),
+        ],
+    ));
+    assert_eq!(open.layout(), Layout::Diamond, "face slots only");
+    assert_eq!(
+        shown(&open, PadFamily::Letters),
+        vec![
+            (ButtonName::South, None),
+            (ButtonName::East, None),
+            (ButtonName::West, Some(1)),
+            (ButtonName::North, Some(0)),
+        ],
+        "each entry on the slot its caller named"
+    );
+}
+
+#[test]
+fn a_placed_dpad_entry_makes_a_double_diamond() {
+    let mut open = Open::new(Choice::placed(
+        "Guide",
+        vec![(Slot::DpadLeft, Entry::new("Back"))],
+    ));
+    assert_eq!(
+        open.layout(),
+        Layout::DoubleDiamond,
+        "the d-pad needs the double diamond"
+    );
+    open.press(ButtonName::DpadLeft, PadFamily::Letters);
+    assert_eq!(
+        open.outcome(),
+        Outcome::Picked(0),
+        "DpadLeft holds the only entry"
+    );
+}
+
+#[test]
+fn a_slot_placed_twice_keeps_its_first_entry() {
+    let choice = Choice::placed(
+        "Guide",
+        vec![
+            (Slot::South, Entry::new("first")),
+            (Slot::South, Entry::new("second")),
+        ],
+    );
+    assert_eq!(choice.entries(), [Entry::new("first")], "the second is dropped");
+}

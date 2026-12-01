@@ -101,6 +101,8 @@ pub struct Choice {
     entries: Vec<Entry>,
     hint: Option<Layout>,
     timing: Timing,
+    /// The slot of each entry, by index, when the caller placed them.
+    placed: Vec<Slot>,
 }
 
 impl Choice {
@@ -113,6 +115,25 @@ impl Choice {
             entries,
             hint: None,
             timing: Timing::UntilAnswered,
+            placed: Vec::new(),
+        }
+    }
+
+    /// Entries on fixed slots, for sets whose position carries meaning, such
+    /// as chords; unnamed slots stay empty. A slot named twice keeps its first entry.
+    #[must_use]
+    pub fn placed(question: impl Into<String>, slots: Vec<(Slot, Entry)>) -> Self {
+        let mut placed = Vec::new();
+        let mut entries = Vec::new();
+        for (slot, entry) in slots {
+            if !placed.contains(&slot) {
+                placed.push(slot);
+                entries.push(entry);
+            }
+        }
+        Self {
+            placed,
+            ..Self::new(question, entries)
         }
     }
 
@@ -173,6 +194,14 @@ impl Choice {
         let count = self.entries.len();
         if self.kind == Kind::Confirm {
             return Layout::Diamond;
+        }
+        if !self.placed.is_empty() {
+            let face_only = self.placed.iter().all(|slot| DIAMOND_ORDER.contains(slot));
+            return if face_only {
+                Layout::Diamond
+            } else {
+                Layout::DoubleDiamond
+            };
         }
         if let Some(hint) = self.hint.filter(|hint| hint.holds(count)) {
             return hint;
@@ -331,8 +360,10 @@ impl Open {
             [Role::Confirm, Role::Back]
                 .into_iter()
                 .position(|role| family.button(role) == slot.button())?
-        } else {
+        } else if self.choice.placed.is_empty() {
             DOUBLE_DIAMOND_ORDER.iter().position(|each| *each == slot)?
+        } else {
+            self.choice.placed.iter().position(|each| *each == slot)?
         };
         (index < self.choice.entries.len()).then_some(index)
     }
