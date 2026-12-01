@@ -533,6 +533,16 @@ keymap as Wayland clients (tested). Key taps therefore reach X11 clients as
 ordinary key events. Text-input-v3 is a Wayland protocol. An X11 client may not
 enable it. Text then arrives through the keyboard fallback.
 
+A tiled client that requests maximization receives Maximized together with the
+four tiled states at its tile size. Unmaximizing clears Maximized; fullscreen
+clears the maximize request, so leaving fullscreen returns to a tiled state.
+
+Tehuti uses upstream `xwayland-satellite`, with no fork or patched build. Satellite
+maximize forwarding and X11 state reporting are tracked in
+[#956](https://github.com/magnus-encoded/tehuti/issues/956). Until upstream releases
+that patch, keep the game setting that disables client maximization as the
+workaround. Tehuti's configure handling alone does not fix X11 state reporting.
+
 Contexts can launch an installed desktop entry, close the focused window, or
 show an overlay notice. Both pressed-button mappings and exact phrase mappings
 accept these TOML values:

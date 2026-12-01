@@ -364,6 +364,14 @@ mod tests {
                 compositor.handle(&Event::Button { name, state });
             }
         }
+        for _ in 0..3 {
+            for state in [ButtonState::Released, ButtonState::Pressed] {
+                compositor.handle(&Event::Button {
+                    name: ButtonName::DpadDown,
+                    state,
+                });
+            }
+        }
         let mut buffer = compositor
             .settings_buffer((1280, 720))
             .ok_or("missing Input artwork")?;

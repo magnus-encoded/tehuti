@@ -4,6 +4,9 @@
 
 A desktop environment you drive with a game controller and your voice.
 
+[![Watch a one-minute video tour of tehuti](https://gitdiagram.com/video-badge.svg)](https://gitdiagram.com/magnus-encoded/tehuti/video)
+
+
 Tehuti is a Wayland compositor and shell. Windows sit in a scrolling row of
 columns. A controller moves between them, opens apps and types on an on-screen
 keyboard. Hold a button and speak to launch an app, run a command or dictate
@@ -30,6 +33,10 @@ breaking changes to contexts and plugins. Bug reports are welcome as
   pad, and dictates into its draft.
 - **System menu and settings.** Guide opens the menu. Settings cover controller,
   microphone, bar font and wallpapers, all reachable from the pad.
+- **Sound.** Say "mute", "unmute", "microphone mute", "microphone on" or
+  "speaker <name>". Guide+West toggles speaker mute, Guide+North toggles microphone
+  mute and Guide+East selects the next speaker. Bumpers stay free for layout
+  chords; stick clicks have no sound chord.
 - **Contexts.** A `context.toml` per application maps buttons and spoken
   phrases to keys, text and commands. Contexts reload when you save them.
 - **Plugins.** Programs in any language speak JSON-RPC over stdio. See
@@ -205,3 +212,59 @@ Licensing is decided in [ADR 0004](docs/adr/0004-licensing.md); the texts are in
 - Docs take the licence of the part they describe.
 - Plugins are separate programs and may use any licence.
 - The bundled Liberation fonts keep their own licence, in `crates/compositor/assets/Liberation-LICENSE`.
+
+### Running-session control
+
+`tehuti ctl --help` lists session inspection and control commands. Run ctl as the
+session user with its `XDG_RUNTIME_DIR`, or select an isolated session with
+`--socket PATH`. The socket is `$XDG_RUNTIME_DIR/tehuti-control/ctl`; the server
+also checks Linux peer credentials. Live control never injects pad, keyboard, pointer, or speech input (use `tehuti-drive` for nested/headless testing), never exposes secret values, and cannot answer pad confirmation or per-application grant prompts.
+
+Examples: `tehuti ctl windows --json`, `tehuti ctl focus 0`,
+`tehuti ctl layout focus-column-right`, `tehuti ctl launch "Example Editor"`,
+`tehuti ctl shot output /path/to/shot.png`. Desktop ids and discovered desktop
+names are accepted by launch; raw programs require `launch --command PROGRAM
+[ARGS...]`, without an implicit shell. `shot window [PATH]` captures the visible
+part of the focused window; the default destination is `./tehuti-shot.png`.
+
+Requests and responses are newline-delimited JSON. Each request has `v: 1` and
+`command: {name: "status"}` (or another typed command). Replies have `v: 1` and
+exactly one of `ok` or `error`. JSON output uses this envelope, including without
+`--json`. Unknown versions, fields and commands are rejected. Idle clients and
+slow readers have bounded buffers and deadlines.
+
+`events` streams NDJSON state records with `v`, `event`, `sequence`, and `data`.
+It starts with a snapshot and emits changed snapshots while connected, using
+one sequence counter per subscription. `data` contains a typed list of focus,
+context, workspace, open window, output mode and notice records. A closed window
+is absent from the next snapshot. Window and workspace records use `id` and
+`focused`, as does `status`. The latest 256 pad input and keyboard summary records
+are retained in each snapshot, with record sequence numbers for deduplication.
+Outside the on-screen keyboard, button names, button states and stick coordinates
+enter the stream. While it is open, inputs only increment counts. Closing it adds
+one `keyboard_summary`: input counts for `letters`, `capitals` and `symbols`, plus
+`character_edits` and `word_edits` (edits of a picked word). The close button's
+release stays suppressed. Key presses, typed text, speech, window titles, secret
+values, configuration contents and approval answers are omitted.
+
+`display mode WIDTHxHEIGHT[@HZ]` chooses supported dimensions first, then
+refresh rate. Repeated requests retain the first restore point;
+`display mode --restore` restores it and clears it, and succeeds if none exists.
+Changes last for the session and do not write display settings. `display scale N`
+accepts integers from 1 to 8. A seat modeset refuses an active settings preview.
+`context reload` retains the last good version of broken files and reports a
+failure. `session restart` requests the existing supervisor restart exit status.
+Commands outside phase one return a not-yet error naming their issue.
+
+### Local activity log
+
+Tehuti records input modality locally by default in flat JSONL at
+`$XDG_STATE_HOME/tehuti/modality.jsonl` (otherwise
+`$HOME/.local/state/tehuti/modality.jsonl`). The Local activity log tile in
+Input settings stops or resumes recording immediately and saves the choice.
+Writing `off` to `$XDG_CONFIG_HOME/tehuti/modality-log` (otherwise
+`$HOME/.config/tehuti/modality-log`) also disables logging at startup.
+Records contain input kind, key class and app id, never typed text or transcripts.
+`tehuti --keyboard-report [log-file]` ranks situations that needed the keyboard.
+Nothing leaves the machine by default. OTLP export is separate work in #916
+and stays off until configured.
