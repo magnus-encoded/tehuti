@@ -167,6 +167,7 @@ pub fn validate_actions(actions: Vec<Action>, permissions: &[Permission]) -> Res
             Action::ToggleTicker => ("toggle_ticker", None),
             Action::UndoDictation => ("undo_dictation", None),
             Action::Sequence { .. } => ("sequence", None),
+            Action::CycleInfo => ("cycle_info", None),
         };
         match permission {
             Some(permission) if permissions.contains(&permission) => {}

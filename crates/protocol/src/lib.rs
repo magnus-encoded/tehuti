@@ -1047,7 +1047,8 @@ impl Context {
             | MappingAction::Layout { .. }
             | MappingAction::Ticker { .. }
             | MappingAction::UndoDictation { .. }
-            | MappingAction::Sequence { .. } => None,
+            | MappingAction::Sequence { .. }
+        | MappingAction::QuickInfo { .. } => None,
         })
     }
 
@@ -1071,7 +1072,8 @@ impl Context {
             | MappingAction::Layout { .. }
             | MappingAction::Ticker { .. }
             | MappingAction::UndoDictation { .. }
-            | MappingAction::Sequence { .. } => None,
+            | MappingAction::Sequence { .. }
+        | MappingAction::QuickInfo { .. } => None,
         }
     }
 }
@@ -1170,6 +1172,9 @@ enum MappingAction {
     UndoDictation {
         undo_dictation: UndoDictationMapping,
     },
+    QuickInfo {
+        quick_info: QuickInfoMapping,
+    },
     Sequence {
         sequence: SequenceSteps,
     },
@@ -1265,6 +1270,12 @@ enum TickerMapping {
     Toggle,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+enum QuickInfoMapping {
+    #[serde(rename = "cycle")]
+    Cycle,
+}
+
 impl MappingAction {
     fn action(&self) -> Action {
         match self {
@@ -1288,6 +1299,7 @@ impl MappingAction {
             Self::Sequence { sequence } => Action::Sequence {
                 steps: sequence.0.clone(),
             },
+            Self::QuickInfo { .. } => Action::CycleInfo,
         }
     }
 }
@@ -1605,6 +1617,11 @@ fn speech_entry(
             "speech phrase {mapped:?} cannot hold a key; hold is for buttons"
         ));
     }
+    if matches!(entry.action, MappingAction::QuickInfo { .. }) {
+        return Err(format!(
+            "speech phrase {mapped:?} cannot cycle info; steps belong on the controller"
+        ));
+    }
     record_launch_phrase(launch_phrases, &entry.action, mapped);
     speech_templates::validate(mapped, &entry.action)?;
     Ok(SpeechEntry {
@@ -1696,10 +1713,12 @@ pub enum Action {
     UndoDictation,
     /// Send key taps and text steps in order, releasing each step before the next; reserved for the core.
     Sequence { steps: Vec<SequenceStep> },
+    /// Cycle the quick info notice through time, date and battery; reserved for the core.
+    CycleInfo,
 }
 
 /// A tiling action a context maps to a button or phrase, written in kebab case,
-/// such as `layout = "focus-column-left"`.
+/// such as `layout = "focus-column-left"` or `layout = { focus-workspace = 2 }`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 #[cfg_attr(feature = "arbitrary", derive(proptest_derive::Arbitrary))]
@@ -1716,8 +1735,14 @@ pub enum LayoutAction {
     SwitchPresetColumnWidthBack,
     FocusWorkspaceDown,
     FocusWorkspaceUp,
+    /// Focuses the 1-based workspace position on the focused output.
+    FocusWorkspace(core::num::NonZeroU8),
     MoveColumnToWorkspaceDown,
     MoveColumnToWorkspaceUp,
+    /// Moves the focused column to the 1-based workspace position and follows focus to it.
+    MoveColumnToWorkspace(core::num::NonZeroU8),
+    /// Moves the focused column to the 1-based workspace position and stays on the current workspace.
+    MoveColumnToWorkspaceStay(core::num::NonZeroU8),
     ToggleFullscreen,
     MaximizeColumn,
 }
