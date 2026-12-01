@@ -93,6 +93,10 @@ south = "Primary"
     }
 
     impl World {
+        #[expect(
+            clippy::too_many_lines,
+            reason = "exhaustively classifies dispatch effects so new queries require a test reply"
+        )]
         fn answer(&self, effect: &Effect) -> Option<Input> {
             match effect {
                 Effect::QueryPlugin(_) => Some(Input::PluginActive(self.plugin_active)),
