@@ -1,6 +1,7 @@
 //! Artwork for the shared choice overlay: diamond, double diamond and list.
 
 use crate::settings::canvas::Canvas;
+use core::fmt::Write;
 use smithay::{
     backend::{
         allocator::Fourcc,
@@ -56,6 +57,7 @@ pub struct Buffer {
 #[derive(Debug)]
 struct Artwork {
     open: Open,
+    chords: Option<tehuti_core::guide_preview::ChordSet>,
     family: PadFamily,
     size: (i32, i32),
     buffer: MemoryRenderBuffer,
@@ -77,28 +79,43 @@ impl Buffer {
         let Some(mode) = output.current_mode() else {
             return Ok(None);
         };
-        let Some(open) = compositor.choice().filter(|open| open.is_open()) else {
+        let chords = compositor.guide_preview();
+        let preview = chords.map(|_| Open::new(tehuti_core::choice::Choice::placed("", Vec::new())));
+        let Some(open) = compositor
+            .choice()
+            .filter(|open| open.is_open())
+            .or(preview.as_ref())
+        else {
             self.cached = None;
             return Ok(None);
         };
         let size = (mode.size.w, mode.size.h);
         let family = compositor.pad_family();
         if self.cached.as_ref().is_none_or(|previous| {
-            previous.open != *open || previous.family != family || previous.size != size
+            previous.open != *open
+                || previous.chords != chords
+                || previous.family != family
+                || previous.size != size
         }) {
-            self.cached = raster(open, family, size).map(|pixels| Artwork {
-                open: open.clone(),
-                family,
-                size,
-                buffer: MemoryRenderBuffer::from_slice(
-                    &pixels,
-                    Fourcc::Argb8888,
+            self.cached = chords
+                .map_or_else(
+                    || raster(open, family, size),
+                    |set| guide_raster(set, family, size),
+                )
+                .map(|pixels| Artwork {
+                    chords,
+                    open: open.clone(),
+                    family,
                     size,
-                    1,
-                    Transform::Normal,
-                    None,
-                ),
-            });
+                    buffer: MemoryRenderBuffer::from_slice(
+                        &pixels,
+                        Fourcc::Argb8888,
+                        size,
+                        1,
+                        Transform::Normal,
+                        None,
+                    ),
+                });
         }
         let Some(Artwork { buffer, .. }) = &self.cached else {
             return Ok(None);
@@ -119,6 +136,104 @@ impl Buffer {
         )
         .map(Some)
     }
+}
+
+const GUIDE_CENTRES: [(usize, usize); 4] = [(960, 610), (1090, 740), (960, 870), (830, 740)];
+
+fn guide_svg(chords: tehuti_core::guide_preview::ChordSet) -> Option<String> {
+    use tehuti_core::guide_preview::ChordSymbol;
+    let mut source = String::from(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">"#,
+    );
+    let segments = [
+        "960,740 865,645 960,520 1055,645",
+        "960,740 1055,645 1180,740 1055,835",
+        "960,740 1055,835 960,960 865,835",
+        "960,740 865,835 740,740 865,645",
+    ];
+    for ((slot, (x, y)), points) in chords.slots.iter().zip(GUIDE_CENTRES).zip(segments) {
+        let fill = if slot.is_some() { "#253438" } else { "#16181c" };
+        write!(
+            source,
+            r##"<polygon points="{points}" fill="{fill}" stroke="#506369" stroke-width="2"/>"##,
+        )
+        .ok()?;
+        let Some(slot) = slot else { continue };
+        let muted = matches!(
+            slot.symbol,
+            ChordSymbol::SpeakerMuted | ChordSymbol::MicrophoneMuted
+        );
+        let mic = matches!(
+            slot.symbol,
+            ChordSymbol::Microphone | ChordSymbol::MicrophoneMuted
+        );
+        let colour = if muted {
+            "#667477"
+        } else if mic {
+            "#50c8dc"
+        } else {
+            "#f5be6e"
+        };
+        write!(source,
+            r##"<g transform="translate({x} {y})"><circle r="61" fill="#182326" stroke="{colour}" stroke-width="3"/><g fill="none" stroke="{colour}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">"##,
+        ).ok()?;
+        if mic {
+            source.push_str(r#"<rect x="-11" y="-30" width="22" height="40" rx="11"/><path d="M-22 -5v5a22 22 0 0 0 44 0v-5M0 22v14m-14 0h28"/>"#);
+        } else {
+            source.push_str(r#"<path d="M-29 -11h13L3 -27v54l-19 -16h-13z"/>"#);
+            if slot.symbol == ChordSymbol::NextSpeaker {
+                source.push_str(r#"<path d="M14 0h27m-10 -11 11 11-11 11"/>"#);
+            }
+        }
+        if slot.symbol != ChordSymbol::NextSpeaker {
+            source.push_str(r##"<path d="M-33 33 33 -33" stroke="#f09c91" stroke-width="7"/>"##);
+        }
+        source.push_str("</g></g>");
+    }
+    source.push_str("</svg>");
+    Some(source)
+}
+
+/// Guide action icons on four segments, with controller glyphs on their rims.
+#[must_use]
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::as_conversions,
+    clippy::float_arithmetic,
+    reason = "SVG reference coordinates scale to validated output dimensions"
+)]
+pub fn guide_raster(
+    chords: tehuti_core::guide_preview::ChordSet,
+    family: PadFamily,
+    size: (i32, i32),
+) -> Option<Vec<u8>> {
+    let mut canvas = Canvas::new(size)?;
+    canvas.reference(REFERENCE.0, REFERENCE.1);
+    let source = guide_svg(chords)?;
+    let tree = resvg::usvg::Tree::from_str(&source, &resvg::usvg::Options::default()).ok()?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(u32::try_from(size.0).ok()?, u32::try_from(size.1).ok()?)?;
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(size.0 as f32 / 1920.0, size.1 as f32 / 1080.0),
+        &mut pixmap.as_mut(),
+    );
+    canvas.pixels = pixmap
+        .pixels()
+        .iter()
+        .flat_map(|pixel| [pixel.blue(), pixel.green(), pixel.red(), pixel.alpha()])
+        .collect();
+    for ((x, y), button) in GUIDE_CENTRES
+        .into_iter()
+        .zip(tehuti_core::guide_preview::FACE_BUTTONS)
+    {
+        paint_glyph(
+            &mut canvas,
+            (x.saturating_add(28), y.saturating_add(28)),
+            &family.piece(button),
+            false,
+        );
+    }
+    Some(canvas.pixels)
 }
 
 /// Premultiplied BGRA artwork covering an output of `size`, transparent around the choice.
@@ -181,33 +296,16 @@ fn paint_diamonds(
         .saturating_add(gap.saturating_mul(count.saturating_sub(1)));
     let diamond_height = CARD_HEIGHT.saturating_mul(3).saturating_add(24);
     let panel_height = diamond_height.saturating_add(120);
-    let panel_width = total.saturating_add(80);
-    let panel_left = REFERENCE.0.saturating_sub(panel_width) / 2;
     let panel_top = REFERENCE
         .1
         .saturating_sub(BAR_CLEARANCE)
         .saturating_sub(panel_height)
         .saturating_sub(40);
-    canvas.rounded_rectangle((panel_left, panel_top, panel_width, panel_height), 18, EDGE);
-    canvas.rounded_rectangle(
-        (
-            panel_left.saturating_add(1),
-            panel_top.saturating_add(1),
-            panel_width.saturating_sub(2),
-            panel_height.saturating_sub(2),
-        ),
-        17,
-        PANEL,
-    );
-    canvas.ellipsized_line(
-        (
-            panel_left.saturating_add(40),
-            panel_top.saturating_add(24),
-            panel_width.saturating_sub(80),
-            QUESTION_SIZE.saturating_add(8),
-        ),
-        &[(open.choice().question(), WHITE)],
+    canvas.centred(
+        (REFERENCE.0, panel_top.saturating_add(35).saturating_mul(2)),
+        open.choice().question(),
         QUESTION_SIZE,
+        WHITE,
     );
     let first_centre = REFERENCE.0.saturating_sub(total) / 2;
     let centre_y = panel_top.saturating_add(84).saturating_add(diamond_height / 2);
@@ -224,52 +322,39 @@ fn paint_diamonds(
 }
 
 fn paint_card(canvas: &mut Canvas, corner: (usize, usize), glyph: &Piece, entry: Option<&Entry>) {
-    let (x, y) = corner;
-    let fill = if entry.is_some() { CARD } else { EMPTY_CARD };
-    canvas.rounded_rectangle(
-        (x, y, CARD_WIDTH, CARD_HEIGHT),
-        12,
-        if entry.is_some() { EDGE } else { FAINT },
+    let centre = (
+        corner.0.saturating_add(CARD_WIDTH / 2),
+        corner.1.saturating_add(CARD_HEIGHT / 2),
     );
-    canvas.rounded_rectangle(
-        (
-            x.saturating_add(1),
-            y.saturating_add(1),
-            CARD_WIDTH.saturating_sub(2),
-            CARD_HEIGHT.saturating_sub(2),
-        ),
-        11,
-        fill,
+    canvas.circle(centre, 75, if entry.is_some() { EDGE } else { FAINT });
+    canvas.circle(centre, 74, if entry.is_some() { CARD } else { EMPTY_CARD });
+    paint_glyph(
+        canvas,
+        (centre.0.saturating_sub(GLYPH / 2), centre.1.saturating_sub(46)),
+        glyph,
+        entry.is_none(),
     );
-    let glyph_top = y.saturating_add(CARD_HEIGHT.saturating_sub(GLYPH) / 2);
-    paint_glyph(canvas, (x.saturating_add(16), glyph_top), glyph, entry.is_none());
     let Some(entry) = entry else {
         return;
     };
-    let text_left = x.saturating_add(16).saturating_add(GLYPH).saturating_add(14);
-    let text_width = CARD_WIDTH
-        .saturating_sub(text_left.saturating_sub(x))
-        .saturating_sub(12);
-    let label_top = if entry.state.is_some() {
-        y.saturating_add(14)
-    } else {
-        y.saturating_add(CARD_HEIGHT.saturating_sub(LABEL_SIZE.saturating_add(6)) / 2)
-    };
-    canvas.ellipsized_line(
-        (text_left, label_top, text_width, LABEL_SIZE.saturating_add(8)),
-        &[(entry.label.as_str(), WHITE)],
-        LABEL_SIZE,
+    canvas.centred(
+        (
+            centre.0.saturating_mul(2),
+            centre.1.saturating_add(10).saturating_mul(2),
+        ),
+        &entry.label,
+        20,
+        WHITE,
     );
     if let Some(state) = &entry.state {
-        canvas.ellipsized_line(
+        canvas.centred(
             (
-                text_left,
-                y.saturating_add(54),
-                text_width,
-                STATE_SIZE.saturating_add(6),
+                centre.0.saturating_mul(2),
+                centre.1.saturating_add(38).saturating_mul(2),
             ),
-            &[(state.as_str(), DIM)],
+            state,
             STATE_SIZE,
+            DIM,
         );
     }
 }
@@ -319,9 +404,14 @@ fn paint_glyph(canvas: &mut Canvas, corner: (usize, usize), piece: &Piece, dim: 
     let colour = if dim { FAINT } else { [blue, green, red, 255] };
     match shape {
         Shape::Disc(letter) => {
-            plot(canvas, corner, colour, |horizontal, vertical| {
-                within(horizontal, vertical, 12)
-            });
+            canvas.circle(
+                (
+                    corner.0.saturating_add(GLYPH / 2),
+                    corner.1.saturating_add(GLYPH / 2),
+                ),
+                GLYPH / 2,
+                colour,
+            );
             let ink = if dim { DIM } else { BUTTON };
             let doubled = (
                 corner.0.saturating_mul(2).saturating_add(GLYPH),

@@ -744,6 +744,8 @@ mod level_dim {
                 .unwrap(),
             ]);
             tap(compositor);
+            // West inside the Guide preview window would be the mute chord.
+            tick(compositor, 1500);
             for state in [ButtonState::Pressed, ButtonState::Released] {
                 compositor.handle(&Event::Button {
                     name: ButtonName::West,

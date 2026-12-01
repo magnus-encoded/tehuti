@@ -58,6 +58,20 @@ mod tests {
     }
 
     #[test]
+    fn diamond_buttons_have_clear_corners_and_smooth_circular_edges()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let pixels = tehuti::choice::raster(&Open::new(yes_no()), PadFamily::Letters, SIZE)
+            .ok_or("missing artwork")?;
+        let alpha = |x: usize, y: usize| pixels[(y * 1920 + x) * 4 + 3];
+        assert_eq!(alpha(720, 707), 0, "the West button's corner stays clear");
+        assert!(
+            (707..782).any(|y| (720..795).any(|x| matches!(alpha(x, y), 1..=239))),
+            "the circular edge has fractional coverage"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn every_layout_draws_inside_a_transparent_frame() -> Result<(), Box<dyn core::error::Error>> {
         for choice in [yes_no(), eight(), apps()] {
             let pixels = tehuti::choice::raster(&Open::new(choice), PadFamily::Letters, SIZE)
@@ -182,6 +196,95 @@ mod tests {
                 let _bytes = std::fs::copy(&path, format!("{copy}-{name}.png"))?;
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn headless_guide_hold_draws_the_current_chords_after_400_ms() -> Result<(), Box<dyn core::error::Error>>
+    {
+        let root = tempfile::tempdir()?;
+        let display = Display::<Compositor>::new()?;
+        let mut compositor = Compositor::new(&display.handle())?;
+        tehuti::driver::headless_output(&display.handle(), &mut compositor)?;
+        let mut driver = tehuti::driver::Driver::bind(root.path(), tehuti::backend::Backend::Nested)?;
+        let before = root.path().join("before.png");
+        let _before = driver.execute(
+            &mut compositor,
+            tehuti::driver::Request::Shot { path: before.clone() },
+        )?;
+        let mut pad = SyntheticPad::default();
+        pad.push(Event::Button {
+            name: ButtonName::Guide,
+            state: ButtonState::Pressed,
+        });
+        route(&mut compositor, &mut pad)?;
+        assert_eq!(compositor.guide_preview(), None);
+        pad.push(Event::Tick {
+            elapsed: core::time::Duration::from_millis(399),
+        });
+        route(&mut compositor, &mut pad)?;
+        let hidden = root.path().join("hidden.png");
+        let _hidden = driver.execute(
+            &mut compositor,
+            tehuti::driver::Request::Shot { path: hidden.clone() },
+        )?;
+        assert_eq!(image::open(&before)?.to_rgba8(), image::open(hidden)?.to_rgba8());
+        pad.push(Event::Tick {
+            elapsed: core::time::Duration::from_millis(1),
+        });
+        route(&mut compositor, &mut pad)?;
+        assert_eq!(
+            compositor.guide_preview(),
+            Some(tehuti_core::guide_preview::ChordSet::guide(false, false))
+        );
+        let path = root.path().join("guide.png");
+        let _shot = driver.execute(
+            &mut compositor,
+            tehuti::driver::Request::Shot { path: path.clone() },
+        )?;
+        let without = image::open(before)?.to_rgba8();
+        let with = image::open(&path)?.to_rgba8();
+        assert!(
+            with.pixels().any(|pixel| pixel.0 == [80, 200, 220, 255]),
+            "the held preview draws the mic vector"
+        );
+        assert!(
+            with.pixels().any(|pixel| pixel.0 == [245, 190, 110, 255]),
+            "the held preview draws the speaker vector"
+        );
+        assert_ne!(without, with, "Guide artwork appears after the hold");
+        if let Some(copy) = std::env::var_os("SHOT_DIR") {
+            let _bytes = std::fs::copy(
+                &path,
+                std::path::PathBuf::from(copy).join("issue-960-guide-held.png"),
+            )?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn guide_artwork_has_four_segments_action_icons_and_only_rim_badges()
+    -> Result<(), Box<dyn core::error::Error>> {
+        use tehuti_core::guide_preview::ChordSet;
+        let live = tehuti::choice::guide_raster(ChordSet::guide(false, false), PadFamily::Letters, SIZE)
+            .ok_or("missing Guide artwork")?;
+        let muted = tehuti::choice::guide_raster(ChordSet::guide(true, true), PadFamily::Letters, SIZE)
+            .ok_or("missing muted artwork")?;
+        let pixel = |x: usize, y: usize| &live[(y * 1920 + x) * 4..(y * 1920 + x) * 4 + 4];
+        assert_eq!(pixel(960, 490), [0, 0, 0, 0], "no title above the cross");
+        assert_ne!(pixel(960, 740)[3], 0, "segments meet at the centre");
+        assert_eq!(pixel(960, 870), [28, 24, 22, 255], "A has an empty dim segment");
+        assert!(count(&live, [220, 200, 80, 255]) > 100, "colourful mic icon");
+        assert!(count(&live, [110, 190, 245, 255]) > 100, "colourful speaker icon");
+        assert_ne!(live, muted, "mute state changes the icons visually");
+        let mut renamed = ChordSet::guide(false, false);
+        for slot in renamed.slots.iter_mut().flatten() {
+            slot.label = "This label must never be drawn";
+        }
+        assert_eq!(
+            live,
+            tehuti::choice::guide_raster(renamed, PadFamily::Letters, SIZE).ok_or("missing artwork")?
+        );
         Ok(())
     }
 

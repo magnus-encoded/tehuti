@@ -306,6 +306,7 @@ const fn shadowing_reason(why: Why) -> &'static str {
         Why::GuideDpadChord
         | Why::GuideCaptureChord
         | Why::GuideSoundChord
+        | Why::GuideFaceChord
         | Why::ChordStart
         | Why::SystemMenu
         | Why::MenuRelease

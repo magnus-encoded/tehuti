@@ -1381,14 +1381,22 @@ proptest! {
         state = world.run(state, Input::TextField { active: true, changed: true, kind: crate::keyboard::FieldKind::Normal });
         prop_assert!(!state.keyboard().is_open());
         state = tap_button(&mut world, state, ButtonName::East);
+        let mut held = Vec::new();
         for event in events {
             let opens = (mode != "off" && matches!(event, Event::Button { name, state: ButtonState::Pressed } if name == opening.1))
                 || (state.core().level() == crate::Level::Columns
                     && matches!(event, Event::Button { name: ButtonName::North, state: ButtonState::Pressed }));
+            if let Event::Button { name, state: button } = event {
+                held.retain(|down| *down != name);
+                if button == ButtonState::Pressed {
+                    held.push(name);
+                }
+            }
             state = world.run(state, Input::Event { event, elapsed: Duration::ZERO });
             if state.keyboard().is_open() {
                 prop_assert!(opens);
                 for name in [ButtonName::Guide, ButtonName::Start, ButtonName::East] {
+                    held.retain(|down| *down != name);
                     state = world.run(state, pad_button(name, ButtonState::Released));
                 }
                 state = tap_button(&mut world, state, ButtonName::East);
@@ -6306,6 +6314,12 @@ fn column_level_pad_y_opens_keyboard_in_every_context_but_app_level_passthrough_
             if columns {
                 state = tap_button(&mut world, state, ButtonName::Guide);
                 assert_eq!(state.core().level(), crate::Level::Columns);
+                state = world.run(
+                    state,
+                    Input::Tick {
+                        elapsed: crate::guide_preview::GUIDE_PREVIEW_WINDOW,
+                    },
+                );
             }
             assert_eq!(state.core().passthrough(), passthrough && !columns);
             state = tap_button(&mut world, state, ButtonName::North);
@@ -7184,6 +7198,157 @@ fn passthrough_talk_ownership_matches_dispatch_on_press_and_release() {
             }
         }
     }
+}
+
+fn ticked(world: &mut World, state: State, elapsed: Duration) -> State {
+    world.run(state, Input::Tick { elapsed })
+}
+
+fn toggles_mute(world: &World) -> bool {
+    world.trace.contains(&Effect::ToggleMute)
+}
+
+#[test]
+fn a_guide_hold_draws_only_after_400_continuous_milliseconds() {
+    let mut world = World::default();
+    let state = configured(Vec::new(), "app");
+    assert_eq!(state.core().guide_preview(), None);
+    let state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Pressed));
+    assert_eq!(state.core().guide_preview(), None);
+    let state = ticked(&mut world, state, Duration::from_millis(399));
+    assert_eq!(state.core().guide_preview(), None);
+    let state = ticked(&mut world, state, Duration::from_millis(1));
+    assert_eq!(
+        state.core().guide_preview(),
+        Some(crate::guide_preview::ChordSet::guide(false, false))
+    );
+}
+
+#[test]
+fn a_guide_tap_never_draws_even_when_the_chord_window_is_ticked() {
+    let mut world = World::default();
+    let state = configured(Vec::new(), "app");
+    let state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Pressed));
+    assert_eq!(state.core().guide_preview(), None);
+    let state = ticked(&mut world, state, Duration::from_millis(100));
+    let state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Released));
+    assert_eq!(state.core().guide_preview(), None);
+    let state = ticked(&mut world, state, Duration::from_millis(400));
+    assert_eq!(state.core().guide_preview(), None);
+    let state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Pressed));
+    let state = ticked(&mut world, state, Duration::from_millis(399));
+    assert_eq!(state.core().guide_preview(), None);
+}
+
+#[test]
+fn a_face_button_in_the_window_after_a_guide_tap_runs_its_chord_and_undoes_the_level_switch() {
+    let mut world = World::default();
+    let state = configured(Vec::new(), "app");
+    let state = tap_button(&mut world, state, ButtonName::Guide);
+    assert_eq!(state.core().guide_preview(), None);
+    let state = ticked(&mut world, state, Duration::from_secs(1));
+    world.trace.clear();
+    let state = world.run(state, pad_button(ButtonName::West, ButtonState::Pressed));
+    assert!(toggles_mute(&world));
+    assert_eq!(state.core().guide_preview(), None);
+    assert_eq!(state.core().level(), crate::Level::App);
+    world.trace.clear();
+    let state = world.run(state, pad_button(ButtonName::West, ButtonState::Released));
+    assert!(
+        world
+            .trace
+            .iter()
+            .all(|effect| !matches!(effect, Effect::Apply(_)))
+    );
+    assert_eq!(state.core().guide_preview(), None);
+}
+
+#[test]
+fn the_window_running_out_hides_the_preview_with_no_action() {
+    let mut world = World::default();
+    let state = configured(Vec::new(), "app");
+    let state = tap_button(&mut world, state, ButtonName::Guide);
+    let state = ticked(&mut world, state, crate::guide_preview::GUIDE_PREVIEW_WINDOW);
+    assert_eq!(state.core().guide_preview(), None);
+    assert_eq!(state.core().level(), crate::Level::Columns);
+    world.trace.clear();
+    let _state = tap_button(&mut world, state, ButtonName::West);
+    assert!(!toggles_mute(&world));
+}
+
+#[test]
+fn holding_guide_still_opens_the_system_menu_and_hides_the_preview() {
+    let mut world = World::default();
+    let state = configured(Vec::new(), "app");
+    let state = hold_guide(&mut world, state);
+    assert!(state.core().menu().is_some());
+    assert_eq!(state.core().guide_preview(), None);
+    assert_eq!(state.core().level(), crate::Level::App);
+}
+
+#[test]
+fn a_chord_with_guide_held_runs_once_and_switches_no_level() {
+    let mut world = World::default();
+    let state = configured(Vec::new(), "app");
+    let state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Pressed));
+    world.trace.clear();
+    let state = tap_button(&mut world, state, ButtonName::West);
+    assert_eq!(
+        world
+            .trace
+            .iter()
+            .filter(|effect| **effect == Effect::ToggleMute)
+            .count(),
+        1
+    );
+    assert_eq!(state.core().guide_preview(), None);
+    let state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Released));
+    let state = ticked(&mut world, state, crate::GUIDE_TAP_WINDOW);
+    assert_eq!(state.core().level(), crate::Level::App);
+    assert_eq!(state.core().menu(), None);
+}
+
+#[test]
+fn another_button_hides_the_preview_and_routes_as_usual() {
+    let mut world = World::default();
+    let state = configured(Vec::new(), "app");
+    let state = tap_button(&mut world, state, ButtonName::Guide);
+    world.trace.clear();
+    let state = world.run(state, pad_button(ButtonName::LeftBumper, ButtonState::Pressed));
+    assert_eq!(state.core().guide_preview(), None);
+    assert!(world.trace.contains(&Effect::Apply(Action::Layout {
+        action: tehuti_protocol::LayoutAction::FocusColumnLeft
+    })));
+}
+
+#[test]
+fn an_empty_slot_in_the_window_closes_the_preview_without_reaching_the_app() {
+    let mut world = World::default();
+    let state = configured(Vec::new(), "app");
+    let state = tap_button(&mut world, state, ButtonName::Guide);
+    world.trace.clear();
+    let state = tap_button(&mut world, state, ButtonName::South);
+    assert_eq!(state.core().guide_preview(), None);
+    assert!(
+        world
+            .trace
+            .iter()
+            .all(|effect| !matches!(effect, Effect::Apply(_)))
+    );
+}
+
+#[test]
+fn the_preview_shows_live_mute_state() {
+    let mut world = World::default();
+    let state = configured(Vec::new(), "app");
+    let state = world.run(state, Input::AudioMuted(Some(true)));
+    let state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Pressed));
+    let state = ticked(&mut world, state, Duration::from_millis(400));
+    let preview = state.core().guide_preview().unwrap();
+    assert_eq!(
+        preview.slot(ButtonName::West).map(|slot| slot.symbol),
+        Some(crate::guide_preview::ChordSymbol::SpeakerMuted)
+    );
 }
 
 #[test]

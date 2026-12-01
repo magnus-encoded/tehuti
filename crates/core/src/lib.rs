@@ -45,6 +45,7 @@ pub struct State {
     pad_taken_back: bool,
     guide_held: Option<core::time::Duration>,
     guide_tap: Option<core::time::Duration>,
+    guide_preview: Option<guide_preview::Preview>,
     start_held: bool,
     start_in_chord: bool,
     level: Level,
@@ -267,6 +268,27 @@ impl State {
         self.chord_buttons.contains(&name)
     }
 
+    /// The Guide chord set while the Guide preview is up, with live mute state.
+    #[must_use]
+    pub fn guide_preview(&self) -> Option<guide_preview::ChordSet> {
+        self.guide_preview
+            .filter(|preview| preview.visible())
+            .map(|_| guide_preview::ChordSet::guide(self.bar.muted(), self.bar.mic_muted()))
+    }
+
+    /// A press of any button but Guide or a face button hides the Guide preview.
+    pub(crate) fn hide_guide_preview_on(&mut self, event: &Event) {
+        if let Event::Button {
+            name,
+            state: ButtonState::Pressed,
+        } = event
+            && *name != ButtonName::Guide
+            && !guide_preview::is_face_button(*name)
+        {
+            self.guide_preview = None;
+        }
+    }
+
     pub fn capture(
         &mut self,
         state: speech::SpeechState,
@@ -294,6 +316,7 @@ impl State {
             pad_taken_back: false,
             guide_held: None,
             guide_tap: None,
+            guide_preview: None,
             start_held: false,
             start_in_chord: false,
             level: Level::App,
@@ -634,6 +657,7 @@ impl State {
         self.undo_hold = None;
         self.guide_held = None;
         self.guide_tap = None;
+        self.guide_preview = None;
         self.start_held = false;
         self.start_in_chord = false;
         self.menu = None;
@@ -1322,20 +1346,28 @@ fn guide_button(state: &mut State, button_state: ButtonState) {
         ButtonState::Pressed => {
             if state.menu.take().is_some() {
                 state.guide_tap = None;
+                state.guide_preview = None;
             } else if state.guide_held.is_none() {
                 state.guide_tap = (!state.start_held).then_some(core::time::Duration::ZERO);
+                state.guide_preview = (!state.start_held).then_some(guide_preview::Preview::Pending {
+                    elapsed: core::time::Duration::ZERO,
+                });
             }
             let _held = state.guide_held.get_or_insert(core::time::Duration::ZERO);
         }
         ButtonState::Released => {
             state.guide_held = None;
-            if state
+            let tapped = state
                 .guide_tap
                 .take()
-                .is_some_and(|elapsed| elapsed < GUIDE_TAP_WINDOW)
+                .is_some_and(|elapsed| elapsed < GUIDE_TAP_WINDOW);
+            if tapped {
+                switch_level(state);
+            }
+            if let Some(preview @ (guide_preview::Preview::Held | guide_preview::Preview::Pending { .. })) =
+                state.guide_preview
             {
-                state.level = state.level.toggled();
-                state.bar.set_level(state.level);
+                state.guide_preview = Some(preview.release(tapped));
             }
         }
     }
@@ -1400,12 +1432,24 @@ fn guide_dpad(state: &mut State, name: ButtonName, button: ButtonState) -> Vec<A
     }
 }
 
-/// A button in a Guide chord: cancels Guide tap/menu and keeps its release in the chord.
+const fn switch_level(state: &mut State) {
+    state.level = state.level.toggled();
+    state.bar.set_level(state.level);
+}
+
+/// A face button in a Guide chord: cancels Guide tap/menu, closes the Guide preview and keeps its release in the
+/// chord. A pick in the window after a Guide tap undoes the tap's level switch, since the tap was the chord's Guide.
 fn guide_button_chord(state: &mut State, name: ButtonName, button: ButtonState) -> Vec<Action> {
     state.guide_tap = None;
     match button {
         ButtonState::Pressed if !state.chord_buttons.contains(&name) => {
             state.chord_buttons.push(name);
+            if let Some(guide_preview::Preview::Window {
+                level_switched: true, ..
+            }) = state.guide_preview.take()
+            {
+                switch_level(state);
+            }
             Vec::new()
         }
         ButtonState::Pressed => Vec::new(),
@@ -1422,6 +1466,7 @@ fn escape_chord(state: &mut State, event: &Event) -> Option<Vec<Action>> {
             name,
             state: button_state,
         } => {
+            state.hide_guide_preview_on(event);
             let chord = state.chord_owner(*name, (*button_state).into());
             match chord {
                 Some(ownership::Why::EscapeChord) => {
@@ -1429,7 +1474,7 @@ fn escape_chord(state: &mut State, event: &Event) -> Option<Vec<Action>> {
                     Some(Vec::new())
                 }
                 Some(ownership::Why::GuideDpadChord) => Some(guide_dpad(state, *name, *button_state)),
-                Some(ownership::Why::GuideCaptureChord | ownership::Why::GuideSoundChord) => {
+                Some(ownership::Why::GuideCaptureChord | ownership::Why::GuideSoundChord | ownership::Why::GuideFaceChord) => {
                     Some(guide_button_chord(state, *name, *button_state))
                 }
                 _ if *name == ButtonName::Start => {
@@ -1454,8 +1499,10 @@ fn escape_chord(state: &mut State, event: &Event) -> Option<Vec<Action>> {
             if let Some(tap) = &mut state.guide_tap {
                 *tap = tap.saturating_add(*elapsed);
             }
+            state.guide_preview = state.guide_preview.and_then(|preview| preview.ticked(*elapsed));
             if !state.start_held && state.guide_tap.is_some_and(|held| held >= GUIDE_TAP_WINDOW) {
                 state.guide_tap = None;
+                state.guide_preview = None;
                 state.menu = Some(state.new_menu());
             }
             if state.start_held
@@ -1503,6 +1550,7 @@ pub mod layout_trace;
 
 pub mod audio_source;
 pub mod bar;
+pub mod guide_preview;
 pub mod overlay;
 pub mod ownership;
 pub mod pad;

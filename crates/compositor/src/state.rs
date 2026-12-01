@@ -1558,7 +1558,7 @@ impl Compositor {
         let local_guide = button == tehuti_protocol::ButtonName::Guide && !guide_forwarded;
         // Start or right bumper pressed while Guide is held belongs to a Guide chord, and so does its release.
         let chord_button = match owner {
-            Some(Owner::Tehuti(Why::ChordStart | Why::GuideCaptureChord | Why::GuideSoundChord)) => {
+            Some(Owner::Tehuti(Why::ChordStart | Why::GuideCaptureChord | Why::GuideSoundChord | Why::GuideFaceChord)) => {
                 if !chorded {
                     self.chord_buttons.push(button);
                 }
@@ -2475,6 +2475,11 @@ impl Compositor {
     /// Opens the shared choice overlay; read its answer from [`Self::choice`].
     pub fn open_choice(&mut self, choice: tehuti_core::choice::Choice) {
         let _rejection = self.dispatch(DispatchInput::Choice(Box::new(choice)));
+    }
+
+    #[must_use]
+    pub fn guide_preview(&self) -> Option<tehuti_core::guide_preview::ChordSet> {
+        self.dispatch.core().guide_preview()
     }
 
     #[must_use]
