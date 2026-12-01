@@ -211,18 +211,7 @@ mod recording {
         } else {
             (2560, 1440)
         };
-        compositor.set_capture_source(&colour, move |colour, _, _| {
-            if colour[0] == 0 {
-                return Err(std::io::Error::other("capture temporarily unavailable").into());
-            }
-            let mut frame = image::RgbaImage::from_pixel(width, height, *colour);
-            for y in 0..16 {
-                for x in 0..16 {
-                    frame.put_pixel(x, y, image::Rgba([20, 240, 40, 255]));
-                }
-            }
-            Ok(frame)
-        });
+        set_test_capture_source(&mut compositor, &colour, width, height);
         let clock = Rc::new(core::cell::Cell::new(Duration::ZERO));
         let written = Rc::new(core::cell::Cell::new(0));
         let real_time = matches!(mode.as_str(), "duration" | "orientation" | "streaming");
@@ -253,7 +242,7 @@ mod recording {
                     .iter()
                     .any(|segment| segment.text == "REC")
             );
-            save_recording_indicator(&mut compositor, &home);
+            save_recording_indicator(&mut compositor, &home, &colour, width, height);
             // Repeated starts leave one encoder and one recording folder.
             compositor.say(Text::new("start recording".into()).unwrap());
         }
@@ -593,15 +582,43 @@ mod recording {
         }
     }
 
-    fn save_recording_indicator(compositor: &mut Compositor, home: &std::path::Path) {
+    fn set_test_capture_source(
+        compositor: &mut Compositor,
+        colour: &Rc<RefCell<image::Rgba<u8>>>,
+        width: u32,
+        height: u32,
+    ) {
+        compositor.set_capture_source(colour, move |colour, _, _| {
+            if colour[0] == 0 {
+                return Err(std::io::Error::other("capture temporarily unavailable").into());
+            }
+            let mut frame = image::RgbaImage::from_pixel(width, height, *colour);
+            for y in 0..16 {
+                for x in 0..16 {
+                    frame.put_pixel(x, y, image::Rgba([20, 240, 40, 255]));
+                }
+            }
+            Ok(frame)
+        });
+    }
+
+    fn save_recording_indicator(
+        compositor: &mut Compositor,
+        home: &std::path::Path,
+        colour: &Rc<RefCell<image::Rgba<u8>>>,
+        width: u32,
+        height: u32,
+    ) {
         let Some(shot_dir) = std::env::var_os("SHOT_DIR") else {
             return;
         };
         let mut driver = tehuti::driver::Driver::bind(home, tehuti::backend::Backend::Nested).unwrap();
         let path = std::path::PathBuf::from(shot_dir).join("recording-indicator.png");
+        compositor.clear_capture_source();
         let _saved = driver
             .execute(compositor, tehuti::driver::Request::Shot { path })
             .unwrap();
+        set_test_capture_source(compositor, colour, width, height);
     }
 
     #[test]
