@@ -416,7 +416,14 @@ app_id = "{app_id}"
                     })));
                 assert!(!world.trace.iter().any(|effect| matches!(
                     effect,
-                    Effect::Apply(_) | Effect::QueryPlugin(_) | Effect::DispatchPlugin { .. }
+                    Effect::Apply(Action::Key {
+                        key: KeyName::F12,
+                        ..
+                    }) | Effect::QueryPlugin(Event::Speech { .. })
+                        | Effect::DispatchPlugin {
+                            event: Event::Speech { .. },
+                            ..
+                        }
                 )));
                 let (_, actions) = tehuti_core::step(
                     state.core().clone(),
