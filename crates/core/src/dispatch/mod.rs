@@ -2428,14 +2428,14 @@ fn passthrough_view_talk(state: &mut State) {
     }
 }
 
+fn system_voice_request(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
+    !password_suppresses(state, event)
+        && (recording_event(event, effects)
+            || (!state.keyboard.is_open() && update_phrase(state, event, effects)))
+}
+
 fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
-    if !password_suppresses(state, &event) && recording_event(&event, effects) {
-        return;
-    }
-    if !password_suppresses(state, &event)
-        && !state.keyboard.is_open()
-        && update_phrase(state, &event, effects)
-    {
+    if system_voice_request(state, &event, effects) {
         return;
     }
     // Released here, before any layer that consumes the release, so a held key never sticks.

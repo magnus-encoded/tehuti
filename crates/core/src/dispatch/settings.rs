@@ -56,6 +56,10 @@ impl Category {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "page visibility, logging, preview cancellation and rollback confirmation are independent"
+)]
 pub struct Settings {
     pub(super) pad_family: PadFamily,
     pub open: bool,

@@ -59,8 +59,7 @@ pub struct Bar {
     feedback: Option<Segment>,
     status: Option<String>,
     recording: bool,
-    update_available: bool,
-    update_focused: bool,
+    update_focus: Option<bool>,
     muted: bool,
     mic_muted: bool,
     adjuster: Option<Segment>,
@@ -149,8 +148,7 @@ impl Bar {
             feedback: None,
             status: None,
             recording: false,
-            update_available: false,
-            update_focused: false,
+            update_focus: None,
             muted: false,
             mic_muted: false,
             adjuster: None,
@@ -286,7 +284,7 @@ impl Bar {
                 tone: Tone::Error,
             });
         }
-        if self.update_available {
+        if self.update_focus.is_some() {
             segments.push(Segment {
                 text: crate::update::BAR_CHIP_LABEL.into(),
                 tone: Tone::Live,
@@ -312,8 +310,7 @@ impl Bar {
 
     /// Shows or hides the bar's `Update` chip and its D-pad focus highlight.
     pub const fn set_update(&mut self, available: bool, focused: bool) {
-        self.update_available = available;
-        self.update_focused = available && focused;
+        self.update_focus = if available { Some(focused) } else { None };
     }
 
     /// Returns a copy with the `Update` chip visibility and focus highlight applied.
@@ -326,13 +323,13 @@ impl Bar {
     /// True while the bar's `Update` chip is visible and focused by the D-pad.
     #[must_use]
     pub const fn update_focused(&self) -> bool {
-        self.update_available && self.update_focused
+        matches!(self.update_focus, Some(true))
     }
 
     /// The segment index of the `Update` chip, when it is visible.
     #[must_use]
     pub fn update_segment(&self) -> Option<usize> {
-        if !self.update_available {
+        if self.update_focus.is_none() {
             return None;
         }
         let mut index = if self.level == crate::Level::Columns && !self.windows.is_empty() {
