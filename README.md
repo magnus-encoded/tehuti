@@ -21,6 +21,25 @@ as a daily desktop, but it is early. Expect rough edges, changing settings and
 breaking changes to contexts and plugins. Bug reports are welcome as
 [issues](https://github.com/magnus-encoded/tehuti/issues).
 
+## Testing and reporting back
+
+Tehuti is for people who want to use a Linux PC without a keyboard and mouse:
+because typing hurts, because of a motor disability, or because the PC sits by
+the TV with a controller in your hand. It needs a game controller and, for
+speech, a microphone. It has no screen reader support yet.
+
+You can test it without leaving your desktop: `scripts/try` (or
+`tehuti examples foot` with a release install) opens Tehuti in a window. Hold
+Guide and Start for three seconds to get your controller back.
+
+After a few sessions, file a
+[tester report](https://github.com/magnus-encoded/tehuti/issues/new?template=tester-report.yml).
+It asks for `tehuti --version`, the moment you reached for a keyboard or gave
+up, and, if you agree, the output of `tehuti --keyboard-report`. That report
+lists app ids, key kinds and counts per session hour, never what you typed or
+said, so reports from different testers compare directly. Read it before you
+paste it.
+
 ## What it does
 
 - **Scrolling columns.** Windows open as columns that scroll sideways. Shoulder
@@ -265,6 +284,7 @@ Input settings stops or resumes recording immediately and saves the choice.
 Writing `off` to `$XDG_CONFIG_HOME/tehuti/modality-log` (otherwise
 `$HOME/.config/tehuti/modality-log`) also disables logging at startup.
 Records contain input kind, key class and app id, never typed text or transcripts.
-`tehuti --keyboard-report [log-file]` ranks situations that needed the keyboard.
+`tehuti --keyboard-report [log-file]` ranks situations that needed the keyboard,
+with the dates and session hours the log covers and each situation's rate per hour.
 Nothing leaves the machine by default. OTLP export is separate work in #916
 and stays off until configured.

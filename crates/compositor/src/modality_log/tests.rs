@@ -305,3 +305,105 @@ fn the_switch_file_turns_the_log_off_and_absence_leaves_it_on() {
     std::fs::write(root.path().join("modality-log"), "on\n").unwrap();
     assert!(enabled(&switch), "on");
 }
+
+const HOUR_MS: u64 = 3_600_000;
+const DECEMBER_1_2026_UTC_MS: u64 = 1_796_083_200_000;
+
+fn keyboard_press(time: u64, app: &str) -> String {
+    format!(
+        "{{\"time_unix_ms\":{time},\"name\":\"input\",\"modality\":\"keyboard\",\"app_id\":\"{app}\",\"key_class\":\"navigation\"}}"
+    )
+}
+
+fn session_line(time: u64, name: &str) -> String {
+    format!("{{\"time_unix_ms\":{time},\"name\":\"{name}\"}}")
+}
+
+#[test]
+fn session_time_runs_to_the_end_or_to_the_last_record_of_a_session_without_end() {
+    let lines = [
+        session_line(DECEMBER_1_2026_UTC_MS, "session_start"),
+        session_line(DECEMBER_1_2026_UTC_MS + HOUR_MS, "session_end"),
+        session_line(DECEMBER_1_2026_UTC_MS + 5 * HOUR_MS, "session_start"),
+        keyboard_press(DECEMBER_1_2026_UTC_MS + 6 * HOUR_MS, "editor"),
+        session_line(DECEMBER_1_2026_UTC_MS + 10 * HOUR_MS, "session_start"),
+        keyboard_press(DECEMBER_1_2026_UTC_MS + 12 * HOUR_MS, "editor"),
+    ];
+    let (parsed, skipped) = parse(&lines.join("\n"));
+    let report = build(&parsed, skipped);
+    assert_eq!(
+        report.session_ms,
+        4 * HOUR_MS,
+        "1 h ended + 1 h cut off + 2 h open"
+    );
+    let span = report.covered.unwrap();
+    assert_eq!(
+        (span.first_unix_ms, span.last_unix_ms),
+        (DECEMBER_1_2026_UTC_MS, DECEMBER_1_2026_UTC_MS + 12 * HOUR_MS)
+    );
+}
+
+#[test]
+fn the_rendered_report_states_its_dates_and_hours_and_rates_each_situation_per_hour() {
+    let lines = [
+        session_line(DECEMBER_1_2026_UTC_MS, "session_start"),
+        keyboard_press(DECEMBER_1_2026_UTC_MS + 60_000, "editor"),
+        keyboard_press(DECEMBER_1_2026_UTC_MS + 600_000, "editor"),
+        keyboard_press(DECEMBER_1_2026_UTC_MS + 1_200_000, "editor"),
+        session_line(DECEMBER_1_2026_UTC_MS + 2 * HOUR_MS, "session_end"),
+    ];
+    let (parsed, skipped) = parse(&lines.join("\n"));
+    let text = render(&build(&parsed, skipped), 10);
+    assert!(
+        text.contains("Covers: 2026-12-01 to 2026-12-01 (UTC), 2.0 h in sessions"),
+        "{text}"
+    );
+    let row = text.lines().find(|line| line.contains("editor")).unwrap();
+    assert!(row.contains(" 1.5 "), "3 times in 2 h: {row}");
+}
+
+#[test]
+fn a_report_without_session_time_shows_no_rate() {
+    let (parsed, skipped) = parse(&keyboard_press(DECEMBER_1_2026_UTC_MS, "editor"));
+    let text = render(&build(&parsed, skipped), 10);
+    let row = text.lines().find(|line| line.contains("editor")).unwrap();
+    assert!(row.contains(" - "), "{row}");
+}
+
+#[test]
+fn the_rate_per_hour_rounds_to_the_nearest_tenth() {
+    let lines = [
+        session_line(DECEMBER_1_2026_UTC_MS, "session_start"),
+        keyboard_press(DECEMBER_1_2026_UTC_MS + 60_000, "editor"),
+        keyboard_press(DECEMBER_1_2026_UTC_MS + 600_000, "editor"),
+        session_line(DECEMBER_1_2026_UTC_MS + 3 * HOUR_MS, "session_end"),
+    ];
+    let (parsed, skipped) = parse(&lines.join("\n"));
+    let text = render(&build(&parsed, skipped), 10);
+    let row = text.lines().find(|line| line.contains("editor")).unwrap();
+    assert!(row.contains(" 0.7 "), "2 times in 3 h is 0.67: {row}");
+}
+
+proptest! {
+    #[test]
+    fn session_time_never_exceeds_the_span_the_log_covers(
+        steps in proptest::collection::vec((0_u8..3, 0_u64..HOUR_MS), 1..40)
+    ) {
+        let mut time = DECEMBER_1_2026_UTC_MS;
+        let lines: Vec<String> = steps
+            .iter()
+            .map(|(kind, gap)| {
+                time = time.saturating_add(*gap);
+                match kind {
+                    0 => session_line(time, "session_start"),
+                    1 => session_line(time, "session_end"),
+                    _ => keyboard_press(time, "editor"),
+                }
+            })
+            .collect();
+        let (parsed, skipped) = parse(&lines.join("\n"));
+        let report = build(&parsed, skipped);
+        let span = report.covered.unwrap();
+        prop_assert!(report.session_ms <= span.last_unix_ms.saturating_sub(span.first_unix_ms), "{report:?}");
+    }
+}
