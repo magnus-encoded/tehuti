@@ -14,9 +14,6 @@ use tehuti_core::update::ReleaseInfo;
 /// Default interval between background release checks.
 pub const DEFAULT_CHECK_INTERVAL: Duration = Duration::from_hours(6);
 
-/// Shortest allowed check interval when configured via `TEHUTI_UPDATE_CHECK_SECONDS`.
-pub const MIN_CHECK_INTERVAL: Duration = Duration::from_mins(1);
-
 /// Uptime after which a start counts as healthy and clears earlier failure markers.
 pub const HEALTHY_UPTIME: Duration = Duration::from_secs(30);
 
@@ -83,12 +80,6 @@ impl Manager {
             .map_or_else(|| home.join(".local/state"), PathBuf::from)
             .join("tehuti");
         let script = discover_script(&home);
-        let check_interval = std::env::var("TEHUTI_UPDATE_CHECK_SECONDS")
-            .ok()
-            .and_then(|value| value.parse::<u64>().ok())
-            .map_or(DEFAULT_CHECK_INTERVAL, |seconds| {
-                Duration::from_secs(seconds).max(MIN_CHECK_INTERVAL)
-            });
         let channel = std::env::var("TEHUTI_CHANNEL")
             .ok()
             .filter(|value| !value.trim().is_empty());
@@ -97,7 +88,7 @@ impl Manager {
             lib_dir,
             state_dir,
             channel,
-            check_interval,
+            check_interval: DEFAULT_CHECK_INTERVAL,
         }))
     }
 

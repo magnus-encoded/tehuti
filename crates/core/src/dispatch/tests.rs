@@ -6948,10 +6948,10 @@ fn voice_previous_version_cannot_be_shadowed_and_requires_confirmation() {
     world.trace.clear();
     let _state = world.run(state, speech_event("update"));
     assert!(
-        world
-            .trace
-            .contains(&Effect::UpdateNotice("UPDATE ALREADY RUNNING".into())),
-        "re-requesting while running reports status instead of leaking to context"
+        world.trace.contains(&Effect::Apply(Action::Text {
+            text: Text::new("wrong".into()).unwrap()
+        })),
+        "context update mapping takes precedence even while rollback runs"
     );
 }
 
@@ -7171,5 +7171,30 @@ fn passthrough_talk_ownership_matches_dispatch_on_press_and_release() {
                 world.trace.clear();
             }
         }
+    }
+}
+
+#[test]
+fn focused_and_global_contexts_can_override_update() {
+    for app_id in ["app", "*"] {
+        let context = tehuti_protocol::parse_context(&format!(
+            "app_id = '{app_id}'\n[speech]\nupdate = {{ text = 'context update' }}\n"
+        ))
+        .unwrap();
+        let mut world = World::default();
+        let state = world.run(
+            configured(vec![context], "app"),
+            Input::ReleaseInfo(crate::update::ReleaseInfo {
+                installed: Some("v1".into()),
+                previous: None,
+                available: Some("v2".into()),
+            }),
+        );
+        let state = world.run(state, speech_event("update"));
+        assert!(state.update_confirmation_text().is_none());
+        assert!(world.trace.contains(&Effect::Apply(Action::Text {
+            text: Text::new("context update".into()).unwrap()
+        })));
+        assert!(!world.trace.contains(&Effect::ApplyUpdate));
     }
 }

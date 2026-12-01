@@ -137,6 +137,13 @@ mod tests {
     }
 
     #[test]
+    fn release_checks_use_six_hour_interval() -> Result<(), Box<dyn core::error::Error>> {
+        let manager = Manager::from_env().ok_or("update manager unavailable")?;
+        assert_eq!(manager.check_interval(), Duration::from_hours(6));
+        Ok(())
+    }
+
+    #[test]
     fn update_check_shows_bar_chip_and_voice_update_applies_and_clears_chip()
     -> Result<(), Box<dyn core::error::Error>> {
         let fixture = ReleaseFixture::new(false)?;

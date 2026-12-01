@@ -15,14 +15,14 @@ pub const PREVIOUS_VERSION_PHRASE: &str = "previous version";
 /// The bar chip text shown when a newer release exists; matches [`UPDATE_PHRASE`].
 pub const BAR_CHIP_LABEL: &str = "Update";
 
-/// Spoken update unit recognized before context routing.
+/// Spoken update or rollback unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phrase {
     Update,
     PreviousVersion,
 }
 
-/// Recognizes the reserved update or rollback phrase in `text`.
+/// Recognizes the update or rollback phrase in `text`.
 #[must_use]
 pub fn parse_phrase(text: &str) -> Option<Phrase> {
     match tehuti_protocol::normalize_phrase(text).as_str() {
@@ -30,6 +30,12 @@ pub fn parse_phrase(text: &str) -> Option<Phrase> {
         PREVIOUS_VERSION_PHRASE => Some(Phrase::PreviousVersion),
         _ => None,
     }
+}
+
+/// Whether a phrase is reserved even when a context maps it.
+#[must_use]
+pub fn is_reserved_phrase(text: &str) -> bool {
+    parse_phrase(text) == Some(Phrase::PreviousVersion)
 }
 
 /// Installed, fallback and newer release versions reported by the compositor.

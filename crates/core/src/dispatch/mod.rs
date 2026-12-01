@@ -2071,10 +2071,7 @@ fn overlay_input(
         Overlay::Notice => quick_info_input(state, event, effects),
         Overlay::Keyboard => keyboard(state, event, effects),
         Overlay::Mouse => mouse_event(state, event, effects),
-        Overlay::Application
-        | Overlay::Cursor
-        | Overlay::SecretUnavailable
-        | Overlay::MouseNotice => false,
+        Overlay::Application | Overlay::Cursor | Overlay::SecretUnavailable | Overlay::MouseNotice => false,
     }
 }
 
@@ -2086,6 +2083,9 @@ fn update_phrase(state: &mut State, event: &Event, effects: &mut Vec<Effect>) ->
     let Some(phrase) = parse_phrase(text.as_str()) else {
         return false;
     };
+    if phrase == Phrase::Update && state.core.context_maps_speech(text.as_str()) {
+        return false;
+    }
     let outcome = match phrase {
         Phrase::Update => state.update.request_update(false),
         Phrase::PreviousVersion => state.update.request_rollback(false),

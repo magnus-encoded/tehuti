@@ -848,7 +848,12 @@ const NO_MAPPING_NOTICE: &str = "NO SPEECH MAPPING";
 /// A mapping, built-in or fuzzy match takes the phrase; an empty phrase is no utterance.
 #[must_use]
 pub fn speech_falls_through(state: &State, phrase: &str) -> bool {
-    if phrase.trim().is_empty() || update::parse_phrase(phrase).is_some() || sound::is_reserved_phrase(phrase) || quick_info_default(state, phrase) {
+    if phrase.trim().is_empty()
+        || update::is_reserved_phrase(phrase)
+        || sound::is_reserved_phrase(phrase)
+        || quick_info_default(state, phrase)
+        || (update::parse_phrase(phrase).is_some() && !state.context_maps_speech(phrase))
+    {
         return false;
     }
     let focused = focused_context(state);
@@ -1060,7 +1065,8 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
         }
         let phrase = text.as_str();
         if unit_verbs::launcher_request(phrase).is_some()
-            || update::parse_phrase(phrase).is_some()
+            || update::is_reserved_phrase(phrase)
+            || (update::parse_phrase(phrase).is_some() && !state.context_maps_speech(phrase))
             || sound::is_reserved_phrase(phrase)
             || quick_info_default(state, phrase)
             || adjuster::parse_brightness_phrase(phrase).is_some()

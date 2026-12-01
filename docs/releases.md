@@ -37,3 +37,13 @@ Promotion can also run as `scripts/promote-release v1.2.0` with an authenticated
 GitHub CLI and the release repository selected.
 
 Pixel comparisons and deliberate golden updates are documented in [Visual regression tests](visual-tests.md).
+
+## Session updates
+
+The session checks for updates every six hours. A newer release adds an `Update`
+chip to the bar. At columns level, D-pad focuses the chip; A opens confirmation
+and a fresh A press applies the update. B cancels.
+
+Say “update” to open confirmation, unless a focused or global context maps that
+phrase. “previous version” is reserved and opens rollback confirmation. Settings
+also offers a `Previous version` row when a previous release is installed.
