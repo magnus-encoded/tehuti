@@ -252,6 +252,14 @@ impl State {
         &self.bar
     }
 
+    pub(crate) const fn bar_mut(&mut self) -> &mut bar::Bar {
+        &mut self.bar
+    }
+
+    pub(crate) fn in_chord(&self, name: ButtonName) -> bool {
+        self.chord_buttons.contains(&name)
+    }
+
     pub fn capture(
         &mut self,
         state: speech::SpeechState,
@@ -841,14 +849,14 @@ fn invoke_speech(state: &State, event: &Event) -> Option<Vec<Action>> {
 
 const NO_MAPPING_NOTICE: &str = "NO SPEECH MAPPING";
 
-/// The mapped phrases a model may choose from for a phrase that matches nothing.
+/// Whether a phrase maps to nothing in the focused or global context, so it
+/// dictates or shows the no-mapping notice.
 ///
-/// These are the focused and global contexts' phrases, once each. `None` when a
-/// mapping, built-in or fuzzy match takes the phrase.
+/// A mapping, built-in or fuzzy match takes the phrase; an empty phrase is no utterance.
 #[must_use]
-pub fn unmatched_speech_commands(state: &State, phrase: &str) -> Option<Vec<String>> {
-    if phrase.trim().is_empty() || quick_info_default(state, phrase) {
-        return None;
+pub fn speech_falls_through(state: &State, phrase: &str) -> bool {
+    if phrase.trim().is_empty() || sound::is_reserved_phrase(phrase) || quick_info_default(state, phrase) {
+        return false;
     }
     let focused = focused_context(state);
     let global = global_context(state);
@@ -857,20 +865,32 @@ pub fn unmatched_speech_commands(state: &State, phrase: &str) -> Option<Vec<Stri
         .flatten()
         .any(|context| maps_phrase(context, phrase))
     {
-        return None;
+        return false;
     }
-    let action = route_speech(focused, global, phrase)?;
-    let fell_through = if let Action::Notice { text } = &action {
+    let Some(action) = route_speech(focused, global, phrase) else {
+        return false;
+    };
+    if let Action::Notice { text } = &action {
         text.as_str() == NO_MAPPING_NOTICE
     } else {
         [focused, global]
             .into_iter()
             .flatten()
             .any(|context| context.unmatched_speech_action(phrase).as_ref() == Some(&action))
-    };
-    if !fell_through {
+    }
+}
+
+/// The mapped phrases a model may choose from for a phrase that matches nothing.
+///
+/// These are the focused and global contexts' phrases, once each. `None` when a
+/// mapping, built-in or fuzzy match takes the phrase.
+#[must_use]
+pub fn unmatched_speech_commands(state: &State, phrase: &str) -> Option<Vec<String>> {
+    if !speech_falls_through(state, phrase) {
         return None;
     }
+    let focused = focused_context(state);
+    let global = global_context(state);
     let mut commands: Vec<String> = Vec::new();
     for context in [focused, global].into_iter().flatten() {
         for (_, candidate) in context.speech_candidates() {
@@ -1048,6 +1068,7 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
         let phrase = text.as_str();
         if unit_verbs::launcher_request(phrase).is_some()
             || menu::capture_phrase(phrase).is_some()
+            || sound::is_reserved_phrase(phrase)
             || quick_info_default(state, phrase)
             || adjuster::parse_brightness_phrase(phrase).is_some()
             || matches!(
@@ -1336,17 +1357,20 @@ fn guide_dpad(state: &mut State, name: ButtonName, button: ButtonState) -> Vec<A
     }
 }
 
-/// A capture press cancels the Guide tap and owns its release.
-fn guide_capture(state: &mut State, name: ButtonName, button: ButtonState) -> Vec<Action> {
+/// A button in a Guide chord: cancels Guide tap/menu and keeps its release in the chord.
+fn guide_button_chord(state: &mut State, name: ButtonName, button: ButtonState) -> Vec<Action> {
     state.guide_tap = None;
     match button {
         ButtonState::Pressed if !state.chord_buttons.contains(&name) => {
             state.chord_buttons.push(name);
+            Vec::new()
         }
-        ButtonState::Pressed => {}
-        ButtonState::Released => state.chord_buttons.retain(|held| *held != name),
+        ButtonState::Pressed => Vec::new(),
+        ButtonState::Released => {
+            state.chord_buttons.retain(|held| *held != name);
+            Vec::new()
+        }
     }
-    Vec::new()
 }
 
 fn escape_chord(state: &mut State, event: &Event) -> Option<Vec<Action>> {
@@ -1362,7 +1386,9 @@ fn escape_chord(state: &mut State, event: &Event) -> Option<Vec<Action>> {
                     Some(Vec::new())
                 }
                 Some(ownership::Why::GuideDpadChord) => Some(guide_dpad(state, *name, *button_state)),
-                Some(ownership::Why::GuideCaptureChord) => Some(guide_capture(state, *name, *button_state)),
+                Some(ownership::Why::GuideCaptureChord | ownership::Why::GuideSoundChord) => {
+                    Some(guide_button_chord(state, *name, *button_state))
+                }
                 _ if *name == ButtonName::Start => {
                     state.start_held = *button_state == ButtonState::Pressed;
                     if state.start_held {
@@ -1410,6 +1436,7 @@ pub mod secret_flow;
 pub mod secret_search;
 pub mod secret_test_store;
 pub mod shadowing;
+pub mod sound;
 pub mod speech;
 pub mod tool_words;
 pub mod unit_verbs;

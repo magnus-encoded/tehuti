@@ -10,6 +10,7 @@ mod quick_info {
     };
     use tehuti_protocol::{Action, ButtonName, ButtonState, Event, KeyName, Text, parse_context};
 
+    #[expect(clippy::too_many_lines, reason = "one exhaustive match over every effect")]
     const fn reply_for(effect: &Effect) -> Option<Input> {
         match effect {
             Effect::ReadClock => Some(Input::ClockRead(Duration::ZERO)),
@@ -37,6 +38,7 @@ mod quick_info {
             | Effect::PersistMode(_)
             | Effect::SettingsScale(_)
             | Effect::SettingsBarFont(_)
+            | Effect::SettingsModalityLog(_)
             | Effect::WallpaperPreview(_)
             | Effect::WallpaperSave(_)
             | Effect::UnlockWallpapers
@@ -67,6 +69,12 @@ mod quick_info {
             | Effect::TranscriptReceived { .. }
             | Effect::ReadBrightness
             | Effect::SetBrightness(_)
+            | Effect::SetMute(_)
+            | Effect::ToggleMute
+            | Effect::SetMicrophoneMute(_)
+            | Effect::ToggleMicrophoneMute
+            | Effect::NextAudioOutput
+            | Effect::SelectAudioOutput(_)
             | Effect::SpeechRouted { .. } => None,
         }
     }

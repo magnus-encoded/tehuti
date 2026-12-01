@@ -350,6 +350,12 @@ for line in sys.stdin:
             | Effect::ReadWindowSize(_)
             | Effect::SetWindowSize { .. }
             | Effect::SetVolume(_)
+            | Effect::SetMute(_)
+            | Effect::ToggleMute
+            | Effect::SetMicrophoneMute(_)
+            | Effect::ToggleMicrophoneMute
+            | Effect::NextAudioOutput
+            | Effect::SelectAudioOutput(_)
             | Effect::SetBrightness(_)
             | Effect::AdjusterValue { .. }
             | Effect::ShowInfo(_)
@@ -358,6 +364,7 @@ for line in sys.stdin:
             | Effect::SettingsMode(_)
             | Effect::PersistMode(_)
             | Effect::SettingsBarFont(_)
+            | Effect::SettingsModalityLog(_)
             | Effect::SettingsScale(_)
             | Effect::SettingsController(_)
             | Effect::PersistControllerTalk(_, _)

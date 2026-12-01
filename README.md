@@ -33,6 +33,10 @@ breaking changes to contexts and plugins. Bug reports are welcome as
   pad, and dictates into its draft.
 - **System menu and settings.** Guide opens the menu. Settings cover controller,
   microphone, bar font and wallpapers, all reachable from the pad.
+- **Sound.** Say "mute", "unmute", "microphone mute", "microphone on" or
+  "speaker <name>". Guide+West toggles speaker mute, Guide+North toggles microphone
+  mute and Guide+East selects the next speaker. Bumpers stay free for layout
+  chords; stick clicks have no sound chord.
 - **Contexts.** A `context.toml` per application maps buttons and spoken
   phrases to keys, text and commands. Contexts reload when you save them.
 - **Plugins.** Programs in any language speak JSON-RPC over stdio. See
@@ -251,3 +255,16 @@ accepts integers from 1 to 8. A seat modeset refuses an active settings preview.
 `context reload` retains the last good version of broken files and reports a
 failure. `session restart` requests the existing supervisor restart exit status.
 Commands outside phase one return a not-yet error naming their issue.
+
+### Local activity log
+
+Tehuti records input modality locally by default in flat JSONL at
+`$XDG_STATE_HOME/tehuti/modality.jsonl` (otherwise
+`$HOME/.local/state/tehuti/modality.jsonl`). The Local activity log tile in
+Input settings stops or resumes recording immediately and saves the choice.
+Writing `off` to `$XDG_CONFIG_HOME/tehuti/modality-log` (otherwise
+`$HOME/.config/tehuti/modality-log`) also disables logging at startup.
+Records contain input kind, key class and app id, never typed text or transcripts.
+`tehuti --keyboard-report [log-file]` ranks situations that needed the keyboard.
+Nothing leaves the machine by default. OTLP export is separate work in #916
+and stays off until configured.

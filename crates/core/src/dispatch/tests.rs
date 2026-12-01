@@ -98,10 +98,17 @@ impl World {
                     | Effect::ReadWindowSize(_)
                     | Effect::SetWindowSize { .. }
                     | Effect::SetVolume(_)
+                    | Effect::SetMute(_)
+                    | Effect::ToggleMute
+                    | Effect::SetMicrophoneMute(_)
+                    | Effect::ToggleMicrophoneMute
+                    | Effect::NextAudioOutput
+                    | Effect::SelectAudioOutput(_)
                     | Effect::SetBrightness(_)
                     | Effect::SettingsMode(_)
                     | Effect::PersistMode(_)
                     | Effect::SettingsBarFont(_)
+                    | Effect::SettingsModalityLog(_)
                     | Effect::SettingsScale(_)
                     | Effect::WallpaperPreview(_)
                     | Effect::WallpaperSave(_)
@@ -1961,6 +1968,7 @@ fn settings_navigation_is_bounded_and_consumes_client_input() {
                 | Effect::SettingsMode(_)
                 | Effect::SettingsScale(_)
                 | Effect::SettingsBarFont(_)
+                | Effect::SettingsModalityLog(_)
         )),
         "moving applies nothing"
     );
@@ -3307,7 +3315,7 @@ fn the_input_page_draws_and_navigates_while_the_microphone_listing_never_replies
     let mut world = World::default();
     let mut state = open_input(&mut world);
     assert!(world.trace.contains(&Effect::ListMicrophones));
-    assert_eq!(state.settings().input.rows(), [2, 6, 2, 0]);
+    assert_eq!(state.settings().input.rows(), [2, 6, 2, 0, 1]);
     for button in [
         ButtonName::DpadRight,
         ButtonName::DpadDown,
@@ -6657,10 +6665,9 @@ fn a_late_host_list_adds_a_row_and_confirm_connects() {
     let state = open_input(&mut world);
     let mut state = world.run(state, Input::RemoteHosts(vec!["desk".into(), "laptop".into()]));
     assert_eq!(state.settings().input.rows()[REMOTE_ROW], 2);
-    for _ in 0..8 {
+    while state.settings().input.focus.row != REMOTE_ROW {
         state = settings_button(&mut world, state, ButtonName::DpadDown);
     }
-    assert_eq!(state.settings().input.focus.row, REMOTE_ROW);
     world.trace.clear();
     let _state = settings_button(&mut world, state, ButtonName::South);
     assert!(

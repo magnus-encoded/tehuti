@@ -73,6 +73,8 @@ pub enum Why {
     GuideDpadChord,
     /// Right bumper pressed with Guide, and its release.
     GuideCaptureChord,
+    /// A sound step button pressed with Guide, and its release.
+    GuideSoundChord,
     /// Start pressed with Guide held, and its release.
     ChordStart,
     /// The system menu is open.
@@ -216,6 +218,12 @@ impl OwnershipView {
             }
     }
 
+    fn sound_chord(&self, button: ButtonName) -> bool {
+        crate::sound::SoundStep::from_chord_button(button).is_some()
+            && ((!self.menu_open && self.guide_held && self.guide_mode != GuideMode::App)
+                || self.chord_buttons.contains(&button))
+    }
+
     fn menu_release(&self, button: ButtonName) -> bool {
         !self.menu_open && self.menu_buttons.contains(&button)
     }
@@ -308,9 +316,12 @@ pub fn owner(view: &OwnershipView, button: ButtonName, phase: Phase) -> Owner {
     if let Some(owner) = view.tehuti_first(button, phase) {
         return owner;
     }
-    // Outside passthrough the Guide d-pad and capture chords outrank push-to-talk, as `route` and dispatch do.
+    // Outside passthrough Guide chords outrank push-to-talk, as `route` and dispatch do.
     if view.dpad_chord(button) {
         return Owner::Tehuti(Why::GuideDpadChord);
+    }
+    if view.sound_chord(button) {
+        return Owner::Tehuti(Why::GuideSoundChord);
     }
     if view.capture_chord(button) {
         return Owner::Tehuti(Why::GuideCaptureChord);
@@ -347,6 +358,9 @@ fn passthrough_owner(view: &OwnershipView, button: ButtonName, phase: Phase) -> 
     }
     if view.dpad_chord(button) {
         return Owner::Tehuti(Why::GuideDpadChord);
+    }
+    if view.sound_chord(button) {
+        return Owner::Tehuti(Why::GuideSoundChord);
     }
     Owner::App
 }
@@ -404,6 +418,8 @@ impl OwnershipView {
             Some(Why::GuideDpadChord)
         } else if self.capture_chord(button) {
             Some(Why::GuideCaptureChord)
+        } else if self.sound_chord(button) {
+            Some(Why::GuideSoundChord)
         } else {
             None
         }
@@ -499,12 +515,12 @@ impl State {
 }
 
 impl Owner {
-    /// Hides Guide unless forwarded, chord Start, the capture chord, and a winning Talk binding.
+    /// Hides Guide unless forwarded, Guide chords, and a winning Talk binding.
     #[must_use]
     pub const fn hides_from_pad(self, guide_forwarded: bool) -> bool {
         matches!(
             self,
-            Self::Tehuti(Why::ChordStart | Why::GuideCaptureChord) | Self::Talk(_)
+            Self::Tehuti(Why::ChordStart | Why::GuideCaptureChord | Why::GuideSoundChord) | Self::Talk(_)
         ) || (matches!(self, Self::Tehuti(Why::EscapeChord)) && !guide_forwarded)
     }
 }
@@ -635,6 +651,7 @@ mod tests {
                 && !view.start_chord(button, phase)
                 && !view.dpad_chord(button)
                 && !view.capture_chord(button)
+                && !view.sound_chord(button)
             {
                 prop_assert_eq!(got, Owner::Talk(view.talk_source));
             }
@@ -642,6 +659,7 @@ mod tests {
                 prop_assert!(
                     !view.dpad_chord(button)
                         && !view.capture_chord(button)
+                        && !view.sound_chord(button)
                         && !view.menu_release(button)
                 );
             }
