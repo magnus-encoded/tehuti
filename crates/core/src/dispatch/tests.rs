@@ -1355,7 +1355,15 @@ proptest! {
         mode in prop::sample::select(vec!["open", "button", "off"]),
         opening in prop::sample::select(vec![("Y", ButtonName::North), ("west", ButtonName::West)]),
         mouse in prop::bool::ANY,
-        events in prop::collection::vec(every_button(), 0..30),
+        events in prop_oneof![
+            Just(vec![
+                Event::Button { name: ButtonName::Guide, state: ButtonState::Pressed },
+                Event::Button { name: ButtonName::East, state: ButtonState::Pressed },
+                Event::Button { name: ButtonName::Guide, state: ButtonState::Released },
+                Event::Button { name: ButtonName::North, state: ButtonState::Pressed },
+            ]),
+            prop::collection::vec(every_button(), 0..30),
+        ],
     ) {
         let context = tehuti_protocol::parse_context(&format!(
             "app_id = 'editor'\n[buttons]\n[keyboard]\non_text_field = '{mode}'\nbutton = '{}'", opening.0
@@ -1377,6 +1385,7 @@ proptest! {
             state = world.run(state, Input::Event { event, elapsed: Duration::ZERO });
             if state.keyboard().is_open() {
                 prop_assert!(opens);
+                state = world.run(state, pad_button(ButtonName::East, ButtonState::Released));
                 state = tap_button(&mut world, state, ButtonName::East);
             }
             state = world.run(state, Input::TextField { active: true, changed: false, kind: crate::keyboard::FieldKind::Normal });
