@@ -605,7 +605,7 @@ backspace = "Action"
             "X -> Cycle layout",
             "\"Split right\" -> [Ctrl] + [B] [%]",
             "\"Split below\" -> [Ctrl] + [B] [\"]",
-            "\"Window three\" -> [Ctrl] + [B] [3]",
+            "\"Window <number>\" -> [Ctrl] + [B] \"{number}\"",
             "\"Zoom pane\" -> [Ctrl] + [B] [Z]",
             "\"Detach\" -> [Ctrl] + [B] [D]",
             "\"Copy\" -> [Ctrl] + [Shift] + [C]",
