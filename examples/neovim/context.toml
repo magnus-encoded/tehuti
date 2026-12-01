@@ -41,6 +41,7 @@ left.down = { sequence = [{ key = "escape" }, { key = "d", mods = ["ctrl"] }] }
 right.up = { sequence = [{ key = "escape" }, { key = "y", mods = ["ctrl"] }] }
 right.down = { sequence = [{ key = "escape" }, { key = "e", mods = ["ctrl"] }] }
 
+# Numbers use a separate <number> slot, expanded into {number} text.
 [speech]
 hotwords = ["Neovim", "buffer", "buffers", "split", "vsplit", "normal mode", "insert mode"]
 "Save" = { sequence = [{ key = "escape" }, { text = ":w" }, { key = "enter" }], icon = "💾" }

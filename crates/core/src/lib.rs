@@ -856,7 +856,7 @@ pub fn speech_falls_through(state: &State, phrase: &str) -> bool {
     let Some(actions) = route_speech(focused, global, phrase) else {
         return false;
     };
-     if let [Action::Notice { text }] = actions.as_slice() {
+    if let [Action::Notice { text }] = actions.as_slice() {
         text.as_str() == NO_MAPPING_NOTICE
     } else {
         [focused, global].into_iter().flatten().any(|context| {

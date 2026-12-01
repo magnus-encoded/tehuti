@@ -30,7 +30,8 @@ fn action_has_slot(action: &MappingAction, slot: &str) -> bool {
         | MappingAction::Notify { .. }
         | MappingAction::Layout { .. }
         | MappingAction::Ticker { .. }
-        | MappingAction::UndoDictation { .. } => false,
+        | MappingAction::UndoDictation { .. }
+        | MappingAction::QuickInfo { .. } => false,
     }
 }
 
@@ -120,7 +121,8 @@ fn substitute(action: &MappingAction, slot: &str, value: &str) -> Option<Vec<Act
         | MappingAction::Notify { .. }
         | MappingAction::Layout { .. }
         | MappingAction::Ticker { .. }
-        | MappingAction::UndoDictation { .. } => None,
+        | MappingAction::UndoDictation { .. }
+        | MappingAction::QuickInfo { .. } => None,
     }
 }
 

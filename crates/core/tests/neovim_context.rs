@@ -291,6 +291,64 @@ mod neovim_context {
         }
     }
 
+    #[test]
+    fn key_modifiers_and_text_steps_preserve_the_chosen_syntax() {
+        let context = parse_context(
+            "app_id = 'editor'\n[buttons]\neast = { sequence = [{ key = 'w', mods = ['ctrl'] }, { text = '%' }, { key = 'enter' }] }",
+        ).unwrap();
+        let (state, _) = step(
+            State::with_contexts(vec![context]),
+            &Event::Focus {
+                app_id: Some("editor".into()),
+                title: String::new(),
+            },
+        );
+        let (_, actions) = step(
+            state,
+            &Event::Button {
+                name: ButtonName::East,
+                state: ButtonState::Pressed,
+            },
+        );
+        assert_eq!(
+            actions,
+            vec![
+                chord(KeyName::W, vec![Modifier::Ctrl]),
+                text("%"),
+                key(KeyName::Enter)
+            ]
+        );
+    }
+
+    #[test]
+    fn number_slots_are_separate_from_free_text_slots() {
+        let context = parse_context(
+            "app_id = 'editor'\n[speech]\n'Line <number>' = { text = ':{number}' }\n'Name <name>' = { text = '{name}' }",
+        ).unwrap();
+        assert_eq!(context.speech_actions("Line forty"), Some(vec![text(":40")]));
+        assert_eq!(context.speech_actions("Name forty"), Some(vec![text("forty")]));
+        assert_eq!(context.speech_actions("Line banana"), None);
+    }
+
+    #[test]
+    fn sequences_reject_ambiguous_steps_and_more_than_thirty_two_steps() {
+        for step in ["{ key = 'enter', text = 'x' }", "{ text = 'x', mods = ['ctrl'] }"] {
+            assert!(
+                parse_context(&format!(
+                    "app_id = 'editor'\n[buttons]\neast = {{ sequence = [{step}] }}"
+                ))
+                .is_err()
+            );
+        }
+        let steps = ["{ key = 'enter' }"; 33].join(", ");
+        assert!(
+            parse_context(&format!(
+                "app_id = 'editor'\n[buttons]\neast = {{ sequence = [{steps}] }}"
+            ))
+            .is_err()
+        );
+    }
+
     proptest! {
         #[test]
         fn go_to_line_expands_every_numeric_line_target(line in 1..100_000_u64) {

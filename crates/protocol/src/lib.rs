@@ -1180,6 +1180,9 @@ struct ContextFile {
     launcher: LauncherSettings,
 }
 
+/// The most steps one key sequence may hold.
+pub const MAX_SEQUENCE_STEPS: usize = 32;
+
 /// One atomic step of a `{ sequence = [...] }` mapping: a key tap or typed text.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1225,6 +1228,11 @@ impl<'de> serde::Deserialize<'de> for Sequence {
             return Err(serde::de::Error::custom(
                 "sequence must contain at least one step",
             ));
+        }
+        if steps.len() > MAX_SEQUENCE_STEPS {
+            return Err(serde::de::Error::custom(format!(
+                "sequence has at most {MAX_SEQUENCE_STEPS} steps"
+            )));
         }
         Ok(Self(steps))
     }

@@ -565,7 +565,7 @@ fn guide_chord_entries(pad: PadFamily, level: crate::Level) -> Vec<Entry> {
                 Piece::Text("+".into()),
                 pad.piece(direction),
             ];
-            Some(Entry::new(trigger, &Action::Layout { action }, None))
+            Some(Entry::new_actions(trigger, &[Action::Layout { action }], None))
         })
         .collect()
 }
