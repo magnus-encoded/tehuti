@@ -107,11 +107,13 @@ pub enum SpeechOutcome {
 #[serde(tag = "name", rename_all = "snake_case")]
 pub enum Record {
     Take {
-        id: u64,
+        #[serde(rename = "id")]
+        take_id: u64,
         take: Box<intent::Take>,
     },
     Correction {
-        id: u64,
+        #[serde(rename = "id")]
+        take_id: u64,
         correction: intent::Correction,
     },
     SessionStart,
@@ -365,8 +367,8 @@ impl<S: Sink> Recorder<S> {
 
     /// Records one completed speech outcome and watches it for corrections.
     pub fn take(&mut self, take: intent::Take, when: Stamp) {
-        self.pending_takes.retain(|(_, _, at)| {
-            when.elapsed.saturating_sub(*at).as_millis() <= u128::from(intent::WINDOW_MS)
+        self.pending_takes.retain(|(_, _, recorded_at)| {
+            when.elapsed.saturating_sub(*recorded_at).as_millis() <= u128::from(intent::WINDOW_MS)
         });
         if self
             .pending_takes
@@ -384,7 +386,7 @@ impl<S: Sink> Recorder<S> {
         self.write(
             when,
             Record::Take {
-                id: self.take_id,
+                take_id: self.take_id,
                 take: Box::new(take.clone()),
             },
         );
@@ -399,21 +401,21 @@ impl<S: Sink> Recorder<S> {
         followed: Option<&str>,
         when: Stamp,
     ) {
-        let candidate = self.pending_takes.iter().rposition(|(_, take, at)| {
+        let candidate = self.pending_takes.iter().rposition(|(_, take, recorded_at)| {
             take.target.as_deref() == target
                 && when
                     .elapsed
-                    .checked_sub(*at)
+                    .checked_sub(*recorded_at)
                     .is_some_and(|age| age.as_millis() <= u128::from(intent::WINDOW_MS))
                 && (kind != intent::CorrectionKind::OskEdit || take.resolved_by == intent::Resolver::Text)
                 && (kind != intent::CorrectionKind::PadAction || take.chosen.as_deref() != followed)
         });
         if let Some(index) = candidate {
-            let (id, _, _) = self.pending_takes.remove(index);
+            let (take_id, _, _) = self.pending_takes.remove(index);
             self.write(
                 when,
                 Record::Correction {
-                    id,
+                    take_id,
                     correction: intent::Correction {
                         kind,
                         followed: followed.map(str::to_owned),
