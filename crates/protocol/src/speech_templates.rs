@@ -64,31 +64,7 @@ pub(crate) fn expand(
                 .trim_end_matches(['.', '!', '?'])
                 .trim(),
         )?;
-        let mut action = action.action();
-        match &mut action {
-            Action::Text { text } => *text = Text::new(text.as_str().replace("{number}", &value)).ok()?,
-            Action::Sequence { steps } => {
-                for step in steps {
-                    if let SequenceStep::Text { text } = step {
-                        *text = Text::new(text.as_str().replace("{number}", &value)).ok()?;
-                    }
-                }
-            }
-            Action::Launch { .. }
-            | Action::Close
-            | Action::Key { .. }
-            | Action::KeyDown { .. }
-            | Action::KeyUp { .. }
-            | Action::SecretRequest { .. }
-            | Action::Quit
-            | Action::Restart
-            | Action::Notice { .. }
-            | Action::Layout { .. }
-            | Action::ToggleTicker
-            | Action::UndoDictation
-            | Action::CycleInfo => return None,
-        }
-        return Some(action);
+        return expand_number(action.action(), &value);
     }
     let MappingAction::Text { text } = action else {
         return None;
@@ -140,4 +116,31 @@ fn number(heard: &str) -> Option<String> {
     (0..=20)
         .find(|value| crate::speech_variant_key(&value.to_string()) == crate::normalize_phrase(heard))
         .map(|value| value.to_string())
+}
+
+fn expand_number(mut action: Action, value: &str) -> Option<Action> {
+    match &mut action {
+        Action::Text { text } => *text = Text::new(text.as_str().replace("{number}", value)).ok()?,
+        Action::Sequence { steps } => {
+            for step in steps {
+                if let SequenceStep::Text { text } = step {
+                    *text = Text::new(text.as_str().replace("{number}", value)).ok()?;
+                }
+            }
+        }
+        Action::Launch { .. }
+        | Action::Close
+        | Action::Key { .. }
+        | Action::KeyDown { .. }
+        | Action::KeyUp { .. }
+        | Action::SecretRequest { .. }
+        | Action::Quit
+        | Action::Restart
+        | Action::Notice { .. }
+        | Action::Layout { .. }
+        | Action::ToggleTicker
+        | Action::UndoDictation
+        | Action::CycleInfo => return None,
+    }
+    Some(action)
 }
