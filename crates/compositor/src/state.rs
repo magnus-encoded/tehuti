@@ -151,6 +151,7 @@ pub struct Compositor {
     input_choices: Option<crate::input_choice_store::Store>,
     volume: Option<crate::volume::Backend>,
     brightness: Option<crate::brightness::Backend>,
+    brightness_connector: Option<String>,
     remote_host_listing: Option<std::sync::mpsc::Receiver<Vec<String>>>,
     microphone_listing: Option<std::sync::mpsc::Receiver<Vec<tehuti_core::dispatch::Microphone>>>,
     previous_tick: Instant,
@@ -338,6 +339,7 @@ impl Compositor {
             input_choices: None,
             volume: None,
             brightness: None,
+            brightness_connector: None,
             remote_host_listing: None,
             microphone_listing: None,
             injected_clock: None,
@@ -1607,6 +1609,10 @@ impl Compositor {
 
     pub fn set_volume_backend(&mut self, backend: crate::volume::Backend) {
         self.volume = Some(backend);
+    }
+
+    pub fn set_brightness_connector(&mut self, connector: String) {
+        self.brightness_connector = Some(connector);
     }
 
     pub fn set_brightness_backend(&mut self, backend: crate::brightness::Backend) {
@@ -5187,7 +5193,7 @@ impl Compositor {
             }
         }
         if let Some(backend) = &self.brightness
-            && let Err(error) = backend.request(request)
+            && let Err(error) = backend.request_for_output(request, self.brightness_connector.clone())
         {
             tracing::warn!(%error, "brightness worker unavailable");
             self.brightness = None;
@@ -5223,6 +5229,10 @@ impl Compositor {
         let _rejection = self.dispatch(DispatchInput::Brightness(None));
         match error {
             crate::brightness::Error::NoDevice => self.show_notice("NO BACKLIGHT DEVICE"),
+            crate::brightness::Error::MissingI2cModule => self.show_notice("DDC NEEDS I2C-DEV MODULE"),
+            crate::brightness::Error::NoI2cGroupAccess => self.show_notice("DDC NEEDS I2C GROUP ACCESS"),
+            crate::brightness::Error::MissingDdcutil => self.show_notice("DDC NEEDS DDCUTIL"),
+            crate::brightness::Error::MonitorUnresponsive => self.show_notice("MONITOR DDC UNAVAILABLE"),
             crate::brightness::Error::Failed(_) => self.show_notice("BRIGHTNESS UNAVAILABLE"),
         }
     }
