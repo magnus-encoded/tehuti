@@ -220,7 +220,9 @@ mod tests {
 
     fn wait_for_corner(compositor: &mut Compositor, expected: &str) {
         use core::time::Duration;
-        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        let deadline = std::time::Instant::now()
+            .checked_add(Duration::from_secs(3))
+            .unwrap();
         while compositor.bar_corner_text("00:00") != expected && std::time::Instant::now() < deadline {
             compositor.handle(&Event::Tick {
                 elapsed: Duration::from_secs(5),
@@ -282,13 +284,18 @@ mod tests {
         let path = directory.path().join("bar-corner");
         let display = Display::<Compositor>::new().unwrap();
         let mut compositor = Compositor::new(&display.handle()).unwrap();
-        compositor.use_driver_clock();
+        let time = std::rc::Rc::new(core::cell::Cell::new(std::time::Instant::now()));
+        let clock = time.clone();
+        compositor.set_clock(std::rc::Rc::new(move || clock.get()));
         compositor.load_bar_corner(Store::new(path.clone()));
         assert_eq!(compositor.bar_corner_text("09:12"), "09:12");
         std::fs::write(path, "[]").unwrap();
-        compositor.handle(&Event::Tick {
-            elapsed: core::time::Duration::from_secs(5),
-        });
+        time.set(
+            time.get()
+                .checked_add(core::time::Duration::from_secs(5))
+                .unwrap(),
+        );
+        compositor.advance_time();
         assert_eq!(compositor.bar_corner_text("09:12"), "");
     }
 }

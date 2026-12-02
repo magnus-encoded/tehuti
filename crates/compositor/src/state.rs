@@ -1814,7 +1814,6 @@ impl Compositor {
         };
         let _rejection = self.dispatch(input);
         self.after_event(event);
-        self.refresh_bar_corner();
         self.record_screen();
     }
 
@@ -3082,6 +3081,7 @@ impl Compositor {
                 self.poll_menu_failures();
                 self.poll_volume();
                 self.poll_brightness();
+                self.refresh_bar_corner();
             }
             DispatchEffect::ConfirmPressed(pressed) => self.confirmation.confirm_pressed(pressed),
             DispatchEffect::ResetSecretFocus => {
