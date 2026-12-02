@@ -638,6 +638,19 @@ that maps an action no button reaches draws a `--check-config` warning.
 New columns default to one-third of the available width, the narrowest preset.
 `LayoutConfig.default_column_width` and per-window rules can override it.
 
+## What can I say
+
+Say "what can I say" or choose "WHAT CAN I SAY" in the Guide menu to open
+the command overlay. This is a reserved core phrase that no focused or global
+context can override, including passthrough contexts.
+
+The overlay groups focused and global voice phrases and pad controls using the
+mapping ticker data. Every unit shows its voice name. D-pad Left and Right
+change groups; Up and Down step through entries. Confirm runs the selected
+runnable entry directly and closes the overlay. Reference-only entries have no
+Run hint. Back closes without running anything. Speech in the open keyboard
+remains dictation.
+
 ## Layout phrases and chords
 
 Without an explicit phrase mapping, voice names whole layout destinations and states

@@ -12,6 +12,8 @@ mod reserved_speech {
             "work on notes",
             "Start recording.",
             "STOP RECORDING!",
+            "What can I say?",
+            "WHAT CAN I SAY.",
             "Mute.",
             "Unmute!",
             "Microphone mute.",
