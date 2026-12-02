@@ -96,7 +96,7 @@ impl Overlays {
         R::TextureId: Send + Clone + 'static,
     {
         if self.notice.as_ref().is_some_and(|(shown, _, _)| *shown == layer) {
-            return self.notice_element(renderer);
+            return self.notice_element(renderer, compositor);
         }
         match layer {
             Overlay::Adjuster => self.adjuster.element(
@@ -157,19 +157,20 @@ impl Overlays {
     fn notice_element<R>(
         &self,
         renderer: &mut R,
+        compositor: &Compositor,
     ) -> Result<Option<MemoryRenderBufferRenderElement<R>>, R::Error>
     where
         R: Renderer + ImportMem,
         R::TextureId: Send + Clone + 'static,
     {
-        let Some((_, _, buffer)) = &self.notice else {
+        let Some((layer, _, buffer)) = &self.notice else {
             return Ok(None);
         };
         MemoryRenderBufferRenderElement::from_buffer(
             renderer,
             (16.0, 16.0),
             buffer,
-            None,
+            (*layer == Overlay::MouseNotice).then(|| compositor.mouse_notice_opacity()),
             None,
             None,
             Kind::Unspecified,
