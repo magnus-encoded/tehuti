@@ -969,7 +969,7 @@ fn spoken_key_actions(state: &State, event: &Event) -> Option<Vec<Action>> {
     }
     tehuti_protocol::Text::new(format!("{} ", tail.trim()))
         .ok()
-        .map(|text| vec![Action::Text { text }])
+        .map(|typed| vec![Action::Text { text: typed }])
 }
 
 /// Whether the focused context maps the pressed button, which then replaces the global layer.
