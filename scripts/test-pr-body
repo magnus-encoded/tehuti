@@ -25,5 +25,9 @@ run bad 'Closes #1x'
 run bad 'Closes #2.'
 run bad 'Closes #3.'
 run bad 'No reference.'
+run ok $'Closes #1.\nOne. Two! Three?'
+run bad $'Closes #1.\nOne. Two! Three? Four.'
+run ok $'Closes #1.\nOne. Two. Three.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_example'
+run bad $'Closes #1.\nOne. Two. Three. Four.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_example'
 run bad "Closes #1. $(yes word | head -n 130 | tr '\n' ' ')"
 exit $fail
