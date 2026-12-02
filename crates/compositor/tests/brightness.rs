@@ -291,7 +291,9 @@ mod tests {
                 compositor.handle(&Event::Speech {
                     text: Text::new(phrase.into()).unwrap(),
                 });
-                let deadline = std::time::Instant::now() + Duration::from_secs(2);
+                let deadline = std::time::Instant::now()
+                    .checked_add(Duration::from_secs(2))
+                    .unwrap();
                 while compositor.visible_notice_text().as_deref() != Some(notice)
                     && std::time::Instant::now() < deadline
                 {

@@ -93,7 +93,7 @@ impl Backend {
         mut ddc: impl FnMut(&[String]) -> Result<String, Error> + Send + 'static,
         mut permission_fallback: impl FnMut(&str, u8) -> Result<(), Error> + Send + 'static,
     ) -> io::Result<Self> {
-        let (requests, input) = mpsc::channel();
+        let (requests, input) = mpsc::channel::<(Request, Option<String>)>();
         let (output, replies) = mpsc::channel();
         let _worker = std::thread::Builder::new()
             .name("brightness".into())
@@ -168,10 +168,11 @@ fn handle_request(
     match request {
         Request::Read => Reply::Read(read_brightness(sysfs_root, ddc_max, ddc)),
         Request::Set(value) => {
-            if find_sysfs_device(sysfs_root).is_none() && ddc_max.is_none() {
-                if let Err(error) = read_brightness(sysfs_root, ddc_max, ddc) {
-                    return Reply::Set(Err(error));
-                }
+            if find_sysfs_device(sysfs_root).is_none()
+                && ddc_max.is_none()
+                && let Err(error) = read_brightness(sysfs_root, ddc_max, ddc)
+            {
+                return Reply::Set(Err(error));
             }
             Reply::Set(write_brightness(
                 sysfs_root,
