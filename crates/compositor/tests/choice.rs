@@ -126,6 +126,17 @@ mod tests {
     }
 
     #[test]
+    fn list_entries_draw_their_symbols() -> Result<(), Box<dyn core::error::Error>> {
+        let plain = Open::new(Choice::new("Speaker", vec![Entry::new("Speakers")]).named());
+        let symbol =
+            Open::new(Choice::new("Speaker", vec![Entry::new("Speakers").with_symbol("\u{1f50a}")]).named());
+        let plain = tehuti::choice::raster(&plain, PadFamily::Letters, SIZE).ok_or("missing artwork")?;
+        let symbol = tehuti::choice::raster(&symbol, PadFamily::Letters, SIZE).ok_or("missing artwork")?;
+        assert!(plain != symbol, "the output symbol must appear beside its label");
+        Ok(())
+    }
+
+    #[test]
     fn an_answered_choice_draws_nothing() {
         let mut open = Open::new(yes_no());
         open.press(ButtonName::South, PadFamily::Letters);

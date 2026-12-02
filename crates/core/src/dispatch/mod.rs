@@ -45,8 +45,10 @@ pub enum Input {
     AudioMuted(Option<bool>),
     /// Reply to [`Effect::SetMicrophoneMute`] or [`Effect::ToggleMicrophoneMute`].
     MicrophoneMuted(Option<bool>),
-    /// Reply to [`Effect::NextAudioOutput`] or [`Effect::SelectAudioOutput`].
+    /// Reply to an audio output selection.
     AudioOutputSelected(Result<crate::sound::AudioOutput, String>),
+    /// Reply to [`Effect::ListAudioOutputs`].
+    AudioOutputs(Result<Vec<crate::sound::AudioOutput>, String>),
     /// Hardware brightness reading, or `None` when a read or write fails.
     Brightness(Option<u8>),
     /// Reply to [`Effect::ReadWindowSize`]: the focused window's size in millionths of the screen.
@@ -175,8 +177,10 @@ pub enum Effect {
     SetMicrophoneMute(bool),
     /// Toggles default audio source mute (`Guide + North`).
     ToggleMicrophoneMute,
-    /// Cycles to the next audio output (`Guide + East`).
-    NextAudioOutput,
+    /// Lists audio outputs for the shared choice overlay.
+    ListAudioOutputs,
+    /// Switches to the exact node picked from the audio output choice.
+    SelectAudioOutputId(u32),
     /// Switches to the audio output matching a spoken name ("speaker <name>").
     SelectAudioOutput(String),
     /// Sets hardware brightness to a clamped percentage.
@@ -362,6 +366,7 @@ pub struct State {
     launcher: Option<crate::launcher::Launcher>,
     choice_list: Option<crate::choice_list::List>,
     choice: Option<crate::choice::Open>,
+    audio_choice: Option<sound::OutputChoice>,
     /// The right stick's last vertical sample; ticks scroll an open choice list with it.
     choice_stick: i16,
     choice_buttons: Vec<ButtonName>,
@@ -398,6 +403,7 @@ impl State {
             launcher: None,
             choice_list: None,
             choice: None,
+            audio_choice: None,
             choice_stick: 0,
             choice_buttons: Vec::new(),
             overlay_stack: Vec::new(),
@@ -421,6 +427,7 @@ impl State {
     pub fn overlay_owns_pad(&self) -> bool {
         self.adjuster.is_some()
             || self.pending_read.is_pending()
+            || self.audio_choice.is_some()
             || (self.tool_pad == ToolPad::Held && (self.keyboard.is_open() || self.mouse.active()))
     }
 
@@ -854,6 +861,7 @@ fn step_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
             apply_microphone_mute(&mut state, muted);
             (state, Vec::new())
         }
+        Input::AudioOutputs(result) => sound::output_choices(state, result),
         Input::AudioOutputSelected(result) => {
             apply_output_selected(&mut state, result);
             (state, Vec::new())
@@ -917,6 +925,7 @@ fn open_launcher(mut state: State, launcher: crate::launcher::Launcher) -> (Stat
 }
 
 fn open_choice(mut state: State, choice: crate::choice::Choice) -> (State, Vec<Effect>) {
+    state.audio_choice = None;
     state.choice = Some(crate::choice::Open::new(choice));
     let mut effects = Vec::new();
     release_pad(&mut state, Handoff::Open(Overlay::ChoiceList), &mut effects);
@@ -941,6 +950,7 @@ fn frame_input(state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::Volume(_)
         | Input::AudioMuted(_)
         | Input::MicrophoneMuted(_)
+        | Input::AudioOutputs(_)
         | Input::AudioOutputSelected(_)
         | Input::Brightness(_)
         | Input::WindowSize(_)
@@ -1014,6 +1024,7 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
         | Input::Volume(_)
         | Input::AudioMuted(_)
         | Input::MicrophoneMuted(_)
+        | Input::AudioOutputs(_)
         | Input::AudioOutputSelected(_)
         | Input::Brightness(_)
         | Input::WindowSize(_)
@@ -1106,6 +1117,7 @@ fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::Volume(_)
         | Input::AudioMuted(_)
         | Input::MicrophoneMuted(_)
+        | Input::AudioOutputs(_)
         | Input::AudioOutputSelected(_)
         | Input::Brightness(_)
         | Input::WindowSize(_)
@@ -1257,6 +1269,7 @@ fn finish_handoff(state: &mut State, handoff: Handoff, effects: &mut Vec<Effect>
             effects.push(Effect::ResetSecretFocus);
         }
         Handoff::Passthrough => {
+            state.audio_choice = None;
             state.settings.close(effects);
             if let Some(list) = &mut state.choice_list {
                 list.cancel();
@@ -1998,7 +2011,7 @@ fn overlay_input(
     match layer {
         Overlay::ChoiceList => {
             if state.choice_open() {
-                choice_input(state, event)
+                choice_input(state, event, effects)
             } else if state
                 .launcher
                 .as_ref()
@@ -2100,7 +2113,7 @@ fn launcher_step(state: &mut State, event: &Event, effects: &mut Vec<Effect>) ->
     }
 }
 
-fn choice_input(state: &mut State, event: &Event) -> bool {
+fn choice_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
     let family = state.core.pad_family();
     let Some(choice) = state.choice.as_mut() else {
         return false;
@@ -2112,7 +2125,11 @@ fn choice_input(state: &mut State, event: &Event) -> bool {
             }
             if *button == ButtonState::Pressed && !state.choice_buttons.contains(name) {
                 state.choice_buttons.push(*name);
-                choice.press(*name, family);
+                if !matches!(state.audio_choice, Some(sound::OutputChoice::Applying)) {
+                    let before = state.audio_choice.as_ref().map(|_| choice.clone());
+                    choice.press(*name, family);
+                    sound::output_answer(state, before, effects);
+                }
             }
             true
         }

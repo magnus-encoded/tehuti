@@ -535,12 +535,16 @@ fn paint_row(canvas: &mut Canvas, top: usize, entry: &Entry, selected: bool) {
             LIVE,
         );
     }
+    let symbol_width = paint_symbol(canvas, (left.saturating_add(20), top.saturating_add(16)), entry);
     let state_width = if entry.state.is_some() { 160 } else { 0 };
     canvas.ellipsized_line(
         (
-            left.saturating_add(20),
+            left.saturating_add(20).saturating_add(symbol_width),
             top.saturating_add(16),
-            width.saturating_sub(40).saturating_sub(state_width),
+            width
+                .saturating_sub(40)
+                .saturating_sub(state_width)
+                .saturating_sub(symbol_width),
             LABEL_SIZE.saturating_add(8),
         ),
         &[(entry.label.as_str(), WHITE)],
@@ -581,4 +585,25 @@ fn paint_scrollbar(canvas: &mut Canvas, top: usize, count: usize, visible: &core
         .unwrap_or(track)
         .max(16);
     canvas.rectangle(x, track_top.saturating_add(thumb_top), 4, thumb, DIM);
+}
+
+fn paint_symbol(canvas: &mut Canvas, corner: (usize, usize), entry: &Entry) -> usize {
+    let Some(glyph) = entry
+        .symbol
+        .as_deref()
+        .and_then(|symbol| symbol.chars().next())
+        .and_then(crate::pictograms::glyph)
+    else {
+        return 0;
+    };
+    for (column, row) in crate::pictograms::lit(glyph) {
+        canvas.rectangle(
+            corner.0.saturating_add(column.saturating_mul(4)),
+            corner.1.saturating_add(row.saturating_mul(4)),
+            4,
+            4,
+            [110, 198, 244, 255],
+        );
+    }
+    GLYPH.saturating_add(14)
 }

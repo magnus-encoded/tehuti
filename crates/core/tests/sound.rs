@@ -64,7 +64,8 @@ mod tests {
                     | Effect::ToggleMute
                     | Effect::SetMicrophoneMute(_)
                     | Effect::ToggleMicrophoneMute
-                    | Effect::NextAudioOutput
+                    | Effect::ListAudioOutputs
+                    | Effect::SelectAudioOutputId(_)
                     | Effect::SelectAudioOutput(_)
                     | Effect::PasswordSpeechIgnored
                     | Effect::RunMenuCommand(_)
@@ -191,8 +192,8 @@ mod tests {
         );
         assert_eq!(
             SoundCommand::parse("speaker"),
-            None,
-            "bare speaker without an output name is not a destination"
+            Some(SoundCommand::ChooseOutput),
+            "speaker opens the named output choice"
         );
     }
 
@@ -213,7 +214,7 @@ mod tests {
             assert!(
                 !effects.iter().any(|effect| matches!(
                     effect,
-                    Effect::ToggleMute | Effect::ToggleMicrophoneMute | Effect::NextAudioOutput
+                    Effect::ToggleMute | Effect::ToggleMicrophoneMute | Effect::ListAudioOutputs
                 )),
                 "Guide + {chord_button:?} must leave sound unchanged: {effects:?}"
             );
@@ -221,11 +222,11 @@ mod tests {
     }
 
     #[test]
-    fn guide_chords_toggle_mute_microphone_mute_and_cycle_output() {
+    fn guide_chords_toggle_mute_microphone_mute_and_offer_outputs() {
         let cases = [
             (ButtonName::West, Effect::ToggleMute),
             (ButtonName::North, Effect::ToggleMicrophoneMute),
-            (ButtonName::East, Effect::NextAudioOutput),
+            (ButtonName::East, Effect::ListAudioOutputs),
         ];
         for (chord_button, expected) in cases {
             let (state, _) = button(State::default(), ButtonName::Guide, ButtonState::Pressed);
@@ -275,7 +276,7 @@ mod tests {
         let (state, effects) = button(state, ButtonName::East, ButtonState::Pressed);
         assert!(state.core().menu().is_none(), "East closes the open system menu");
         assert!(
-            !effects.contains(&Effect::NextAudioOutput),
+            !effects.contains(&Effect::ListAudioOutputs),
             "East must not cycle outputs while the system menu is open"
         );
     }
@@ -361,6 +362,57 @@ mod tests {
                 .any(|effect| matches!(effect, Effect::OpenLauncher(_))),
             "sound word must not search the launcher"
         );
+    }
+
+    #[test]
+    fn speaker_choice_keeps_the_pad_in_a_passthrough_context() {
+        let context =
+            parse_context("app_id = 'org.example.Player'\nbuttons = {}\n[pad]\npassthrough = true").unwrap();
+        let state = State::new(tehuti_core::State::with_contexts(vec![context]));
+        let (state, _) = run(
+            state,
+            Input::Event {
+                event: Event::Focus {
+                    app_id: Some("org.example.Player".into()),
+                    title: String::new(),
+                },
+                elapsed: Duration::ZERO,
+            },
+        );
+        let (state, effects) = say(state, "speaker");
+        assert!(effects.contains(&Effect::ListAudioOutputs));
+        let (state, _) = run(
+            state,
+            Input::AudioOutputs(Ok(vec![
+                output(47, "Speakers", true),
+                output(51, "Headphones", false),
+            ])),
+        );
+        let (state, _) = button(state, ButtonName::DpadDown, ButtonState::Pressed);
+        let (state, _) = button(state, ButtonName::DpadDown, ButtonState::Released);
+        assert_eq!(state.choice().unwrap().selected(), Some(1));
+        let (_, selected) = button(state, ButtonName::South, ButtonState::Pressed);
+        assert!(selected.contains(&Effect::SelectAudioOutputId(51)));
+    }
+
+    #[test]
+    fn a_named_speaker_can_be_selected_while_the_output_choice_is_open() {
+        let (state, _) = say(State::default(), "speaker");
+        let (state, _) = run(
+            state,
+            Input::AudioOutputs(Ok(vec![
+                output(47, "Speakers", true),
+                output(51, "Headphones", false),
+            ])),
+        );
+        let (state, effects) = say(state, "speaker headphones");
+        assert!(effects.contains(&Effect::SelectAudioOutput("headphones".into())));
+        assert!(state.choice().unwrap().is_open());
+        let (state, _) = run(
+            state,
+            Input::AudioOutputSelected(Ok(output(51, "Headphones", true))),
+        );
+        assert!(!state.choice().unwrap().is_open());
     }
 
     #[test]

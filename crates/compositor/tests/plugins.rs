@@ -354,7 +354,8 @@ for line in sys.stdin:
             | Effect::ToggleMute
             | Effect::SetMicrophoneMute(_)
             | Effect::ToggleMicrophoneMute
-            | Effect::NextAudioOutput
+            | Effect::ListAudioOutputs
+            | Effect::SelectAudioOutputId(_)
             | Effect::SelectAudioOutput(_)
             | Effect::SetBrightness(_)
             | Effect::AdjusterValue { .. }

@@ -28,15 +28,26 @@ pub(super) fn sound_phrase(
     if dictation
         || state.keyboard.password_field_active()
         || state.settings.open
-        || state.choice_list_open()
+        || (state.choice_list_open()
+            && !(matches!(state.audio_choice, Some(OutputChoice::Ready(_)))
+                && matches!(command, SoundCommand::SelectOutput(_))))
         || state.core.menu().is_some()
     {
         return false;
     }
     effects.push(match command {
+        SoundCommand::ChooseOutput => {
+            state.audio_choice = Some(OutputChoice::Loading);
+            Effect::ListAudioOutputs
+        }
         SoundCommand::SetMute(muted) => Effect::SetMute(muted),
         SoundCommand::SetMicrophoneMute(muted) => Effect::SetMicrophoneMute(muted),
-        SoundCommand::SelectOutput(query) => Effect::SelectAudioOutput(query),
+        SoundCommand::SelectOutput(query) => {
+            if matches!(state.audio_choice, Some(OutputChoice::Ready(_))) {
+                state.audio_choice = Some(OutputChoice::Applying);
+            }
+            Effect::SelectAudioOutput(query)
+        }
     });
     true
 }
@@ -60,7 +71,10 @@ pub(super) fn sound_chord(state: &mut State, event: &Event, effects: &mut Vec<Ef
         effects.push(match step {
             SoundStep::ToggleMute => Effect::ToggleMute,
             SoundStep::ToggleMicrophoneMute => Effect::ToggleMicrophoneMute,
-            SoundStep::NextOutput => Effect::NextAudioOutput,
+            SoundStep::ChooseOutput => {
+                state.audio_choice = Some(OutputChoice::Loading);
+                Effect::ListAudioOutputs
+            }
         });
     }
     true
@@ -84,8 +98,85 @@ pub(super) fn apply_microphone_mute(state: &mut State, muted: Option<bool>) {
 
 /// Applies the audio worker's output selection reply to the bar.
 pub(super) fn apply_output_selected(state: &mut State, result: Result<AudioOutput, String>) {
+    if matches!(state.audio_choice, Some(OutputChoice::Applying)) {
+        if let Some(choice) = &mut state.choice {
+            choice.cancel();
+        }
+        state.audio_choice = None;
+    }
     match result {
         Ok(output) => state.core.bar_mut().sound_feedback(&output.signpost(), false),
         Err(reason) => state.core.bar_mut().sound_feedback(&reason, true),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum OutputChoice {
+    Loading,
+    Ready(Vec<AudioOutput>),
+    Applying,
+}
+
+pub(super) fn output_choices(
+    mut state: State,
+    result: Result<Vec<AudioOutput>, String>,
+) -> (State, Vec<Effect>) {
+    if !matches!(state.audio_choice, Some(OutputChoice::Loading)) {
+        return (state, Vec::new());
+    }
+    state.audio_choice = None;
+    let outputs = match result {
+        Ok(outputs) if outputs.len() > 1 => outputs,
+        Ok(outputs) => {
+            let notice = if outputs.is_empty() {
+                "No audio output"
+            } else {
+                "Only one audio output"
+            };
+            state.core.bar_mut().sound_feedback(notice, false);
+            return (state, Vec::new());
+        }
+        Err(_) => {
+            state.core.bar_mut().sound_feedback("Sound unavailable", true);
+            return (state, Vec::new());
+        }
+    };
+    let entries = outputs
+        .iter()
+        .map(|output| {
+            let entry = crate::choice::Entry::new(&output.name).with_symbol("\u{1f50a}");
+            if output.default {
+                entry.with_state("Current")
+            } else {
+                entry
+            }
+        })
+        .collect();
+    let (mut state, effects) =
+        super::open_choice(state, crate::choice::Choice::new("Speaker", entries).named());
+    state.audio_choice = Some(OutputChoice::Ready(outputs));
+    (state, effects)
+}
+
+pub(super) fn output_answer(
+    state: &mut State,
+    before: Option<crate::choice::Open>,
+    effects: &mut Vec<Effect>,
+) {
+    let Some(OutputChoice::Ready(outputs)) = &state.audio_choice else {
+        return;
+    };
+    match state.choice.as_ref().map(crate::choice::Open::outcome) {
+        Some(crate::choice::Outcome::Picked(index)) => {
+            if let Some(output) = outputs.get(index) {
+                effects.push(Effect::SelectAudioOutputId(output.node_id));
+                state.choice = before;
+                state.audio_choice = Some(OutputChoice::Applying);
+            }
+        }
+        Some(crate::choice::Outcome::Cancelled | crate::choice::Outcome::Expired) => {
+            state.audio_choice = None;
+        }
+        Some(crate::choice::Outcome::Pending) | None => {}
     }
 }
