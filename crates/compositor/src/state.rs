@@ -2127,7 +2127,7 @@ impl Compositor {
         };
         let _rejection = self.dispatch(input);
         self.after_event(event);
-        self.finish_intent_event(event, intent_edits);
+        self.finish_intent_event(event, intent_edits, dictated);
         self.record_screen();
     }
 
@@ -2162,7 +2162,12 @@ impl Compositor {
         }
     }
 
-    fn finish_intent_event(&mut self, event: &Event, before: (u64, u64)) {
+    fn finish_intent_event(&mut self, event: &Event, before: (u64, u64), dictated: bool) {
+        if dictated && let Some(take) = self.intent_take.as_mut() {
+            take.resolved_by = crate::modality_log::intent::Resolver::Text;
+            take.chosen = Some("text".into());
+            take.outcome = "ran".into();
+        }
         let after = self.dispatch.keyboard().edit_counts();
         if self.intent_input == IntentInput::PadPress {
             if after.1 > before.1 {
