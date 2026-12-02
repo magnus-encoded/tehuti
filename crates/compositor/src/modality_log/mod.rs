@@ -488,6 +488,32 @@ impl FileSink {
         path.with_file_name(name)
     }
 
+    fn prune(path: &Path, now: u64) -> io::Result<()> {
+        let cutoff = now.saturating_sub(90 * 86_400_000);
+        for log_path in [path.to_path_buf(), Self::rotated(path)] {
+            let text = match std::fs::read_to_string(&log_path) {
+                Ok(text) => text,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            };
+            let mut kept = String::new();
+            for line in text.lines() {
+                if serde_json::from_str::<serde_json::Value>(line)
+                    .ok()
+                    .and_then(|value| value.get("time_unix_ms").and_then(serde_json::Value::as_u64))
+                    .is_some_and(|timestamp| timestamp >= cutoff)
+                {
+                    kept.push_str(line);
+                    kept.push('\n');
+                }
+            }
+            if kept != text {
+                std::fs::write(log_path, kept)?;
+            }
+        }
+        Ok(())
+    }
+
     fn append_to(path: &Path) -> io::Result<std::fs::File> {
         std::fs::OpenOptions::new().create(true).append(true).open(path)
     }

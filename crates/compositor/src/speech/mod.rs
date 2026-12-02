@@ -68,6 +68,15 @@ impl SpeechProcess {
         self.running.as_ref().and_then(|running| running.device.as_ref())
     }
 
+    /// Consumes metrics for one transcript; stale sessions cannot label another take.
+    pub fn take_decode(&mut self, session: u64) -> Option<Decode> {
+        let decodes = &mut self.running.as_mut()?.decodes;
+        let index = decodes
+            .iter()
+            .position(|(take_session, _)| *take_session == session)?;
+        decodes.remove(index).map(|(_, decode)| decode)
+    }
+
     fn start(&self) -> io::Result<Running> {
         let (program, arguments) = self
             .command
@@ -289,6 +298,14 @@ impl Running {
             );
             return None;
         };
+        if let SpeechInput::Transcript { session, .. } = &input
+            && let Ok(decode) = serde_json::from_slice::<Decode>(&self.input)
+        {
+            if self.decodes.len() >= 16 {
+                let _stale = self.decodes.pop_front();
+            }
+            self.decodes.push_back((*session, decode));
+        }
         if input == SpeechInput::Available {
             self.device = parse_ready_device(&self.input);
             tracing::info!(device = ?self.device, "speech sidecar ready");
@@ -407,7 +424,17 @@ fn parse_reply(bytes: &[u8]) -> Option<SpeechInput> {
     if fields.len() == ready_fields && value.get("ready").and_then(serde_json::Value::as_bool) == Some(true) {
         return Some(SpeechInput::Available);
     }
-    if fields.len() != 2 {
+    let measured = fields.len() == 4
+        && fields.contains_key("text")
+        && value
+            .get("decode_ms")
+            .and_then(serde_json::Value::as_u64)
+            .is_some()
+        && matches!(
+            value.get("backend").and_then(serde_json::Value::as_str),
+            Some("local" | "remote")
+        );
+    if fields.len() != 2 && !measured {
         return None;
     }
     let session = value.get("session")?.as_u64()?;
