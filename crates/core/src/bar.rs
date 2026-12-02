@@ -288,12 +288,7 @@ impl Bar {
                 tone: Tone::Error,
             });
         }
-        for (label, focused) in &self.mode_chips {
-            segments.push(Segment {
-                text: label.clone(),
-                tone: if *focused { Tone::ModeFocused } else { Tone::Mode },
-            });
-        }
+        segments.extend(self.mode_segments());
         if self.update_focus.is_some() {
             segments.push(Segment {
                 text: crate::update::BAR_CHIP_LABEL.into(),
@@ -316,6 +311,13 @@ impl Bar {
         segments.extend(self.feedback.clone());
         segments.extend(self.navigation.clone());
         segments
+    }
+
+    fn mode_segments(&self) -> impl Iterator<Item = Segment> + '_ {
+        self.mode_chips.iter().map(|(label, focused)| Segment {
+            text: label.clone(),
+            tone: if *focused { Tone::ModeFocused } else { Tone::Mode },
+        })
     }
 
     /// Active mode chips shown while their modes are active, with focus state.

@@ -7316,7 +7316,7 @@ fn mode_and_update_chips_share_bar_navigation() {
             .bar()
             .segments()
             .iter()
-            .any(|s| s.tone == crate::bar::Tone::ModeFocused)
+            .any(|segment| segment.tone == crate::bar::Tone::ModeFocused)
     );
     let state = tap_button(&mut world, state, ButtonName::DpadRight);
     assert!(state.core().bar().update_focused());
@@ -7333,7 +7333,7 @@ fn mode_and_update_chips_share_bar_navigation() {
             .bar()
             .segments()
             .iter()
-            .any(|s| s.tone == crate::bar::Tone::ModeFocused)
+            .any(|segment| segment.tone == crate::bar::Tone::ModeFocused)
     );
     let state = tap_button(&mut world, state, ButtonName::South);
     assert!(
@@ -7342,7 +7342,7 @@ fn mode_and_update_chips_share_bar_navigation() {
             .bar()
             .segments()
             .iter()
-            .any(|s| s.tone == crate::bar::Tone::Mode)
+            .any(|segment| segment.tone == crate::bar::Tone::Mode)
     );
     let state = tap_button(&mut world, state, ButtonName::DpadDown);
     assert!(state.core().bar().update_focused());
