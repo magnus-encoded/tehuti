@@ -1972,9 +1972,10 @@ impl Workspace {
                 column.width = Some(PresetSize::Proportion(1.0_f64));
             }
             Command::SwitchPresetColumnWidth | Command::SwitchPresetColumnWidthBack => {
-                column.width = cycle(
-                    column.width,
-                    &config.preset_column_widths,
+                column.width = cycle_width(
+                    column,
+                    config,
+                    working.width,
                     command == Command::SwitchPresetColumnWidthBack,
                 );
             }
@@ -2248,6 +2249,29 @@ fn change_size(
     }
 }
 
+fn cycle_width(column: &Column, config: &LayoutConfig, area: f64, back: bool) -> Option<PresetSize> {
+    let current = column.resolved_width(config, area);
+    let widths = || {
+        config.preset_column_widths.iter().copied().map(|size| {
+            let width = resolve(size, area, config.gaps, config.border).max(2.0_f64.mul(config.border));
+            (size, width)
+        })
+    };
+    let order = |left: &(PresetSize, f64), right: &(PresetSize, f64)| {
+        if back {
+            right.1.total_cmp(&left.1)
+        } else {
+            left.1.total_cmp(&right.1)
+        }
+    };
+    widths()
+        .filter(|(_, width)| if back { *width < current } else { *width > current })
+        .min_by(order)
+        .or_else(|| widths().min_by(order))
+        .map(|(size, _)| size)
+        .or(column.width)
+}
+
 fn cycle(current: Option<PresetSize>, sizes: &[PresetSize], back: bool) -> Option<PresetSize> {
     if sizes.is_empty() {
         return current;
@@ -2315,6 +2339,15 @@ impl Tile {
 }
 
 impl Column {
+    fn resolved_width(&self, config: &LayoutConfig, area: f64) -> f64 {
+        self.width
+            .map_or_else(
+                || self.client_width.add(2.0_f64.mul(config.border)),
+                |size| resolve(size, area, config.gaps, config.border),
+            )
+            .max(2.0_f64.mul(config.border))
+    }
+
     fn heights(&self, area: f64, output_height: f64, config: &LayoutConfig) -> Vec<f64> {
         let available = area.sub(2.0_f64.mul(config.gaps)).max(2.0_f64.mul(config.border));
         if self.display == ColumnDisplay::Tabbed {
@@ -2380,13 +2413,7 @@ impl Output {
         if column.tiles.iter().any(|tile| tile.mode == TileMode::Fullscreen) {
             return self.geometry.area.width;
         }
-        column
-            .width
-            .map_or_else(
-                || column.client_width.add(2.0_f64.mul(self.config.border)),
-                |size| resolve(size, self.working().width, self.config.gaps, self.config.border),
-            )
-            .max(2.0_f64.mul(self.config.border))
+        column.resolved_width(&self.config, self.working().width)
     }
     fn column_x(&self, workspace: usize, column: usize) -> f64 {
         self.config.gaps.add(
