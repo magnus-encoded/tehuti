@@ -448,7 +448,11 @@ fn run_ddc_with(
     }
     let output = command(args).map_err(|error| match error {
         Error::NoDevice => Error::MissingDdcutil,
-        _ => Error::MonitorUnresponsive,
+        Error::Failed(_)
+        | Error::MissingI2cModule
+        | Error::NoI2cGroupAccess
+        | Error::MissingDdcutil
+        | Error::MonitorUnresponsive => Error::MonitorUnresponsive,
     })?;
     if !output.status.success() {
         let diagnostics = format!(
@@ -485,7 +489,11 @@ fn run_brightnessctl(device: &str, percent: u8) -> Result<(), Error> {
     ];
     let output = run_command("brightnessctl", &args, BRIGHTNESSCTL_TIMEOUT).map_err(|error| match error {
         Error::NoDevice => Error::Failed("permission denied writing backlight".into()),
-        other => other,
+        other @ (Error::Failed(_)
+        | Error::MissingI2cModule
+        | Error::NoI2cGroupAccess
+        | Error::MissingDdcutil
+        | Error::MonitorUnresponsive) => other,
     })?;
     if !output.status.success() {
         return Err(Error::Failed("brightnessctl failed".into()));
@@ -496,11 +504,8 @@ fn run_brightnessctl(device: &str, percent: u8) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::{Backend, Error, Reply, Request, run_ddc_with};
-    use std::{
-        os::unix::process::ExitStatusExt,
-        process::Output,
-        time::{Duration, Instant},
-    };
+    use core::time::Duration;
+    use std::{os::unix::process::ExitStatusExt, process::Output, time::Instant};
 
     #[test]
     fn backend_classifies_ddc_failures() {
