@@ -88,7 +88,7 @@ const fn sound_slot(step: SoundStep, muted: bool, mic_muted: bool) -> ChordSlot 
         SoundStep::ToggleMute => (ChordSymbol::Speaker, "Mute"),
         SoundStep::ToggleMicrophoneMute if mic_muted => (ChordSymbol::MicrophoneMuted, "Mic on"),
         SoundStep::ToggleMicrophoneMute => (ChordSymbol::Microphone, "Mic mute"),
-        SoundStep::NextOutput => (ChordSymbol::NextSpeaker, "Next speaker"),
+        SoundStep::ChooseOutput => (ChordSymbol::NextSpeaker, "Speakers"),
     };
     ChordSlot {
         action: ChordAction::Sound(step),
