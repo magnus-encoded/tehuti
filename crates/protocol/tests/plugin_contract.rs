@@ -62,6 +62,35 @@ mod contract {
     }
 
     #[test]
+    fn plugin_sequence_actions_validate_step_bounds_at_the_message_boundary() {
+        use tehuti_protocol::{MAX_SEQUENCE_STEPS, SequenceSteps};
+
+        for (count, valid) in [(0, false), (1, true), (MAX_SEQUENCE_STEPS, true), (33, false)] {
+            let steps = vec![serde_json::json!({"key": "b", "mods": ["ctrl"]}); count];
+            let message = serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": [{"type": "sequence", "steps": steps}],
+            });
+            let bytes = serde_json::to_vec(&message).unwrap();
+            let decoded = parse_message(&bytes);
+            assert_eq!(decoded.is_ok(), valid, "{count} steps");
+            if let Ok(decoded) = decoded {
+                assert_eq!(serde_json::to_value(decoded).unwrap(), message);
+            }
+
+            let typed_steps = vec![
+                tehuti_protocol::SequenceStep::Key {
+                    key: tehuti_protocol::KeyName::B,
+                    mods: vec![],
+                };
+                count
+            ];
+            assert_eq!(SequenceSteps::try_from(typed_steps).is_ok(), valid);
+        }
+    }
+
+    #[test]
     fn unknown_methods_and_invalid_values_are_rejected() {
         for source in [
             r#"{"jsonrpc":"2.0","id":1,"method":"unknown","params":{}}"#,

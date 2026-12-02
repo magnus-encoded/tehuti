@@ -1084,7 +1084,9 @@ text = "a\u0000b"
                         key: KeyName::N,
                         mods: vec![],
                     },
-                ],
+                ]
+                .try_into()
+                .unwrap(),
             })
         );
         assert_eq!(
@@ -1098,7 +1100,9 @@ text = "a\u0000b"
                     SequenceStep::Text {
                         text: Text::new("%".into()).unwrap(),
                     },
-                ],
+                ]
+                .try_into()
+                .unwrap(),
             })
         );
         assert_eq!(context.key_for(ButtonName::RightBumper), None);
@@ -1187,7 +1191,9 @@ text = "a\u0000b"
                     mods: vec![Modifier::Ctrl],
                 },
                 SequenceStep::Key { key, mods: vec![] },
-            ],
+            ]
+            .try_into()
+            .unwrap(),
         }
     }
 
@@ -1202,7 +1208,9 @@ text = "a\u0000b"
                 SequenceStep::Text {
                     text: Text::new(text.into()).unwrap(),
                 },
-            ],
+            ]
+            .try_into()
+            .unwrap(),
         }
     }
 

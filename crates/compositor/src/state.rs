@@ -178,7 +178,7 @@ pub struct Compositor {
     confirmation: crate::secret_confirmation::SecretConfirmation<WlSurface>,
     notice_until: Option<Instant>,
     taps: tehuti_core::tap_hold::TapHold<Keycode>,
-    pending_sequence: std::collections::VecDeque<(u32, tehuti_protocol::SequenceStep)>,
+    pending_sequence: std::collections::VecDeque<tehuti_protocol::SequenceStep>,
     notice_text: Option<String>,
     info_notice: InfoNotice,
     quick_info: crate::quick_info::Source,
@@ -3329,10 +3329,7 @@ impl Compositor {
         );
     }
 
-    fn queue_sequence(&mut self, steps: &[tehuti_protocol::SequenceStep]) {
-        if steps.is_empty() {
-            return;
-        }
+    fn queue_sequence(&mut self, steps: &tehuti_protocol::SequenceSteps) {
         if self.pending_sequence.len().saturating_add(steps.len()) > tehuti_protocol::MAX_SEQUENCE_STEPS {
             tracing::warn!(
                 queued = self.pending_sequence.len(),
@@ -3342,18 +3339,13 @@ impl Compositor {
             self.show_notice("KEY SEQUENCE QUEUE FULL");
             return;
         }
-        let epoch = self.taps.focus_epoch();
-        self.pending_sequence
-            .extend(steps.iter().cloned().map(|step| (epoch, step)));
+        self.pending_sequence.extend(steps.iter().cloned());
         self.drain_pending_sequence();
     }
 
     fn drain_pending_sequence(&mut self) {
-        let epoch = self.taps.focus_epoch();
-        self.pending_sequence
-            .retain(|(step_epoch, _)| epoch.wrapping_sub(*step_epoch).cast_signed() <= 0);
         while !self.taps.has_held() {
-            let Some((_, step)) = self.pending_sequence.pop_front() else {
+            let Some(step) = self.pending_sequence.pop_front() else {
                 break;
             };
             match step {
@@ -3904,9 +3896,6 @@ impl Compositor {
     /// Runs the dispatch a keyboard focus change deferred, now that smithay's keyboard lock is free.
     fn flush_focus_change(&mut self) {
         if let Some(input) = self.focus_change_dispatch.take() {
-            let epoch = self.taps.focus_epoch();
-            self.pending_sequence
-                .retain(|(step_epoch, _)| epoch.wrapping_sub(*step_epoch).cast_signed() <= 0);
             let events = self.taps.flush_focus();
             self.apply_tap_events(events);
             let _rejection = self.dispatch(input);
@@ -5763,7 +5752,9 @@ mod tests {
             steps: vec![SequenceStep::Key {
                 key: KeyName::B,
                 mods: vec![],
-            }],
+            }]
+            .try_into()
+            .unwrap(),
         });
         compositor.apply(&Action::Sequence {
             steps: vec![
@@ -5772,14 +5763,18 @@ mod tests {
                     mods: vec![]
                 };
                 MAX_SEQUENCE_STEPS
-            ],
+            ]
+            .try_into()
+            .unwrap(),
         });
         assert_eq!(compositor.visible_notice_text(), None);
         compositor.apply(&Action::Sequence {
             steps: vec![SequenceStep::Key {
                 key: KeyName::D,
                 mods: vec![],
-            }],
+            }]
+            .try_into()
+            .unwrap(),
         });
         assert_eq!(
             compositor.visible_notice_text().as_deref(),
@@ -5815,7 +5810,9 @@ mod tests {
                     key: KeyName::N,
                     mods: vec![],
                 },
-            ],
+            ]
+            .try_into()
+            .unwrap(),
         });
         assert!(is_down(&compositor, ctrl));
         assert!(is_down(&compositor, prefix));
@@ -5853,17 +5850,15 @@ mod tests {
                     key: KeyName::D,
                     mods: vec![],
                 },
-            ],
+            ]
+            .try_into()
+            .unwrap(),
         });
         assert!(is_down(&compositor, ctrl));
         assert!(is_down(&compositor, prefix));
 
-        compositor.taps.focus_changed();
-        compositor.focus_change_dispatch = Some(super::DispatchInput::TextField {
-            active: false,
-            changed: false,
-            kind: tehuti_core::keyboard::FieldKind::Normal,
-        });
+        let seat = compositor.seat.clone();
+        smithay::input::SeatHandler::focus_changed(&mut compositor, &seat, None);
         compositor.flush_focus_change();
         compositor.advance_clocks(Duration::from_millis(40));
         compositor.release_due_keys();

@@ -122,7 +122,7 @@ fn expand_number(mut action: Action, value: &str) -> Option<Action> {
     match &mut action {
         Action::Text { text } => *text = Text::new(text.as_str().replace("{number}", value)).ok()?,
         Action::Sequence { steps } => {
-            for step in steps {
+            for step in steps.iter_mut() {
                 if let SequenceStep::Text { text } = step {
                     *text = Text::new(text.as_str().replace("{number}", value)).ok()?;
                 }
