@@ -27,6 +27,15 @@ mod speech_process {
         });
     }
 
+    fn record_take(compositor: &mut tehuti::state::Compositor) {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            compositor.handle(&Event::Button {
+                name: ButtonName::Record,
+                state,
+            });
+        }
+    }
+
     #[test]
     fn spoken_take_logs_sidecar_metrics() -> Result<(), Box<dyn core::error::Error>> {
         use smithay::reexports::wayland_server::Display;
@@ -59,12 +68,7 @@ for line in sys.stdin:
         compositor.set_speech(process);
         compositor.speech_input(SpeechInput::Available);
         hold_bumper(&mut compositor, ButtonState::Pressed);
-        for state in [ButtonState::Pressed, ButtonState::Released] {
-            compositor.handle(&Event::Button {
-                name: ButtonName::Record,
-                state,
-            });
-        }
+        record_take(&mut compositor);
         hold_bumper(&mut compositor, ButtonState::Released);
         let deadline = Instant::now()
             .checked_add(Duration::from_secs(3))
