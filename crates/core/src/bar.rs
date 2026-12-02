@@ -289,6 +289,14 @@ impl Bar {
             });
         }
         segments.extend(self.mode_segments());
+        self.append_status_segments(&mut segments);
+        segments.extend(self.adjuster.clone());
+        segments.extend(self.feedback.clone());
+        segments.extend(self.navigation.clone());
+        segments
+    }
+
+    fn append_status_segments(&self, segments: &mut Vec<Segment>) {
         if self.update_focus.is_some() {
             segments.push(Segment {
                 text: crate::update::BAR_CHIP_LABEL.into(),
@@ -307,10 +315,6 @@ impl Bar {
                 tone: Tone::Error,
             });
         }
-        segments.extend(self.adjuster.clone());
-        segments.extend(self.feedback.clone());
-        segments.extend(self.navigation.clone());
-        segments
     }
 
     fn mode_segments(&self) -> impl Iterator<Item = Segment> + '_ {
