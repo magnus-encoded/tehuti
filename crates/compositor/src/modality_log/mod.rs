@@ -106,6 +106,9 @@ pub enum SpeechOutcome {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "name", rename_all = "snake_case")]
 pub enum Record {
+    TakeSkipped {
+        reason: String,
+    },
     Take {
         #[serde(rename = "id")]
         take_id: u64,
@@ -258,6 +261,7 @@ pub struct Recorder<S: Sink> {
     fallback: FallbackWatch,
     failing: bool,
     take_id: u64,
+    closed_target: Option<(Option<String>, Option<String>)>,
     pending_takes: Vec<(u64, intent::Take, Duration)>,
 }
 
@@ -271,6 +275,7 @@ impl<S: Sink> Recorder<S> {
             fallback: FallbackWatch::default(),
             failing: false,
             take_id: when.unix_ms,
+            closed_target: None,
             pending_takes: Vec::new(),
         };
         recorder.write(when, Record::SessionStart);
@@ -365,6 +370,30 @@ impl<S: Sink> Recorder<S> {
         );
     }
 
+    pub fn skip_take(&mut self, reason: &str, when: Stamp) {
+        self.write(
+            when,
+            Record::TakeSkipped {
+                reason: reason.to_owned(),
+            },
+        );
+    }
+
+    pub fn closed(&mut self, app: Option<&str>, target: Option<&str>) {
+        self.closed_target = Some((app.map(str::to_owned), target.map(str::to_owned)));
+    }
+
+    pub fn reopened(&mut self, app: Option<&str>, when: Stamp) {
+        if self
+            .closed_target
+            .as_ref()
+            .is_some_and(|(closed, _)| closed.as_deref() == app)
+            && let Some((_, target)) = self.closed_target.take()
+        {
+            self.correct(intent::CorrectionKind::CloseReopen, target.as_deref(), None, when);
+        }
+    }
+
     /// Records one completed speech outcome and watches it for corrections.
     pub fn take(&mut self, take: intent::Take, when: Stamp) {
         self.pending_takes.retain(|(_, _, recorded_at)| {
@@ -407,7 +436,10 @@ impl<S: Sink> Recorder<S> {
                     .elapsed
                     .checked_sub(*recorded_at)
                     .is_some_and(|age| age.as_millis() <= u128::from(intent::WINDOW_MS))
-                && (kind != intent::CorrectionKind::OskEdit || take.resolved_by == intent::Resolver::Text)
+                && (!matches!(
+                    kind,
+                    intent::CorrectionKind::OskCharacterEdit | intent::CorrectionKind::OskWordEdit
+                ) || take.resolved_by == intent::Resolver::Text)
                 && (kind != intent::CorrectionKind::PadAction || take.chosen.as_deref() != followed)
         });
         if let Some(index) = candidate {

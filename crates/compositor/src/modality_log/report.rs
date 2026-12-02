@@ -81,7 +81,12 @@ pub fn build(lines: &[Line], skipped: u64) -> Report {
         report.records = report.records.saturating_add(1);
         clock.observe(line);
         match &line.record {
-            Record::SessionStart | Record::SessionEnd | Record::Take { .. } | Record::Correction { .. } => {}
+            Record::TakeSkipped { .. }
+            | Record::SessionStart
+            | Record::SessionEnd
+            | Record::Take { .. }
+            | Record::Correction { .. }
+            | Record::Confirmation { .. } => {}
             Record::Input {
                 modality,
                 app_id,

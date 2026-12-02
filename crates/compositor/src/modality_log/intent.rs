@@ -22,7 +22,10 @@ pub enum CorrectionKind {
     Repeated,
     Cancel,
     Undo,
-    OskEdit,
+    #[serde(alias = "osk_edit")]
+    OskCharacterEdit,
+    OskWordEdit,
+    CloseReopen,
     PadAction,
 }
 
@@ -44,6 +47,14 @@ pub struct Take {
     pub transcript: String,
     pub resolved_by: Resolver,
     pub offered: Vec<(String, Option<u16>)>,
+    #[serde(default)]
+    pub ranked: Vec<(String, Option<u16>)>,
+    #[serde(default)]
+    pub held_buttons: Vec<tehuti_protocol::ButtonName>,
+    #[serde(default)]
+    pub hints: Vec<String>,
+    #[serde(default)]
+    pub verbs: Vec<tehuti_protocol::Verb>,
     pub chosen: Option<String>,
     pub outcome: String,
     pub backend: String,
@@ -55,7 +66,7 @@ pub struct Take {
 
 /// Completed takes only. A recent window is never counted as success.
 #[must_use]
-pub fn takes(lines: &[Line], since: Option<u64>, now: u64) -> Vec<Take> {
+pub fn takes(lines: &[Line], since: Option<u64>) -> Vec<Take> {
     let mut takes: BTreeMap<(u64, u64), Take> = BTreeMap::new();
     let mut session = 0_u64;
     for line in lines {
@@ -69,7 +80,8 @@ pub fn takes(lines: &[Line], since: Option<u64>, now: u64) -> Vec<Take> {
                 }
             }
             Record::SessionStart => session = session.saturating_add(1),
-            Record::SessionEnd
+            Record::TakeSkipped { .. }
+            | Record::SessionEnd
             | Record::Input { .. }
             | Record::Speech { .. }
             | Record::Fallback { .. }
@@ -96,7 +108,7 @@ pub fn render(takes: &[Take]) -> String {
     let mut text = format!("Overall: {}\n", rate(&takes.iter().collect::<Vec<_>>()));
     let mut apps: BTreeMap<&str, Vec<&Take>> = BTreeMap::new();
     let mut resolvers: BTreeMap<String, Vec<&Take>> = BTreeMap::new();
-    let mut misses: BTreeMap<(&str, Option<&str>, Option<&str>), usize> = BTreeMap::new();
+    let mut misses: BTreeMap<(&str, &str, Option<&str>, Option<&str>), usize> = BTreeMap::new();
     let mut decode: Vec<u64> = takes.iter().filter_map(|take| take.decode_ms).collect();
     decode.sort_unstable();
     for take in takes {
@@ -110,6 +122,7 @@ pub fn render(takes: &[Take]) -> String {
         if let Some(correction) = &take.correction {
             let count = misses
                 .entry((
+                    take.context.as_deref().unwrap_or("(desktop)"),
                     &take.transcript,
                     take.chosen.as_deref(),
                     correction.followed.as_deref(),
@@ -143,8 +156,18 @@ pub fn render(takes: &[Take]) -> String {
     );
     let mut misses: Vec<_> = misses.into_iter().collect();
     misses.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
-    for ((transcript, ran, followed), count) in misses.into_iter().take(20) {
-        let _row = writeln!(text, "{count} {transcript:?}: ran {ran:?}; followed {followed:?}");
+    let mut contexts: BTreeMap<&str, Vec<_>> = BTreeMap::new();
+    for ((context, transcript, ran, followed), count) in misses {
+        contexts
+            .entry(context)
+            .or_default()
+            .push((transcript, ran, followed, count));
+    }
+    for (context, group) in contexts {
+        let _heading = writeln!(text, "Context {context}:");
+        for (transcript, ran, followed, count) in group.into_iter().take(20) {
+            let _row = writeln!(text, "{count} {transcript:?}: ran {ran:?}; followed {followed:?}");
+        }
     }
     text
 }
@@ -178,7 +201,6 @@ pub fn command(
     path: &std::path::Path,
     arguments: &[std::ffi::OsString],
     export_cases: bool,
-    now: u64,
 ) -> Result<String, Box<dyn core::error::Error>> {
     let since = match arguments {
         [] => None,
@@ -192,10 +214,10 @@ pub fn command(
                 .timestamp_millis();
             Some(u64::try_from(timestamp)?)
         }
-        _ => return Err("usage: tehuti --intent-report [--since DATE] | --intent-export".into()),
+        _ => return Err("usage: tehuti --speech-report [--since DATE] | --intent-export".into()),
     };
     let (lines, _) = super::report::parse(&super::report::read_log(path)?);
-    let takes = takes(&lines, since, now);
+    let takes = takes(&lines, since);
     if export_cases {
         Ok(export(&takes)?)
     } else {

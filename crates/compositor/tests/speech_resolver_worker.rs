@@ -246,6 +246,44 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
     }
 
     #[test]
+    fn ranker_candidates_preserve_the_offered_phrases_and_hints() {
+        let mut rig = rig(Vec::new());
+        let path = rig.directory.path().join("modality.jsonl");
+        rig.compositor.load_modality_log(
+            Store::new(rig.directory.path().join("modality-switch")),
+            path.clone(),
+        );
+        rig.say("unknown request");
+        rig.pump_for(Duration::from_millis(150));
+        drop(rig.compositor.end_modality_log());
+        let take = lines(&path)
+            .into_iter()
+            .find(|line| line["name"] == "take")
+            .unwrap();
+        assert_eq!(take["take"]["resolved_by"], "ranker");
+        let offered = take["take"]["offered"].as_array().unwrap();
+        assert!(
+            offered
+                .iter()
+                .any(|phrase| phrase[0] == "mute" && phrase[1].is_null())
+        );
+        assert!(
+            offered
+                .iter()
+                .any(|phrase| phrase[0] == "pause" && phrase[1].is_null())
+        );
+        let ranked = take["take"]["ranked"].as_array().unwrap();
+        assert!(
+            ranked
+                .iter()
+                .any(|candidate| candidate[0] == "mute" && candidate[1].as_u64().is_some())
+        );
+        assert!(take["take"]["hints"].is_array());
+        assert!(take["take"]["verbs"].is_array());
+
+    }
+
+    #[test]
     fn a_late_reply_for_a_superseded_utterance_is_dropped() {
         let mut rig = rig(vec![("first", Duration::from_millis(400))]);
         let started = Instant::now();
