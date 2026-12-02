@@ -427,6 +427,20 @@ impl Canvas {
         }
     }
 
+    pub(crate) fn circle(&mut self, centre: (usize, usize), radius: usize, colour: [u8; 4]) {
+        let x = centre.0 as f32 * self.scale.0;
+        let y = centre.1 as f32 * self.scale.1;
+        let radius = radius as f32 * self.scale.0.min(self.scale.1);
+        for row in ((y - radius).floor().max(0.0) as usize)..((y + radius).ceil() as usize).min(self.height) {
+            for column in
+                ((x - radius).floor().max(0.0) as usize)..((x + radius).ceil() as usize).min(self.width)
+            {
+                let distance = (column as f32 + 0.5 - x).hypot(row as f32 + 0.5 - y);
+                self.blend(column, row, colour, (radius + 0.5 - distance).clamp(0.0, 1.0));
+            }
+        }
+    }
+
     pub(crate) fn rounded_rectangle(
         &mut self,
         bounds: (usize, usize, usize, usize),

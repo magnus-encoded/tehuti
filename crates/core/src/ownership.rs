@@ -71,8 +71,8 @@ pub enum Why {
     EscapeChord,
     /// A d-pad button pressed with Guide, and its release.
     GuideDpadChord,
-    /// A sound step button pressed with Guide, and its release.
-    GuideSoundChord,
+    /// A face button pressed with Guide or in the Guide preview window, and its release.
+    GuideFaceChord,
     /// Start pressed with Guide held, and its release.
     ChordStart,
     /// The system menu is open.
@@ -142,6 +142,8 @@ pub struct OwnershipView {
     pub level: Level,
     pub guide_mode: GuideMode,
     pub guide_held: bool,
+    /// Guide is up and the Guide preview still takes a face button.
+    pub guide_window: bool,
     /// Start went down while Guide was held, so its release is the chord's too.
     pub start_in_chord: bool,
     /// D-pad buttons pressed with Guide held.
@@ -206,9 +208,11 @@ impl OwnershipView {
         ) && ((self.guide_held && self.guide_mode != GuideMode::App) || self.chord_buttons.contains(&button))
     }
 
-    fn sound_chord(&self, button: ButtonName) -> bool {
-        crate::sound::SoundStep::from_chord_button(button).is_some()
-            && ((!self.menu_open && self.guide_held && self.guide_mode != GuideMode::App)
+    fn face_chord(&self, button: ButtonName) -> bool {
+        crate::guide_preview::is_face_button(button)
+            && ((!self.menu_open
+                && (self.guide_held || self.guide_window)
+                && self.guide_mode != GuideMode::App)
                 || self.chord_buttons.contains(&button))
     }
 
@@ -308,8 +312,8 @@ pub fn owner(view: &OwnershipView, button: ButtonName, phase: Phase) -> Owner {
     if view.dpad_chord(button) {
         return Owner::Tehuti(Why::GuideDpadChord);
     }
-    if view.sound_chord(button) {
-        return Owner::Tehuti(Why::GuideSoundChord);
+    if view.face_chord(button) {
+        return Owner::Tehuti(Why::GuideFaceChord);
     }
     if view.talks(button) {
         return Owner::Talk(view.talk_source);
@@ -341,8 +345,8 @@ fn passthrough_owner(view: &OwnershipView, button: ButtonName, phase: Phase) -> 
     if view.dpad_chord(button) {
         return Owner::Tehuti(Why::GuideDpadChord);
     }
-    if view.sound_chord(button) {
-        return Owner::Tehuti(Why::GuideSoundChord);
+    if view.face_chord(button) {
+        return Owner::Tehuti(Why::GuideFaceChord);
     }
     Owner::App
 }
@@ -398,8 +402,8 @@ impl OwnershipView {
             Some(Why::ChordStart)
         } else if self.dpad_chord(button) {
             Some(Why::GuideDpadChord)
-        } else if self.sound_chord(button) {
-            Some(Why::GuideSoundChord)
+        } else if self.face_chord(button) {
+            Some(Why::GuideFaceChord)
         } else {
             None
         }
@@ -452,6 +456,9 @@ impl State {
             level: self.level,
             guide_mode: self.guide_mode(),
             guide_held: self.guide_held.is_some(),
+            guide_window: self
+                .guide_preview
+                .is_some_and(crate::guide_preview::Preview::in_window),
             start_in_chord: self.start_in_chord,
             chord_buttons: self.chord_buttons.clone(),
             menu_open: self.menu.is_some(),
@@ -499,7 +506,7 @@ impl Owner {
     pub const fn hides_from_pad(self, guide_forwarded: bool) -> bool {
         matches!(
             self,
-            Self::Tehuti(Why::ChordStart | Why::GuideSoundChord) | Self::Talk(_)
+            Self::Tehuti(Why::ChordStart | Why::GuideFaceChord) | Self::Talk(_)
         ) || (matches!(self, Self::Tehuti(Why::EscapeChord)) && !guide_forwarded)
     }
 }
@@ -557,6 +564,7 @@ mod tests {
             any::<bool>(),
             any::<bool>(),
             any::<bool>(),
+            any::<bool>(),
         );
         let lists = (
             buttons(),
@@ -569,7 +577,16 @@ mod tests {
         );
         (flags, lists, any_source(), any_button()).prop_map(
             |(
-                (passthrough, level, guide_mode, guide_held, start_in_chord, menu_open, plugin_active),
+                (
+                    passthrough,
+                    level,
+                    guide_mode,
+                    guide_held,
+                    guide_window,
+                    start_in_chord,
+                    menu_open,
+                    plugin_active,
+                ),
                 (chord_buttons, menu_buttons, talk, focused_maps, global_maps, holds, stick_modifiers),
                 talk_source,
                 confirm,
@@ -579,6 +596,7 @@ mod tests {
                 level,
                 guide_mode,
                 guide_held,
+                guide_window,
                 start_in_chord,
                 held_buttons: chord_buttons.clone(),
                 chord_buttons,
@@ -628,13 +646,13 @@ mod tests {
                 && button != ButtonName::Guide
                 && !view.start_chord(button, phase)
                 && !view.dpad_chord(button)
-                && !view.sound_chord(button)
+                && !view.face_chord(button)
             {
                 prop_assert_eq!(got, Owner::Talk(view.talk_source));
             }
             if !view.passthrough && !matches!(got, Owner::Tehuti(_) | Owner::Talk(_)) {
                 prop_assert!(
-                    !view.dpad_chord(button) && !view.sound_chord(button) && !view.menu_release(button)
+                    !view.dpad_chord(button) && !view.face_chord(button) && !view.menu_release(button)
                 );
             }
             if view.level == Level::Columns

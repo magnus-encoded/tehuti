@@ -108,7 +108,8 @@ impl Overlays {
             Overlay::ChoiceList
                 if compositor
                     .choice()
-                    .is_some_and(tehuti_core::choice::Open::is_open) =>
+                    .is_some_and(tehuti_core::choice::Open::is_open)
+                    || compositor.guide_preview().is_some() =>
             {
                 self.choice.element(renderer, compositor, output)
             }
