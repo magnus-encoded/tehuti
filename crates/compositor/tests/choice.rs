@@ -211,8 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn headless_guide_press_draws_the_current_chords() -> Result<(), Box<dyn core::error::Error>>
-    {
+    fn headless_guide_press_draws_the_current_chords() -> Result<(), Box<dyn core::error::Error>> {
         let root = tempfile::tempdir()?;
         let display = Display::<Compositor>::new()?;
         let mut compositor = Compositor::new(&display.handle())?;
