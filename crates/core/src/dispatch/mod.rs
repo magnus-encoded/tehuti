@@ -1785,7 +1785,6 @@ fn recording_event(event: &Event, effects: &mut Vec<Effect>) -> bool {
     reason = "one ordered list of routing layers reads best whole"
 )]
 fn route_event(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
-    state.core.hide_guide_preview_on(&event);
     if matches!(event, Event::Focus { .. }) {
         state.tool_pad = ToolPad::Idle;
         if matches!(event, Event::Focus { app_id: None, .. }) {
@@ -2520,6 +2519,7 @@ fn system_voice_request(state: &mut State, event: &Event, effects: &mut Vec<Effe
 }
 
 fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
+    state.core.hide_guide_preview_on(&event);
     if system_voice_request(state, &event, effects) {
         return;
     }
