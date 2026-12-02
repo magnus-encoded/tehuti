@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod width_cycle {
+    use std::ops::{Div as _, Sub as _};
     use tehuti_core::layout::{
         Command, Layout, LayoutConfig, OutputGeometry, OutputId, PresetSize, Rect, SizeChange, WindowId,
         WindowRules,
@@ -9,9 +10,9 @@ mod width_cycle {
         layout_with_presets(
             initial,
             vec![
-                PresetSize::Proportion(1.0 / 3.0),
+                PresetSize::Proportion(1.0_f64.div(3.0)),
                 PresetSize::Fixed(581.0),
-                PresetSize::Proportion(2.0 / 3.0),
+                PresetSize::Proportion(2.0_f64.div(3.0)),
                 PresetSize::Proportion(1.0),
             ],
         )
@@ -44,7 +45,7 @@ mod width_cycle {
             layout.apply(command);
             let snapshot = layout.snapshot();
             let actual = snapshot.outputs[0].workspaces[0].columns[0].tiles[0].tile.width;
-            assert!((actual - width).abs() < 0.000_001, "{actual} != {width}");
+            assert!(actual.sub(width).abs() < 0.000_001, "{actual} != {width}");
         }
     }
 
@@ -73,7 +74,7 @@ mod width_cycle {
 
     #[test]
     fn width_cycle_advances_after_another_resize_action() {
-        let mut layout = layout(Some(PresetSize::Proportion(1.0 / 3.0)));
+        let mut layout = layout(Some(PresetSize::Proportion(1.0_f64.div(3.0))));
         layout.apply(Command::SetColumnWidth(SizeChange::SetFixed(646.0)));
         assert_cycle(
             &mut layout,
