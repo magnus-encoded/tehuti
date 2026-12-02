@@ -2,7 +2,7 @@
 //!
 //! Voice names destinations ("mute", "unmute", "microphone mute", "microphone on",
 //! "speaker <name>"); the controller steps relatively (toggle mute, toggle microphone
-//! mute, cycle audio output).
+//! mute, choose audio output).
 
 use tehuti_protocol::{ButtonName, MARGIN, fold_phrase, normalize_phrase, similarity};
 
@@ -47,6 +47,8 @@ pub enum SoundCommand {
     SetMute(bool),
     /// Set microphone mute to an explicit state ("microphone mute" or "microphone on").
     SetMicrophoneMute(bool),
+    /// Open the audio output choice ("speaker").
+    ChooseOutput,
     /// Switch to the named audio output ("speaker <query>").
     SelectOutput(String),
 }
@@ -57,6 +59,7 @@ impl SoundCommand {
     pub fn parse(text: &str) -> Option<Self> {
         let normalized = normalize_phrase(text);
         match normalized.as_str() {
+            "speaker" => Some(Self::ChooseOutput),
             "mute" => Some(Self::SetMute(true)),
             "unmute" => Some(Self::SetMute(false)),
             "microphone mute" => Some(Self::SetMicrophoneMute(true)),
@@ -96,8 +99,8 @@ pub enum SoundStep {
     ToggleMute,
     /// Toggle microphone mute (`Guide + North`).
     ToggleMicrophoneMute,
-    /// Cycle to the next audio output (`Guide + East`).
-    NextOutput,
+    /// Open the audio output choice (`Guide + East`).
+    ChooseOutput,
 }
 
 impl SoundStep {
@@ -107,7 +110,7 @@ impl SoundStep {
         match button {
             ButtonName::West => Some(Self::ToggleMute),
             ButtonName::North => Some(Self::ToggleMicrophoneMute),
-            ButtonName::East => Some(Self::NextOutput),
+            ButtonName::East => Some(Self::ChooseOutput),
             ButtonName::South
             | ButtonName::LeftBumper
             | ButtonName::RightBumper

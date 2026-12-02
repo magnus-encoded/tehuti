@@ -1,0 +1,7 @@
+# A made-up command: nothing handles it, so its expectation must fail.
+app: terminal
+launch: --terminal
+
+say: frobnicate the quux
+expect: windows-added 1
+expect: pointer /launcher/rows/0/name "Frobnicate"

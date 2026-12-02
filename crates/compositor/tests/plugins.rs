@@ -355,7 +355,8 @@ for line in sys.stdin:
             | Effect::ToggleMute
             | Effect::SetMicrophoneMute(_)
             | Effect::ToggleMicrophoneMute
-            | Effect::NextAudioOutput
+            | Effect::ListAudioOutputs
+            | Effect::SelectAudioOutputId(_)
             | Effect::SelectAudioOutput(_)
             | Effect::SetBrightness(_)
             | Effect::AdjusterValue { .. }
@@ -398,6 +399,9 @@ for line in sys.stdin:
             | Effect::SpeechFailed { .. }
             | Effect::TranscriptReceived { .. }
             | Effect::SpeechRouted { .. }
+            | Effect::ApplyUpdate
+            | Effect::ApplyRollback
+            | Effect::UpdateNotice(_)
             | Effect::PasswordSpeechIgnored => {}
         }
         None

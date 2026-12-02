@@ -1,0 +1,50 @@
+{"app": "kate", "transcript": "save", "expected_action": "File > Save", "difficulty": "easy"}
+{"app": "kate", "transcript": "undo", "expected_action": "Edit > Undo", "difficulty": "easy"}
+{"app": "kate", "transcript": "zoom in", "expected_action": "View > Zoom In", "difficulty": "easy"}
+{"app": "kate", "transcript": "select all", "expected_action": "Edit > Select All", "difficulty": "easy"}
+{"app": "kate", "transcript": "print", "expected_action": "File > Print", "difficulty": "easy"}
+{"app": "kate", "transcript": "make the text bigger", "expected_action": "View > Zoom In", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "the letters take up too much space", "expected_action": "View > Zoom Out", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "put this passage on the clipboard", "expected_action": "Edit > Copy", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "insert the clipboard contents here", "expected_action": "Edit > Paste", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "take this passage elsewhere", "expected_action": "Edit > Cut", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "reverse my last change", "expected_action": "Edit > Undo", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "restore the change I just reversed", "expected_action": "Edit > Redo", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "highlight the entire document", "expected_action": "Edit > Select All", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "persist my changes to disk", "expected_action": "File > Save", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "write every modified buffer to disk", "expected_action": "File > Save All", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "give this document a different filename", "expected_action": "File > Save As", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "start an empty document", "expected_action": "File > New", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "load a document from disk", "expected_action": "File > Open", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "reread the document from disk", "expected_action": "File > Reload", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "send this document to the printer", "expected_action": "File > Print", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "substitute another phrase for this one", "expected_action": "Edit > Replace", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "jump to row forty two", "expected_action": "Edit > Go to Line", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "disable this code without erasing it", "expected_action": "Edit > Comment", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "enable this disabled code again", "expected_action": "Edit > Uncomment", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "shift this block rightward", "expected_action": "Edit > Indent", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "shift this block leftward", "expected_action": "Edit > Unindent", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "make these letters capitals", "expected_action": "Edit > Uppercase", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "make these letters small", "expected_action": "Edit > Lowercase", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "let long sentences continue on the next visual row", "expected_action": "View > Word Wrap", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "show the row indices in the gutter", "expected_action": "View > Show Line Numbers", "difficulty": "paraphrase"}
+{"app": "kate", "transcript": "look for that phrase", "expected_action": "Edit > Find", "difficulty": "ambiguous", "kept_ok": ["Edit > Find Next"]}
+{"app": "kate", "transcript": "take me to another marked spot", "expected_action": "Bookmarks > Next Bookmark", "difficulty": "ambiguous", "kept_ok": ["Bookmarks > Set Bookmark"]}
+{"app": "kate", "transcript": "show two documents together", "expected_action": "View > Split Vertical", "difficulty": "ambiguous", "kept_ok": ["View > Split Horizontal"]}
+{"app": "kate", "transcript": "divide my workspace", "expected_action": "View > Split Horizontal", "difficulty": "ambiguous", "kept_ok": ["View > Split Vertical"]}
+{"app": "kate", "transcript": "I am done here", "expected_action": "File > Close", "difficulty": "ambiguous", "kept_ok": ["File > Close All", "File > Quit"]}
+{"app": "kate", "transcript": "get this pane out of the way", "expected_action": "View > Close Current View", "difficulty": "ambiguous", "kept_ok": ["File > Close"]}
+{"app": "kate", "transcript": "fix the spelling", "expected_action": "Tools > Spelling", "difficulty": "ambiguous", "kept_ok": ["Edit > Replace"]}
+{"app": "kate", "transcript": "tidy these rows", "expected_action": "Tools > Sort", "difficulty": "ambiguous", "kept_ok": ["Edit > Join Lines", "Edit > Indent"]}
+{"app": "kate", "transcript": "do that again", "expected_action": "Edit > Redo", "difficulty": "ambiguous", "kept_ok": ["Edit > Duplicate Line"]}
+{"app": "kate", "transcript": "bring back my document", "expected_action": "File > Open Recent", "difficulty": "ambiguous", "kept_ok": ["File > Open"]}
+{"app": "kate", "transcript": "compile this program", "expected_action": null, "difficulty": "none"}
+{"app": "kate", "transcript": "run the unit tests", "expected_action": null, "difficulty": "none"}
+{"app": "kate", "transcript": "commit these changes to git", "expected_action": null, "difficulty": "none"}
+{"app": "kate", "transcript": "translate this paragraph into French", "expected_action": null, "difficulty": "none"}
+{"app": "kate", "transcript": "export this document as an EPUB", "expected_action": null, "difficulty": "none"}
+{"app": "kate", "transcript": "encrypt this document with a password", "expected_action": null, "difficulty": "none"}
+{"app": "kate", "transcript": "send this document by email", "expected_action": null, "difficulty": "none"}
+{"app": "kate", "transcript": "insert a chart of quarterly revenue", "expected_action": null, "difficulty": "none"}
+{"app": "kate", "transcript": "read this paragraph aloud", "expected_action": null, "difficulty": "none"}
+{"app": "kate", "transcript": "summarize this document in three sentences", "expected_action": null, "difficulty": "none"}

@@ -67,6 +67,7 @@ const fn dispatch_elapsed(input: &DispatchInput) -> core::time::Duration {
         | DispatchInput::Volume(_)
         | DispatchInput::AudioMuted(_)
         | DispatchInput::MicrophoneMuted(_)
+        | DispatchInput::AudioOutputs(_)
         | DispatchInput::AudioOutputSelected(_)
         | DispatchInput::Brightness(_)
         | DispatchInput::WindowSize(_)
@@ -107,6 +108,9 @@ const fn dispatch_elapsed(input: &DispatchInput) -> core::time::Duration {
         | DispatchInput::SpeechPolled(_)
         | DispatchInput::Wallpapers { .. }
         | DispatchInput::WallpaperSaved(_)
+        | DispatchInput::ReleaseInfo(_)
+        | DispatchInput::OfferRollback
+        | DispatchInput::UpdateFinished(_)
         | DispatchInput::Resume => core::time::Duration::ZERO,
     }
 }
@@ -152,7 +156,9 @@ pub struct Compositor {
     input_choices: Option<crate::input_choice_store::Store>,
     volume: Option<crate::volume::Backend>,
     idle_inhibit: Option<crate::idle_inhibit::Backend>,
+    update_manager: Option<crate::update::Manager>,
     brightness: Option<crate::brightness::Backend>,
+    brightness_connector: Option<String>,
     remote_host_listing: Option<std::sync::mpsc::Receiver<Vec<String>>>,
     microphone_listing: Option<std::sync::mpsc::Receiver<Vec<tehuti_core::dispatch::Microphone>>>,
     previous_tick: Instant,
@@ -340,7 +346,9 @@ impl Compositor {
             input_choices: None,
             volume: None,
             idle_inhibit: None,
+            update_manager: None,
             brightness: None,
+            brightness_connector: None,
             remote_host_listing: None,
             microphone_listing: None,
             injected_clock: None,
@@ -508,6 +516,7 @@ impl Compositor {
             "keyboard": self.on_screen_keyboard().is_open(), "notice": self.visible_notice_text(), "bar": bar,
             "menu_text": self.dispatch.core().menu().map(|menu| menu.clone().with_recording(self.recording_active()).text()),
             "notices": tehuti_core::overlay::STACK.into_iter().filter_map(|layer| self.overlay_notice(layer)).collect::<Vec<_>>(),
+            "update_confirmation": self.dispatch.update_confirmation_text(),
             "recording": self.recording_active()})
     }
 
@@ -539,6 +548,132 @@ impl Compositor {
     pub fn set_display_holders(&mut self, proc_root: std::path::PathBuf, device: std::path::PathBuf) {
         self.display_holders = Some((proc_root, device));
         self.scan_display_holders();
+    }
+
+    /// Installs the release update manager, loads local tags and offers rollback after repeated failed starts.
+    pub fn set_update_manager(&mut self, manager: crate::update::Manager) {
+        let (info, offer_rollback) = manager.initial_state(crate::update::unix_now_secs());
+        self.update_manager = Some(manager);
+        let _info_rejection = self.dispatch(DispatchInput::ReleaseInfo(info));
+        if offer_rollback {
+            let _offer_rejection = self.dispatch(DispatchInput::OfferRollback);
+        }
+        self.refresh_speech_vocabulary();
+    }
+
+    /// Starts a non-blocking release check via `tehuti-update --check`.
+    pub fn check_for_updates(&mut self) {
+        if let Some(manager) = self.update_manager.as_mut() {
+            manager.start_check();
+        }
+    }
+
+    /// Marks the running session healthy so clean exits never count as failed starts.
+    pub fn mark_session_healthy(&mut self) {
+        if let Some(manager) = self.update_manager.as_mut() {
+            manager.mark_healthy();
+        }
+    }
+
+    /// Sets release metadata directly, for tests.
+    pub fn set_release_info(&mut self, info: tehuti_core::update::ReleaseInfo) {
+        let _rejection = self.dispatch(DispatchInput::ReleaseInfo(info));
+        self.refresh_speech_vocabulary();
+    }
+
+    /// Opens the repeated-failed-starts rollback offer directly, for tests.
+    pub fn offer_rollback(&mut self) {
+        let _rejection = self.dispatch(DispatchInput::OfferRollback);
+    }
+
+    /// Current release badge and update confirmation state.
+    #[must_use]
+    pub const fn update_state(&self) -> &tehuti_core::update::UpdateState {
+        self.dispatch.update()
+    }
+
+    fn apply_update(&mut self) {
+        let started = self
+            .update_manager
+            .as_mut()
+            .ok_or_else(|| "TEHUTI-UPDATE NOT CONFIGURED".to_owned())
+            .and_then(crate::update::Manager::start_apply);
+        match started {
+            Ok(()) => self.show_notice("UPDATING..."),
+            Err(reason) => {
+                tracing::warn!(%reason, "update could not start");
+                let _rejection = self.dispatch(DispatchInput::UpdateFinished(
+                    tehuti_core::update::Outcome::Failed(reason.clone()),
+                ));
+                self.show_notice(&format!("UPDATE FAILED: {reason}"));
+            }
+        }
+    }
+
+    fn apply_rollback(&mut self) {
+        let started = self
+            .update_manager
+            .as_mut()
+            .ok_or_else(|| "TEHUTI-UPDATE NOT CONFIGURED".to_owned())
+            .and_then(crate::update::Manager::start_rollback);
+        match started {
+            Ok(()) => self.show_notice("ROLLING BACK..."),
+            Err(reason) => {
+                tracing::warn!(%reason, "rollback could not start");
+                let _rejection = self.dispatch(DispatchInput::UpdateFinished(
+                    tehuti_core::update::Outcome::Failed(reason.clone()),
+                ));
+                self.show_notice(&format!("ROLLBACK FAILED: {reason}"));
+            }
+        }
+    }
+
+    fn poll_update(&mut self) {
+        let elapsed = self.clock_elapsed();
+        let (checked, finished) = {
+            let Some(manager) = self.update_manager.as_mut() else {
+                return;
+            };
+            manager.poll_healthy(elapsed);
+            (manager.poll_check(), manager.poll_action())
+        };
+        if let Some(info) = checked {
+            let _rejection = self.dispatch(DispatchInput::ReleaseInfo(info));
+            self.refresh_speech_vocabulary();
+        }
+        if let Some(result) = finished {
+            match result {
+                crate::update::ActionResult::Updated { installed, previous } => {
+                    let label = installed.as_deref().map_or_else(
+                        || "UPDATED: RESTART TEHUTI".to_owned(),
+                        |tag| format!("UPDATED TO {}: RESTART TEHUTI", tag.to_ascii_uppercase()),
+                    );
+                    let _rejection = self.dispatch(DispatchInput::UpdateFinished(
+                        tehuti_core::update::Outcome::Updated { installed, previous },
+                    ));
+                    self.show_notice(&label);
+                    self.refresh_speech_vocabulary();
+                }
+                crate::update::ActionResult::RolledBack { installed, previous } => {
+                    let label = installed.as_deref().map_or_else(
+                        || "ROLLED BACK: RESTART TEHUTI".to_owned(),
+                        |tag| format!("ROLLED BACK TO {}: RESTART TEHUTI", tag.to_ascii_uppercase()),
+                    );
+                    let _rejection = self.dispatch(DispatchInput::UpdateFinished(
+                        tehuti_core::update::Outcome::RolledBack { installed, previous },
+                    ));
+                    self.show_notice(&label);
+                    self.refresh_speech_vocabulary();
+                }
+                crate::update::ActionResult::Failed { action, reason } => {
+                    tracing::warn!(%action, %reason, "update action failed");
+                    let _rejection = self.dispatch(DispatchInput::UpdateFinished(
+                        tehuti_core::update::Outcome::Failed(reason.clone()),
+                    ));
+                    self.show_notice(&format!("{action} FAILED: {reason}"));
+                }
+            }
+        }
     }
 
     /// Reads `/proc` for processes of this user, other than Tehuti, holding the display device.
@@ -837,6 +972,12 @@ impl Compositor {
             );
         }
         let mut ordered = hotwords;
+        if self.dispatch.update().available().is_some() {
+            ordered.push(tehuti_core::update::UPDATE_PHRASE.into());
+        }
+        if self.dispatch.update().previous().is_some() {
+            ordered.push(tehuti_core::update::PREVIOUS_VERSION_PHRASE.into());
+        }
         ordered.append(&mut words);
         ordered.extend(
             crate::speech_vocabulary::load(&contexts)
@@ -895,6 +1036,7 @@ impl Compositor {
     fn overlay_notice(&self, layer: tehuti_core::overlay::Overlay) -> Option<String> {
         use tehuti_core::overlay::Overlay;
         match layer {
+            Overlay::UpdateConfirmation => self.dispatch.update_confirmation_text(),
             Overlay::SystemMenu => self
                 .dispatch
                 .core()
@@ -911,7 +1053,7 @@ impl Compositor {
                     .or_else(|| self.notice_text.clone())
                     .unwrap_or_else(|| "NO SPEECH MAPPING".into())
             }),
-            Overlay::MouseNotice => self.mouse_mode.then(|| "MOUSE MODE".into()),
+            Overlay::MouseNotice => self.mouse_mode.then(|| "🖱".into()),
             Overlay::Adjuster
             | Overlay::Cursor
             | Overlay::Settings
@@ -1488,10 +1630,21 @@ impl Compositor {
     }
 
     fn physical_pointer_enabled(&self) -> bool {
-        self.speech_context
-            .as_deref()
-            .and_then(|app_id| tehuti_core::own_context(self.contexts(), app_id, &self.speech_title))
-            .is_some_and(tehuti_protocol::Context::physical_pointer)
+        self.mouse_mode
+            || self
+                .speech_context
+                .as_deref()
+                .and_then(|app_id| tehuti_core::own_context(self.contexts(), app_id, &self.speech_title))
+                .is_some_and(tehuti_protocol::Context::physical_pointer)
+    }
+
+    #[expect(
+        clippy::float_arithmetic,
+        reason = "opacity follows a two second cosine pulse"
+    )]
+    pub(crate) fn mouse_notice_opacity(&self) -> f32 {
+        let phase = (self.clock_elapsed().as_secs_f32() % 2.0) * core::f32::consts::PI;
+        0.30_f32.mul_add(-phase.cos(), 0.55)
     }
 
     pub fn host_pointer_motion(&mut self, delta_x: f64, delta_y: f64) {
@@ -1636,6 +1789,10 @@ impl Compositor {
 
     pub fn set_volume_backend(&mut self, backend: crate::volume::Backend) {
         self.volume = Some(backend);
+    }
+
+    pub fn set_brightness_connector(&mut self, connector: String) {
+        self.brightness_connector = Some(connector);
     }
 
     pub fn set_brightness_backend(&mut self, backend: crate::brightness::Backend) {
@@ -2546,7 +2703,8 @@ impl Compositor {
             | DispatchEffect::ToggleMute
             | DispatchEffect::SetMicrophoneMute(_)
             | DispatchEffect::ToggleMicrophoneMute
-            | DispatchEffect::NextAudioOutput
+            | DispatchEffect::ListAudioOutputs
+            | DispatchEffect::SelectAudioOutputId(_)
             | DispatchEffect::SelectAudioOutput(_)
             | DispatchEffect::ReadBrightness
             | DispatchEffect::SetBrightness(_)
@@ -2591,7 +2749,10 @@ impl Compositor {
             | DispatchEffect::FocusGapExpired
             | DispatchEffect::SpeechFailed { .. }
             | DispatchEffect::TranscriptReceived { .. }
-            | DispatchEffect::SpeechRouted { .. }) => {
+            | DispatchEffect::SpeechRouted { .. }
+            | DispatchEffect::ApplyUpdate
+            | DispatchEffect::ApplyRollback
+            | DispatchEffect::UpdateNotice(_)) => {
                 self.carry_out(effect);
                 None
             }
@@ -2823,7 +2984,10 @@ impl Compositor {
             DispatchEffect::ToggleMicrophoneMute => {
                 self.volume_request(crate::volume::Request::ToggleMicrophoneMute);
             }
-            DispatchEffect::NextAudioOutput => self.volume_request(crate::volume::Request::NextOutput),
+            DispatchEffect::ListAudioOutputs => self.volume_request(crate::volume::Request::ListOutputs),
+            DispatchEffect::SelectAudioOutputId(node_id) => {
+                self.volume_request(crate::volume::Request::SelectOutputId(node_id));
+            }
             DispatchEffect::SelectAudioOutput(query) => {
                 self.volume_request(crate::volume::Request::SelectOutput(query));
             }
@@ -2953,7 +3117,12 @@ impl Compositor {
             DispatchEffect::Click { button, pressed } => self.pointer_click(button, pressed),
             DispatchEffect::MouseMode(active) => {
                 self.mouse_mode = active;
-                self.show_notice(if active { "MOUSE MODE" } else { "MOUSE MODE OFF" });
+                if !active {
+                    self.show_notice("MOUSE MODE OFF");
+                } else if self.notice_text.as_deref() == Some("MOUSE MODE OFF") {
+                    self.notice_text = None;
+                    self.notice_until = None;
+                }
                 self.move_pointer();
             }
             DispatchEffect::PollSources => {
@@ -2965,8 +3134,12 @@ impl Compositor {
                 self.poll_menu_failures();
                 self.poll_volume();
                 self.poll_idle_inhibit();
+                self.poll_update();
                 self.poll_brightness();
             }
+            DispatchEffect::ApplyUpdate => self.apply_update(),
+            DispatchEffect::ApplyRollback => self.apply_rollback(),
+            DispatchEffect::UpdateNotice(text) => self.show_notice(&text),
             DispatchEffect::ConfirmPressed(pressed) => self.confirmation.confirm_pressed(pressed),
             DispatchEffect::ResetSecretFocus => {
                 self.reset_secret_confirmation_for_focus();
@@ -3864,29 +4037,14 @@ impl Compositor {
     #[must_use]
     pub fn voice_bar(&self) -> tehuti_core::bar::Bar {
         let snapshot = self.placement.snapshot();
-        let windows = self
-            .placement
-            .active_tiles()
-            .into_iter()
-            .filter_map(|(window, focused)| {
-                let toplevel = window.toplevel()?;
-                let title = smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
-                    let attributes = states
-                        .data_map
-                        .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()?;
-                    let attributes = attributes
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    Some(self.dispatch.core().bar().window_label(
-                        self.dispatch.core().label(attributes.app_id.as_deref()),
-                        attributes.title.as_deref(),
-                        attributes.app_id.as_deref(),
-                    ))
-                })?;
-                Some((title, focused))
-            })
-            .collect();
-        let mut bar = self.dispatch.core().bar().clone().with_windows(windows);
+        let update = self.dispatch.update();
+        let mut bar = self
+            .dispatch
+            .core()
+            .bar()
+            .clone()
+            .with_windows(self.window_bar_titles())
+            .with_update(update.available().is_some(), update.chip_focused());
         if let Some(identity) = self.placement.focused_destination()
             && let Some(name) = self
                 .launcher
@@ -3918,6 +4076,30 @@ impl Compositor {
             bar = bar.with_navigation(text);
         }
         self.recording_bar(bar)
+    }
+
+    fn window_bar_titles(&self) -> Vec<(String, bool)> {
+        self.placement
+            .active_tiles()
+            .into_iter()
+            .filter_map(|(window, focused)| {
+                let toplevel = window.toplevel()?;
+                let title = smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
+                    let attributes = states
+                        .data_map
+                        .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()?;
+                    let attributes = attributes
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    Some(self.dispatch.core().bar().window_label(
+                        self.dispatch.core().label(attributes.app_id.as_deref()),
+                        attributes.title.as_deref(),
+                        attributes.app_id.as_deref(),
+                    ))
+                })?;
+                Some((title, focused))
+            })
+            .collect()
     }
 
     fn recording_bar(&self, bar: tehuti_core::bar::Bar) -> tehuti_core::bar::Bar {
@@ -5145,7 +5327,11 @@ impl Compositor {
             crate::volume::Request::SetMicrophoneMute(_) | crate::volume::Request::ToggleMicrophoneMute => {
                 (DispatchInput::MicrophoneMuted(None), "SOUND UNAVAILABLE")
             }
-            crate::volume::Request::NextOutput | crate::volume::Request::SelectOutput(_) => (
+            crate::volume::Request::ListOutputs => (
+                DispatchInput::AudioOutputs(Err("Sound unavailable".into())),
+                "SOUND UNAVAILABLE",
+            ),
+            crate::volume::Request::SelectOutputId(_) | crate::volume::Request::SelectOutput(_) => (
                 DispatchInput::AudioOutputSelected(Err("Sound unavailable".into())),
                 "SOUND UNAVAILABLE",
             ),
@@ -5208,6 +5394,9 @@ impl Compositor {
                         self.show_notice("SOUND UNAVAILABLE");
                     }
                     let _rejection = self.dispatch(DispatchInput::MicrophoneMuted(result.ok()));
+                }
+                crate::volume::Reply::Outputs(result) => {
+                    let _rejection = self.dispatch(DispatchInput::AudioOutputs(result));
                 }
                 crate::volume::Reply::OutputSelected(result) => {
                     if let Err(error) = &result {
@@ -5299,7 +5488,7 @@ impl Compositor {
             }
         }
         if let Some(backend) = &self.brightness
-            && let Err(error) = backend.request(request)
+            && let Err(error) = backend.request_for_output(request, self.brightness_connector.clone())
         {
             tracing::warn!(%error, "brightness worker unavailable");
             self.brightness = None;
@@ -5335,6 +5524,10 @@ impl Compositor {
         let _rejection = self.dispatch(DispatchInput::Brightness(None));
         match error {
             crate::brightness::Error::NoDevice => self.show_notice("NO BACKLIGHT DEVICE"),
+            crate::brightness::Error::MissingI2cModule => self.show_notice("DDC NEEDS I2C-DEV MODULE"),
+            crate::brightness::Error::NoI2cGroupAccess => self.show_notice("DDC NEEDS I2C GROUP ACCESS"),
+            crate::brightness::Error::MissingDdcutil => self.show_notice("DDC NEEDS DDCUTIL"),
+            crate::brightness::Error::MonitorUnresponsive => self.show_notice("MONITOR DDC UNAVAILABLE"),
             crate::brightness::Error::Failed(_) => self.show_notice("BRIGHTNESS UNAVAILABLE"),
         }
     }

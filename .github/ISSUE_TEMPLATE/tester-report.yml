@@ -1,0 +1,72 @@
+name: Tester report
+description: You tried Tehuti for a few sessions. Tell us how it went.
+labels: [needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing. Five minutes is plenty; skip any optional field.
+  - type: textarea
+    id: version
+    attributes:
+      label: Output of tehuti --version
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Setup
+      description: Distribution, GPU, controller model, and whether you ran it as a login session or in a window (scripts/try).
+    validations:
+      required: true
+  - type: dropdown
+    id: why
+    attributes:
+      label: Why did you try Tehuti?
+      multiple: true
+      options:
+        - Typing hurts or I avoid the keyboard
+        - Motor disability
+        - Couch or TV PC
+        - Curiosity
+        - Other
+  - type: dropdown
+    id: hours
+    attributes:
+      label: About how long have you used it?
+      options:
+        - Under 1 hour
+        - 1 to 5 hours
+        - 5 to 20 hours
+        - Over 20 hours
+  - type: dropdown
+    id: keep
+    attributes:
+      label: Would you keep using it?
+      options:
+        - Yes, as my main desktop
+        - Yes, sometimes
+        - Not yet
+        - No
+  - type: textarea
+    id: gave-up
+    attributes:
+      label: The moment you reached for a keyboard or mouse, or gave up
+      description: What were you trying to do, in which app?
+    validations:
+      required: true
+  - type: textarea
+    id: worked
+    attributes:
+      label: What worked well
+  - type: textarea
+    id: change-first
+    attributes:
+      label: What should change first
+  - type: textarea
+    id: keyboard-report
+    attributes:
+      label: Output of tehuti --keyboard-report (optional)
+      description: It lists app ids, key kinds and counts, never typed text or speech. Read it before you paste it.
+      render: text
