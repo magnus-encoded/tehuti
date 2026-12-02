@@ -6983,8 +6983,8 @@ fn settings_previous_version_row_steps_and_requires_confirmation() {
     let state = settings_button(&mut world, state, ButtonName::DpadDown);
     assert_eq!(
         state.settings().category,
-        Category::Wallpaper,
-        "without a previous version stepping stops at Wallpaper"
+        Category::Toggles,
+        "without a previous version stepping stops at Toggles"
     );
 
     let state = world.run(

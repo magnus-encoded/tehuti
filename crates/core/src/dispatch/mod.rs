@@ -2209,6 +2209,12 @@ fn step_bar_chip_focus(
                 ButtonName::DpadDown,
                 ButtonState::Pressed,
             );
+            let _action = state.update.bar_button(
+                family,
+                state.core.level(),
+                ButtonName::DpadDown,
+                ButtonState::Released,
+            );
             state.sync_bar_update();
         } else {
             state.bar_chip_focus = Some(current.saturating_add(1).min(active_count.saturating_sub(1)));
