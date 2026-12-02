@@ -2209,7 +2209,7 @@ fn step_bar_chip_focus(
                 ButtonName::DpadDown,
                 ButtonState::Pressed,
             );
-            let _action = state.update.bar_button(
+            let _release = state.update.bar_button(
                 family,
                 state.core.level(),
                 ButtonName::DpadDown,
