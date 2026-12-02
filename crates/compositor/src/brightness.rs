@@ -200,8 +200,8 @@ fn ddc_selector(drm_root: &Path, connector: Option<&str>) -> Vec<String> {
             if !matches {
                 continue;
             }
-            if let Ok(entries) = std::fs::read_dir(path.join("ddc/i2c-dev")) {
-                for entry in entries.flatten() {
+            if let Ok(buses) = std::fs::read_dir(path.join("ddc/i2c-dev")) {
+                for entry in buses.flatten() {
                     if let Some(bus) = entry
                         .file_name()
                         .to_str()
