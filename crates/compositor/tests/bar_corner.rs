@@ -62,6 +62,7 @@ mod tests {
         press(&mut compositor, ButtonName::South);
         press(&mut compositor, ButtonName::DpadDown);
         press(&mut compositor, ButtonName::DpadDown);
+        press(&mut compositor, ButtonName::DpadDown);
         assert_eq!(compositor.settings().display_focus.row, 4);
         assert_eq!(compositor.bar_corner_text("09:12"), "09:12");
         press(&mut compositor, ButtonName::South);
@@ -99,6 +100,7 @@ mod tests {
         });
         for button in [
             ButtonName::South,
+            ButtonName::DpadDown,
             ButtonName::DpadDown,
             ButtonName::DpadDown,
             ButtonName::South,
