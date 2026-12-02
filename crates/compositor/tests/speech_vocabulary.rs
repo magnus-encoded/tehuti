@@ -5,6 +5,12 @@ mod speech_vocabulary {
     use tehuti_protocol::parse_context;
 
     #[test]
+    fn remote_prompt_keeps_full_commands_without_bare_verbs() {
+        let context = parse_context("app_id = '*'\n[buttons]\n[speech]\n'type' = { text_after = true }\n'Open Orchid' = { key = 'enter' }").unwrap();
+        assert_eq!(speech_vocabulary::prompt(&[context], None, ""), "Open Orchid");
+    }
+
+    #[test]
     fn prompt_uses_focused_actions_then_global_without_aliases_or_other_contexts() {
         let contexts = vec![
             parse_context("app_id = '*'\n[buttons]\n[speech]\n'Global' = { key = 'enter' }").unwrap(),

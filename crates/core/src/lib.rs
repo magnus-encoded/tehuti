@@ -954,12 +954,22 @@ fn spoken_key_actions(state: &State, event: &Event) -> Option<Vec<Action>> {
     {
         return None;
     }
-    let actions = spoken_keys::actions(text.as_str())?;
-    // A prefix rule types what is not a key sequence; key sequences keep working.
-    let unknown_key = matches!(actions.as_slice(), [Action::Notice { .. }]);
-    (!unknown_key
-        || prefix_speech_action(focused_context(state), global_context(state), text.as_str()).is_none())
-    .then_some(actions)
+    if let Some(actions) = spoken_keys::actions(text.as_str()) {
+        return Some(actions);
+    }
+    let (verb, tail) = text.as_str().trim().split_once(char::is_whitespace)?;
+    if !verb.eq_ignore_ascii_case("type") {
+        return None;
+    }
+    if let Some(action) = focused_context(state)
+        .and_then(|context| context.prefix_speech_action(text.as_str()))
+        .or_else(|| global_context(state).and_then(|context| context.prefix_speech_action(text.as_str())))
+    {
+        return action.map(|action| vec![action]);
+    }
+    tehuti_protocol::Text::new(format!("{} ", tail.trim()))
+        .ok()
+        .map(|text| vec![Action::Text { text }])
 }
 
 /// Whether the focused context maps the pressed button, which then replaces the global layer.
