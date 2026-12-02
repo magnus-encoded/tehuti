@@ -4,16 +4,23 @@ use tehuti_core::layout::{
 };
 
 fn layout(initial: Option<PresetSize>) -> Layout {
-    let mut layout = Layout::try_new(LayoutConfig {
-        gaps: 10.0,
-        border: 2.0,
-        default_column_width: initial,
-        preset_column_widths: vec![
+    layout_with_presets(
+        initial,
+        vec![
             PresetSize::Proportion(1.0 / 3.0),
             PresetSize::Fixed(581.0),
             PresetSize::Proportion(2.0 / 3.0),
             PresetSize::Proportion(1.0),
         ],
+    )
+}
+
+fn layout_with_presets(initial: Option<PresetSize>, presets: Vec<PresetSize>) -> Layout {
+    let mut layout = Layout::try_new(LayoutConfig {
+        gaps: 10.0,
+        border: 2.0,
+        default_column_width: initial,
+        preset_column_widths: presets,
         ..LayoutConfig::default()
     })
     .unwrap();
@@ -116,4 +123,33 @@ fn width_cycle_advances_from_a_drifted_proportion() {
         Command::SwitchPresetColumnWidth,
         &[783.333_333_333_333_3],
     );
+}
+
+#[test]
+fn width_cycle_uses_size_order_and_wraps_without_a_full_width_preset() {
+    let mut layout = layout_with_presets(
+        Some(PresetSize::Proportion(1.0)),
+        vec![
+            PresetSize::Fixed(781.0),
+            PresetSize::Fixed(381.0),
+            PresetSize::Fixed(581.0),
+        ],
+    );
+    assert_cycle(
+        &mut layout,
+        Command::SwitchPresetColumnWidth,
+        &[385.0, 585.0, 785.0, 385.0],
+    );
+    assert_cycle(
+        &mut layout,
+        Command::SwitchPresetColumnWidthBack,
+        &[785.0, 585.0, 385.0, 785.0],
+    );
+}
+
+#[test]
+fn width_cycle_without_presets_preserves_the_current_width() {
+    let mut layout = layout_with_presets(Some(PresetSize::Fixed(646.0)), vec![]);
+    assert_cycle(&mut layout, Command::SwitchPresetColumnWidth, &[650.0, 650.0]);
+    assert_cycle(&mut layout, Command::SwitchPresetColumnWidthBack, &[650.0, 650.0]);
 }
