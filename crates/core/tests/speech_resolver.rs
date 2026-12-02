@@ -178,6 +178,28 @@ mod speech_resolver {
             }
         }
 
+        proptest! {
+            #[test]
+            fn launcher_queries_never_go_to_the_model(
+                query in "[a-z]{1,16}",
+                unmatched in any::<bool>(),
+                global in any::<bool>(),
+            ) {
+                let source = format!(
+                    "app_id = '{}'\n{}[buttons]\n[speech]\n'pause' = {{ notify = 'paused' }}",
+                    if global { "*" } else { "editor" },
+                    if unmatched { "unmatched_speech = 'type'\n" } else { "" },
+                );
+                let state = step(State::with_contexts(vec![parse_context(&source).unwrap()]), &Event::Focus {
+                    app_id: Some("editor".into()), title: String::new(),
+                }).0;
+                for phrase in [format!("Open {query}."), format!("Åpne {query}."), format!("Work on project {query}."), "New.".into()] {
+                    prop_assert!(!tehuti_core::speech_falls_through(&state, &phrase));
+                    prop_assert_eq!(unmatched_speech_commands(&state, &phrase), None);
+                }
+            }
+        }
+
         #[test]
         fn nothing_is_offered_when_no_phrase_is_mapped() {
             assert_eq!(

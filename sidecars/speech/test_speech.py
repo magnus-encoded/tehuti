@@ -518,7 +518,7 @@ class SpeechTests(unittest.TestCase):
         speech = module.Speech(model)
         with tempfile.TemporaryDirectory() as directory, patch.dict(
                 os.environ, {"TEHUTI_LOG_FILE": directory + "/log"}):
-            speech.set_vocabulary(["Orchid", "Orchid", "Open browser", "x" * 500, "y" * 48, "Atlas"])
+            speech.set_vocabulary(["type", "Orchid", "Orchid", "Open browser", "invoke", "x" * 500, "y" * 48, "Atlas"])
             speech.transcribe_audio(b"\x00\x10" * 160)
             for options in model.calls:
                 self.assertEqual(options["hotwords"], "Orchid, Open browser, Atlas")
@@ -527,6 +527,22 @@ class SpeechTests(unittest.TestCase):
             speech.set_vocabulary([])
             speech.transcribe_audio(b"\x00\x10" * 160)
             self.assertNotIn("hotwords", model.calls[0])
+
+    def test_bare_type_hotword_does_not_replace_open_app(self):
+        class Model(RecordingModel):
+            hf_tokenizer = types.SimpleNamespace(encode=lambda text, **_: types.SimpleNamespace(ids=list(text.encode())))
+
+            def transcribe(self, path, **options):
+                self.calls.append(options)
+                words = options.get("hotwords", "").casefold().split(", ")
+                heard = "Type Orchid." if "type" in words else "Open Orchid."
+                return iter([types.SimpleNamespace(text=heard, no_speech_prob=0, avg_logprob=0)]), None
+
+        model = Model()
+        speech = module.Speech(model)
+        speech.set_vocabulary(["type", "Orchid", "Open Orchid", "TYPE", "invoke"])
+        self.assertEqual(speech.transcribe_audio(b"\x00\x10" * 160), "Open Orchid.")
+        self.assertEqual(model.calls[0]["hotwords"], "Orchid, Open Orchid")
 
     def test_transport_refreshes_vocabulary_and_rejects_invalid_words(self):
         class Speech:

@@ -16,11 +16,7 @@ pub(crate) fn actions(phrase: &str) -> Option<Vec<Action>> {
             let name = remaining.get(..count)?.join(" ");
             key(&name).map(|action| (count, action))
         });
-        let Some((count, action)) = matched else {
-            return Text::new("UNKNOWN SPOKEN KEY".into())
-                .ok()
-                .map(|text| vec![Action::Notice { text }]);
-        };
+        let (count, action) = matched?;
         actions.push(action);
         remaining = remaining.get(count..)?;
     }

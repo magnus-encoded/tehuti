@@ -182,7 +182,11 @@ pub fn prompt(contexts: &[Context], app_id: Option<&str>, title: &str) -> String
         let mut mappings: Vec<_> = context.speech_mappings().collect();
         mappings.sort_by(|left, right| left.phrase.cmp(right.phrase));
         for mapping in mappings {
-            if actions.contains(&mapping.action) {
+            if matches!(
+                mapping.phrase.trim().to_ascii_lowercase().as_str(),
+                "type" | "invoke" | "open" | "launch" | "new" | "switch" | "close" | "focus"
+            ) || actions.contains(&mapping.action)
+            {
                 continue;
             }
             actions.push(mapping.action);

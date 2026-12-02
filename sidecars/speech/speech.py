@@ -440,7 +440,8 @@ class Speech:
         words, seen = [], set()
         for word in vocabulary:
             word = " ".join(word.split())
-            if not word or word.casefold() in seen:
+            if (not word or word.casefold() in seen
+                    or word.casefold() in {"type", "invoke", "open", "launch", "new", "switch", "close", "focus"}):
                 continue
             seen.add(word.casefold())
             candidate = ", ".join([*words, word])

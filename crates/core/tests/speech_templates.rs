@@ -74,14 +74,37 @@ mod speech_templates {
                 },
             ]
         );
-        let (_, rejected_actions) = step(
+        let (_, fallback_actions) = step(
             State::new(),
             &Event::Speech {
                 text: Text::new("Type a unknown-key.".into()).unwrap(),
             },
         );
-        assert!(matches!(rejected_actions.as_slice(), [Action::Notice { .. }]));
+        assert_eq!(
+            fallback_actions,
+            vec![Action::Text {
+                text: Text::new("a unknown-key. ".into()).unwrap()
+            }]
+        );
     }
+    #[test]
+    fn unknown_spoken_key_types_the_words_with_case_and_punctuation() {
+        for tail in ["Orchid.", "Orchid, please!", "a unknown-key."] {
+            let (_, actions) = step(
+                State::new(),
+                &Event::Speech {
+                    text: Text::new(format!("Type {tail}")).unwrap(),
+                },
+            );
+            assert_eq!(
+                actions,
+                vec![Action::Text {
+                    text: Text::new(format!("{tail} ")).unwrap()
+                }]
+            );
+        }
+    }
+
     #[test]
     fn templates_require_a_text_slot_and_a_nonempty_prefix() {
         for entry in [
@@ -191,7 +214,7 @@ mod speech_templates {
             let (_, rejected) = step(state, &Event::Speech {
                 text: Text::new(format!("Type {} unknown-key.", names.join(" "))).unwrap(),
             });
-            prop_assert!(matches!(rejected.as_slice(), [Action::Notice { .. }]), "invalid sequence emits only a notice");
+            prop_assert_eq!(rejected, vec![Action::Text { text: Text::new(format!("{} unknown-key. ", names.join(" "))).unwrap() }]);
         }
     }
 }
