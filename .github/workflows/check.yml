@@ -85,6 +85,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test ADR signoff event handling
         run: node scripts/adr-signoff-events.test.mjs
+      - name: Test PR body sentence limit
+        run: |
+          node scripts/pr-body-sentences.test.mjs
+          scripts/test-pr-body
       - name: Check issue reference or owner-approved ADR
         env:
           BODY: ${{ github.event.pull_request.body }}

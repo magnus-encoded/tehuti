@@ -85,6 +85,86 @@ mod tests {
     }
 
     #[test]
+    fn mouse_sign_pulses_over_the_nested_desktop_without_covering_it() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(64, 36, image::Rgba([10, 120, 200, 255]))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        if !clean_environment(
+            "tests::mouse_sign_pulses_over_the_nested_desktop_without_covering_it",
+            Some(png.get_ref()),
+        ) {
+            return;
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let display = Display::<Compositor>::new().unwrap();
+        let mut compositor = Compositor::new(&display.handle()).unwrap();
+        tehuti::driver::headless_output(&display.handle(), &mut compositor).unwrap();
+        let mut driver = Driver::bind(directory.path(), tehuti::backend::Backend::Nested).unwrap();
+        let _enabled = driver
+            .execute(
+                &mut compositor,
+                Request::Say {
+                    text: "mouse mode".into(),
+                },
+            )
+            .unwrap();
+        assert_eq!(compositor.visible_notice_text().as_deref(), Some("🖱"));
+        let shots = mouse_sign_frames(&mut driver, &mut compositor, directory.path());
+        assert_eq!(shots[0], shots[4], "the pulse repeats after two seconds");
+        assert_eq!(shots[1], shots[3], "the pulse rises and falls symmetrically");
+        assert_ne!(shots[0], shots[1]);
+        assert_ne!(shots[1], shots[2]);
+        // The dark mouse outline over blue retains the desktop even at peak opacity.
+        for (phase, minimum, maximum) in [(0, 160, 166), (2, 70, 76)] {
+            let blue = shots[phase].pixels().map(|pixel| pixel[2]).min().unwrap();
+            assert!((minimum..=maximum).contains(&blue), "phase {phase}: {blue}");
+        }
+        for expected in ["MOUSE MODE OFF", "🖱"] {
+            let _toggled = driver
+                .execute(
+                    &mut compositor,
+                    Request::Say {
+                        text: "mouse mode".into(),
+                    },
+                )
+                .unwrap();
+            assert_eq!(compositor.visible_notice_text().as_deref(), Some(expected));
+        }
+    }
+
+    fn mouse_sign_frames(
+        driver: &mut Driver,
+        compositor: &mut Compositor,
+        directory: &std::path::Path,
+    ) -> Vec<image::RgbaImage> {
+        let mut shots = Vec::new();
+        for phase in 0..5 {
+            if phase > 0 {
+                let _advanced = driver
+                    .execute(compositor, Request::Advance { milliseconds: 500 })
+                    .unwrap();
+            }
+            let path = directory.join(format!("mouse-sign-{phase}.png"));
+            let _captured = driver
+                .execute(compositor, Request::Shot { path: path.clone() })
+                .unwrap();
+            let shot = image::open(&path).unwrap().to_rgba8();
+            assert_eq!(*shot.get_pixel(16, 16), image::Rgba([10, 120, 200, 255]));
+            assert_eq!(*shot.get_pixel(80, 30), image::Rgba([10, 120, 200, 255]));
+            shots.push(image::imageops::crop_imm(&shot, 16, 16, 48, 48).to_image());
+            if phase == 2
+                && let Some(destination) = std::env::var_os("SHOT_DIR")
+            {
+                let destination = std::path::PathBuf::from(destination);
+                std::fs::create_dir_all(&destination).unwrap();
+                let _copied = std::fs::copy(path, destination.join("issue-979-mouse-sign.png")).unwrap();
+            }
+        }
+        shots
+    }
+
+    #[test]
     fn screenshot_uses_the_current_output_capture_source() {
         use core::cell::RefCell;
         use std::rc::Rc;

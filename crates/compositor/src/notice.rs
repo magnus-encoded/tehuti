@@ -12,6 +12,9 @@ pub fn speech_notice_buffer() -> MemoryRenderBuffer {
 
 #[must_use]
 pub fn notice_buffer(text: &str) -> MemoryRenderBuffer {
+    if text == "🖱" {
+        return mouse_notice_buffer();
+    }
     let visible_lines = wrapped_notice_lines(text);
     let columns = visible_lines
         .iter()
@@ -68,6 +71,33 @@ pub fn notice_buffer(text: &str) -> MemoryRenderBuffer {
         1,
         Transform::Normal,
         None,
+    )
+}
+
+fn mouse_notice_buffer() -> MemoryRenderBuffer {
+    let pixels = mouse_notice_pixels().unwrap_or_else(|| vec![0; 48 * 48 * 4]);
+    MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (48, 48), 1, Transform::Normal, None)
+}
+
+fn mouse_notice_pixels() -> Option<Vec<u8>> {
+    // Twemoji graphics: CC-BY 4.0, attribution in assets/mouse-LICENSE.
+    let tree = resvg::usvg::Tree::from_str(
+        include_str!("../assets/mouse.svg"),
+        &resvg::usvg::Options::default(),
+    )
+    .ok()?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(48, 48)?;
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(1.25, 1.25).post_translate(1.5, 1.5),
+        &mut pixmap.as_mut(),
+    );
+    Some(
+        pixmap
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.blue(), pixel.green(), pixel.red(), pixel.alpha()])
+            .collect(),
     )
 }
 
