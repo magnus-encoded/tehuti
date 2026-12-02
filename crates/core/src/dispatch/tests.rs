@@ -1946,7 +1946,7 @@ fn settings_navigation_is_bounded_and_consumes_client_input() {
     }
     assert_eq!(
         state.settings().display_focus.row,
-        3,
+        4,
         "down stops at the last row"
     );
     for _ in 0..8 {
@@ -1954,7 +1954,7 @@ fn settings_navigation_is_bounded_and_consumes_client_input() {
     }
     assert_eq!(
         state.settings().display_focus.col,
-        1,
+        6,
         "right stops at the last tile"
     );
     for _ in 0..8 {
