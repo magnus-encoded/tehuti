@@ -1304,7 +1304,7 @@ fn guide_tap_switches_level_while_open_and_shoulders_then_move_columns() {
 #[test]
 fn function_keys_dispatch_the_same_actions_as_shoulders_in_each_mode() {
     let context = tehuti_protocol::parse_context(
-        "app_id = 'test'\n[buttons]\nleft_bumper = 'Left'\nright_bumper = 'Right'",
+        "app_id = 'test'\n[buttons]\nleft_bumper = { key = 'left', hold = true }\nright_bumper = { key = 'right', hold = true }",
     )
     .unwrap();
     for columns in [false, true] {

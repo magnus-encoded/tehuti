@@ -3829,10 +3829,10 @@ impl Compositor {
         }
     }
 
-    /// Releases the d-pad arrows and Guide that held host keys stand for, so core never keeps them down.
+    /// Releases the pad buttons that held host keys stand for, so core never keeps them down.
     fn release_synthesised_pad_buttons(&mut self) {
         use tehuti_protocol::{ButtonName, ButtonState};
-        let arrows = [
+        let buttons = [
             (59, ButtonName::LeftBumper),
             (88, ButtonName::RightBumper),
             (103, ButtonName::DpadUp),
@@ -3841,7 +3841,7 @@ impl Compositor {
             (108, ButtonName::DpadDown),
         ];
         let consumed = core::mem::take(&mut self.consumed_host_keys);
-        for (code, name) in arrows {
+        for (code, name) in buttons {
             if consumed
                 .iter()
                 .any(|key| key.raw().saturating_sub(XKB_KEYCODE_OFFSET) == code)
