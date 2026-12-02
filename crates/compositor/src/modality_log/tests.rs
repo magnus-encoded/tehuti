@@ -95,7 +95,9 @@ fn a_modifier_alone_is_no_action_and_a_key_under_it_is_a_shortcut() {
             | Record::Fallback { .. }
             | Record::SurfaceOpened { .. }
             | Record::Take { .. }
-            | Record::Correction { .. } => None,
+            | Record::Correction { .. }
+            | Record::Confirmation { .. }
+            | Record::TakeSkipped { .. } => None,
         })
         .collect();
     assert_eq!(classes, [KeyClass::Shortcut, KeyClass::TextEntry], "{lines:?}");
@@ -174,7 +176,7 @@ proptest! {
                 | Record::Input { .. }
                 | Record::Speech { .. }
                 | Record::SurfaceOpened { .. }
-            | Record::Take { .. } | Record::Correction { .. } => None,
+            | Record::Take { .. } | Record::Correction { .. } | Record::Confirmation { .. } | Record::TakeSkipped { .. } => None,
             }).collect();
             if keyboard {
                 let expected = unmatched_at

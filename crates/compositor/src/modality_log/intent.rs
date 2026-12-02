@@ -108,7 +108,6 @@ pub fn render(takes: &[Take]) -> String {
     let mut text = format!("Overall: {}\n", rate(&takes.iter().collect::<Vec<_>>()));
     let mut apps: BTreeMap<&str, Vec<&Take>> = BTreeMap::new();
     let mut resolvers: BTreeMap<String, Vec<&Take>> = BTreeMap::new();
-    let mut misses: BTreeMap<(&str, &str, Option<&str>, Option<&str>), usize> = BTreeMap::new();
     let mut decode: Vec<u64> = takes.iter().filter_map(|take| take.decode_ms).collect();
     decode.sort_unstable();
     for take in takes {
@@ -119,17 +118,6 @@ pub fn render(takes: &[Take]) -> String {
             .entry(format!("{:?}", take.resolved_by).to_lowercase())
             .or_default()
             .push(take);
-        if let Some(correction) = &take.correction {
-            let count = misses
-                .entry((
-                    take.context.as_deref().unwrap_or("(desktop)"),
-                    &take.transcript,
-                    take.chosen.as_deref(),
-                    correction.followed.as_deref(),
-                ))
-                .or_default();
-            *count = count.saturating_add(1);
-        }
     }
     for (app, group) in apps {
         let _row = writeln!(text, "App {app}: {}", rate(&group));
@@ -154,10 +142,47 @@ pub fn render(takes: &[Take]) -> String {
         percentile(50),
         percentile(95)
     );
+    text.push_str(&render_misses(takes));
+    text
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Miss<'a> {
+    context: &'a str,
+    transcript: &'a str,
+    ran: Option<&'a str>,
+    followed: Option<&'a str>,
+}
+
+fn render_misses(takes: &[Take]) -> String {
+    let mut text = String::new();
+    let mut misses: BTreeMap<Miss<'_>, usize> = BTreeMap::new();
+    for take in takes {
+        if let Some(correction) = &take.correction {
+            let count = misses
+                .entry(Miss {
+                    context: take.context.as_deref().unwrap_or("(desktop)"),
+                    transcript: &take.transcript,
+                    ran: take.chosen.as_deref(),
+                    followed: correction.followed.as_deref(),
+                })
+                .or_default();
+            *count = count.saturating_add(1);
+        }
+    }
     let mut misses: Vec<_> = misses.into_iter().collect();
     misses.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
     let mut contexts: BTreeMap<&str, Vec<_>> = BTreeMap::new();
-    for ((context, transcript, ran, followed), count) in misses {
+    for (
+        Miss {
+            context,
+            transcript,
+            ran,
+            followed,
+        },
+        count,
+    ) in misses
+    {
         contexts
             .entry(context)
             .or_default()
