@@ -193,7 +193,7 @@ mod speech_resolver {
                 let state = step(State::with_contexts(vec![parse_context(&source).unwrap()]), &Event::Focus {
                     app_id: Some("editor".into()), title: String::new(),
                 }).0;
-                for phrase in [format!("Open {query}."), format!("Åpne {query}."), format!("Work on {query}."), "New.".into()] {
+                for phrase in [format!("Open {query}."), format!("Åpne {query}."), format!("Work on project {query}."), "New.".into()] {
                     prop_assert!(!tehuti_core::speech_falls_through(&state, &phrase));
                     prop_assert_eq!(unmatched_speech_commands(&state, &phrase), None);
                 }
