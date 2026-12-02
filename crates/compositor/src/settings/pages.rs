@@ -124,17 +124,22 @@ impl Canvas {
             let marked = position.is_some() || (item.is_none() && settings.bar_corner.is_empty());
             if let Some((x, y)) = self.tile_frame(grid, (4, col), focus, marked) {
                 let side = grid.side();
-                let symbol = ["◷", "▦", "▰", "♪", "●", "☀", "∅"]
-                    .get(col)
-                    .copied()
-                    .unwrap_or("");
-                self.centred(
-                    (
-                        x.saturating_mul(2).saturating_add(side),
-                        y.saturating_mul(2).saturating_add(side.saturating_mul(3) / 4),
-                    ),
-                    symbol,
-                    side / 3,
+                let icon = [
+                    "corner-clock",
+                    "corner-date",
+                    "corner-battery",
+                    "corner-sound",
+                    "mic",
+                    "corner-brightness",
+                    "corner-nothing",
+                ]
+                .get(col)
+                .copied()
+                .unwrap_or("corner-nothing");
+                self.svg_icon(
+                    (x.saturating_add(side / 4), y.saturating_add(side / 12)),
+                    side / 2,
+                    icon,
                     if marked { CYAN } else { AMBER },
                 );
                 let label = item.map_or("nothing", |item| item.name()).to_uppercase();

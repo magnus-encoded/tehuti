@@ -112,6 +112,35 @@ mod tests {
         );
     }
 
+    fn save_settings_shot(
+        compositor: &mut Compositor,
+        driver: &mut tehuti::driver::Driver,
+        directory: &std::path::Path,
+        destination: &std::ffi::OsStr,
+    ) {
+        compositor.handle(&Event::Speech {
+            text: Text::new("pop the hood".into()).unwrap(),
+        });
+        for button in [ButtonName::South, ButtonName::DpadDown, ButtonName::DpadDown] {
+            press(compositor, button);
+        }
+        let settings_shot = directory.join("corner-settings.png");
+        let _settings_shot = driver
+            .execute(
+                compositor,
+                tehuti::driver::Request::Shot {
+                    path: settings_shot.clone(),
+                },
+            )
+            .unwrap();
+        std::fs::create_dir_all(destination).unwrap();
+        let _settings_bytes = std::fs::copy(
+            settings_shot,
+            std::path::PathBuf::from(destination).join("corner-settings.png"),
+        )
+        .unwrap();
+    }
+
     #[test]
     fn headless_screenshot_shows_date_and_battery_instead_of_clock() {
         use tehuti::driver::{Driver, Request};
@@ -130,7 +159,7 @@ mod tests {
         }));
         let mut driver = Driver::bind(directory.path(), tehuti::backend::Backend::Nested).unwrap();
         let before = directory.path().join("clock.png");
-        driver
+        let _before_shot = driver
             .execute(&mut compositor, Request::Shot { path: before.clone() })
             .unwrap();
         std::fs::write(&path, r#"["date","battery"]"#).unwrap();
@@ -140,7 +169,7 @@ mod tests {
             "Wed 2026-11-25 | 82% charging"
         );
         let shot = directory.path().join("corner-date-battery.png");
-        driver
+        let _corner_shot = driver
             .execute(&mut compositor, Request::Shot { path: shot.clone() })
             .unwrap();
         let before = image::open(before).unwrap().to_rgba8();
@@ -151,28 +180,8 @@ mod tests {
             image::imageops::crop_imm(&after, 0, row, after.width(), 32).to_image()
         );
         if let Some(destination) = std::env::var_os("SHOT_DIR") {
-            compositor.handle(&Event::Speech {
-                text: Text::new("pop the hood".into()).unwrap(),
-            });
-            for button in [ButtonName::South, ButtonName::DpadDown, ButtonName::DpadDown] {
-                press(&mut compositor, button);
-            }
-            let settings_shot = directory.path().join("corner-settings.png");
-            driver
-                .execute(
-                    &mut compositor,
-                    Request::Shot {
-                        path: settings_shot.clone(),
-                    },
-                )
-                .unwrap();
-            std::fs::create_dir_all(&destination).unwrap();
-            std::fs::copy(
-                settings_shot,
-                std::path::PathBuf::from(&destination).join("corner-settings.png"),
-            )
-            .unwrap();
-            std::fs::copy(
+            save_settings_shot(&mut compositor, &mut driver, directory.path(), &destination);
+            let _corner_bytes = std::fs::copy(
                 shot,
                 std::path::PathBuf::from(destination).join("corner-date-battery.png"),
             )
@@ -180,45 +189,62 @@ mod tests {
         }
     }
 
+    fn corner_brightness_backend(
+        root: &std::path::Path,
+        sysfs: bool,
+        available: std::sync::Arc<core::sync::atomic::AtomicBool>,
+    ) -> tehuti::brightness::Backend {
+        use tehuti::brightness::{Backend, Error};
+        std::fs::create_dir(root).unwrap();
+        if sysfs {
+            let panel = root.join("panel");
+            std::fs::create_dir(&panel).unwrap();
+            for (name, value) in [
+                ("type", "raw"),
+                ("max_brightness", "100"),
+                ("actual_brightness", "60"),
+                ("brightness", "60"),
+            ] {
+                std::fs::write(panel.join(name), value).unwrap();
+            }
+        }
+        Backend::with_sysfs_and_ddc(root.into(), move |_| {
+            if available.load(core::sync::atomic::Ordering::SeqCst) {
+                Ok("VCP 10 C 60 100".into())
+            } else {
+                Err(Error::NoDevice)
+            }
+        })
+        .unwrap()
+    }
+
+    fn wait_for_corner(compositor: &mut Compositor, expected: &str) {
+        use core::time::Duration;
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while compositor.bar_corner_text("00:00") != expected && std::time::Instant::now() < deadline {
+            compositor.handle(&Event::Tick {
+                elapsed: Duration::from_secs(5),
+            });
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(compositor.bar_corner_text("00:00"), expected);
+    }
+
     #[test]
     fn live_corner_sources_include_sysfs_ddc_sound_and_microphone_and_skip_failures() {
-        use core::time::Duration;
-        use tehuti::{brightness, volume};
+        use tehuti::volume;
         for sysfs in [false, true] {
             let directory = tempfile::tempdir().unwrap();
             let root = directory.path().join("backlight");
-            std::fs::create_dir(&root).unwrap();
-            if sysfs {
-                let panel = root.join("panel");
-                std::fs::create_dir(&panel).unwrap();
-                for (name, value) in [
-                    ("type", "raw"),
-                    ("max_brightness", "100"),
-                    ("actual_brightness", "60"),
-                    ("brightness", "60"),
-                ] {
-                    std::fs::write(panel.join(name), value).unwrap();
-                }
-            }
-            let available = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-            let brightness_available = available.clone();
+            let available = std::sync::Arc::new(core::sync::atomic::AtomicBool::new(true));
             let audio_available = available.clone();
             let display = Display::<Compositor>::new().unwrap();
             let mut compositor = Compositor::new(&display.handle()).unwrap();
             compositor.use_driver_clock();
-            compositor.set_brightness_backend(
-                brightness::Backend::with_sysfs_and_ddc(root.clone(), move |_| {
-                    if brightness_available.load(std::sync::atomic::Ordering::SeqCst) {
-                        Ok("VCP 10 C 60 100".into())
-                    } else {
-                        Err(brightness::Error::NoDevice)
-                    }
-                })
-                .unwrap(),
-            );
+            compositor.set_brightness_backend(corner_brightness_backend(&root, sysfs, available.clone()));
             compositor.set_volume_backend(
                 volume::Backend::with_command(move |args| {
-                    if !audio_available.load(std::sync::atomic::Ordering::SeqCst) {
+                    if !audio_available.load(core::sync::atomic::Ordering::SeqCst) {
                         return Err("no device".into());
                     }
                     assert_eq!(args[0], "get-volume", "corner sampling must never change audio");
@@ -234,31 +260,15 @@ mod tests {
             let path = directory.path().join("bar-corner");
             std::fs::write(&path, r#"["brightness","sound","microphone"]"#).unwrap();
             compositor.load_bar_corner(Store::new(path));
-            let deadline = std::time::Instant::now() + Duration::from_secs(3);
-            while compositor.bar_corner_text("00:00") != "60% | sound on | mic muted"
-                && std::time::Instant::now() < deadline
-            {
-                compositor.handle(&Event::Tick {
-                    elapsed: Duration::from_millis(10),
-                });
-                std::thread::yield_now();
-            }
-            assert_eq!(compositor.bar_corner_text("00:00"), "60% | sound on | mic muted");
+            wait_for_corner(&mut compositor, "60% | sound on | mic muted");
             assert!(
                 compositor.adjuster().is_none(),
                 "background readings never open a gauge"
             );
             assert!(compositor.visible_notice_text().is_none());
-            available.store(false, std::sync::atomic::Ordering::SeqCst);
+            available.store(false, core::sync::atomic::Ordering::SeqCst);
             std::fs::remove_dir_all(root).unwrap();
-            let deadline = std::time::Instant::now() + Duration::from_secs(3);
-            while !compositor.bar_corner_text("00:00").is_empty() && std::time::Instant::now() < deadline {
-                compositor.handle(&Event::Tick {
-                    elapsed: Duration::from_secs(5),
-                });
-                std::thread::yield_now();
-            }
-            assert_eq!(compositor.bar_corner_text("00:00"), "");
+            wait_for_corner(&mut compositor, "");
             assert!(
                 compositor.visible_notice_text().is_none(),
                 "unavailable corner sources disappear quietly"
