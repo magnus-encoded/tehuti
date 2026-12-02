@@ -323,36 +323,113 @@ proptest! {
         contexts in arbitrary_contexts(),
         events in prop::collection::vec(arbitrary_event(), 0..40),
     ) {
-        let mut world = World::default();
-        let app = contexts[0].app_id().to_owned();
-        let mut reference = crate::step(crate::State::with_contexts(contexts), &focus(&app)).0;
-        let mut state = State::new(reference.clone());
-        let mut expected = Vec::new();
-        for event in events {
-            let record = event_is(&event, ButtonName::Record);
-            if !matches!(event, Event::Tick { .. } | Event::Focus { .. }) {
-                let (next, mut actions) = crate::step(reference, &Event::Tick { elapsed: Duration::from_millis(16) });
-                reference = next;
-                expected.append(&mut actions);
-            }
-            // Dispatch opens the launcher for an unmapped "new <words>" phrase and never steps core.
-            let consumed = matches!(&event, Event::Speech { text }
-                if crate::unit_verbs::new_request(text.as_str()).is_some() && !reference.context_maps_speech(text.as_str()));
-            if !record && !consumed {
-                let (next, mut actions) = crate::step(reference, &event);
-                reference = next;
-                expected.append(&mut actions);
-            }
-            if let Event::Focus { .. } = event {
-                let (next, mut actions) = crate::step(reference, &Event::Tick { elapsed: Duration::from_millis(16) });
-                reference = next;
-                expected.append(&mut actions);
-            }
-            state = world.run(state, Input::Event { event, elapsed: Duration::from_millis(16) });
-        }
-        let applied: Vec<Action> = world.trace.into_iter().filter_map(|effect| if let Effect::Apply(action) = effect { Some(action) } else { None }).collect();
+        let (applied, expected) = dispatch_and_step(contexts, events);
         prop_assert_eq!(applied, expected);
     }
+}
+
+/// Runs `events` through dispatch and through `crate::step`, returning the actions each applied.
+fn dispatch_and_step(
+    contexts: Vec<tehuti_protocol::Context>,
+    events: Vec<Event>,
+) -> (Vec<Action>, Vec<Action>) {
+    let mut world = World::default();
+    let app = contexts[0].app_id().to_owned();
+    let mut reference = crate::step(crate::State::with_contexts(contexts), &focus(&app)).0;
+    let mut state = State::new(reference.clone());
+    let mut expected = Vec::new();
+    for event in events {
+        let record = event_is(&event, ButtonName::Record);
+        if !matches!(event, Event::Tick { .. } | Event::Focus { .. }) {
+            let (next, mut actions) = crate::step(
+                reference,
+                &Event::Tick {
+                    elapsed: Duration::from_millis(16),
+                },
+            );
+            reference = next;
+            expected.append(&mut actions);
+        }
+        // Dispatch opens the launcher for an unmapped "new <words>" phrase and never steps core.
+        let consumed = matches!(&event, Event::Speech { text }
+            if crate::unit_verbs::new_request(text.as_str()).is_some() && !reference.context_maps_speech(text.as_str()));
+        if !record && !consumed {
+            let (next, mut actions) = crate::step(reference, &event);
+            reference = next;
+            expected.append(&mut actions);
+        }
+        if let Event::Focus { .. } = event {
+            let (next, mut actions) = crate::step(
+                reference,
+                &Event::Tick {
+                    elapsed: Duration::from_millis(16),
+                },
+            );
+            reference = next;
+            expected.append(&mut actions);
+        }
+        state = world.run(
+            state,
+            Input::Event {
+                event,
+                elapsed: Duration::from_millis(16),
+            },
+        );
+    }
+    let applied: Vec<Action> = world
+        .trace
+        .into_iter()
+        .filter_map(|effect| {
+            if let Effect::Apply(action) = effect {
+                Some(action)
+            } else {
+                None
+            }
+        })
+        .collect();
+    (applied, expected)
+}
+
+fn press(name: ButtonName) -> Event {
+    Event::Button {
+        name,
+        state: ButtonState::Pressed,
+    }
+}
+
+fn release(name: ButtonName) -> Event {
+    Event::Button {
+        name,
+        state: ButtonState::Released,
+    }
+}
+
+fn plain_context() -> Vec<tehuti_protocol::Context> {
+    vec![tehuti_protocol::parse_context("app_id = 'a'\n[buttons]\n[speech]\n").unwrap()]
+}
+
+#[test]
+fn a_record_press_inside_the_guide_window_leaves_a_later_face_button_to_the_step() {
+    let events = vec![
+        press(ButtonName::Guide),
+        release(ButtonName::Guide),
+        press(ButtonName::Record),
+        press(ButtonName::South),
+    ];
+    let (applied, expected) = dispatch_and_step(plain_context(), events);
+    assert_eq!(applied, expected);
+}
+
+#[test]
+fn a_start_press_during_the_guide_hold_leaves_a_later_face_button_to_the_step() {
+    let events = vec![
+        press(ButtonName::Guide),
+        press(ButtonName::Start),
+        release(ButtonName::Guide),
+        press(ButtonName::South),
+    ];
+    let (applied, expected) = dispatch_and_step(plain_context(), events);
+    assert_eq!(applied, expected);
 }
 
 #[test]
