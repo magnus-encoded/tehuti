@@ -34,14 +34,7 @@ jobs:
         run: |
           git fetch origin "$BASE_SHA"
           scripts/check-xwayland-regression "$BASE_SHA"
-      - run: mkdir -p "$RUNNER_TEMP/pr972-shots" && XDG_RUNTIME_DIR=/tmp scripts/check
-        env:
-          SHOT_DIR: ${{ runner.temp }}/pr972-shots
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: pr972-shots
-          path: ${{ runner.temp }}/pr972-shots/
+      - run: XDG_RUNTIME_DIR=/tmp scripts/check
       - name: Release smoke
         run: |
           cargo build --locked -p tehuti --bins
