@@ -1079,17 +1079,21 @@ impl Compositor {
             .or_else(|| self.speech_context.clone())
     }
 
-    fn begin_intent(&mut self, text: &str) {
-        use crate::modality_log::intent::{Resolver, Take};
+    fn can_record_intent(&mut self) -> bool {
         if self.dispatch.keyboard().password_field_active() {
             let stamp = self.modality_stamp();
             if let Some(log) = self.modality_log.as_mut() {
                 log.skip_take("secret_field_focused", stamp);
             }
-            self.intent_take = None;
-            return;
+            false
+        } else {
+            self.modality_log.is_some()
         }
-        if self.modality_log.is_none() {
+    }
+
+    fn begin_intent(&mut self, text: &str) {
+        use crate::modality_log::intent::{Resolver, Take};
+        if !self.can_record_intent() {
             self.intent_take = None;
             return;
         }
@@ -6186,6 +6190,7 @@ fn write_maximized(pending: &mut smithay::wayland::shell::xdg::ToplevelState, ma
 mod speech_take_privacy_and_osk_corrections {
     use super::*;
     use crate::modality_log::{self, Record, intent};
+    use smithay::reexports::wayland_server::Display;
     use tehuti_protocol::{ButtonName, ButtonState};
 
     fn press(compositor: &mut Compositor, name: ButtonName) {
