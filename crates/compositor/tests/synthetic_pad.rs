@@ -3902,6 +3902,87 @@ else:
     }
 
     #[test]
+    fn function_keys_follow_shoulders_and_only_consumed_holds_stay_out_of_the_client() {
+        use smithay::input::keyboard::Keycode;
+        let mut display: Display<Compositor> = Display::new().unwrap();
+        let mut compositor = instant_compositor(&display);
+        let mut event_loop = smithay::reexports::calloop::EventLoop::<Compositor>::try_new().unwrap();
+        let (server_end, client_end) = UnixStream::pair().unwrap();
+        let _client = display
+            .handle()
+            .insert_client(server_end, Arc::new(ClientState::default()))
+            .unwrap();
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client = harness.client(move || {
+            run_client_with_app_id(client_end, "test", "test", ClientTextState::Enabled, &sender)
+        });
+        await_ready(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &receiver,
+        );
+        let f1 = Keycode::new(59 + 8);
+        let f12 = Keycode::new(88 + 8);
+        for key in [f1, f12] {
+            host_tap(&mut compositor, key);
+        }
+        compositor.host_key(f1, true);
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            compositor.handle(&Event::Button {
+                name: ButtonName::Guide,
+                state,
+            });
+        }
+        compositor.host_key(f1, true);
+        compositor.host_key(f1, false);
+        for key in [f1, f12] {
+            compositor.host_key(key, true);
+            compositor.host_key(key, true);
+        }
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            compositor.handle(&Event::Button {
+                name: ButtonName::Guide,
+                state,
+            });
+        }
+        compositor.host_key(f1, false);
+        compositor.release_host_keys();
+        compositor.host_key(f12, false);
+        host_tap(&mut compositor, f12);
+        await_finished(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &client,
+        );
+        let trace: Vec<_> = client
+            .join()
+            .keyboard_trace
+            .into_iter()
+            .skip_while(|event| !matches!(event, Trace::Key(..)))
+            .filter(|event| matches!(event, Trace::Key(..)))
+            .collect();
+        assert_eq!(
+            trace,
+            vec![
+                Trace::Key(59, KeyState::Pressed),
+                Trace::Key(59, KeyState::Released),
+                Trace::Key(88, KeyState::Pressed),
+                Trace::Key(88, KeyState::Released),
+                Trace::Key(59, KeyState::Pressed),
+                Trace::Key(59, KeyState::Pressed),
+                Trace::Key(59, KeyState::Released),
+                Trace::Key(88, KeyState::Pressed),
+                Trace::Key(88, KeyState::Released),
+            ]
+        );
+    }
+
+    #[test]
     #[expect(
         clippy::too_many_lines,
         reason = "the client setup and the five-argument harness waits cannot shrink further"

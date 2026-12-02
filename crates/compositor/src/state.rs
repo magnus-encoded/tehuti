@@ -3737,6 +3737,9 @@ impl Compositor {
             ButtonState::Released
         };
         let code = keycode.raw().saturating_sub(XKB_KEYCODE_OFFSET);
+        if let Some(name) = tehuti_core::dispatch::State::keyboard_shoulder(code) {
+            return self.host_shoulder(keycode, name, button_state);
+        }
         if matches!(code, KEY_LEFTMETA | KEY_RIGHTMETA) {
             let was_held = !self.meta_held.is_empty();
             self.meta_held.retain(|held| *held != code);
@@ -3779,6 +3782,31 @@ impl Compositor {
         true
     }
 
+    fn host_shoulder(
+        &mut self,
+        keycode: Keycode,
+        name: tehuti_protocol::ButtonName,
+        state: tehuti_protocol::ButtonState,
+    ) -> bool {
+        let held = self.consumed_host_keys.contains(&keycode);
+        if state == tehuti_protocol::ButtonState::Pressed {
+            if held {
+                return true;
+            }
+            if self.keyboard.pressed_keys().contains(&keycode) || !self.dispatch.takes_keyboard_shoulder(name)
+            {
+                return false;
+            }
+            self.consumed_host_keys.push(keycode);
+        } else if held {
+            self.consumed_host_keys.retain(|key| *key != keycode);
+        } else {
+            return !self.keyboard.pressed_keys().contains(&keycode);
+        }
+        self.handle(&Event::Button { name, state });
+        true
+    }
+
     /// Switches to the workspace holding `window`, so a moved column keeps the focus.
     fn follow_window(&mut self, window: Option<WlSurface>) {
         if let Some(window) = window
@@ -3805,6 +3833,8 @@ impl Compositor {
     fn release_synthesised_pad_buttons(&mut self) {
         use tehuti_protocol::{ButtonName, ButtonState};
         let arrows = [
+            (59, ButtonName::LeftBumper),
+            (88, ButtonName::RightBumper),
             (103, ButtonName::DpadUp),
             (105, ButtonName::DpadLeft),
             (106, ButtonName::DpadRight),
