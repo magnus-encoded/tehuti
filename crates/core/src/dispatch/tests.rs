@@ -7337,13 +7337,12 @@ fn the_released_preview_stays_visible_for_four_seconds() {
 }
 
 #[test]
-fn a_face_button_second_guide_press_or_stick_move_closes_the_released_preview() {
+fn a_face_button_or_stick_move_closes_the_released_preview() {
     for input in [
         pad_button(ButtonName::North, ButtonState::Pressed),
         pad_button(ButtonName::East, ButtonState::Pressed),
         pad_button(ButtonName::South, ButtonState::Pressed),
         pad_button(ButtonName::West, ButtonState::Pressed),
-        pad_button(ButtonName::Guide, ButtonState::Pressed),
         Input::Sticks(Sticks {
             left: (1000, 0),
             right: (0, 0),
@@ -7362,6 +7361,17 @@ fn a_face_button_second_guide_press_or_stick_move_closes_the_released_preview() 
         let state = world.run(state, input);
         assert_eq!(state.core().guide_preview(), None);
     }
+}
+
+#[test]
+fn a_second_guide_press_in_the_window_draws_the_chords_again() {
+    let mut world = World::default();
+    let state = configured(Vec::new(), "app");
+    let state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Pressed));
+    let state = ticked(&mut world, state, Duration::from_millis(400));
+    let state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Released));
+    let state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Pressed));
+    assert!(state.core().guide_preview().is_some());
 }
 
 #[test]
