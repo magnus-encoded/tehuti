@@ -5229,13 +5229,11 @@ impl Compositor {
         let _rejection = self.dispatch(DispatchInput::Brightness(None));
         match error {
             crate::brightness::Error::NoDevice => self.show_notice("NO BACKLIGHT DEVICE"),
-            crate::brightness::Error::Failed(reason) => match reason.as_str() {
-                "DDC NEEDS I2C-DEV MODULE"
-                | "DDC NEEDS I2C GROUP ACCESS"
-                | "DDC NEEDS DDCUTIL"
-                | "MONITOR DDC UNAVAILABLE" => self.show_notice(reason),
-                _ => self.show_notice("BRIGHTNESS UNAVAILABLE"),
-            },
+            crate::brightness::Error::MissingI2cModule => self.show_notice("DDC NEEDS I2C-DEV MODULE"),
+            crate::brightness::Error::NoI2cGroupAccess => self.show_notice("DDC NEEDS I2C GROUP ACCESS"),
+            crate::brightness::Error::MissingDdcutil => self.show_notice("DDC NEEDS DDCUTIL"),
+            crate::brightness::Error::MonitorUnresponsive => self.show_notice("MONITOR DDC UNAVAILABLE"),
+            crate::brightness::Error::Failed(_) => self.show_notice("BRIGHTNESS UNAVAILABLE"),
         }
     }
 }

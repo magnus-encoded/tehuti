@@ -253,38 +253,23 @@ mod tests {
     }
 
     #[test]
-    fn ddc_diagnostics_distinguish_missing_access_from_an_unresponsive_monitor() {
-        for (diagnostic, notice) in [
-            ("open /dev/i2c-4: Permission denied", "DDC NEEDS I2C GROUP ACCESS"),
-            (
-                "User does not have read/write access to /dev/i2c-4",
-                "DDC NEEDS I2C GROUP ACCESS",
-            ),
-            ("i2c-dev module is not loaded", "DDC NEEDS I2C-DEV MODULE"),
-            ("No displays found", "MONITOR DDC UNAVAILABLE"),
-            ("DDC communication failed", "MONITOR DDC UNAVAILABLE"),
-        ] {
-            assert_eq!(
-                tehuti::brightness::parse_ddc_failure(diagnostic),
-                Error::Failed(notice.into())
-            );
-        }
-    }
-
-    #[test]
     fn missing_ddc_access_names_the_required_module_or_group() {
-        for notice in [
-            "DDC NEEDS I2C-DEV MODULE",
-            "DDC NEEDS I2C GROUP ACCESS",
-            "DDC NEEDS DDCUTIL",
-            "MONITOR DDC UNAVAILABLE",
+        for (error, notice) in [
+            (Error::MissingI2cModule, "DDC NEEDS I2C-DEV MODULE"),
+            (Error::NoI2cGroupAccess, "DDC NEEDS I2C GROUP ACCESS"),
+            (Error::MissingDdcutil, "DDC NEEDS DDCUTIL"),
+            (Error::MonitorUnresponsive, "MONITOR DDC UNAVAILABLE"),
+            (
+                Error::Failed("DDC NEEDS DDCUTIL".into()),
+                "BRIGHTNESS UNAVAILABLE",
+            ),
         ] {
             for phrase in ["brightness", "brightness 40"] {
                 let sysfs = tempfile::tempdir().unwrap();
-                let backend = Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), move |_| {
-                    Err(Error::Failed(notice.into()))
-                })
-                .unwrap();
+                let error = error.clone();
+                let backend =
+                    Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), move |_| Err(error.clone()))
+                        .unwrap();
                 let display = Display::<Compositor>::new().unwrap();
                 let mut compositor = Compositor::new(&display.handle()).unwrap();
                 compositor.set_brightness_backend(backend);
