@@ -1220,7 +1220,7 @@ impl TryFrom<Vec<SequenceStep>> for SequenceSteps {
     }
 }
 
-impl std::ops::Deref for SequenceSteps {
+impl core::ops::Deref for SequenceSteps {
     type Target = [SequenceStep];
 
     fn deref(&self) -> &Self::Target {
@@ -1228,7 +1228,7 @@ impl std::ops::Deref for SequenceSteps {
     }
 }
 
-impl std::ops::DerefMut for SequenceSteps {
+impl core::ops::DerefMut for SequenceSteps {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.0
     }
