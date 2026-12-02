@@ -407,8 +407,8 @@ impl State {
 
     /// Whether dispatch would take this shoulder from the application.
     #[must_use]
-    pub fn takes_keyboard_shoulder(&self, name: ButtonName) -> bool {
-        let mut view = self.core.ownership_view(false);
+    pub fn takes_keyboard_shoulder(&self, name: ButtonName, plugin_active: bool) -> bool {
+        let mut view = self.core.ownership_view(plugin_active);
         view.held_buttons.clone_from(&self.passthrough_buttons);
         (!pad_passed_through(self) && !open_overlays(self).is_empty())
             || !matches!(

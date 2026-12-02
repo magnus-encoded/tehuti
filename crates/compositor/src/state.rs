@@ -3793,7 +3793,13 @@ impl Compositor {
             if held {
                 return true;
             }
-            if self.keyboard.pressed_keys().contains(&keycode) || !self.dispatch.takes_keyboard_shoulder(name)
+            let event = Event::Button { name, state };
+            let plugin_active = self
+                .plugins
+                .as_mut()
+                .is_some_and(|plugins| plugins.active(&event));
+            if self.keyboard.pressed_keys().contains(&keycode)
+                || !self.dispatch.takes_keyboard_shoulder(name, plugin_active)
             {
                 return false;
             }
