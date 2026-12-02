@@ -202,6 +202,27 @@ mod tests {
     }
 
     #[test]
+    fn spoken_launcher_requests_bypass_the_resolver() {
+        for phrase in ["Open Atlas.", "Åpne Atlas.", "Work on Atlas.", "New."] {
+            let mut rig = rig(Vec::new());
+            rig.compositor
+                .say(tehuti_protocol::Text::new(phrase.into()).unwrap());
+            assert!(
+                !rig.compositor.speech_resolver_waiting(),
+                "the launcher owns {phrase} before the resolver"
+            );
+            assert!(
+                rig.compositor.choice_list().is_some(),
+                "{phrase} opens the launcher"
+            );
+            assert_ne!(
+                rig.compositor.visible_notice_text().as_deref(),
+                Some("UNKNOWN SPOKEN KEY")
+            );
+        }
+    }
+
+    #[test]
     fn a_late_reply_for_a_superseded_utterance_is_dropped() {
         let mut rig = rig(vec![("first", Duration::from_millis(400))]);
         let started = Instant::now();
