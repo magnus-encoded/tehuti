@@ -107,6 +107,7 @@ impl World {
                     | Effect::SetBrightness(_)
                     | Effect::SettingsMode(_)
                     | Effect::PersistMode(_)
+                    | Effect::SettingsBarCorner(_)
                     | Effect::SettingsBarFont(_)
                     | Effect::SettingsModalityLog(_)
                     | Effect::SettingsScale(_)
@@ -1967,6 +1968,7 @@ fn settings_navigation_is_bounded_and_consumes_client_input() {
                 | Effect::ConfirmSecret(_)
                 | Effect::SettingsMode(_)
                 | Effect::SettingsScale(_)
+                | Effect::SettingsBarCorner(_)
                 | Effect::SettingsBarFont(_)
                 | Effect::SettingsModalityLog(_)
         )),

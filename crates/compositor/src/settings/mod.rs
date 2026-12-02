@@ -36,6 +36,7 @@ struct View {
     wallpaper_selected: usize,
     wallpaper_current: usize,
     bar_font: tehuti_core::bar::Font,
+    bar_corner: Vec<tehuti_core::bar::CornerItem>,
     scale: core::num::NonZeroU32,
     remaining: Option<Duration>,
     failed: bool,
@@ -58,6 +59,7 @@ impl View {
             wallpaper_selected: settings.wallpaper_selected,
             wallpaper_current: settings.wallpaper_current,
             bar_font: settings.bar_font,
+            bar_corner: settings.bar_corner.clone(),
             scale: settings.scale,
             remaining: settings.remaining.map(|remaining| {
                 Duration::from_millis(

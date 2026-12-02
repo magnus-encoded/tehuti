@@ -18,6 +18,7 @@ const BRIGHTNESSCTL_TIMEOUT: Duration = Duration::from_millis(500);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Request {
     Read,
+    ReadCorner,
     Set(u8),
 }
 
@@ -41,6 +42,7 @@ impl fmt::Display for Error {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reply {
     Read(Result<u8, Error>),
+    Corner(Result<u8, Error>),
     Set(Result<(), Error>),
 }
 
@@ -117,6 +119,7 @@ fn handle_request(
 ) -> Reply {
     match request {
         Request::Read => Reply::Read(read_brightness(sysfs_root, ddc_max, ddc)),
+        Request::ReadCorner => Reply::Corner(read_brightness(sysfs_root, ddc_max, ddc)),
         Request::Set(value) => Reply::Set(write_brightness(
             sysfs_root,
             clamp_brightness(value),

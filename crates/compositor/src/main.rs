@@ -442,6 +442,11 @@ fn start_session(
         )),
         Err(error) => warn!(%error, "bar font will not be saved"),
     }
+    if let Ok(root) = tehuti::display_mode_store::config_root() {
+        compositor.load_bar_corner(tehuti::display_mode_store::Store::new(
+            root.join("tehuti/bar-corner"),
+        ));
+    }
     compositor.enable_invitation();
     if driver.is_none() {
         start_modality_log(&mut compositor);

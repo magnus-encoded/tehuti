@@ -111,6 +111,38 @@ impl Canvas {
                 self.font_tile(corner, grid.side(), font);
             }
         }
+        for col in 0..=tehuti_core::bar::CornerItem::ALL.len() {
+            let item = tehuti_core::bar::CornerItem::ALL.get(col);
+            let position = item.and_then(|item| settings.bar_corner.iter().position(|known| known == item));
+            let marked = position.is_some() || (item.is_none() && settings.bar_corner.is_empty());
+            if let Some((x, y)) = self.tile_frame(&grid, (4, col), focus, marked) {
+                let side = grid.side();
+                let symbol = ["◷", "▦", "▰", "♪", "●", "☀", "∅"]
+                    .get(col)
+                    .copied()
+                    .unwrap_or("");
+                self.centred(
+                    (
+                        x.saturating_mul(2).saturating_add(side),
+                        y.saturating_mul(2).saturating_add(side.saturating_mul(3) / 4),
+                    ),
+                    symbol,
+                    side / 3,
+                    if marked { CYAN } else { AMBER },
+                );
+                let label = item.map_or("nothing", |item| item.name()).to_uppercase();
+                let label = position.map_or_else(
+                    || label.clone(),
+                    |index| format!("{} {label}", index.saturating_add(1)),
+                );
+                self.tile_text(
+                    (x, y.saturating_add(side.saturating_mul(2) / 3), side, side / 3),
+                    &[label],
+                    side / 10,
+                    WHITE,
+                );
+            }
+        }
         if settings.modes.is_empty() {
             self.text(420, 190, "NO DRIVER MODES AVAILABLE", 2, AMBER);
         }

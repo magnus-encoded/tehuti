@@ -89,7 +89,14 @@ impl Buffer {
         let segments = bar.segments();
         let unit = usize::try_from(scale).ok()?;
         let width = usize::try_from(mode.size.w).ok()?;
-        let layout = Layout::new(&segments, width, unit, bar.level(), bar.focused_window_segment());
+        let layout = Layout::new(
+            &segments,
+            width,
+            unit,
+            bar.level(),
+            bar.focused_window_segment(),
+            clock,
+        );
         let viewport = layout.ticker.1.saturating_sub(layout.ticker.0);
         let ticker = bar
             .ticker()
@@ -165,8 +172,19 @@ impl Layout {
         unit: usize,
         level: tehuti_core::Level,
         focused: Option<usize>,
+        clock: &str,
     ) -> Self {
-        let clock_width = 104usize.saturating_mul(unit).min(width);
+        let clock_width = if clock.is_empty() {
+            0
+        } else {
+            clock
+                .chars()
+                .count()
+                .saturating_mul(16)
+                .saturating_add(24)
+                .saturating_mul(unit)
+                .min(width)
+        };
         let clock_start = width.saturating_sub(clock_width);
         if level == tehuti_core::Level::Columns {
             return Self::columns(segments, width, unit, clock_start, focused);

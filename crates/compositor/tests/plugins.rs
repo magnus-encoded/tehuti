@@ -363,6 +363,7 @@ for line in sys.stdin:
             | Effect::RunMenuCommand(_)
             | Effect::SettingsMode(_)
             | Effect::PersistMode(_)
+            | Effect::SettingsBarCorner(_)
             | Effect::SettingsBarFont(_)
             | Effect::SettingsModalityLog(_)
             | Effect::SettingsScale(_)

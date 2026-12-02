@@ -16,6 +16,7 @@ const DEFAULT_SOURCE: &str = "@DEFAULT_AUDIO_SOURCE@";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
     Read,
+    ReadCorner,
     Set(u8),
     SetMute(bool),
     ToggleMute,
@@ -28,6 +29,10 @@ pub enum Request {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reply {
     Read(Result<u8, String>),
+    Corner {
+        sound: Option<bool>,
+        microphone: Option<bool>,
+    },
     Set(Result<(), String>),
     Mute(Result<bool, String>),
     MicrophoneMute(Result<bool, String>),
@@ -78,6 +83,14 @@ impl Backend {
 
 fn handle_request(run: &mut impl FnMut(&[String]) -> Result<String, String>, request: Request) -> Reply {
     match request {
+        Request::ReadCorner => Reply::Corner {
+            sound: run(&["get-volume".into(), DEFAULT_SINK.into()])
+                .and_then(|text| parse_muted(&text))
+                .ok(),
+            microphone: run(&["get-volume".into(), DEFAULT_SOURCE.into()])
+                .and_then(|text| parse_muted(&text))
+                .ok(),
+        },
         Request::Read => {
             Reply::Read(run(&["get-volume".into(), DEFAULT_SINK.into()]).and_then(|text| parse_volume(&text)))
         }
