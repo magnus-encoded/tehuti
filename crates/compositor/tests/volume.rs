@@ -367,7 +367,9 @@ Video
     }
 
     fn wait_output_choice(compositor: &mut tehuti::state::Compositor) {
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let deadline = std::time::Instant::now()
+            .checked_add(Duration::from_secs(2))
+            .unwrap();
         while std::time::Instant::now() < deadline {
             compositor.handle(&tehuti_protocol::Event::Tick {
                 elapsed: Duration::ZERO,
