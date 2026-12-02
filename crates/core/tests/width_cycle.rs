@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod width_cycle {
-    use std::ops::{Div as _, Sub as _};
+    use core::ops::{Div as _, Sub as _};
     use tehuti_core::layout::{
         Command, Layout, LayoutConfig, OutputGeometry, OutputId, PresetSize, Rect, SizeChange, WindowId,
         WindowRules,
