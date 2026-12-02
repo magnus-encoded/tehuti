@@ -21,6 +21,92 @@ mod speech_process {
     }
 
     #[test]
+    fn spoken_take_logs_sidecar_metrics() -> Result<(), Box<dyn core::error::Error>> {
+        use smithay::reexports::wayland_server::Display;
+        use tehuti::{
+            modality_log::{self, Record},
+            state::Compositor,
+        };
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("modality.jsonl");
+        let display = Display::<Compositor>::new()?;
+        let mut compositor = Compositor::new(&display.handle())?;
+        compositor.load_modality_log(
+            tehuti::display_mode_store::Store::new(directory.path().join("switch")),
+            path.clone(),
+        );
+        compositor.handle(&Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        });
+        let mut process = child(
+            r#"import sys,json
+print('{"ready":true}',flush=True)
+for line in sys.stdin:
+ c=json.loads(line)
+ if 'stop' in c:
+  print(json.dumps({'session':c['stop'],'text':'save','backend':'remote','decode_ms':37}),flush=True)
+"#,
+        );
+        wait_for(&mut process, &SpeechInput::Available);
+        compositor.set_speech(process);
+        compositor.speech_input(SpeechInput::Available);
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            compositor.handle(&Event::Button {
+                name: ButtonName::Record,
+                state,
+            });
+        }
+        let deadline = Instant::now()
+            .checked_add(Duration::from_secs(3))
+            .ok_or("clock overflow")?;
+        loop {
+            compositor.handle(&Event::Tick {
+                elapsed: Duration::from_millis(20),
+            });
+            let (lines, _) = modality_log::report::parse(&std::fs::read_to_string(&path)?);
+            if let Some(take) = lines.iter().find_map(|line| {
+                if let Record::Take { take, .. } = &line.record {
+                    Some(take)
+                } else {
+                    None
+                }
+            }) {
+                assert_eq!(take.backend, "remote");
+                assert_eq!(take.decode_ms, Some(37));
+                break;
+            }
+            assert!(Instant::now() < deadline, "no spoken take recorded");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        drop(compositor.end_modality_log());
+        Ok(())
+    }
+
+    #[test]
+    fn sidecar_decode_metrics_follow_the_transcript_session() {
+        let mut process = child(
+            "import sys,json,time\nprint('{\"ready\":true}',flush=True)\nc=json.loads(sys.stdin.readline())\nprint(json.dumps({'session':c['start'],'text':'save','backend':'remote','decode_ms':37}),flush=True)\ntime.sleep(60)",
+        );
+        wait_for(&mut process, &SpeechInput::Available);
+        process
+            .send_with_prompt(&SpeechEffect::Start { session: 7 }, "")
+            .unwrap();
+        wait_for(
+            &mut process,
+            &SpeechInput::Transcript {
+                session: 7,
+                text: Text::new("save".into()).unwrap(),
+            },
+        );
+        let metrics = process.take_decode(7).unwrap();
+        assert_eq!(metrics.backend, "remote");
+        assert_eq!(metrics.decode_ms, 37);
+        assert!(process.take_decode(8).is_none());
+        assert!(process.take_decode(7).is_none());
+    }
+
+    #[test]
     fn capture_start_carries_the_context_prompt_to_the_sidecar() {
         let mut process = child(
             "import sys,json,time\nprint('{\"ready\":true}', flush=True)\nc=json.loads(sys.stdin.readline())\nprint(json.dumps({'session':c['start'],'text':c['prompt']}), flush=True)\ntime.sleep(60)",
