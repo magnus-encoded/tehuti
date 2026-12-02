@@ -546,7 +546,7 @@ mod tests {
                 })
             })
             .unwrap();
-            for request in [Request::Read, Request::Set(40)] {
+            for request in [Request::Read, Request::ReadCorner, Request::Set(40)] {
                 backend.request(request).unwrap();
                 let deadline = Instant::now().checked_add(Duration::from_secs(2)).unwrap();
                 let reply = loop {
@@ -558,6 +558,7 @@ mod tests {
                 };
                 let expected = match request {
                     Request::Read => Reply::Read(Err(expected.clone())),
+                    Request::ReadCorner => Reply::Corner(Err(expected.clone())),
                     Request::Set(_) => Reply::Set(Err(expected.clone())),
                 };
                 assert_eq!(reply, expected);
