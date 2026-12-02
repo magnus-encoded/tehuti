@@ -67,6 +67,7 @@ const fn dispatch_elapsed(input: &DispatchInput) -> core::time::Duration {
         | DispatchInput::Volume(_)
         | DispatchInput::AudioMuted(_)
         | DispatchInput::MicrophoneMuted(_)
+        | DispatchInput::AudioOutputs(_)
         | DispatchInput::AudioOutputSelected(_)
         | DispatchInput::Brightness(_)
         | DispatchInput::WindowSize(_)
@@ -2526,7 +2527,8 @@ impl Compositor {
             | DispatchEffect::ToggleMute
             | DispatchEffect::SetMicrophoneMute(_)
             | DispatchEffect::ToggleMicrophoneMute
-            | DispatchEffect::NextAudioOutput
+            | DispatchEffect::ListAudioOutputs
+            | DispatchEffect::SelectAudioOutputId(_)
             | DispatchEffect::SelectAudioOutput(_)
             | DispatchEffect::ReadBrightness
             | DispatchEffect::SetBrightness(_)
@@ -2802,7 +2804,10 @@ impl Compositor {
             DispatchEffect::ToggleMicrophoneMute => {
                 self.volume_request(crate::volume::Request::ToggleMicrophoneMute);
             }
-            DispatchEffect::NextAudioOutput => self.volume_request(crate::volume::Request::NextOutput),
+            DispatchEffect::ListAudioOutputs => self.volume_request(crate::volume::Request::ListOutputs),
+            DispatchEffect::SelectAudioOutputId(node_id) => {
+                self.volume_request(crate::volume::Request::SelectOutputId(node_id));
+            }
             DispatchEffect::SelectAudioOutput(query) => {
                 self.volume_request(crate::volume::Request::SelectOutput(query));
             }
@@ -5122,7 +5127,11 @@ impl Compositor {
             crate::volume::Request::SetMicrophoneMute(_) | crate::volume::Request::ToggleMicrophoneMute => {
                 (DispatchInput::MicrophoneMuted(None), "SOUND UNAVAILABLE")
             }
-            crate::volume::Request::NextOutput | crate::volume::Request::SelectOutput(_) => (
+            crate::volume::Request::ListOutputs => (
+                DispatchInput::AudioOutputs(Err("Sound unavailable".into())),
+                "SOUND UNAVAILABLE",
+            ),
+            crate::volume::Request::SelectOutputId(_) | crate::volume::Request::SelectOutput(_) => (
                 DispatchInput::AudioOutputSelected(Err("Sound unavailable".into())),
                 "SOUND UNAVAILABLE",
             ),
@@ -5185,6 +5194,9 @@ impl Compositor {
                         self.show_notice("SOUND UNAVAILABLE");
                     }
                     let _rejection = self.dispatch(DispatchInput::MicrophoneMuted(result.ok()));
+                }
+                crate::volume::Reply::Outputs(result) => {
+                    let _rejection = self.dispatch(DispatchInput::AudioOutputs(result));
                 }
                 crate::volume::Reply::OutputSelected(result) => {
                     if let Err(error) = &result {
