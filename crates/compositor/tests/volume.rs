@@ -369,8 +369,13 @@ Video
     fn wait_output_choice(compositor: &mut tehuti::state::Compositor) {
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
         while std::time::Instant::now() < deadline {
-            compositor.handle(&tehuti_protocol::Event::Tick { elapsed: Duration::ZERO });
-            if compositor.choice().is_some_and(tehuti_core::choice::Open::is_open) {
+            compositor.handle(&tehuti_protocol::Event::Tick {
+                elapsed: Duration::ZERO,
+            });
+            if compositor
+                .choice()
+                .is_some_and(tehuti_core::choice::Open::is_open)
+            {
                 return;
             }
             std::thread::yield_now();
@@ -397,10 +402,20 @@ Video
         assert_eq!(choice.choice().entries()[0].label, "Built-in Speakers");
         assert_eq!(choice.choice().entries()[0].state.as_deref(), Some("Current"));
         assert_eq!(choice.choice().entries()[1].label, "Headphones");
-        assert!(choice.choice().entries().iter().all(|entry| entry.symbol.is_some()));
+        assert!(
+            choice
+                .choice()
+                .entries()
+                .iter()
+                .all(|entry| entry.symbol.is_some())
+        );
         assert_eq!(audio.default_sink.load(Ordering::SeqCst), 47);
         tap(&mut compositor, ButtonName::East);
-        assert!(!compositor.choice().is_some_and(tehuti_core::choice::Open::is_open));
+        assert!(
+            !compositor
+                .choice()
+                .is_some_and(tehuti_core::choice::Open::is_open)
+        );
         assert_eq!(audio.default_sink.load(Ordering::SeqCst), 47);
 
         compositor.handle(&Event::Speech {
@@ -413,7 +428,11 @@ Video
         tap(&mut compositor, ButtonName::South);
         wait_bar(&mut compositor, "Speaker headphones");
         assert_eq!(audio.default_sink.load(Ordering::SeqCst), 51);
-        assert!(!compositor.choice().is_some_and(tehuti_core::choice::Open::is_open));
+        assert!(
+            !compositor
+                .choice()
+                .is_some_and(tehuti_core::choice::Open::is_open)
+        );
 
         compositor.handle(&Event::Speech {
             text: Text::new("speaker built in speakers".into()).unwrap(),
