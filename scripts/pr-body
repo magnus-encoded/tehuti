@@ -18,4 +18,5 @@ if [ "$need_issue" = true ]; then
     [ "$state" = OPEN ] || { echo "pr-body: issue #$n is $state, not open"; exit 1; }
 fi
 [ "$(wc -w < "$file")" -le 120 ] || { echo "PR body over 120 words"; exit 1; }
+node scripts/pr-body-sentences.mjs "$file" || exit $?
 scripts/prose-lint "$file"

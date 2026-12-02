@@ -45,14 +45,18 @@ pub enum Input {
     AudioMuted(Option<bool>),
     /// Reply to [`Effect::SetMicrophoneMute`] or [`Effect::ToggleMicrophoneMute`].
     MicrophoneMuted(Option<bool>),
-    /// Reply to [`Effect::NextAudioOutput`] or [`Effect::SelectAudioOutput`].
+    /// Reply to an audio output selection.
     AudioOutputSelected(Result<crate::sound::AudioOutput, String>),
+    /// Reply to [`Effect::ListAudioOutputs`].
+    AudioOutputs(Result<Vec<crate::sound::AudioOutput>, String>),
     /// Hardware brightness reading, or `None` when a read or write fails.
     Brightness(Option<u8>),
     /// Reply to [`Effect::ReadWindowSize`]: the focused window's size in millionths of the screen.
     WindowSize(Option<u32>),
     Adjusters(Vec<(usize, tehuti_protocol::Adjuster)>),
     ChoiceList(crate::choice_list::Slots),
+    /// Opens the shared choice overlay; its outcome stays readable through [`State::choice`].
+    Choice(Box<crate::choice::Choice>),
     DisplayModes {
         modes: Vec<String>,
         current: usize,
@@ -138,6 +142,12 @@ pub enum Input {
     SpeechSent(bool),
     /// Reply to [`Effect::PollSpeech`].
     SpeechPolled(Vec<SpeechInput>),
+    /// Release and fallback versions read from disk or `tehuti-update --check`.
+    ReleaseInfo(crate::update::ReleaseInfo),
+    /// Repeated failed starts detected; offer rollback when a previous version exists.
+    OfferRollback,
+    /// Completion of `tehuti-update` or `tehuti-update --rollback`.
+    UpdateFinished(crate::update::Outcome),
     /// Continues the waiting frame after effects without a reply.
     Resume,
 }
@@ -173,8 +183,10 @@ pub enum Effect {
     SetMicrophoneMute(bool),
     /// Toggles default audio source mute (`Guide + North`).
     ToggleMicrophoneMute,
-    /// Cycles to the next audio output (`Guide + East`).
-    NextAudioOutput,
+    /// Lists audio outputs for the shared choice overlay.
+    ListAudioOutputs,
+    /// Switches to the exact node picked from the audio output choice.
+    SelectAudioOutputId(u32),
     /// Switches to the audio output matching a spoken name ("speaker <name>").
     SelectAudioOutput(String),
     /// Sets hardware brightness to a clamped percentage.
@@ -289,6 +301,12 @@ pub enum Effect {
         /// The phrase the transcript matched only fuzzily, when that match routed it.
         fuzzy: Option<tehuti_protocol::FuzzyMatch>,
     },
+    /// Runs `tehuti-update` after confirmation.
+    ApplyUpdate,
+    /// Runs `tehuti-update --rollback` after confirmation.
+    ApplyRollback,
+    /// Shows a short notice for an unavailable or already-running update action.
+    UpdateNotice(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -359,6 +377,10 @@ pub struct State {
     settings: Settings,
     launcher: Option<crate::launcher::Launcher>,
     choice_list: Option<crate::choice_list::List>,
+    choice: Option<crate::choice::Open>,
+    audio_choice: Option<sound::OutputChoice>,
+    /// The right stick's last vertical sample; ticks scroll an open choice list with it.
+    choice_stick: i16,
     choice_buttons: Vec<ButtonName>,
     help_overlay: Option<crate::help_overlay::HelpOverlay>,
     help_buttons: Vec<ButtonName>,
@@ -370,6 +392,7 @@ pub struct State {
     adjuster_buttons: Vec<ButtonName>,
     /// The left stick's last vertical sample, so a gauge opens already moving.
     adjuster_stick: i16,
+    update: crate::update::UpdateState,
     quick_info: crate::quick_info::QuickInfo,
 }
 
@@ -394,6 +417,9 @@ impl State {
             settings: Settings::default(),
             launcher: None,
             choice_list: None,
+            choice: None,
+            audio_choice: None,
+            choice_stick: 0,
             choice_buttons: Vec::new(),
             help_overlay: None,
             help_buttons: Vec::new(),
@@ -404,6 +430,7 @@ impl State {
             adjusters: Vec::new(),
             adjuster_buttons: Vec::new(),
             adjuster_stick: 0,
+            update: crate::update::UpdateState::default(),
             quick_info: crate::quick_info::QuickInfo::default(),
         }
     }
@@ -416,11 +443,13 @@ impl State {
 
     #[must_use]
     pub fn overlay_owns_pad(&self) -> bool {
-        let tool_open = self.keyboard.is_open() || self.mouse.active();
         self.help_overlay.is_some()
+            || self.update.confirmation().is_some()
+            || self.update.chip_focused()
             || self.adjuster.is_some()
             || self.pending_read.is_pending()
-            || (self.tool_pad == ToolPad::Held && tool_open)
+            || self.audio_choice.is_some()
+            || (self.tool_pad == ToolPad::Held && (self.keyboard.is_open() || self.mouse.active()))
     }
 
     #[must_use]
@@ -430,6 +459,23 @@ impl State {
 
     const fn help_overlay_open(&self) -> bool {
         self.help_overlay.is_some()
+    }
+
+    /// Release badge, bar chip focus and update confirmation state.
+    #[must_use]
+    pub const fn update(&self) -> &crate::update::UpdateState {
+        &self.update
+    }
+
+    /// Overlay prompt for a pending update or rollback confirmation, when open.
+    #[must_use]
+    pub fn update_confirmation_text(&self) -> Option<String> {
+        self.update.confirmation_text(self.core.pad_family())
+    }
+
+    fn sync_bar_update(&mut self) {
+        self.core
+            .set_bar_update(self.update.available().is_some(), self.update.chip_focused());
     }
 
     #[must_use]
@@ -517,8 +563,19 @@ impl State {
             .or(self.choice_list.as_ref())
     }
 
+    /// The shared choice overlay, open or answered.
+    #[must_use]
+    pub const fn choice(&self) -> Option<&crate::choice::Open> {
+        self.choice.as_ref()
+    }
+
+    fn choice_open(&self) -> bool {
+        self.choice.as_ref().is_some_and(crate::choice::Open::is_open)
+    }
+
+    /// True while either the choice list or the shared choice owns the pad.
     fn choice_list_open(&self) -> bool {
-        self.choice_list().is_some_and(crate::choice_list::List::is_open)
+        self.choice_open() || self.choice_list().is_some_and(crate::choice_list::List::is_open)
     }
 
     /// Frames still waiting for replies or resumption.
@@ -852,6 +909,7 @@ fn step_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
             apply_microphone_mute(&mut state, muted);
             (state, Vec::new())
         }
+        Input::AudioOutputs(result) => sound::output_choices(state, result),
         Input::AudioOutputSelected(result) => {
             apply_output_selected(&mut state, result);
             (state, Vec::new())
@@ -863,6 +921,26 @@ fn step_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
             state.choice_list = Some(crate::choice_list::List::new(slots));
             (state, Vec::new())
         }
+        Input::ReleaseInfo(info) => {
+            state.settings.configure_previous_version(info.previous.clone());
+            state.update.set_info(info);
+            state.sync_bar_update();
+            (state, Vec::new())
+        }
+        Input::OfferRollback => {
+            state.update.offer_failed_start_rollback();
+            state.sync_bar_update();
+            (state, Vec::new())
+        }
+        Input::UpdateFinished(outcome) => {
+            state.update.finish(outcome);
+            state
+                .settings
+                .configure_previous_version(state.update.previous().map(str::to_owned));
+            state.sync_bar_update();
+            (state, Vec::new())
+        }
+        Input::Choice(choice) => open_choice(state, *choice),
         input @ (Input::DisplayModes { .. }
         | Input::BarFont(_)
         | Input::ModalityLog(_)
@@ -913,6 +991,14 @@ fn open_launcher(mut state: State, launcher: crate::launcher::Launcher) -> (Stat
     (state, effects)
 }
 
+fn open_choice(mut state: State, choice: crate::choice::Choice) -> (State, Vec<Effect>) {
+    state.audio_choice = None;
+    state.choice = Some(crate::choice::Open::new(choice));
+    let mut effects = Vec::new();
+    release_pad(&mut state, Handoff::Open(Overlay::ChoiceList), &mut effects);
+    (state, effects)
+}
+
 fn frame_input(state: State, input: Input) -> (State, Vec<Effect>) {
     let tasks = match input {
         Input::Tick { elapsed } => tick_tasks(elapsed).into(),
@@ -931,10 +1017,12 @@ fn frame_input(state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::Volume(_)
         | Input::AudioMuted(_)
         | Input::MicrophoneMuted(_)
+        | Input::AudioOutputs(_)
         | Input::AudioOutputSelected(_)
         | Input::Brightness(_)
         | Input::WindowSize(_)
         | Input::ChoiceList(_)
+        | Input::Choice(_)
         | Input::DisplayModes { .. }
         | Input::Wallpapers { .. }
         | Input::WallpaperSaved(_)
@@ -964,6 +1052,9 @@ fn frame_input(state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::SecretConfirmation(_)
         | Input::SpeechSent(_)
         | Input::SpeechPolled(_)
+        | Input::ReleaseInfo(_)
+        | Input::OfferRollback
+        | Input::UpdateFinished(_)
         | Input::Resume => Vec::new(),
     };
     run_tasks(state, tasks, Vec::new())
@@ -977,17 +1068,16 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
     let mut effects = Vec::new();
     match input {
         Input::SecretPrompt(visible) => state.secret_prompt = SecretPrompt::from(*visible),
-        Input::Sticks(sticks) => adjuster_sticks(&mut state, *sticks),
+        Input::Sticks(sticks) => {
+            state.choice_stick = sticks.right.1;
+            adjuster_sticks(&mut state, *sticks);
+        }
         Input::TextField {
             active,
             changed,
             kind,
         } => {
-            update_text_field(&mut state, *active, *changed, *kind);
-            if !active {
-                state.keyboard.set_surrounding(None);
-            }
-            if state.keyboard.password_field_active() {
+            if apply_text_field(&mut state, *active, *changed, *kind) {
                 return run_tasks(state, vec![Task::Speech(SpeechInput::Cancel)], effects);
             }
         }
@@ -1000,10 +1090,12 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
         | Input::Volume(_)
         | Input::AudioMuted(_)
         | Input::MicrophoneMuted(_)
+        | Input::AudioOutputs(_)
         | Input::AudioOutputSelected(_)
         | Input::Brightness(_)
         | Input::WindowSize(_)
         | Input::ChoiceList(_)
+        | Input::Choice(_)
         | Input::DisplayModes { .. }
         | Input::Wallpapers { .. }
         | Input::WallpaperSaved(_)
@@ -1033,6 +1125,9 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
         | Input::SecretConfirmation(_)
         | Input::SpeechSent(_)
         | Input::SpeechPolled(_)
+        | Input::ReleaseInfo(_)
+        | Input::OfferRollback
+        | Input::UpdateFinished(_)
         | Input::Resume => {}
     }
     (state, effects)
@@ -1091,10 +1186,12 @@ fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::Volume(_)
         | Input::AudioMuted(_)
         | Input::MicrophoneMuted(_)
+        | Input::AudioOutputs(_)
         | Input::AudioOutputSelected(_)
         | Input::Brightness(_)
         | Input::WindowSize(_)
         | Input::ChoiceList(_)
+        | Input::Choice(_)
         | Input::Tick { .. }
         | Input::Event { .. }
         | Input::ClockRead(_)
@@ -1113,6 +1210,9 @@ fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::SecretConfirmation(_)
         | Input::SpeechSent(_)
         | Input::SpeechPolled(_)
+        | Input::ReleaseInfo(_)
+        | Input::OfferRollback
+        | Input::UpdateFinished(_)
         | Input::FocusTitle { .. }
         | Input::Resume => {}
     }
@@ -1144,6 +1244,8 @@ fn disconnect_controller(state: &mut State, effects: &mut Vec<Effect>) {
     state.choice_buttons.clear();
     state.help_buttons.clear();
     state.help_overlay = None;
+    state.update.controller_disconnected();
+    state.sync_bar_update();
     state.quick_info.clear_buttons();
     state.core.controller_disconnected();
 }
@@ -1157,6 +1259,19 @@ fn update_sticks(state: &mut State, sticks: Sticks) {
         state.keyboard.left_stick(sticks.left.0, sticks.left.1);
         state.mouse.sticks = sticks;
     }
+}
+
+fn apply_text_field(
+    state: &mut State,
+    active: bool,
+    changed: bool,
+    kind: crate::keyboard::FieldKind,
+) -> bool {
+    update_text_field(state, active, changed, kind);
+    if !active {
+        state.keyboard.set_surrounding(None);
+    }
+    state.keyboard.password_field_active()
 }
 
 fn update_text_field(state: &mut State, active: bool, changed: bool, kind: crate::keyboard::FieldKind) {
@@ -1231,15 +1346,19 @@ fn release_layer(state: &mut State, layer: Overlay, handoff: Handoff, effects: &
         }
         Overlay::Mouse => release_pointer(state, handoff, effects),
         Overlay::Application => release_held_keys(state, effects),
+        Overlay::Bar => {
+            state.update.blur_chip();
+            state.sync_bar_update();
+        }
         Overlay::Cursor
+        | Overlay::UpdateConfirmation
         | Overlay::Settings
         | Overlay::ChoiceList
         | Overlay::SystemMenu
         | Overlay::Secret
         | Overlay::SecretUnavailable
         | Overlay::Notice
-        | Overlay::MouseNotice
-        | Overlay::Bar => {}
+        | Overlay::MouseNotice => {}
     }
 }
 
@@ -1257,9 +1376,13 @@ fn finish_handoff(state: &mut State, handoff: Handoff, effects: &mut Vec<Effect>
             effects.push(Effect::ResetSecretFocus);
         }
         Handoff::Passthrough => {
+            state.audio_choice = None;
             state.settings.close(effects);
             if let Some(list) = &mut state.choice_list {
                 list.cancel();
+            }
+            if let Some(choice) = &mut state.choice {
+                choice.cancel();
             }
         }
         Handoff::Open(Overlay::SystemMenu) => {
@@ -1282,18 +1405,19 @@ fn open_overlays(state: &State) -> Vec<Overlay> {
         .into_iter()
         .filter(|layer| match layer {
             Overlay::HelpOverlay => state.help_overlay.is_some(),
+            Overlay::UpdateConfirmation => state.update.confirmation().is_some(),
             Overlay::Adjuster => state.adjuster.is_some() || state.pending_read.is_pending(),
             Overlay::Settings => state.settings.open,
             Overlay::ChoiceList => state.choice_list_open(),
             Overlay::SystemMenu => state.core.menu().is_some(),
             Overlay::Secret => state.secret_prompt == SecretPrompt::Visible,
+            Overlay::Bar => state.update.chip_focused(),
             Overlay::Keyboard => state.keyboard.is_open(),
             Overlay::Mouse => state.mouse.active(),
             Overlay::Cursor
             | Overlay::SecretUnavailable
             | Overlay::Notice
             | Overlay::MouseNotice
-            | Overlay::Bar
             | Overlay::Application => false,
         })
         .collect()
@@ -1701,6 +1825,12 @@ fn route_event(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
     {
         effects.push(Effect::DismissInfo);
     }
+    if let Event::Tick { elapsed } = &event
+        && let Some(choice) = &mut state.choice
+    {
+        choice.right_stick(state.choice_stick, *elapsed);
+        choice.tick(*elapsed);
+    }
     if launcher_event(state, &event, effects) {
         return;
     }
@@ -1787,7 +1917,19 @@ fn stick_tick(
 }
 
 fn settings_event(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
-    state.settings.event(event, effects)
+    let start = effects.len();
+    let handled = state.settings.event(event, effects);
+    if effects
+        .get(start..)
+        .is_some_and(|added| added.contains(&Effect::ApplyRollback))
+    {
+        if !state.update.start_running() {
+            effects.retain(|effect| !matches!(effect, Effect::ApplyRollback));
+            effects.push(Effect::UpdateNotice("UPDATE ALREADY RUNNING".into()));
+        }
+        state.sync_bar_update();
+    }
+    handled
 }
 
 fn route_tick(state: &mut State, event: &Event, effects: &mut Vec<Effect>) {
@@ -1853,6 +1995,8 @@ fn guide_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) {
     ) {
         state.settings.close(effects);
         state.help_overlay = None;
+        state.update.cancel();
+        state.sync_bar_update();
     }
     let _response = state.keyboard.button(ButtonName::Guide, start_state(event), true);
     if let Some(actions) = crate::escape_chord(&mut state.core, event) {
@@ -1861,6 +2005,11 @@ fn guide_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) {
 }
 
 fn reserved_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
+    if let Event::Button { name, state: button } = event
+        && state.update.consume_held_release(*name, *button)
+    {
+        return true;
+    }
     if let Event::Button {
         name,
         state: ButtonState::Released,
@@ -2026,8 +2175,11 @@ fn overlay_input(
 ) -> bool {
     match layer {
         Overlay::HelpOverlay => help_overlay_input(state, event, effects),
+        Overlay::UpdateConfirmation => update_confirmation_input(state, event, effects),
         Overlay::ChoiceList => {
-            if state
+            if state.choice_open() {
+                choice_input(state, event, effects)
+            } else if state
                 .launcher
                 .as_ref()
                 .is_some_and(|launcher| launcher.list().is_open())
@@ -2041,15 +2193,83 @@ fn overlay_input(
         Overlay::Settings => settings_input_layer(state, event, dictation, effects),
         Overlay::SystemMenu => !dictation && system_menu(state, event, effects),
         Overlay::Secret => secret_input(state, event),
+        Overlay::Bar => bar_update_input(state, event, dictation),
         Overlay::Notice => quick_info_input(state, event, effects),
         Overlay::Keyboard => keyboard(state, event, effects),
         Overlay::Mouse => mouse_event(state, event, effects),
-        Overlay::Application
-        | Overlay::Cursor
-        | Overlay::SecretUnavailable
-        | Overlay::MouseNotice
-        | Overlay::Bar => false,
+        Overlay::Application | Overlay::Cursor | Overlay::SecretUnavailable | Overlay::MouseNotice => false,
     }
+}
+
+fn update_phrase(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
+    use crate::update::{Phrase, RequestOutcome, parse_phrase};
+    let Event::Speech { text } = event else {
+        return false;
+    };
+    let Some(phrase) = parse_phrase(text.as_str()) else {
+        return false;
+    };
+    if phrase == Phrase::Update && state.core.context_maps_speech(text.as_str()) {
+        return false;
+    }
+    let outcome = match phrase {
+        Phrase::Update => state.update.request_update(false),
+        Phrase::PreviousVersion => state.update.request_rollback(false),
+    };
+    match (phrase, outcome) {
+        (_, RequestOutcome::Prompted) => {}
+        (Phrase::Update, RequestOutcome::Unavailable) => {
+            effects.push(Effect::UpdateNotice("NO UPDATE AVAILABLE".into()));
+        }
+        (Phrase::PreviousVersion, RequestOutcome::Unavailable) => {
+            effects.push(Effect::UpdateNotice("NO PREVIOUS VERSION AVAILABLE".into()));
+        }
+        (_, RequestOutcome::AlreadyRunning) => {
+            effects.push(Effect::UpdateNotice("UPDATE ALREADY RUNNING".into()));
+        }
+    }
+    state.sync_bar_update();
+    true
+}
+
+fn update_confirmation_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
+    use crate::update::ConfirmationAction;
+    if state.update.confirmation().is_none() {
+        return false;
+    }
+    match event {
+        Event::Button { name, state: button } => {
+            let action = state
+                .update
+                .confirmation_button(state.core.pad_family(), *name, *button);
+            match action {
+                ConfirmationAction::ApplyUpdate => effects.push(Effect::ApplyUpdate),
+                ConfirmationAction::ApplyRollback => effects.push(Effect::ApplyRollback),
+                ConfirmationAction::Cancelled | ConfirmationAction::Consumed => {}
+            }
+            state.sync_bar_update();
+            true
+        }
+        Event::Speech { .. } => true,
+        Event::Focus { .. } | Event::Tick { .. } => false,
+    }
+}
+
+fn bar_update_input(state: &mut State, event: &Event, dictation: bool) -> bool {
+    if dictation || (!state.update.chip_focused() && (state.keyboard.is_open() || state.mouse.active())) {
+        return false;
+    }
+    let Event::Button { name, state: button } = event else {
+        return false;
+    };
+    if state.core.push_to_talk(*name) {
+        return false;
+    }
+    let action = state
+        .update
+        .bar_button(state.core.pad_family(), state.core.level(), *name, *button);
+    state.sync_bar_update();
+    action == crate::update::BarAction::Consumed
 }
 
 fn launcher_event(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
@@ -2125,6 +2345,31 @@ fn launcher_step(state: &mut State, event: &Event, effects: &mut Vec<Effect>) ->
             true
         }
         Event::Focus { .. } => false,
+    }
+}
+
+fn choice_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
+    let family = state.core.pad_family();
+    let Some(choice) = state.choice.as_mut() else {
+        return false;
+    };
+    match event {
+        Event::Button { name, state: button } => {
+            if state.core.push_to_talk(*name) {
+                return false;
+            }
+            if *button == ButtonState::Pressed && !state.choice_buttons.contains(name) {
+                state.choice_buttons.push(*name);
+                if !matches!(state.audio_choice, Some(sound::OutputChoice::Applying)) {
+                    let before = state.audio_choice.as_ref().map(|_| choice.clone());
+                    choice.press(*name, family);
+                    sound::output_answer(state, before, effects);
+                }
+            }
+            true
+        }
+        Event::Speech { .. } => true,
+        Event::Focus { .. } | Event::Tick { .. } => false,
     }
 }
 
@@ -2428,8 +2673,14 @@ fn passthrough_view_talk(state: &mut State) {
     }
 }
 
+fn system_voice_request(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
+    !password_suppresses(state, event)
+        && (recording_event(event, effects)
+            || (!state.keyboard.is_open() && update_phrase(state, event, effects)))
+}
+
 fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
-    if !password_suppresses(state, &event) && recording_event(&event, effects) {
+    if system_voice_request(state, &event, effects) {
         return;
     }
     // Released here, before any layer that consumes the release, so a held key never sticks.

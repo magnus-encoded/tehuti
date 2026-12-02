@@ -63,6 +63,7 @@ pub mod pictograms;
 pub mod ticker_strip;
 mod workspace_feedback;
 
+pub mod frame;
 pub mod osk;
 pub mod overlays;
 pub mod pacing;
@@ -81,6 +82,7 @@ pub mod system_menu;
 
 pub mod desktop_hints;
 
+pub mod choice;
 pub mod choice_list;
 pub mod help_overlay;
 
@@ -109,6 +111,7 @@ pub mod readback;
 
 pub mod recording_encoder;
 pub mod timeline_level;
+pub mod update;
 
 pub mod ctl;
 pub mod ctl_cli;

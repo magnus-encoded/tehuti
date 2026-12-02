@@ -38,6 +38,10 @@
 | Capture session | A core-owned speech start paired with exactly one stop, independently of sidecar I/O. |
 | Secret destination | One focused surface during one focus generation; returning to the same surface creates a different destination. |
 | Secret confirmation | A one-use controller approval bound to a named reference and secret destination, with a short expiry. |
+| Choice | A question for the pad: its entries, a kind (confirm, fixed or named) and an optional layout hint. One overlay shows every choice and ends in a pick, a cancel or, for a timed choice, an expiry. |
+| Layout rule | How a Choice picks its layout when the hint does not fit: confirm is a diamond, a fixed set of up to four is a diamond, up to eight a double diamond, a named or longer set a list. |
+| Slot | One button an entry of a diamond sits on. Entries fill South, East, West, North, then the d-pad down, right, left, up; a placed Choice names its slots instead. Empty slots render dim. |
+| Confirmation | A yes/no Choice: yes on the Confirm button, no on Back, the other face buttons empty. Every pad confirmation uses it. |
 | Quick info | An on-screen notice for time, date or battery. Voice jumps to a unit by its displayed name (`what time is it`, `date`, `battery`); context phrases override these core phrases. The `quick_info = "cycle"` pad action steps through them, and Back dismisses the notice. |
 
 The system menu opens after holding Guide for half a second. A shorter tap

@@ -1,0 +1,205 @@
+#[cfg(test)]
+mod tests {
+    use smithay::reexports::wayland_server::Display;
+    use tehuti::{
+        input::{SyntheticPad, route},
+        state::Compositor,
+    };
+    use tehuti_core::{
+        choice::{Choice, Entry, Open, Outcome, Slot},
+        pad::PadFamily,
+    };
+    use tehuti_protocol::{ButtonName, ButtonState, Event};
+
+    const SIZE: (i32, i32) = (1920, 1080);
+    const LIVE: [u8; 4] = [119, 88, 36, 255];
+
+    fn yes_no() -> Choice {
+        Choice::yes_no(
+            "Close Example?",
+            Entry::new("Close").with_symbol("close"),
+            Entry::new("Keep open"),
+        )
+    }
+
+    fn eight() -> Choice {
+        Choice::new(
+            "Guide",
+            ["Mute", "Mic", "Next speaker", "Keyboard", "Mouse", "Settings"]
+                .into_iter()
+                .map(Entry::new)
+                .collect(),
+        )
+    }
+
+    fn apps() -> Choice {
+        Choice::new(
+            "Open an application",
+            (1..=40)
+                .map(|index| {
+                    Entry::new(format!("Application {index}")).with_state(format!("{index} min ago"))
+                })
+                .collect(),
+        )
+        .named()
+    }
+
+    fn colours(pixels: &[u8]) -> std::collections::HashSet<[u8; 4]> {
+        pixels.as_chunks::<4>().0.iter().copied().collect()
+    }
+
+    fn count(pixels: &[u8], wanted: [u8; 4]) -> usize {
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|pixel| **pixel == wanted)
+            .count()
+    }
+
+    #[test]
+    fn every_layout_draws_inside_a_transparent_frame() -> Result<(), Box<dyn core::error::Error>> {
+        for choice in [yes_no(), eight(), apps()] {
+            let pixels = tehuti::choice::raster(&Open::new(choice), PadFamily::Letters, SIZE)
+                .ok_or("missing artwork")?;
+            assert_eq!(
+                pixels.get(0..4),
+                Some([0, 0, 0, 0].as_slice()),
+                "the corner stays clear"
+            );
+            assert!(colours(&pixels).len() > 40, "text renders with smooth coverage");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn each_filled_slot_adds_a_bright_label() -> Result<(), Box<dyn core::error::Error>> {
+        let cards = |entries: usize| -> Result<usize, Box<dyn core::error::Error>> {
+            let choice = Choice::new(
+                "Pick",
+                (0..entries).map(|index| Entry::new(index.to_string())).collect(),
+            );
+            let pixels = tehuti::choice::raster(&Open::new(choice), PadFamily::Letters, SIZE)
+                .ok_or("missing artwork")?;
+            Ok(pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|pixel| pixel.iter().take(3).all(|channel| *channel >= 200))
+                .count())
+        };
+        let one = cards(1)?;
+        let two = cards(2)?;
+        let four = cards(4)?;
+        assert!(one > 0, "a filled slot has a card");
+        assert!(
+            two > one && four > two,
+            "each filled slot adds card area: {one} {two} {four}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_list_highlights_the_selected_row_and_redraws_when_it_moves()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let mut open = Open::new(apps());
+        let first = tehuti::choice::raster(&open, PadFamily::Letters, SIZE).ok_or("missing artwork")?;
+        assert!(count(&first, LIVE) > 1000, "the selected row uses the Live tone");
+        open.press(ButtonName::DpadDown, PadFamily::Letters);
+        let moved = tehuti::choice::raster(&open, PadFamily::Letters, SIZE).ok_or("missing artwork")?;
+        assert!(first != moved, "moving the selection redraws");
+        Ok(())
+    }
+
+    #[test]
+    fn list_entries_draw_their_symbols() -> Result<(), Box<dyn core::error::Error>> {
+        let plain = Open::new(Choice::new("Speaker", vec![Entry::new("Speakers")]).named());
+        let symbol =
+            Open::new(Choice::new("Speaker", vec![Entry::new("Speakers").with_symbol("\u{1f50a}")]).named());
+        let plain = tehuti::choice::raster(&plain, PadFamily::Letters, SIZE).ok_or("missing artwork")?;
+        let symbol = tehuti::choice::raster(&symbol, PadFamily::Letters, SIZE).ok_or("missing artwork")?;
+        assert!(plain != symbol, "the output symbol must appear beside its label");
+        Ok(())
+    }
+
+    #[test]
+    fn an_answered_choice_draws_nothing() {
+        let mut open = Open::new(yes_no());
+        open.press(ButtonName::South, PadFamily::Letters);
+        assert!(
+            tehuti::choice::raster(&open, PadFamily::Letters, SIZE).is_none(),
+            "the overlay closes once answered"
+        );
+    }
+
+    #[test]
+    fn the_synthetic_pad_answers_a_choice_through_the_compositor() -> Result<(), Box<dyn core::error::Error>>
+    {
+        let display = Display::<Compositor>::new()?;
+        let mut compositor = Compositor::new(&display.handle())?;
+        compositor.open_choice(yes_no());
+        let mut pad = SyntheticPad::default();
+        tap(&mut compositor, &mut pad, ButtonName::East)?;
+        assert_eq!(
+            compositor.choice().map(Open::outcome),
+            Some(Outcome::Picked(1)),
+            "B answers no"
+        );
+        Ok(())
+    }
+
+    /// Captures each layout through the headless output; set `TEHUTI_SHOT_COPY` to keep the PNGs.
+    #[test]
+    fn headless_screenshots_show_each_layout() -> Result<(), Box<dyn core::error::Error>> {
+        let placed = Choice::placed(
+            "Guide",
+            vec![
+                (Slot::West, Entry::new("Mute").with_state("on")),
+                (Slot::North, Entry::new("Microphone").with_state("live")),
+                (Slot::East, Entry::new("Next speaker").with_state("Headphones")),
+            ],
+        );
+        for (name, choice) in [
+            ("diamond-yes-no", yes_no()),
+            ("diamond-placed", placed),
+            ("double-diamond", eight()),
+            ("list", apps()),
+        ] {
+            let root = tempfile::tempdir()?;
+            let display = Display::<Compositor>::new()?;
+            let mut compositor = Compositor::new(&display.handle())?;
+            tehuti::driver::headless_output(&display.handle(), &mut compositor)?;
+            let mut driver = tehuti::driver::Driver::bind(root.path(), tehuti::backend::Backend::Nested)?;
+            let before = root.path().join("before.png");
+            let _before = driver.execute(
+                &mut compositor,
+                tehuti::driver::Request::Shot { path: before.clone() },
+            )?;
+            compositor.open_choice(choice);
+            let path = root.path().join("shot.png");
+            let _shot = driver.execute(
+                &mut compositor,
+                tehuti::driver::Request::Shot { path: path.clone() },
+            )?;
+            let without = image::open(&before)?.to_rgba8();
+            let with = image::open(&path)?.to_rgba8();
+            let changed = without
+                .pixels()
+                .zip(with.pixels())
+                .filter(|(left, right)| left != right)
+                .count();
+            assert!(changed > 20_000, "{name} changed only {changed} pixels");
+            if let Ok(copy) = std::env::var("TEHUTI_SHOT_COPY") {
+                let _bytes = std::fs::copy(&path, format!("{copy}-{name}.png"))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn tap(compositor: &mut Compositor, pad: &mut SyntheticPad, name: ButtonName) -> std::io::Result<()> {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            pad.push(Event::Button { name, state });
+        }
+        route(compositor, pad)
+    }
+}

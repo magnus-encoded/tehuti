@@ -22,6 +22,7 @@ pub struct Overlays {
     bar: crate::bar::Buffer,
     choices: crate::choice_list::Buffer,
     help_overlay: crate::help_overlay::Buffer,
+    choice: crate::choice::Buffer,
     adjuster: crate::adjuster::Buffer,
     keyboard: crate::osk::Buffer,
     cursor: Option<MemoryRenderBuffer>,
@@ -96,7 +97,7 @@ impl Overlays {
         R::TextureId: Send + Clone + 'static,
     {
         if self.notice.as_ref().is_some_and(|(shown, _, _)| *shown == layer) {
-            return self.notice_element(renderer);
+            return self.notice_element(renderer, compositor);
         }
         match layer {
             Overlay::Adjuster => self.adjuster.element(
@@ -106,6 +107,13 @@ impl Overlays {
             ),
             Overlay::Cursor => self.cursor_element(renderer, output, compositor),
             Overlay::HelpOverlay => self.help_overlay.element(renderer, compositor, output),
+            Overlay::ChoiceList
+                if compositor
+                    .choice()
+                    .is_some_and(tehuti_core::choice::Open::is_open) =>
+            {
+                self.choice.element(renderer, compositor, output)
+            }
             Overlay::ChoiceList => self.choices.element(renderer, compositor, output),
             Overlay::Settings => crate::settings::element(renderer, compositor, output),
             Overlay::Bar => self.bar.element(renderer, output, &compositor.voice_bar(), clock),
@@ -113,6 +121,7 @@ impl Overlays {
                 .keyboard
                 .element(renderer, output, compositor.on_screen_keyboard()),
             Overlay::Notice
+            | Overlay::UpdateConfirmation
             | Overlay::MouseNotice
             | Overlay::SystemMenu
             | Overlay::Secret
@@ -151,19 +160,20 @@ impl Overlays {
     fn notice_element<R>(
         &self,
         renderer: &mut R,
+        compositor: &Compositor,
     ) -> Result<Option<MemoryRenderBufferRenderElement<R>>, R::Error>
     where
         R: Renderer + ImportMem,
         R::TextureId: Send + Clone + 'static,
     {
-        let Some((_, _, buffer)) = &self.notice else {
+        let Some((layer, _, buffer)) = &self.notice else {
             return Ok(None);
         };
         MemoryRenderBufferRenderElement::from_buffer(
             renderer,
             (16.0, 16.0),
             buffer,
-            None,
+            (*layer == Overlay::MouseNotice).then(|| compositor.mouse_notice_opacity()),
             None,
             None,
             Kind::Unspecified,

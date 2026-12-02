@@ -1,0 +1,46 @@
+File > New > Folder
+File > New > Text File
+File > New Window
+File > New Tab
+File > Open Terminal
+File > Close Tab
+File > Quit
+Edit > Undo
+Edit > Cut
+Edit > Copy
+Edit > Paste
+Edit > Select All
+Edit > Invert Selection
+Edit > Rename
+Edit > Move to Trash
+Edit > Delete
+Edit > Find
+Edit > Copy Location
+Edit > Show Hidden Files
+View > Zoom In
+View > Zoom Out
+View > Reload
+View > Split
+View > Icons
+View > Compact
+View > Details
+View > Preview
+View > Sort By > Name
+View > Sort By > Size
+View > Sort By > Modified
+View > Show Hidden Files
+View > Panels > Show Places
+View > Panels > Show Information
+View > Panels > Show Terminal
+View > Panels > Show Folders
+Go > Up
+Go > Back
+Go > Forward
+Go > Home
+Go > Downloads
+Go > Trash
+Go > Recently Saved
+Tools > Open Terminal Here
+Settings > Configure Dolphin
+Settings > Configure Keyboard Shortcuts
+Help > About Dolphin

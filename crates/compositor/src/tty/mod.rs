@@ -414,6 +414,7 @@ fn create_output(
         mut renderer,
         remaining_modes,
         listed_modes,
+        connector_name,
     } = connected_surface(&mut device)?;
     advertise(&mut renderer, display, compositor);
     let mode = surface.pending_mode();
@@ -421,6 +422,7 @@ fn create_output(
     let (output, global) = drm_output(display, None, mode);
     compositor.space.map_output(&output, (0, 0));
     compositor.output = Some(output.clone());
+    compositor.set_brightness_connector(connector_name);
     compositor.configure_display_modes(
         listed_modes.iter().map(mode_label).collect(),
         listed_modes
@@ -458,6 +460,7 @@ struct ConnectedSurface {
     renderer: render::DrmRendering,
     remaining_modes: std::collections::VecDeque<Mode>,
     listed_modes: Vec<Mode>,
+    connector_name: String,
 }
 
 /// Connected connectors in the order a rescan tries them: the configured fallback comes last.
@@ -532,6 +535,10 @@ fn connected_surface(device: &mut DrmDevice) -> Result<ConnectedSurface, Box<dyn
                                 renderer,
                                 remaining_modes: remaining,
                                 listed_modes: connector.modes().to_vec(),
+                                connector_name: tehuti::output_choice::connector_name(
+                                    connector.interface(),
+                                    connector.interface_id(),
+                                ),
                             });
                         }
                         Err(error) => {
@@ -584,12 +591,14 @@ impl Tty {
                 mut renderer,
                 remaining_modes,
                 listed_modes,
+                connector_name,
             }) => {
                 advertise(&mut renderer, &data.display.handle(), &mut data.compositor);
                 let mode = surface.pending_mode();
                 let (output, global) = drm_output(&data.display.handle(), previous, mode);
                 data.compositor.space.map_output(&output, (0, 0));
                 data.compositor.output = Some(output.clone());
+                data.compositor.set_brightness_connector(connector_name);
                 data.compositor.configure_display_modes(
                     listed_modes.iter().map(mode_label).collect(),
                     listed_modes
@@ -989,11 +998,9 @@ impl Scanout {
         self.statistics.count(drawn.is_some());
         let Some(drawn) = drawn else {
             trace!(elapsed = ?started.elapsed(), "DRM frame unchanged");
-            if self.idle_frame_callbacks.due(started) {
-                self.send_frame_callbacks(data);
-            }
-            data.compositor.space.refresh();
-            data.display.flush_clients()?;
+            let callbacks = self.idle_frame_callbacks.due(started);
+            data.compositor
+                .frame_done(&self.output, &mut data.display, false, callbacks)?;
             return Ok(());
         };
         trace!(elapsed = ?started.elapsed(), "DRM frame drawn");
@@ -1016,25 +1023,10 @@ impl Scanout {
         trace!(elapsed = ?started.elapsed(), "DRM frame committed");
         self.pending = true;
         self.next = !self.next;
-        if drawn.notice_included && data.compositor.secret_confirmation_text().is_some() {
-            data.compositor.note_secret_confirmation_frame_submitted();
-        }
         self.idle_frame_callbacks.restart(started);
-        self.send_frame_callbacks(data);
-        data.compositor.space.refresh();
-        data.display.flush_clients()?;
+        data.compositor
+            .frame_done(&self.output, &mut data.display, drawn.notice_included, true)?;
         Ok(())
-    }
-
-    fn send_frame_callbacks(&self, data: &LoopData) {
-        for window in data.compositor.space.elements() {
-            window.send_frame(
-                &self.output,
-                data.compositor.start_time.elapsed(),
-                Some(Duration::ZERO),
-                |_, _| Some(self.output.clone()),
-            );
-        }
     }
 }
 
