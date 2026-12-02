@@ -65,6 +65,7 @@ pub enum Input {
     WallpaperSaved(usize),
     DisplayScale(core::num::NonZeroU32),
     BarFont(crate::bar::Font),
+    BarCorner(Vec<crate::bar::CornerItem>),
     ModalityLog(bool),
     Wallpapers {
         names: Vec<String>,
@@ -201,6 +202,7 @@ pub enum Effect {
     PersistMode(usize),
     SettingsScale(core::num::NonZeroU32),
     SettingsBarFont(crate::bar::Font),
+    SettingsBarCorner(Vec<crate::bar::CornerItem>),
     SettingsModalityLog(bool),
     WallpaperPreview(usize),
     WallpaperSave(usize),
@@ -927,6 +929,7 @@ fn step_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         }
         Input::Choice(choice) => open_choice(state, *choice),
         input @ (Input::DisplayModes { .. }
+        | Input::BarCorner(_)
         | Input::BarFont(_)
         | Input::ModalityLog(_)
         | Input::DisplayScale(_)
@@ -1011,6 +1014,7 @@ fn frame_input(state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::DisplayModes { .. }
         | Input::Wallpapers { .. }
         | Input::WallpaperSaved(_)
+        | Input::BarCorner(_)
         | Input::BarFont(_)
         | Input::ModalityLog(_)
         | Input::DisplayScale(_)
@@ -1084,6 +1088,7 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
         | Input::DisplayModes { .. }
         | Input::Wallpapers { .. }
         | Input::WallpaperSaved(_)
+        | Input::BarCorner(_)
         | Input::BarFont(_)
         | Input::ModalityLog(_)
         | Input::DisplayScale(_)
@@ -1135,6 +1140,7 @@ fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
     let mut effects = Vec::new();
     match input {
         Input::DisplayModes { modes, current } => state.settings.configure(modes, current),
+        Input::BarCorner(items) => state.settings.bar_corner = items,
         Input::BarFont(font) => state.settings.bar_font = font,
         Input::ModalityLog(enabled) => state.settings.modality_log = enabled,
         Input::DisplayScale(scale) => state.settings.scale = scale,

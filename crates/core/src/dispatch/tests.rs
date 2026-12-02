@@ -108,6 +108,7 @@ impl World {
                     | Effect::SetBrightness(_)
                     | Effect::SettingsMode(_)
                     | Effect::PersistMode(_)
+                    | Effect::SettingsBarCorner(_)
                     | Effect::SettingsBarFont(_)
                     | Effect::SettingsModalityLog(_)
                     | Effect::SettingsScale(_)
@@ -1951,7 +1952,7 @@ fn settings_navigation_is_bounded_and_consumes_client_input() {
     }
     assert_eq!(
         state.settings().display_focus.row,
-        3,
+        4,
         "down stops at the last row"
     );
     for _ in 0..8 {
@@ -1959,7 +1960,7 @@ fn settings_navigation_is_bounded_and_consumes_client_input() {
     }
     assert_eq!(
         state.settings().display_focus.col,
-        1,
+        6,
         "right stops at the last tile"
     );
     for _ in 0..8 {
@@ -1973,6 +1974,7 @@ fn settings_navigation_is_bounded_and_consumes_client_input() {
                 | Effect::ConfirmSecret(_)
                 | Effect::SettingsMode(_)
                 | Effect::SettingsScale(_)
+                | Effect::SettingsBarCorner(_)
                 | Effect::SettingsBarFont(_)
                 | Effect::SettingsModalityLog(_)
         )),
