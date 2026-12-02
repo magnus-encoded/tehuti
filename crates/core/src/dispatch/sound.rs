@@ -168,7 +168,7 @@ pub(super) fn output_answer(
             }
         }
         Some(crate::choice::Outcome::Cancelled | crate::choice::Outcome::Expired) => {
-            state.audio_choice = None
+            state.audio_choice = None;
         }
         Some(crate::choice::Outcome::Pending) | None => {}
     }

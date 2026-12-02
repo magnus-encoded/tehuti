@@ -365,6 +365,57 @@ mod tests {
     }
 
     #[test]
+    fn speaker_choice_keeps_the_pad_in_a_passthrough_context() {
+        let context =
+            parse_context("app_id = 'org.example.Player'\nbuttons = {}\n[pad]\npassthrough = true").unwrap();
+        let state = State::new(tehuti_core::State::with_contexts(vec![context]));
+        let (state, _) = run(
+            state,
+            Input::Event {
+                event: Event::Focus {
+                    app_id: Some("org.example.Player".into()),
+                    title: String::new(),
+                },
+                elapsed: Duration::ZERO,
+            },
+        );
+        let (state, effects) = say(state, "speaker");
+        assert!(effects.contains(&Effect::ListAudioOutputs));
+        let (state, _) = run(
+            state,
+            Input::AudioOutputs(Ok(vec![
+                output(47, "Speakers", true),
+                output(51, "Headphones", false),
+            ])),
+        );
+        let (state, _) = button(state, ButtonName::DpadDown, ButtonState::Pressed);
+        let (state, _) = button(state, ButtonName::DpadDown, ButtonState::Released);
+        assert_eq!(state.choice().unwrap().selected(), Some(1));
+        let (_, effects) = button(state, ButtonName::South, ButtonState::Pressed);
+        assert!(effects.contains(&Effect::SelectAudioOutputId(51)));
+    }
+
+    #[test]
+    fn a_named_speaker_can_be_selected_while_the_output_choice_is_open() {
+        let (state, _) = say(State::default(), "speaker");
+        let (state, _) = run(
+            state,
+            Input::AudioOutputs(Ok(vec![
+                output(47, "Speakers", true),
+                output(51, "Headphones", false),
+            ])),
+        );
+        let (state, effects) = say(state, "speaker headphones");
+        assert!(effects.contains(&Effect::SelectAudioOutput("headphones".into())));
+        assert!(state.choice().unwrap().is_open());
+        let (state, _) = run(
+            state,
+            Input::AudioOutputSelected(Ok(output(51, "Headphones", true))),
+        );
+        assert!(!state.choice().unwrap().is_open());
+    }
+
+    #[test]
     fn bar_shows_mute_microphone_mute_and_output_signposts() {
         let (state, _) = run(State::default(), Input::AudioMuted(Some(true)));
         assert!(state.core().bar().muted(), "muted state tracked on bar");
