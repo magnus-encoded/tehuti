@@ -1305,9 +1305,7 @@ fn guide_button(state: &mut State, button_state: ButtonState) {
                 state.guide_preview = None;
             } else if state.guide_held.is_none() {
                 state.guide_tap = (!state.start_held).then_some(core::time::Duration::ZERO);
-                state.guide_preview = (!state.start_held).then_some(guide_preview::Preview::Pending {
-                    elapsed: core::time::Duration::ZERO,
-                });
+                state.guide_preview = (!state.start_held).then_some(guide_preview::Preview::Held);
             }
             let _held = state.guide_held.get_or_insert(core::time::Duration::ZERO);
         }
@@ -1320,9 +1318,7 @@ fn guide_button(state: &mut State, button_state: ButtonState) {
             if tapped {
                 switch_level(state);
             }
-            if let Some(preview @ (guide_preview::Preview::Held | guide_preview::Preview::Pending { .. })) =
-                state.guide_preview
-            {
+            if let Some(preview @ guide_preview::Preview::Held) = state.guide_preview {
                 state.guide_preview = Some(preview.release(tapped));
             }
         }

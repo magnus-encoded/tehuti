@@ -211,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn headless_guide_hold_draws_the_current_chords_after_400_ms() -> Result<(), Box<dyn core::error::Error>>
+    fn headless_guide_press_draws_the_current_chords() -> Result<(), Box<dyn core::error::Error>>
     {
         let root = tempfile::tempdir()?;
         let display = Display::<Compositor>::new()?;
@@ -227,21 +227,6 @@ mod tests {
         pad.push(Event::Button {
             name: ButtonName::Guide,
             state: ButtonState::Pressed,
-        });
-        route(&mut compositor, &mut pad)?;
-        assert_eq!(compositor.guide_preview(), None);
-        pad.push(Event::Tick {
-            elapsed: core::time::Duration::from_millis(399),
-        });
-        route(&mut compositor, &mut pad)?;
-        let hidden = root.path().join("hidden.png");
-        let _hidden = driver.execute(
-            &mut compositor,
-            tehuti::driver::Request::Shot { path: hidden.clone() },
-        )?;
-        assert_eq!(image::open(&before)?.to_rgba8(), image::open(hidden)?.to_rgba8());
-        pad.push(Event::Tick {
-            elapsed: core::time::Duration::from_millis(1),
         });
         route(&mut compositor, &mut pad)?;
         assert_eq!(
@@ -263,7 +248,7 @@ mod tests {
             with.pixels().any(|pixel| pixel.0 == [245, 190, 110, 255]),
             "the held preview draws the speaker vector"
         );
-        assert_ne!(without, with, "Guide artwork appears after the hold");
+        assert_ne!(without, with, "Guide artwork appears on press");
         if let Some(copy) = std::env::var_os("SHOT_DIR") {
             let _bytes = std::fs::copy(
                 &path,
