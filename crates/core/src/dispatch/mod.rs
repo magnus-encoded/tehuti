@@ -427,6 +427,7 @@ impl State {
     pub fn overlay_owns_pad(&self) -> bool {
         self.adjuster.is_some()
             || self.pending_read.is_pending()
+            || self.audio_choice.is_some()
             || (self.tool_pad == ToolPad::Held && (self.keyboard.is_open() || self.mouse.active()))
     }
 

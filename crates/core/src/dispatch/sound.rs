@@ -28,7 +28,9 @@ pub(super) fn sound_phrase(
     if dictation
         || state.keyboard.password_field_active()
         || state.settings.open
-        || state.choice_list_open()
+        || (state.choice_list_open()
+            && !(matches!(state.audio_choice, Some(OutputChoice::Ready(_)))
+                && matches!(command, SoundCommand::SelectOutput(_))))
         || state.core.menu().is_some()
     {
         return false;
@@ -40,7 +42,12 @@ pub(super) fn sound_phrase(
         }
         SoundCommand::SetMute(muted) => Effect::SetMute(muted),
         SoundCommand::SetMicrophoneMute(muted) => Effect::SetMicrophoneMute(muted),
-        SoundCommand::SelectOutput(query) => Effect::SelectAudioOutput(query),
+        SoundCommand::SelectOutput(query) => {
+            if matches!(state.audio_choice, Some(OutputChoice::Ready(_))) {
+                state.audio_choice = Some(OutputChoice::Applying);
+            }
+            Effect::SelectAudioOutput(query)
+        }
     });
     true
 }
@@ -137,7 +144,7 @@ pub(super) fn output_choices(
     let entries = outputs
         .iter()
         .map(|output| {
-            let entry = crate::choice::Entry::new(&output.name).with_symbol("speaker");
+            let entry = crate::choice::Entry::new(&output.name).with_symbol("\u{1f50a}");
             if output.default {
                 entry.with_state("Current")
             } else {
