@@ -147,7 +147,7 @@ mod tests {
         event_loop: EventLoop<'static, Compositor>,
         log_path: PathBuf,
         arrived: Rc<Cell<usize>>,
-        _directory: tempfile::TempDir,
+        directory: tempfile::TempDir,
     }
 
     fn rig(delays: Vec<(&'static str, Duration)>) -> Rig {
@@ -180,7 +180,7 @@ mod tests {
             event_loop,
             log_path,
             arrived,
-            _directory: directory,
+            directory,
         }
     }
 
@@ -203,23 +203,46 @@ mod tests {
 
     #[test]
     fn spoken_launcher_requests_bypass_the_resolver() {
-        for phrase in ["Open Atlas.", "Åpne Atlas.", "Work on Atlas.", "New."] {
-            let mut rig = rig(Vec::new());
-            rig.compositor
-                .say(tehuti_protocol::Text::new(phrase.into()).unwrap());
-            assert!(
-                !rig.compositor.speech_resolver_waiting(),
-                "the launcher owns {phrase} before the resolver"
-            );
-            assert!(
-                rig.compositor.choice_list().is_some(),
-                "{phrase} opens the launcher"
-            );
-            assert_ne!(
-                rig.compositor.visible_notice_text().as_deref(),
-                Some("UNKNOWN SPOKEN KEY")
-            );
-        }
+        let mut rig = rig(Vec::new());
+        std::fs::write(
+            rig.directory.path().join("destinations.toml"),
+            r#"
+[[destinations]]
+name = "Quasar"
+[[destinations.routes]]
+steps = [{ icon = "book", target = { kind = "action", value = { type = "notice", text = "Route reached" } } }]
+"#,
+        )
+        .unwrap();
+        rig.compositor
+            .configure_destinations(tehuti::destinations::Paths {
+                config: rig.directory.path().into(),
+                projects: rig.directory.path().join("projects"),
+                data: Vec::new(),
+            });
+        rig.compositor
+            .say(tehuti_protocol::Text::new("Open Quasar.".into()).unwrap());
+        assert!(
+            !rig.compositor.speech_resolver_waiting(),
+            "the launcher owns the transcript before the resolver"
+        );
+        let list = rig.compositor.choice_list().expect("speech opens the launcher");
+        assert_eq!(
+            list.candidates().first().map(|row| row.candidate.name.as_str()),
+            Some("Quasar")
+        );
+        assert_ne!(
+            rig.compositor.visible_notice_text().as_deref(),
+            Some("UNKNOWN SPOKEN KEY")
+        );
+        rig.compositor.handle(&Event::Button {
+            name: tehuti_protocol::ButtonName::South,
+            state: tehuti_protocol::ButtonState::Pressed,
+        });
+        assert_eq!(
+            rig.compositor.visible_notice_text().as_deref(),
+            Some("Route reached")
+        );
     }
 
     #[test]
