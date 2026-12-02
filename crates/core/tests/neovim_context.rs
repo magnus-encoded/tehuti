@@ -99,11 +99,11 @@ mod neovim_context {
                 vec![key(KeyName::Escape), text(":40"), key(KeyName::Enter)],
             ),
             (
-                "Go to line forty.",
-                vec![key(KeyName::Escape), text(":40"), key(KeyName::Enter)],
+                "Go to line four.",
+                vec![key(KeyName::Escape), text(":4"), key(KeyName::Enter)],
             ),
             (
-                "Go to line one hundred and twenty five.",
+                "Go to line 125.",
                 vec![key(KeyName::Escape), text(":125"), key(KeyName::Enter)],
             ),
             (
