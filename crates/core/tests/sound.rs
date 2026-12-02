@@ -391,8 +391,8 @@ mod tests {
         let (state, _) = button(state, ButtonName::DpadDown, ButtonState::Pressed);
         let (state, _) = button(state, ButtonName::DpadDown, ButtonState::Released);
         assert_eq!(state.choice().unwrap().selected(), Some(1));
-        let (_, effects) = button(state, ButtonName::South, ButtonState::Pressed);
-        assert!(effects.contains(&Effect::SelectAudioOutputId(51)));
+        let (_, selected) = button(state, ButtonName::South, ButtonState::Pressed);
+        assert!(selected.contains(&Effect::SelectAudioOutputId(51)));
     }
 
     #[test]

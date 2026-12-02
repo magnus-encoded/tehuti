@@ -2788,8 +2788,8 @@ impl Compositor {
                 self.volume_request(crate::volume::Request::ToggleMicrophoneMute);
             }
             DispatchEffect::ListAudioOutputs => self.volume_request(crate::volume::Request::ListOutputs),
-            DispatchEffect::SelectAudioOutputId(id) => {
-                self.volume_request(crate::volume::Request::SelectOutputId(id))
+            DispatchEffect::SelectAudioOutputId(node_id) => {
+                self.volume_request(crate::volume::Request::SelectOutputId(node_id));
             }
             DispatchEffect::SelectAudioOutput(query) => {
                 self.volume_request(crate::volume::Request::SelectOutput(query));
