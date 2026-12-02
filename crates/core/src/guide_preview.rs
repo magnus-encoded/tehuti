@@ -88,7 +88,7 @@ const fn sound_slot(step: SoundStep, muted: bool, mic_muted: bool) -> ChordSlot 
         SoundStep::ToggleMute => (ChordSymbol::Speaker, "Mute"),
         SoundStep::ToggleMicrophoneMute if mic_muted => (ChordSymbol::MicrophoneMuted, "Mic on"),
         SoundStep::ToggleMicrophoneMute => (ChordSymbol::Microphone, "Mic mute"),
-        SoundStep::NextOutput => (ChordSymbol::NextSpeaker, "Next speaker"),
+        SoundStep::ChooseOutput => (ChordSymbol::NextSpeaker, "Speakers"),
     };
     ChordSlot {
         action: ChordAction::Sound(step),
@@ -184,7 +184,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_guide_set_puts_mute_west_mic_north_next_speaker_east_and_leaves_south_empty() {
+    fn the_guide_set_puts_mute_west_mic_north_speakers_east_and_leaves_south_empty() {
         let set = ChordSet::guide(false, false);
         assert_eq!(set.modifier, ButtonName::Guide);
         assert_eq!(set.slot(ButtonName::West).map(|slot| slot.label), Some("Mute"));
@@ -194,7 +194,7 @@ mod tests {
         );
         assert_eq!(
             set.slot(ButtonName::East).map(|slot| slot.label),
-            Some("Next speaker")
+            Some("Speakers")
         );
         assert_eq!(set.slot(ButtonName::South), None);
     }
