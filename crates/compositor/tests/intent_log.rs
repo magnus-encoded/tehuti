@@ -20,17 +20,83 @@ mod intent_log {
     }
 
     #[test]
+    fn corrected_transcripts_are_ranked_within_each_context() -> Result<(), Box<dyn core::error::Error>> {
+        let mut log = Recorder::start(Vec::<String>::new(), stamp(0));
+        for (index, context, transcript) in [
+            (1, "editor", "zebra"),
+            (2, "editor", "alpha"),
+            (3, "editor", "zebra"),
+            (4, "browser", "alpha"),
+        ] {
+            let mut recorded = take()?;
+            recorded.context = Some(context.into());
+            recorded.transcript = transcript.into();
+            log.take(recorded, stamp(index * 100));
+            log.correct(
+                intent::CorrectionKind::Cancel,
+                Some("window-1"),
+                None,
+                stamp(index * 100 + 1),
+            );
+        }
+        let lines = log
+            .end(stamp(1000))
+            .iter()
+            .map(|line| serde_json::from_str::<Line>(line))
+            .collect::<Result<Vec<_>, _>>()?;
+        let report = intent::render(&intent::takes(&lines, None));
+        let editor = report
+            .split("Context editor:")
+            .nth(1)
+            .ok_or("missing editor group")?;
+        assert!(
+            editor.find("2 \"zebra\"").ok_or("missing zebra")?
+                < editor.find("1 \"alpha\"").ok_or("missing alpha")?
+        );
+        assert!(report.contains("Context browser:\n1 \"alpha\""));
+        Ok(())
+    }
+
+    #[test]
+    fn reopening_the_closed_app_corrects_its_take_only_within_the_window()
+    -> Result<(), Box<dyn core::error::Error>> {
+        for (reopened_at, corrected) in [(200, true), (10_101, false)] {
+            let mut log = Recorder::start(Vec::<String>::new(), stamp(0));
+            log.take(take()?, stamp(100));
+            log.closed(Some("editor"), Some("window-1"));
+            log.reopened(Some("browser"), stamp(150));
+            log.reopened(Some("editor"), stamp(reopened_at));
+            let lines = log
+                .end(stamp(20_000))
+                .iter()
+                .map(|line| serde_json::from_str::<Line>(line))
+                .collect::<Result<Vec<_>, _>>()?;
+            let takes = intent::takes(&lines, None);
+            assert_eq!(
+                takes[0].correction.as_ref().map(|correction| correction.kind),
+                corrected.then_some(intent::CorrectionKind::CloseReopen)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn corrections_are_scoped_to_the_target_and_ten_seconds() -> Result<(), Box<dyn core::error::Error>> {
         for kind in [
             intent::CorrectionKind::Repeated,
             intent::CorrectionKind::Cancel,
             intent::CorrectionKind::Undo,
-            intent::CorrectionKind::OskEdit,
+            intent::CorrectionKind::OskCharacterEdit,
+            intent::CorrectionKind::OskWordEdit,
+            intent::CorrectionKind::CloseReopen,
             intent::CorrectionKind::PadAction,
         ] {
             let mut log = Recorder::start(Vec::<String>::new(), stamp(0));
             let mut recorded = take()?;
-            if kind == intent::CorrectionKind::OskEdit {
+            if matches!(
+                kind,
+                intent::CorrectionKind::OskCharacterEdit | intent::CorrectionKind::OskWordEdit
+            ) {
                 recorded.resolved_by = intent::Resolver::Text;
             }
             log.take(recorded, stamp(100));
@@ -41,7 +107,7 @@ mod intent_log {
                 .iter()
                 .map(|line| serde_json::from_str::<Line>(line))
                 .collect::<Result<Vec<_>, _>>()?;
-            let takes = intent::takes(&parsed, None, 20_000);
+            let takes = intent::takes(&parsed, None);
             assert_eq!(takes.len(), 1);
             assert_eq!(
                 takes
@@ -75,18 +141,15 @@ mod intent_log {
             .iter()
             .map(|line| serde_json::from_str::<Line>(line))
             .collect::<Result<Vec<_>, _>>()?;
-        assert_eq!(intent::takes(&parsed, None, 10_100), Vec::<intent::Take>::new());
-        let takes = intent::takes(&parsed, None, 10_101);
+        assert!(intent::takes(&parsed, None)[0].confirmed);
+        let takes = intent::takes(&parsed, None);
         let report = intent::render(&takes);
         assert!(report.contains("1/1"), "{report}");
         assert!(
             report.contains("editor") && report.contains("phrase") && report.contains("20"),
             "{report}"
         );
-        assert_eq!(
-            intent::takes(&parsed, Some(101), 20_000),
-            Vec::<intent::Take>::new()
-        );
+        assert_eq!(intent::takes(&parsed, Some(101)), Vec::<intent::Take>::new());
         assert!(matches!(
             parsed.get(1).map(|line| &line.record),
             Some(Record::Take { .. })
@@ -103,6 +166,44 @@ mod compositor_takes {
         state::Compositor,
     };
     use tehuti_protocol::{Event, Text};
+
+    #[test]
+    fn closing_by_speech_then_reopening_marks_the_closed_take() -> Result<(), Box<dyn core::error::Error>> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("modality.jsonl");
+        let display = Display::<Compositor>::new()?;
+        let mut compositor = Compositor::new(&display.handle())?;
+        compositor.use_driver_clock();
+        compositor.set_contexts(vec![tehuti_protocol::parse_context(
+            "app_id = 'editor'\n[buttons]\n[speech]\nclose = { close = 'focused' }",
+        )?]);
+        compositor.load_modality_log(
+            tehuti::display_mode_store::Store::new(root.path().join("switch")),
+            path.clone(),
+        );
+        compositor.handle(&Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        });
+        compositor.say(Text::new("close".into())?);
+        compositor.handle(&Event::Focus {
+            app_id: None,
+            title: String::new(),
+        });
+        compositor.handle(&Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        });
+        drop(compositor.end_modality_log());
+        let (lines, _) = modality_log::report::parse(&std::fs::read_to_string(path)?);
+        let takes = intent::takes(&lines, None);
+        assert_eq!(takes.len(), 1);
+        assert_eq!(
+            takes[0].correction.as_ref().map(|correction| correction.kind),
+            Some(intent::CorrectionKind::CloseReopen)
+        );
+        Ok(())
+    }
 
     #[test]
     fn scripted_takes_share_the_local_log_and_repetition_becomes_a_miss()
@@ -133,7 +234,7 @@ mod compositor_takes {
                 .count(),
             2
         );
-        let takes = intent::takes(&lines, None, u64::MAX);
+        let takes = intent::takes(&lines, None);
         assert!(takes.iter().any(|take| {
             take.correction
                 .as_ref()
@@ -154,8 +255,8 @@ mod commands {
         use std::ffi::OsString;
         use tehuti::cli::{Invocation, parse};
         assert_eq!(
-            parse(["--intent-report", "--since", "2026-01-01"].map(OsString::from))?,
-            Invocation::IntentReport(vec!["--since".into(), "2026-01-01".into()])
+            parse(["--speech-report", "--since", "2026-01-01"].map(OsString::from))?,
+            Invocation::SpeechReport(vec!["--since".into(), "2026-01-01".into()])
         );
         let root = tempfile::tempdir()?;
         let path = root.path().join("modality.jsonl");
@@ -164,10 +265,10 @@ mod commands {
             vec!["--since".into(), "no-date".into()],
             vec!["unexpected".into()],
         ] {
-            assert!(tehuti::modality_log::intent::command(&path, &args, false, 0).is_err());
+            assert!(tehuti::modality_log::intent::command(&path, &args, false).is_err());
         }
         assert!(
-            tehuti::modality_log::intent::command(&path, &["--since".into(), "2026-01-01".into()], false, 0)?
+            tehuti::modality_log::intent::command(&path, &["--since".into(), "2026-01-01".into()], false)?
                 .contains("0/0")
         );
         Ok(())
@@ -175,7 +276,7 @@ mod commands {
 }
 
 #[cfg(test)]
-mod review_regressions {
+mod completed_take_export_and_retention {
 
     #[test]
     fn export_ignores_unconfirmed_takes_even_after_restart() -> Result<(), Box<dyn core::error::Error>> {
@@ -193,7 +294,7 @@ mod review_regressions {
             },
         }];
         assert_eq!(
-            tehuti::modality_log::intent::takes(&lines, None, u64::MAX),
+            tehuti::modality_log::intent::takes(&lines, None),
             Vec::<tehuti::modality_log::intent::Take>::new()
         );
         assert_eq!(tehuti::modality_log::intent::export(&[take])?, "");

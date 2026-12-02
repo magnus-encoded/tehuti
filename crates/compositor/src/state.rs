@@ -194,6 +194,8 @@ pub struct Compositor {
     intent_started: Option<core::time::Duration>,
     intent_stopped: Option<core::time::Duration>,
     intent_input: IntentInput,
+    intent_held: Vec<tehuti_protocol::ButtonName>,
+    intent_stop_buttons: Option<Vec<tehuti_protocol::ButtonName>>,
     speech_title: String,
     warned_hotwords: crate::speech_vocabulary::OverCapWarned,
     launch_socket: Option<std::ffi::OsString>,
@@ -397,6 +399,8 @@ impl Compositor {
             intent_started: None,
             intent_stopped: None,
             intent_input: IntentInput::Other,
+            intent_held: Vec::new(),
+            intent_stop_buttons: None,
             speech_title: String::new(),
             warned_hotwords: crate::speech_vocabulary::OverCapWarned::default(),
             surfaces: CompositorState::new_v6::<Self>(display),
@@ -1077,7 +1081,15 @@ impl Compositor {
 
     fn begin_intent(&mut self, text: &str) {
         use crate::modality_log::intent::{Resolver, Take};
-        if self.modality_log.is_none() || self.dispatch.keyboard().password_field_active() {
+        if self.dispatch.keyboard().password_field_active() {
+            let stamp = self.modality_stamp();
+            if let Some(log) = self.modality_log.as_mut() {
+                log.skip_take("secret_field_focused", stamp);
+            }
+            self.intent_take = None;
+            return;
+        }
+        if self.modality_log.is_none() {
             self.intent_take = None;
             return;
         }
@@ -1111,6 +1123,16 @@ impl Compositor {
             transcript: text.to_owned(),
             resolved_by: Resolver::None,
             offered,
+            ranked: Vec::new(),
+            held_buttons: self
+                .intent_stop_buttons
+                .take()
+                .unwrap_or_else(|| self.intent_held.clone()),
+            hints: self.intent_hints(),
+            verbs: self
+                .plugins
+                .as_ref()
+                .map_or_else(Vec::new, crate::plugins::Plugins::speech_verbs),
             chosen: None,
             outcome: "none".into(),
             backend: if self.intent_stopped.is_some() {
@@ -1127,6 +1149,24 @@ impl Compositor {
         });
     }
 
+    fn intent_hints(&self) -> Vec<String> {
+        let own = self
+            .speech_context
+            .as_deref()
+            .and_then(|app| tehuti_core::own_context(self.contexts(), app, &self.speech_title));
+        let context = own
+            .into_iter()
+            .chain(self.contexts().iter().filter(|context| context.app_id() == "*"))
+            .flat_map(|context| context.hotwords().iter().cloned())
+            .collect();
+        let plugin = self
+            .speech_context
+            .as_deref()
+            .zip(self.plugins.as_ref())
+            .map_or_default(|(app, plugins)| plugins.speech_hints(app));
+        crate::speech_vocabulary::hotwords(context, plugin).0
+    }
+
     fn finish_intent(&mut self) {
         let stamp = self.modality_stamp();
         if let Some(mut take) = self.intent_take.take() {
@@ -1137,6 +1177,7 @@ impl Compositor {
                 log.take(take, stamp);
             }
         }
+        self.intent_stop_buttons = None;
         self.intent_stopped = None;
         self.intent_started = None;
     }
@@ -1401,7 +1442,7 @@ impl Compositor {
         }
         if let Some(take) = self.intent_take.as_mut() {
             if let Some(answer) = answer {
-                take.offered = answer
+                take.ranked = answer
                     .ranked
                     .iter()
                     .map(|ranked| (ranked.command.clone(), Some(ranked.probability)))
@@ -2024,7 +2065,7 @@ impl Compositor {
     pub fn handle(&mut self, event: &Event) {
         self.settle_restored_focus();
         self.prepare_intent_event(event);
-        let intent_draft = self.dispatch.keyboard().draft().to_owned();
+        let intent_edits = self.dispatch.keyboard().edit_counts();
         self.prepare_button_event(event);
         if matches!(
             event,
@@ -2075,7 +2116,7 @@ impl Compositor {
         };
         let _rejection = self.dispatch(input);
         self.after_event(event);
-        self.finish_intent_event(event, &intent_draft);
+        self.finish_intent_event(event, intent_edits);
         self.record_screen();
     }
 
@@ -2110,9 +2151,17 @@ impl Compositor {
         }
     }
 
-    fn finish_intent_event(&mut self, event: &Event, intent_draft: &str) {
-        if self.intent_input == IntentInput::PadPress && self.dispatch.keyboard().draft() != intent_draft {
-            self.correct_intent(crate::modality_log::intent::CorrectionKind::OskEdit, None);
+    fn finish_intent_event(&mut self, event: &Event, before: (u64, u64)) {
+        let after = self.dispatch.keyboard().edit_counts();
+        if self.intent_input == IntentInput::PadPress {
+            if after.1 > before.1 {
+                self.correct_intent(crate::modality_log::intent::CorrectionKind::OskWordEdit, None);
+            } else if after.0 > before.0 {
+                self.correct_intent(
+                    crate::modality_log::intent::CorrectionKind::OskCharacterEdit,
+                    None,
+                );
+            }
         }
         if matches!(event, Event::Speech { .. }) {
             self.finish_intent();
@@ -2131,6 +2180,10 @@ impl Compositor {
 
     fn prepare_button_event(&mut self, event: &Event) {
         if let Event::Button { name, state } = event {
+            self.intent_held.retain(|held| held != name);
+            if *state == tehuti_protocol::ButtonState::Pressed {
+                self.intent_held.push(*name);
+            }
             self.log_button(*name, *state);
             // The menu opens a moment after Guide goes down; look for holders once, now.
             if *name == tehuti_protocol::ButtonName::Guide && *state == tehuti_protocol::ButtonState::Pressed
@@ -2142,6 +2195,12 @@ impl Compositor {
 
     fn after_event(&mut self, event: &Event) {
         if let Event::Focus { app_id, title } = event {
+            let stamp = self.modality_stamp();
+            if app_id.is_some()
+                && let Some(log) = self.modality_log.as_mut()
+            {
+                log.reopened(app_id.as_deref(), stamp);
+            }
             if self.speech_context != *app_id {
                 tracing::info!(?app_id, "focused application changed");
             }
@@ -2398,6 +2457,7 @@ impl Compositor {
             tehuti_core::speech::SpeechEffect::Stop { session, transcribe } => {
                 if *transcribe {
                     self.intent_stopped = Some(self.modality_stamp().elapsed);
+                    self.intent_stop_buttons = Some(self.intent_held.clone());
                 }
                 tracing::info!(session, transcribe, "speech session stopped");
             }
@@ -3543,6 +3603,12 @@ impl Compositor {
     }
 
     fn record_intent_action(&mut self, action: &Action) {
+        if matches!(action, Action::Close) {
+            let target = self.intent_target();
+            if let Some(log) = self.modality_log.as_mut() {
+                log.closed(self.speech_context.as_deref(), target.as_deref());
+            }
+        }
         let shown = if matches!(action, Action::Text { .. }) {
             "text".to_owned()
         } else {
@@ -6114,4 +6180,84 @@ fn write_maximized(pending: &mut smithay::wayland::shell::xdg::ToplevelState, ma
     } else {
         pending.states.unset(xdg_toplevel::State::Maximized)
     };
+}
+
+#[cfg(test)]
+mod speech_take_privacy_and_osk_corrections {
+    use super::*;
+    use crate::modality_log::{self, Record, intent};
+    use tehuti_protocol::{ButtonName, ButtonState};
+
+    fn press(compositor: &mut Compositor, name: ButtonName) {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            compositor.handle(&Event::Button { name, state });
+        }
+    }
+
+    #[test]
+    fn secret_fields_write_a_skip_reason_without_the_transcript() -> Result<(), Box<dyn core::error::Error>> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("modality.jsonl");
+        let display = Display::<Compositor>::new()?;
+        let mut compositor = Compositor::new(&display.handle())?;
+        compositor.load_modality_log(
+            crate::display_mode_store::Store::new(root.path().join("switch")),
+            path.clone(),
+        );
+        let _rejection = compositor.dispatch(DispatchInput::TextField {
+            active: true,
+            changed: true,
+            kind: tehuti_core::keyboard::FieldKind::Password,
+        });
+        compositor.say(tehuti_protocol::Text::new("private sentinel".into())?);
+        drop(compositor.end_modality_log());
+        let content = std::fs::read_to_string(path)?;
+        assert!(!content.contains("private sentinel"));
+        let (lines, skipped) = modality_log::report::parse(&content);
+        assert_eq!(skipped, 0);
+        assert_eq!(lines.iter().filter(|line| matches!(&line.record, Record::TakeSkipped { reason } if reason == "secret_field_focused")).count(), 1);
+        assert!(
+            !lines
+                .iter()
+                .any(|line| matches!(line.record, Record::Take { .. }))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn osk_character_and_picked_word_edits_correct_dictated_takes() -> Result<(), Box<dyn core::error::Error>>
+    {
+        for word in [false, true] {
+            let root = tempfile::tempdir()?;
+            let path = root.path().join("modality.jsonl");
+            let display = Display::<Compositor>::new()?;
+            let mut compositor = Compositor::new(&display.handle())?;
+            compositor.use_driver_clock();
+            compositor.load_modality_log(
+                crate::display_mode_store::Store::new(root.path().join("switch")),
+                path.clone(),
+            );
+            compositor.say(tehuti_protocol::Text::new("keyboard".into())?);
+            compositor.say(tehuti_protocol::Text::new("quiet meadow".into())?);
+            if word {
+                compositor.sample_sticks(tehuti_core::dispatch::Sticks {
+                    left: (-1000, 0),
+                    right: (0, 0),
+                });
+                compositor.sample_sticks(tehuti_core::dispatch::Sticks::default());
+            }
+            press(&mut compositor, ButtonName::West);
+            drop(compositor.end_modality_log());
+            let (lines, _) = modality_log::report::parse(&std::fs::read_to_string(path)?);
+            let takes = intent::takes(&lines, None);
+            assert!(takes.iter().any(|take| take.transcript == "quiet meadow"
+                && take.correction.as_ref().is_some_and(|correction| correction.kind
+                    == if word {
+                        intent::CorrectionKind::OskWordEdit
+                    } else {
+                        intent::CorrectionKind::OskCharacterEdit
+                    })));
+        }
+        Ok(())
+    }
 }
