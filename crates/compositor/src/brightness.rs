@@ -28,6 +28,10 @@ pub enum Error {
     NoDevice,
     /// A brightness read or write failed on an available backend.
     Failed(String),
+    MissingI2cModule,
+    NoI2cGroupAccess,
+    MissingDdcutil,
+    MonitorUnresponsive,
 }
 
 impl fmt::Display for Error {
@@ -35,6 +39,10 @@ impl fmt::Display for Error {
         match self {
             Self::NoDevice => formatter.write_str("no backlight device"),
             Self::Failed(reason) => formatter.write_str(reason),
+            Self::MissingI2cModule => formatter.write_str("i2c-dev module is not loaded"),
+            Self::NoI2cGroupAccess => formatter.write_str("no I2C group access"),
+            Self::MissingDdcutil => formatter.write_str("ddcutil is not installed"),
+            Self::MonitorUnresponsive => formatter.write_str("monitor DDC unavailable"),
         }
     }
 }
@@ -48,7 +56,7 @@ pub enum Reply {
 
 #[derive(Debug)]
 pub struct Backend {
-    requests: mpsc::Sender<Request>,
+    requests: mpsc::Sender<(Request, Option<String>)>,
     replies: mpsc::Receiver<Reply>,
 }
 
@@ -56,7 +64,12 @@ impl Backend {
     /// # Errors
     /// The worker thread could not be started.
     pub fn start() -> io::Result<Self> {
-        Self::with_drivers(PathBuf::from(SYSFS_BACKLIGHT_ROOT), run_ddc, run_brightnessctl)
+        Self::with_drivers(
+            PathBuf::from(SYSFS_BACKLIGHT_ROOT),
+            PathBuf::from("/sys/class/drm"),
+            run_ddc,
+            run_brightnessctl,
+        )
     }
 
     /// Starts a worker backed by a custom sysfs directory and DDC runner, for tests.
@@ -67,28 +80,63 @@ impl Backend {
         sysfs_root: PathBuf,
         run_ddc: impl FnMut(&[String]) -> Result<String, Error> + Send + 'static,
     ) -> io::Result<Self> {
-        Self::with_drivers(sysfs_root, run_ddc, |_, _| {
+        Self::with_sysfs_ddc_and_drm(sysfs_root, PathBuf::new(), run_ddc)
+    }
+
+    /// Starts a worker with filesystem and DDC device boundaries supplied by the caller.
+    ///
+    /// # Errors
+    /// The worker thread could not be started.
+    pub fn with_sysfs_ddc_and_drm(
+        sysfs_root: PathBuf,
+        drm_root: PathBuf,
+        run_ddc: impl FnMut(&[String]) -> Result<String, Error> + Send + 'static,
+    ) -> io::Result<Self> {
+        Self::with_drivers(sysfs_root, drm_root, run_ddc, |_, _| {
             Err(Error::Failed("permission denied writing backlight".into()))
         })
     }
 
     fn with_drivers(
         sysfs_root: PathBuf,
+        drm_root: PathBuf,
         mut ddc: impl FnMut(&[String]) -> Result<String, Error> + Send + 'static,
         mut permission_fallback: impl FnMut(&str, u8) -> Result<(), Error> + Send + 'static,
     ) -> io::Result<Self> {
-        let (requests, input) = mpsc::channel();
+        let (requests, input) = mpsc::channel::<(Request, Option<String>)>();
         let (output, replies) = mpsc::channel();
         let _worker = std::thread::Builder::new()
             .name("brightness".into())
             .spawn(move || {
                 let mut ddc_max: Option<u64> = None;
-                while let Ok(request) = input.recv() {
+                let mut selected = Vec::new();
+                let mut pending = None;
+                while let Some((mut request, connector)) = pending.take().or_else(|| input.recv().ok()) {
+                    if matches!(request, Request::Set(_)) && find_sysfs_device(&sysfs_root).is_none() {
+                        while let Ok((next, next_connector)) = input.try_recv() {
+                            if matches!(next, Request::Set(_)) && next_connector == connector {
+                                request = next;
+                            } else {
+                                pending = Some((next, next_connector));
+                                break;
+                            }
+                        }
+                    }
+                    let selector = ddc_selector(&drm_root, connector.as_deref());
+                    if selector != selected {
+                        ddc_max = None;
+                        selected = selector;
+                    }
+                    let mut targeted_ddc = |args: &[String]| {
+                        let mut targeted = args.to_vec();
+                        targeted.extend(selected.iter().cloned());
+                        ddc(&targeted)
+                    };
                     let reply = handle_request(
                         request,
                         &sysfs_root,
                         &mut ddc_max,
-                        &mut ddc,
+                        &mut targeted_ddc,
                         &mut permission_fallback,
                     );
                     if output.send(reply).is_err() {
@@ -102,7 +150,17 @@ impl Backend {
     /// # Errors
     /// The brightness worker exited.
     pub fn request(&self, request: Request) -> Result<(), String> {
-        self.requests.send(request).map_err(|error| error.to_string())
+        self.request_for_output(request, None)
+    }
+
+    /// Requests brightness on one connector, or the first DDC display when none is known.
+    ///
+    /// # Errors
+    /// The brightness worker exited.
+    pub fn request_for_output(&self, request: Request, connector: Option<String>) -> Result<(), String> {
+        self.requests
+            .send((request, connector))
+            .map_err(|error| error.to_string())
     }
 
     pub fn poll(&self) -> impl Iterator<Item = Reply> + '_ {
@@ -120,14 +178,54 @@ fn handle_request(
     match request {
         Request::Read => Reply::Read(read_brightness(sysfs_root, ddc_max, ddc)),
         Request::ReadCorner => Reply::Corner(read_brightness(sysfs_root, ddc_max, ddc)),
-        Request::Set(value) => Reply::Set(write_brightness(
-            sysfs_root,
-            clamp_brightness(value),
-            *ddc_max,
-            ddc,
-            permission_fallback,
-        )),
+        Request::Set(value) => {
+            if find_sysfs_device(sysfs_root).is_none()
+                && ddc_max.is_none()
+                && let Err(error) = read_brightness(sysfs_root, ddc_max, ddc)
+            {
+                return Reply::Set(Err(error));
+            }
+            Reply::Set(write_brightness(
+                sysfs_root,
+                clamp_brightness(value),
+                *ddc_max,
+                ddc,
+                permission_fallback,
+            ))
+        }
     }
+}
+
+fn ddc_selector(drm_root: &Path, connector: Option<&str>) -> Vec<String> {
+    if let Some(connector) = connector
+        && let Ok(entries) = std::fs::read_dir(drm_root)
+    {
+        let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
+        paths.sort();
+        for path in paths {
+            let matches = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .and_then(|name| name.split_once('-'))
+                .is_some_and(|(_, name)| name == connector);
+            if !matches {
+                continue;
+            }
+            if let Ok(buses) = std::fs::read_dir(path.join("ddc/i2c-dev")) {
+                for entry in buses.flatten() {
+                    if let Some(bus) = entry
+                        .file_name()
+                        .to_str()
+                        .and_then(|name| name.strip_prefix("i2c-"))
+                        && bus.parse::<u32>().is_ok()
+                    {
+                        return vec!["--bus".into(), bus.into()];
+                    }
+                }
+            }
+        }
+    }
+    vec!["--display".into(), "1".into()]
 }
 
 fn read_brightness(
@@ -332,15 +430,57 @@ fn run_command(program: &str, args: &[String], timeout: Duration) -> Result<Outp
 }
 
 fn run_ddc(args: &[String]) -> Result<String, Error> {
-    let output = run_command("ddcutil", args, DDC_TIMEOUT)?;
+    let has_i2c = std::fs::read_dir("/dev").is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.starts_with("i2c-"))
+        })
+    });
+    run_ddc_with(args, has_i2c, |args| run_command("ddcutil", args, DDC_TIMEOUT))
+}
+
+fn run_ddc_with(
+    args: &[String],
+    has_i2c: bool,
+    command: impl FnOnce(&[String]) -> Result<Output, Error>,
+) -> Result<String, Error> {
+    if !has_i2c {
+        return Err(Error::MissingI2cModule);
+    }
+    let output = command(args).map_err(|error| match error {
+        Error::NoDevice => Error::MissingDdcutil,
+        Error::Failed(_)
+        | Error::MissingI2cModule
+        | Error::NoI2cGroupAccess
+        | Error::MissingDdcutil
+        | Error::MonitorUnresponsive => Error::MonitorUnresponsive,
+    })?;
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).to_lowercase();
-        if stderr.contains("not found") || stderr.contains("no display") || stderr.contains("cannot find") {
-            return Err(Error::NoDevice);
-        }
-        return Err(Error::Failed("DDC brightness command failed".into()));
+        let diagnostics = format!(
+            "{} {}",
+            String::from_utf8_lossy(&output.stderr),
+            String::from_utf8_lossy(&output.stdout)
+        )
+        .to_lowercase();
+        return Err(parse_ddc_failure(&diagnostics));
     }
     String::from_utf8(output.stdout).map_err(|error| Error::Failed(error.to_string()))
+}
+
+fn parse_ddc_failure(diagnostics: &str) -> Error {
+    let diagnostics = diagnostics.to_lowercase();
+    if diagnostics.contains("permission denied")
+        || diagnostics.contains("access denied")
+        || diagnostics.contains("does not have read/write access")
+    {
+        Error::NoI2cGroupAccess
+    } else if diagnostics.contains("i2c-dev") && diagnostics.contains("not loaded") {
+        Error::MissingI2cModule
+    } else {
+        Error::MonitorUnresponsive
+    }
 }
 
 fn run_brightnessctl(device: &str, percent: u8) -> Result<(), Error> {
@@ -352,10 +492,76 @@ fn run_brightnessctl(device: &str, percent: u8) -> Result<(), Error> {
     ];
     let output = run_command("brightnessctl", &args, BRIGHTNESSCTL_TIMEOUT).map_err(|error| match error {
         Error::NoDevice => Error::Failed("permission denied writing backlight".into()),
-        Error::Failed(reason) => Error::Failed(reason),
+        other @ (Error::Failed(_)
+        | Error::MissingI2cModule
+        | Error::NoI2cGroupAccess
+        | Error::MissingDdcutil
+        | Error::MonitorUnresponsive) => other,
     })?;
     if !output.status.success() {
         return Err(Error::Failed("brightnessctl failed".into()));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Backend, Error, Reply, Request, run_ddc_with};
+    use core::time::Duration;
+    use std::{os::unix::process::ExitStatusExt, process::Output, time::Instant};
+
+    #[test]
+    fn backend_classifies_ddc_failures() {
+        for (has_i2c, command_result, expected) in [
+            (false, Err(Error::NoDevice), Error::MissingI2cModule),
+            (true, Err(Error::NoDevice), Error::MissingDdcutil),
+            (
+                true,
+                Err(Error::Failed("timed out".into())),
+                Error::MonitorUnresponsive,
+            ),
+            (
+                true,
+                Ok("open /dev/i2c-4: Permission denied"),
+                Error::NoI2cGroupAccess,
+            ),
+            (true, Ok("Access denied"), Error::NoI2cGroupAccess),
+            (
+                true,
+                Ok("User does not have read/write access to /dev/i2c-4"),
+                Error::NoI2cGroupAccess,
+            ),
+            (true, Ok("i2c-dev module is not loaded"), Error::MissingI2cModule),
+            (true, Ok("No displays found"), Error::MonitorUnresponsive),
+            (true, Ok("DDC communication failed"), Error::MonitorUnresponsive),
+        ] {
+            let sysfs = tempfile::tempdir().unwrap();
+            let backend = Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), move |args| {
+                run_ddc_with(args, has_i2c, |_| {
+                    command_result.clone().map(|diagnostics| Output {
+                        status: std::process::ExitStatus::from_raw(256),
+                        stdout: Vec::new(),
+                        stderr: diagnostics.as_bytes().to_vec(),
+                    })
+                })
+            })
+            .unwrap();
+            for request in [Request::Read, Request::Set(40)] {
+                backend.request(request).unwrap();
+                let deadline = Instant::now().checked_add(Duration::from_secs(2)).unwrap();
+                let reply = loop {
+                    if let Some(reply) = backend.poll().next() {
+                        break reply;
+                    }
+                    assert!(Instant::now() < deadline, "brightness reply timed out");
+                    std::thread::yield_now();
+                };
+                let expected = match request {
+                    Request::Read => Reply::Read(Err(expected.clone())),
+                    Request::Set(_) => Reply::Set(Err(expected.clone())),
+                };
+                assert_eq!(reply, expected);
+            }
+        }
+    }
 }

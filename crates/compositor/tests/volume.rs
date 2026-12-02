@@ -359,8 +359,148 @@ Video
         }
     }
 
+    fn tap(compositor: &mut tehuti::state::Compositor, name: tehuti_protocol::ButtonName) {
+        use tehuti_protocol::{ButtonState, Event};
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            compositor.handle(&Event::Button { name, state });
+        }
+    }
+
+    fn wait_output_choice(compositor: &mut tehuti::state::Compositor) {
+        let deadline = std::time::Instant::now()
+            .checked_add(Duration::from_secs(2))
+            .unwrap();
+        while std::time::Instant::now() < deadline {
+            compositor.handle(&tehuti_protocol::Event::Tick {
+                elapsed: Duration::ZERO,
+            });
+            if compositor
+                .choice()
+                .is_some_and(tehuti_core::choice::Open::is_open)
+            {
+                return;
+            }
+            std::thread::yield_now();
+        }
+        panic!("speaker choice did not open");
+    }
+
     #[test]
-    fn output_cycle_on_pad_and_named_output_by_voice_show_voice_names() {
+    fn unavailable_or_single_outputs_show_a_notice_without_a_choice() {
+        use smithay::reexports::wayland_server::Display;
+        use tehuti::state::Compositor;
+        use tehuti_protocol::{Event, Text};
+        for (status, notice) in [
+            (Err("offline".to_owned()), "Sound unavailable"),
+            (Ok("Audio\n ├─ Sinks:\n".to_owned()), "No audio output"),
+            (
+                Ok("Audio\n ├─ Sinks:\n │ * 47. Speakers [vol: 0.50]\n".to_owned()),
+                "Only one audio output",
+            ),
+        ] {
+            let backend = Backend::with_command(move |args| {
+                assert_eq!(args, &["status"]);
+                status.clone()
+            })
+            .unwrap();
+            let display = Display::<Compositor>::new().unwrap();
+            let mut compositor = Compositor::new(&display.handle()).unwrap();
+            compositor.set_volume_backend(backend);
+            compositor.handle(&Event::Speech {
+                text: Text::new("speaker".into()).unwrap(),
+            });
+            wait_bar(&mut compositor, notice);
+            assert!(compositor.choice().is_none());
+        }
+    }
+
+    #[test]
+    fn output_choice_stays_visible_until_the_backend_applies_the_sink() {
+        use smithay::reexports::wayland_server::Display;
+        use tehuti::state::Compositor;
+        use tehuti_protocol::{ButtonName, Event, Text};
+        let (selected, selection) = mpsc::channel();
+        let (release, permission) = mpsc::channel();
+        let backend = Backend::with_command(move |args| {
+            if args.first().map(String::as_str) == Some("set-default") {
+                selected.send(args.to_vec()).map_err(|error| error.to_string())?;
+                permission
+                    .recv_timeout(Duration::from_secs(5))
+                    .map_err(|error| error.to_string())?;
+                return Ok(String::new());
+            }
+            Ok(SAMPLE_STATUS.into())
+        })
+        .unwrap();
+        let display = Display::<Compositor>::new().unwrap();
+        let mut compositor = Compositor::new(&display.handle()).unwrap();
+        compositor.set_volume_backend(backend);
+        compositor.handle(&Event::Speech {
+            text: Text::new("speaker".into()).unwrap(),
+        });
+        wait_output_choice(&mut compositor);
+        tap(&mut compositor, ButtonName::DpadDown);
+        tap(&mut compositor, ButtonName::South);
+        assert_eq!(
+            selection.recv_timeout(Duration::from_secs(2)).unwrap(),
+            ["set-default", "51"]
+        );
+        assert!(compositor.choice().unwrap().is_open());
+        tap(&mut compositor, ButtonName::South);
+        release.send(()).unwrap();
+        wait_bar(&mut compositor, "Speaker headphones");
+        assert!(!compositor.choice().unwrap().is_open());
+        assert!(
+            selection.try_recv().is_err(),
+            "confirm must not repeat a pending switch"
+        );
+    }
+
+    #[test]
+    fn headless_screenshot_shows_two_audio_outputs() -> Result<(), Box<dyn core::error::Error>> {
+        use smithay::reexports::wayland_server::Display;
+        use tehuti::state::Compositor;
+        use tehuti_protocol::{Event, Text};
+        let root = tempfile::tempdir()?;
+        let display = Display::<Compositor>::new()?;
+        let mut compositor = Compositor::new(&display.handle())?;
+        let (backend, _audio) = fake_audio_backend();
+        compositor.set_volume_backend(backend);
+        tehuti::driver::headless_output(&display.handle(), &mut compositor)?;
+        let mut driver = tehuti::driver::Driver::bind(root.path(), tehuti::backend::Backend::Nested)?;
+        let before = root.path().join("before.png");
+        let _before = driver.execute(
+            &mut compositor,
+            tehuti::driver::Request::Shot { path: before.clone() },
+        )?;
+        compositor.handle(&Event::Speech {
+            text: Text::new("speaker".into())?,
+        });
+        wait_output_choice(&mut compositor);
+        let path = root.path().join("audio-outputs.png");
+        let _shot = driver.execute(
+            &mut compositor,
+            tehuti::driver::Request::Shot { path: path.clone() },
+        )?;
+        let without = image::open(before)?.to_rgba8();
+        let with = image::open(&path)?.to_rgba8();
+        assert!(
+            without
+                .pixels()
+                .zip(with.pixels())
+                .filter(|(left, right)| left != right)
+                .count()
+                > 20_000
+        );
+        if let Ok(directory) = std::env::var("SHOT_DIR") {
+            std::fs::create_dir_all(&directory)?;
+            let _copied = std::fs::copy(path, std::path::Path::new(&directory).join("audio-outputs.png"))?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn output_choice_on_pad_and_named_output_by_voice_show_voice_names() {
         use core::sync::atomic::Ordering;
         use smithay::reexports::wayland_server::Display;
         use tehuti::state::Compositor;
@@ -372,8 +512,43 @@ Video
         compositor.set_volume_backend(backend);
 
         tap_guide_chord(&mut compositor, ButtonName::East);
+        wait_output_choice(&mut compositor);
+        let choice = compositor.choice().unwrap();
+        assert_eq!(choice.layout(), tehuti_core::choice::Layout::List);
+        assert_eq!(choice.choice().entries()[0].label, "Built-in Speakers");
+        assert_eq!(choice.choice().entries()[0].state.as_deref(), Some("Current"));
+        assert_eq!(choice.choice().entries()[1].label, "Headphones");
+        assert!(
+            choice
+                .choice()
+                .entries()
+                .iter()
+                .all(|entry| entry.symbol.is_some())
+        );
+        assert_eq!(audio.default_sink.load(Ordering::SeqCst), 47);
+        tap(&mut compositor, ButtonName::East);
+        assert!(
+            !compositor
+                .choice()
+                .is_some_and(tehuti_core::choice::Open::is_open)
+        );
+        assert_eq!(audio.default_sink.load(Ordering::SeqCst), 47);
+
+        compositor.handle(&Event::Speech {
+            text: Text::new("speaker".into()).unwrap(),
+        });
+        wait_output_choice(&mut compositor);
+        tap(&mut compositor, ButtonName::DpadDown);
+        assert_eq!(compositor.choice().unwrap().selected(), Some(1));
+        assert_eq!(audio.default_sink.load(Ordering::SeqCst), 47);
+        tap(&mut compositor, ButtonName::South);
         wait_bar(&mut compositor, "Speaker headphones");
         assert_eq!(audio.default_sink.load(Ordering::SeqCst), 51);
+        assert!(
+            !compositor
+                .choice()
+                .is_some_and(tehuti_core::choice::Open::is_open)
+        );
 
         compositor.handle(&Event::Speech {
             text: Text::new("speaker built in speakers".into()).unwrap(),
@@ -384,7 +559,7 @@ Video
         let commands: Vec<_> = audio.received.try_iter().collect();
         assert!(
             commands.iter().any(|command| command == &["set-default", "51"]),
-            "pad cycle must set default sink 51: {commands:?}"
+            "pad choice must set default sink 51: {commands:?}"
         );
         assert!(
             commands.iter().any(|command| command == &["set-default", "47"]),

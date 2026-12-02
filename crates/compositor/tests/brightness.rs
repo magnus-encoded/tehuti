@@ -119,12 +119,12 @@ mod tests {
         backend.request(Request::Read).unwrap();
         assert_eq!(
             received.recv_timeout(Duration::from_secs(2)).unwrap(),
-            ["getvcp", "10", "--terse"]
+            ["getvcp", "10", "--terse", "--display", "1"]
         );
         backend.request(Request::Set(40)).unwrap();
         assert_eq!(
             received.recv_timeout(Duration::from_secs(2)).unwrap(),
-            ["setvcp", "10", "102"]
+            ["setvcp", "10", "102", "--display", "1"]
         );
         assert_eq!(
             collect_replies(&backend, 2),
@@ -133,15 +133,182 @@ mod tests {
     }
 
     #[test]
-    fn missing_backlight_device_shows_clear_notice_without_crashing() {
+    fn slow_ddc_writes_skip_superseded_nudges() {
         let sysfs = tempfile::tempdir().unwrap();
-        let backend =
-            Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), |_| Err(Error::NoDevice)).unwrap();
+        let (sent, received) = mpsc::channel();
+        let (resume, blocked) = mpsc::channel();
+        let mut first_write = true;
+        let backend = Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), move |args| {
+            if args[0] == "setvcp" {
+                sent.send(args.to_vec()).unwrap();
+                if first_write {
+                    first_write = false;
+                    blocked.recv_timeout(Duration::from_secs(2)).unwrap();
+                }
+            }
+            Ok("VCP 10 C 40 100\n".into())
+        })
+        .unwrap();
+        backend.request(Request::Set(45)).unwrap();
+        assert_eq!(
+            received.recv_timeout(Duration::from_secs(2)).unwrap(),
+            ["setvcp", "10", "45", "--display", "1"]
+        );
+        for value in [50, 55, 60, 65] {
+            backend.request(Request::Set(value)).unwrap();
+        }
+        backend.request(Request::Read).unwrap();
+        resume.send(()).unwrap();
+        assert_eq!(
+            received.recv_timeout(Duration::from_secs(2)).unwrap(),
+            ["setvcp", "10", "65", "--display", "1"]
+        );
+        assert_eq!(
+            collect_replies(&backend, 3),
+            [Reply::Set(Ok(())), Reply::Set(Ok(())), Reply::Read(Ok(40))]
+        );
+        assert!(received.try_recv().is_err());
+    }
+
+    #[test]
+    fn ddc_targets_the_selected_connector_and_reads_its_scale_before_a_direct_write() {
+        let sysfs = tempfile::tempdir().unwrap();
+        let drm = tempfile::tempdir().unwrap();
+        for (connector, bus) in [("DP-1", 4), ("DP-2", 7)] {
+            fs::create_dir_all(
+                drm.path()
+                    .join(format!("card0-{connector}/ddc/i2c-dev/i2c-{bus}")),
+            )
+            .unwrap();
+        }
+        let (sent, received) = mpsc::channel();
+        let backend = Backend::with_sysfs_ddc_and_drm(
+            sysfs.path().to_path_buf(),
+            drm.path().to_path_buf(),
+            move |args| {
+                sent.send(args.to_vec()).unwrap();
+                Ok(if args.last().map(String::as_str) == Some("7") {
+                    "VCP 10 C 128 255\n"
+                } else {
+                    "VCP 10 C 20 100\n"
+                }
+                .into())
+            },
+        )
+        .unwrap();
         let display = Display::<Compositor>::new().unwrap();
         let mut compositor = Compositor::new(&display.handle()).unwrap();
         compositor.set_brightness_backend(backend);
+        for (connector, bus, target) in [("DP-2", "7", "102"), ("DP-1", "4", "40")] {
+            compositor.set_brightness_connector(connector.into());
+            compositor.handle(&Event::Speech {
+                text: Text::new("brightness 40".into()).unwrap(),
+            });
+            assert_eq!(
+                received.recv_timeout(Duration::from_secs(2)).unwrap(),
+                ["getvcp", "10", "--terse", "--bus", bus]
+            );
+            assert_eq!(
+                received.recv_timeout(Duration::from_secs(2)).unwrap(),
+                ["setvcp", "10", target, "--bus", bus]
+            );
+            assert!(received.try_recv().is_err());
+        }
+    }
 
+    #[test]
+    fn external_monitor_voice_and_pad_share_the_brightness_gauge_and_bar() {
+        let sysfs = tempfile::tempdir().unwrap();
+        let (sent, received) = mpsc::channel();
+        let backend = Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), move |args| {
+            if args[0] == "setvcp" {
+                sent.send(args.to_vec()).unwrap();
+            }
+            Ok("VCP 10 C 128 255\n".into())
+        })
+        .unwrap();
+        let display = Display::<Compositor>::new().unwrap();
+        let mut compositor = Compositor::new(&display.handle()).unwrap();
+        compositor.set_brightness_backend(backend);
+        compositor.handle(&Event::Speech {
+            text: Text::new("brightness 40".into()).unwrap(),
+        });
+        assert_eq!(
+            received.recv_timeout(Duration::from_secs(2)).unwrap(),
+            ["setvcp", "10", "102", "--display", "1"]
+        );
+        assert!(bar_has_segment(&compositor, "brightness 40", None));
+        open_brightness_adjuster(&mut compositor);
+        assert_eq!(compositor.adjuster().unwrap().value(), 50);
+        compositor.handle(&Event::Button {
+            name: ButtonName::DpadUp,
+            state: ButtonState::Pressed,
+        });
+        assert_eq!(compositor.adjuster().unwrap().value(), 55);
+        assert_eq!(
+            received.recv_timeout(Duration::from_secs(2)).unwrap(),
+            ["setvcp", "10", "140", "--display", "1"]
+        );
+        assert!(bar_has_segment(&compositor, "brightness 55", Some(Tone::Live)));
+    }
+
+    #[test]
+    fn missing_ddc_access_names_the_required_module_or_group() {
+        for (error, notice) in [
+            (Error::MissingI2cModule, "DDC NEEDS I2C-DEV MODULE"),
+            (Error::NoI2cGroupAccess, "DDC NEEDS I2C GROUP ACCESS"),
+            (Error::MissingDdcutil, "DDC NEEDS DDCUTIL"),
+            (Error::MonitorUnresponsive, "MONITOR DDC UNAVAILABLE"),
+            (
+                Error::Failed("DDC NEEDS DDCUTIL".into()),
+                "BRIGHTNESS UNAVAILABLE",
+            ),
+        ] {
+            for phrase in ["brightness", "brightness 40"] {
+                let sysfs = tempfile::tempdir().unwrap();
+                let error = error.clone();
+                let backend =
+                    Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), move |_| Err(error.clone()))
+                        .unwrap();
+                let display = Display::<Compositor>::new().unwrap();
+                let mut compositor = Compositor::new(&display.handle()).unwrap();
+                compositor.set_brightness_backend(backend);
+                compositor.handle(&Event::Speech {
+                    text: Text::new(phrase.into()).unwrap(),
+                });
+                let deadline = std::time::Instant::now()
+                    .checked_add(Duration::from_secs(2))
+                    .unwrap();
+                while compositor.visible_notice_text().as_deref() != Some(notice)
+                    && std::time::Instant::now() < deadline
+                {
+                    compositor.handle(&Event::Tick {
+                        elapsed: Duration::ZERO,
+                    });
+                    std::thread::yield_now();
+                }
+                assert_eq!(compositor.visible_notice_text().as_deref(), Some(notice));
+                assert!(compositor.adjuster().is_none());
+                assert!(
+                    !compositor
+                        .voice_bar()
+                        .segments()
+                        .iter()
+                        .any(|segment| { segment.text.starts_with("brightness ") })
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn missing_backlight_device_shows_clear_notice_without_crashing() {
         for phrase in ["brightness", "Brightness 40"] {
+            let sysfs = tempfile::tempdir().unwrap();
+            let backend =
+                Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), |_| Err(Error::NoDevice)).unwrap();
+            let display = Display::<Compositor>::new().unwrap();
+            let mut compositor = Compositor::new(&display.handle()).unwrap();
+            compositor.set_brightness_backend(backend);
             compositor.handle(&Event::Speech {
                 text: Text::new(phrase.into()).unwrap(),
             });
@@ -152,7 +319,13 @@ mod tests {
                 compositor.handle(&Event::Tick {
                     elapsed: Duration::ZERO,
                 });
-                if compositor.visible_notice_text().as_deref() == Some("NO BACKLIGHT DEVICE") {
+                if compositor.visible_notice_text().as_deref() == Some("NO BACKLIGHT DEVICE")
+                    && !compositor
+                        .voice_bar()
+                        .segments()
+                        .iter()
+                        .any(|segment| segment.text.starts_with("brightness "))
+                {
                     break;
                 }
                 std::thread::yield_now();

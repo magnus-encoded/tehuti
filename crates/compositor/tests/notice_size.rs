@@ -100,6 +100,23 @@ mod tests {
     }
 
     #[test]
+    fn mouse_emoji_has_artwork_and_a_transparent_background() {
+        let pixels = notice_pixels("🖱");
+        assert_eq!(pixels.len(), 48 * 48 * 4);
+        assert_eq!(&pixels[..4], &[0; 4]);
+        assert!(pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 200));
+        assert!(
+            pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|pixel| pixel[3] == 0)
+                .count()
+                > 1000
+        );
+    }
+
+    #[test]
     fn short_notice_fits_its_text() {
         assert_eq!(notice_bytes("MOUSE MODE"), 136 * 32 * 4);
     }
