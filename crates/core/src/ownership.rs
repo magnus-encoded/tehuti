@@ -71,6 +71,8 @@ pub enum Why {
     EscapeChord,
     /// A d-pad button pressed with Guide, and its release.
     GuideDpadChord,
+    /// Right bumper pressed with Guide, and its release.
+    GuideCaptureChord,
     /// A sound step button pressed with Guide, and its release.
     GuideSoundChord,
     /// Start pressed with Guide held, and its release.
@@ -137,6 +139,7 @@ impl Owner {
 pub struct OwnershipView {
     /// The button in the Confirm role on this pad.
     pub confirm: ButtonName,
+    pub capture_button: bool,
     /// Passthrough is active: the focused context hands the pad to the application.
     pub passthrough: bool,
     pub level: Level,
@@ -204,6 +207,15 @@ impl OwnershipView {
             button,
             ButtonName::DpadUp | ButtonName::DpadDown | ButtonName::DpadLeft | ButtonName::DpadRight
         ) && ((self.guide_held && self.guide_mode != GuideMode::App) || self.chord_buttons.contains(&button))
+    }
+
+    fn capture_chord(&self, button: ButtonName) -> bool {
+        self.chord_buttons.contains(&button) && matches!(button, ButtonName::Record | ButtonName::RightBumper)
+            || if self.capture_button {
+                button == ButtonName::Record && !self.menu_open
+            } else {
+                button == ButtonName::RightBumper && self.guide_held && self.guide_mode != GuideMode::App
+            }
     }
 
     fn sound_chord(&self, button: ButtonName) -> bool {
@@ -311,6 +323,9 @@ pub fn owner(view: &OwnershipView, button: ButtonName, phase: Phase) -> Owner {
     if view.sound_chord(button) {
         return Owner::Tehuti(Why::GuideSoundChord);
     }
+    if view.capture_chord(button) {
+        return Owner::Tehuti(Why::GuideCaptureChord);
+    }
     if view.talks(button) {
         return Owner::Talk(view.talk_source);
     }
@@ -335,6 +350,9 @@ fn passthrough_owner(view: &OwnershipView, button: ButtonName, phase: Phase) -> 
     // Talk comes before the Guide d-pad chord, as in normal mode. Today a d-pad talk member
     // pressed with Guide held both talks and chords; one owner cannot say that, so wiring this
     // in (step 5) removes the double fire.
+    if view.capture_chord(button) {
+        return Owner::Tehuti(Why::GuideCaptureChord);
+    }
     if view.passthrough_talks(button) {
         return Owner::Talk(view.talk_source);
     }
@@ -398,6 +416,8 @@ impl OwnershipView {
             Some(Why::ChordStart)
         } else if self.dpad_chord(button) {
             Some(Why::GuideDpadChord)
+        } else if self.capture_chord(button) {
+            Some(Why::GuideCaptureChord)
         } else if self.sound_chord(button) {
             Some(Why::GuideSoundChord)
         } else {
@@ -448,6 +468,7 @@ impl State {
             .collect();
         OwnershipView {
             confirm: self.pad_family.button(pad::Role::Confirm),
+            capture_button: self.capture_button.is_some(),
             passthrough,
             level: self.level,
             guide_mode: self.guide_mode(),
@@ -494,12 +515,12 @@ impl State {
 }
 
 impl Owner {
-    /// Hides Guide unless forwarded, chord Start, sound chords, and a winning Talk binding.
+    /// Hides Guide unless forwarded, Guide chords, and a winning Talk binding.
     #[must_use]
     pub const fn hides_from_pad(self, guide_forwarded: bool) -> bool {
         matches!(
             self,
-            Self::Tehuti(Why::ChordStart | Why::GuideSoundChord) | Self::Talk(_)
+            Self::Tehuti(Why::ChordStart | Why::GuideCaptureChord | Why::GuideSoundChord) | Self::Talk(_)
         ) || (matches!(self, Self::Tehuti(Why::EscapeChord)) && !guide_forwarded)
     }
 }
@@ -575,6 +596,7 @@ mod tests {
                 confirm,
             )| OwnershipView {
                 confirm,
+                capture_button: false,
                 passthrough,
                 level,
                 guide_mode,
@@ -628,13 +650,17 @@ mod tests {
                 && button != ButtonName::Guide
                 && !view.start_chord(button, phase)
                 && !view.dpad_chord(button)
+                && !view.capture_chord(button)
                 && !view.sound_chord(button)
             {
                 prop_assert_eq!(got, Owner::Talk(view.talk_source));
             }
             if !view.passthrough && !matches!(got, Owner::Tehuti(_) | Owner::Talk(_)) {
                 prop_assert!(
-                    !view.dpad_chord(button) && !view.sound_chord(button) && !view.menu_release(button)
+                    !view.dpad_chord(button)
+                        && !view.capture_chord(button)
+                        && !view.sound_chord(button)
+                        && !view.menu_release(button)
                 );
             }
             if view.level == Level::Columns
@@ -959,7 +985,7 @@ mod tests {
             let got = owner(&view, scenario.button, scenario.phase);
             let taken = matches!(
                 got,
-                Owner::Tehuti(Why::EscapeChord | Why::ChordStart) | Owner::Talk(_)
+                Owner::Tehuti(Why::EscapeChord | Why::ChordStart | Why::GuideCaptureChord) | Owner::Talk(_)
             );
             if taken && scenario.phase == Phase::Pressed && !state.passthrough() {
                 let (_, actions, routed) =
@@ -1088,5 +1114,28 @@ mod tests {
         let talk = state.pad_button_owner(&[ButtonName::Record], false, ButtonName::Record, Phase::Pressed);
         assert_eq!(talk, Owner::Talk(TalkSource::Controller));
         assert!(talk.hides_from_pad(false));
+    }
+
+    #[test]
+    fn guide_capture_chord_owns_right_bumper_and_hides_it_from_the_pad() {
+        let state = State::default();
+        let held = [ButtonName::Guide, ButtonName::RightBumper];
+        let pressed = state.pad_button_owner(&held, false, ButtonName::RightBumper, Phase::Pressed);
+        assert_eq!(pressed, Owner::Tehuti(Why::GuideCaptureChord));
+        assert!(pressed.hides_from_pad(false));
+        let (app_guide, _) = crate::step(
+            State::with_contexts(vec![
+                parse_context(
+                    "app_id = 'app'\n[buttons]\n[pad]\npassthrough = true\nvirtual = true\nguide = 'app'",
+                )
+                .unwrap(),
+            ]),
+            &Event::Focus {
+                app_id: Some("app".into()),
+                title: String::new(),
+            },
+        );
+        let forwarded = app_guide.pad_button_owner(&held, false, ButtonName::RightBumper, Phase::Pressed);
+        assert_eq!(forwarded, Owner::App);
     }
 }

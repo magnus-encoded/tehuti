@@ -50,6 +50,7 @@ fn static_view(context: &Context, global: Option<&Context>, pad: crate::pad::Pad
     };
     OwnershipView {
         confirm: pad.button(crate::pad::Role::Confirm),
+        capture_button: false,
         passthrough: false,
         level: Level::App,
         guide_mode: tehuti_protocol::GuideMode::Tehuti,

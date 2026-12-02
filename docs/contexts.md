@@ -793,6 +793,20 @@ BTN_GRIPL2 and BTN_GRIPR2. They are named `paddle_1` to `paddle_4` and work in
 `[buttons]` and in `push_to_talk`, like any other button. Most pads have none;
 a context that names a paddle still loads there, and the binding stays idle.
 
+## Screenshots and recording
+
+Say "screenshot", "screenshot window", "start recording" or "stop recording"
+to run the matching system-menu command. The bar shows REC while recording.
+Share/Record opens the capture choice on pads that report that button;
+Guide+RightBumper opens it on pads without one. Guide+West is reserved for mute.
+Move the left stick to select Screenshot, Screenshot window or Start recording
+(Stop recording while recording), Confirm to run it, or Back to cancel.
+Each choice shows the phrase voice uses.
+
+Capture takes priority over push-to-talk on Share/Record when opening the choice.
+Push-to-talk remains available while the choice is open. Choose another
+push-to-talk binding to start speech directly from the desktop on those pads.
+
 ## Per-controller push-to-talk
 
 Pop the hood → Input lists Controller, Push to talk and Microphone. Left and

@@ -59,6 +59,7 @@ pub struct State {
     held_keys: Vec<(ButtonName, KeyName)>,
     pad_family: pad::PadFamily,
     controller_talk: Option<ButtonName>,
+    capture_button: Option<ButtonName>,
     app_names: Vec<(String, String)>,
     /// Invoke words each plugin supplies, kept per plugin so its exit clears exactly its own.
     plugin_invoke_words: Vec<(usize, Vec<String>)>,
@@ -303,6 +304,7 @@ impl State {
             held_keys: Vec::new(),
             pad_family: pad::PadFamily::Letters,
             controller_talk: None,
+            capture_button: None,
             app_names: Vec::new(),
             plugin_invoke_words: Vec::new(),
             sticks: stick_actions::StickActions::default(),
@@ -514,6 +516,11 @@ impl State {
         self.bar.set_labels(labels, titled);
     }
 
+    /// Whether the active pad reports a Share/Record button.
+    pub const fn set_capture_button(&mut self, available: bool) {
+        self.capture_button = if available { Some(ButtonName::Record) } else { None };
+    }
+
     /// Names buttons on the ticker as the pad in use prints them.
     pub fn set_pad_family(&mut self, family: pad::PadFamily) {
         if family != self.pad_family {
@@ -644,6 +651,10 @@ impl State {
     #[must_use]
     pub const fn guide_held(&self) -> bool {
         self.guide_held.is_some()
+    }
+
+    pub(crate) fn chord_button_held(&self, button: ButtonName) -> bool {
+        self.chord_buttons.contains(&button)
     }
 
     /// Shows on the bar what the on-screen keyboard did with speech.
@@ -1065,6 +1076,7 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
         }
         let phrase = text.as_str();
         if unit_verbs::launcher_request(phrase).is_some()
+            || menu::capture_phrase(phrase).is_some()
             || update::is_reserved_phrase(phrase)
             || (update::parse_phrase(phrase).is_some() && !state.context_maps_speech(phrase))
             || sound::is_reserved_phrase(phrase)
@@ -1356,8 +1368,8 @@ fn guide_dpad(state: &mut State, name: ButtonName, button: ButtonState) -> Vec<A
     }
 }
 
-/// A sound button in a Guide chord: cancels Guide tap/menu and keeps its release in the chord.
-fn guide_sound_chord(state: &mut State, name: ButtonName, button: ButtonState) -> Vec<Action> {
+/// A button in a Guide chord: cancels Guide tap/menu and keeps its release in the chord.
+fn guide_button_chord(state: &mut State, name: ButtonName, button: ButtonState) -> Vec<Action> {
     state.guide_tap = None;
     match button {
         ButtonState::Pressed if !state.chord_buttons.contains(&name) => {
@@ -1385,7 +1397,9 @@ fn escape_chord(state: &mut State, event: &Event) -> Option<Vec<Action>> {
                     Some(Vec::new())
                 }
                 Some(ownership::Why::GuideDpadChord) => Some(guide_dpad(state, *name, *button_state)),
-                Some(ownership::Why::GuideSoundChord) => Some(guide_sound_chord(state, *name, *button_state)),
+                Some(ownership::Why::GuideCaptureChord | ownership::Why::GuideSoundChord) => {
+                    Some(guide_button_chord(state, *name, *button_state))
+                }
                 _ if *name == ButtonName::Start => {
                     state.start_held = *button_state == ButtonState::Pressed;
                     if state.start_held {

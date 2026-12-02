@@ -1097,6 +1097,15 @@ impl EvdevPad {
         self.translator.identity
     }
 
+    /// Whether an advertised key maps to Share/Record on this pad.
+    #[must_use]
+    pub fn has_capture_button(&self) -> bool {
+        self.handles
+            .events
+            .supported_keys()
+            .is_some_and(|keys| self.translator.has_capture_button(keys.iter()))
+    }
+
     /// Tells a Wii remote whether another pad or a nunchuk is attached beside it.
     pub const fn set_companion(&mut self, companion: bool) {
         self.translator.set_companion(companion);
@@ -1641,6 +1650,18 @@ impl DpadHat {
             identity: tehuti_core::pad::Identity::for_node(vendor, product, name),
             ..Self::default()
         }
+    }
+
+    fn has_capture_button(&self, keys: impl IntoIterator<Item = KeyCode>) -> bool {
+        keys.into_iter().any(|code| {
+            matches!(
+                parse_button(self.face_code(code), 1),
+                Some(Event::Button {
+                    name: ButtonName::Record,
+                    ..
+                })
+            )
+        })
     }
 
     /// Records the device's reported range for a trigger axis; other axes are ignored.
@@ -2836,5 +2857,18 @@ pub fn scan_discovery(
         discover(next, DiscoveryInput::Found)
     } else {
         (next, None)
+    }
+}
+
+#[cfg(test)]
+mod capture_button_tests {
+    use super::{DpadHat, KeyCode};
+
+    #[test]
+    fn capture_capability_uses_reported_buttons_instead_of_pad_family() {
+        let pad = DpadHat::default();
+        assert!(pad.has_capture_button([KeyCode::BTN_SOUTH, KeyCode::KEY_RECORD]));
+        assert!(!pad.has_capture_button([KeyCode::BTN_SOUTH, KeyCode::BTN_START]));
+        assert!(!pad.has_capture_button([]));
     }
 }
