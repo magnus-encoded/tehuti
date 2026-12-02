@@ -1,0 +1,9 @@
+{
+  "lastQuery": "Build a try-out branch for the owner: tryout/all-open, from origin/main, that merges every open PR: 978, 931, 935, 936, 937, 939, 938, 974, 980, 972 (fetch refs/pull/N/head). Several conflict with each other. Resolve every conflict keeping both PRs' behaviour; where the PRs truly contradict, keep the later PR's version and note it. 939 needs 937.\nThis branch is only for trying out, never merged; do not change the PR branches. Push tryout/all-open and wait for CI check + lint to pass (fix any breakage on the try-out branch). Report: each conflict and how you resolved it.\nBuilds run in CI only: do not run cargo locally. Follow /home/magnus/Projects/tehuti/.scratch/claude-lane-footer.md, except that no PR is opened.",
+  "perAgentQuery": {},
+  "graftReads": 0,
+  "sourceReads": 0,
+  "savedTokens": 0,
+  "injectedPointers": [],
+  "nudges": 1
+}
