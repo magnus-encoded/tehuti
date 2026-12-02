@@ -174,63 +174,71 @@ mod commands {
     }
 }
 
-#[test]
-fn export_ignores_unconfirmed_takes_even_after_restart() -> Result<(), Box<dyn core::error::Error>> {
-    let take: tehuti::modality_log::intent::Take = serde_json::from_value(serde_json::json!({
-        "at": 1, "app": "editor", "target": null, "context": null,
-        "pad_layer": "app", "locale": "en", "transcript": "save", "resolved_by": "phrase",
-        "offered": [], "chosen": "File > Save", "outcome": "ran", "backend": "local",
-        "decode_ms": 12, "latency_ms": 100
-    }))?;
-    let lines = vec![tehuti::modality_log::Line {
-        time_unix_ms: 1,
-        record: tehuti::modality_log::Record::Take {
-            take_id: 1,
-            take: Box::new(take.clone()),
-        },
-    }];
-    assert!(tehuti::modality_log::intent::takes(&lines, None, u64::MAX).is_empty());
-    assert!(tehuti::modality_log::intent::export(&[take])?.is_empty());
-    Ok(())
-}
+#[cfg(test)]
+mod review_regressions {
 
-#[test]
-fn export_is_read_by_the_gold_scorer_parser() -> Result<(), Box<dyn core::error::Error>> {
-    let root = tempfile::tempdir()?;
-    let path = root.path().join("cases.jsonl");
-    let take = serde_json::from_value(serde_json::json!({
-        "at": 1, "app": "editor", "target": null, "context": null,
-        "pad_layer": "app", "locale": "en", "transcript": "save", "resolved_by": "phrase",
-        "offered": [], "chosen": "File > Save", "outcome": "ran", "backend": "local",
-        "decode_ms": 12, "latency_ms": 100, "confirmed": true
-    }))?;
-    std::fs::write(&path, tehuti::modality_log::intent::export(&[take])?)?;
-    let scorer =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/catalogue-gold/score.py");
-    let output = std::process::Command::new("python3").args(["-c",
+    #[test]
+    fn export_ignores_unconfirmed_takes_even_after_restart() -> Result<(), Box<dyn core::error::Error>> {
+        let take: tehuti::modality_log::intent::Take = serde_json::from_value(serde_json::json!({
+            "at": 1, "app": "editor", "target": null, "context": null,
+            "pad_layer": "app", "locale": "en", "transcript": "save", "resolved_by": "phrase",
+            "offered": [], "chosen": "File > Save", "outcome": "ran", "backend": "local",
+            "decode_ms": 12, "latency_ms": 100
+        }))?;
+        let lines = vec![tehuti::modality_log::Line {
+            time_unix_ms: 1,
+            record: tehuti::modality_log::Record::Take {
+                take_id: 1,
+                take: Box::new(take.clone()),
+            },
+        }];
+        assert_eq!(
+            tehuti::modality_log::intent::takes(&lines, None, u64::MAX),
+            Vec::<tehuti::modality_log::intent::Take>::new()
+        );
+        assert_eq!(tehuti::modality_log::intent::export(&[take])?, "");
+        Ok(())
+    }
+
+    #[test]
+    fn export_is_read_by_the_gold_scorer_parser() -> Result<(), Box<dyn core::error::Error>> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("cases.jsonl");
+        let take = serde_json::from_value(serde_json::json!({
+            "at": 1, "app": "editor", "target": null, "context": null,
+            "pad_layer": "app", "locale": "en", "transcript": "save", "resolved_by": "phrase",
+            "offered": [], "chosen": "File > Save", "outcome": "ran", "backend": "local",
+            "decode_ms": 12, "latency_ms": 100, "confirmed": true
+        }))?;
+        std::fs::write(&path, tehuti::modality_log::intent::export(&[take])?)?;
+        let scorer =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/catalogue-gold/score.py");
+        let output = std::process::Command::new("python3").args(["-c",
         "import runpy,sys; m=runpy.run_path(sys.argv[1],run_name='parser_test'); c=m['load']([sys.argv[2]])[0]; assert c == {'app':'editor','transcript':'save','expected_action':'File > Save','difficulty':'paraphrase','source':'real'}"])
         .arg(scorer).arg(path).output()?;
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    Ok(())
-}
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
+    }
 
-#[test]
-fn transcripts_are_pruned_from_both_log_files_after_ninety_days() -> Result<(), Box<dyn core::error::Error>> {
-    use tehuti::modality_log::{FileSink, Sink};
-    let root = tempfile::tempdir()?;
-    let path = root.path().join("log.jsonl");
-    let old = "{\"time_unix_ms\":1,\"name\":\"session_start\",\"transcript\":\"old words\"}\n";
-    std::fs::write(&path, old)?;
-    std::fs::write(FileSink::rotated(&path), old)?;
-    let mut sink = FileSink::open(path.clone(), 10000)?;
-    sink.append("{\"time_unix_ms\":9999999999999,\"name\":\"session_start\"}")?;
-    drop(sink);
-    assert!(!std::fs::read_to_string(&path)?.contains("old words"));
-    assert!(!std::fs::read_to_string(FileSink::rotated(&path))?.contains("old words"));
-    assert!(std::fs::read_to_string(path)?.contains("9999999999999"));
-    Ok(())
+    #[test]
+    fn transcripts_are_pruned_from_both_log_files_after_ninety_days()
+    -> Result<(), Box<dyn core::error::Error>> {
+        use tehuti::modality_log::{FileSink, Sink};
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("log.jsonl");
+        let old = "{\"time_unix_ms\":1,\"name\":\"session_start\",\"transcript\":\"old words\"}\n";
+        std::fs::write(&path, old)?;
+        std::fs::write(FileSink::rotated(&path), old)?;
+        let mut sink = FileSink::open(path.clone(), 10000)?;
+        sink.append("{\"time_unix_ms\":9999999999999,\"name\":\"session_start\"}")?;
+        drop(sink);
+        assert!(!std::fs::read_to_string(&path)?.contains("old words"));
+        assert!(!std::fs::read_to_string(FileSink::rotated(&path))?.contains("old words"));
+        assert!(std::fs::read_to_string(path)?.contains("9999999999999"));
+        Ok(())
+    }
 }
