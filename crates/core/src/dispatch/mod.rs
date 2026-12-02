@@ -2202,7 +2202,12 @@ fn bar_update_input(state: &mut State, event: &Event, dictation: bool) -> bool {
         .update
         .bar_button(state.core.pad_family(), state.core.level(), *name, *button);
     state.sync_bar_update();
-    action == crate::update::BarAction::Consumed
+    if action == crate::update::BarAction::Consumed {
+        state.core.hide_guide_preview_on(event);
+        true
+    } else {
+        false
+    }
 }
 
 fn launcher_event(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
@@ -2519,7 +2524,6 @@ fn system_voice_request(state: &mut State, event: &Event, effects: &mut Vec<Effe
 }
 
 fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
-    state.core.hide_guide_preview_on(&event);
     if system_voice_request(state, &event, effects) {
         return;
     }
