@@ -7,7 +7,7 @@ use tehuti_protocol::ButtonName;
 use crate::sound::SoundStep;
 
 /// How long after Guide comes up the preview still takes a face button.
-pub const GUIDE_PREVIEW_WINDOW: Duration = Duration::from_millis(1500);
+pub const GUIDE_PREVIEW_WINDOW: Duration = Duration::from_millis(4000);
 
 /// Continuous Guide hold required before drawing the chords.
 pub const GUIDE_PREVIEW_HOLD: Duration = Duration::from_millis(400);
@@ -215,9 +215,9 @@ mod tests {
     #[test]
     fn the_window_runs_out_after_its_length_and_not_before() {
         let window = Preview::released(false);
-        let almost = window.ticked(Duration::from_millis(1499));
+        let almost = window.ticked(Duration::from_millis(3999));
         assert!(almost.is_some_and(Preview::in_window));
-        assert_eq!(window.ticked(GUIDE_PREVIEW_WINDOW), None);
+        assert_eq!(window.ticked(Duration::from_millis(4000)), None);
     }
 
     #[test]

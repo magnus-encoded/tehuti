@@ -989,6 +989,9 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
     match input {
         Input::SecretPrompt(visible) => state.secret_prompt = SecretPrompt::from(*visible),
         Input::Sticks(sticks) => {
+            if sticks.left != (0, 0) || sticks.right != (0, 0) {
+                state.core.guide_preview = None;
+            }
             state.choice_stick = sticks.right.1;
             adjuster_sticks(&mut state, *sticks);
         }
