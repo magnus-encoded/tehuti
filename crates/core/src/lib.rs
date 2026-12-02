@@ -251,6 +251,10 @@ impl State {
         &self.bar
     }
 
+    pub(crate) const fn set_bar_update(&mut self, available: bool, focused: bool) {
+        self.bar.set_update(available, focused);
+    }
+
     pub(crate) const fn bar_mut(&mut self) -> &mut bar::Bar {
         &mut self.bar
     }
@@ -846,8 +850,10 @@ const NO_MAPPING_NOTICE: &str = "NO SPEECH MAPPING";
 pub fn speech_falls_through(state: &State, phrase: &str) -> bool {
     if phrase.trim().is_empty()
         || unit_verbs::launcher_request(phrase).is_some()
+        || update::is_reserved_phrase(phrase)
         || sound::is_reserved_phrase(phrase)
         || quick_info_default(state, phrase)
+        || (update::parse_phrase(phrase).is_some() && !state.context_maps_speech(phrase))
     {
         return false;
     }
@@ -1070,6 +1076,8 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
         }
         let phrase = text.as_str();
         if unit_verbs::launcher_request(phrase).is_some()
+            || update::is_reserved_phrase(phrase)
+            || (update::parse_phrase(phrase).is_some() && !state.context_maps_speech(phrase))
             || sound::is_reserved_phrase(phrase)
             || quick_info_default(state, phrase)
             || adjuster::parse_brightness_phrase(phrase).is_some()
@@ -1440,6 +1448,7 @@ pub mod sound;
 pub mod speech;
 pub mod tool_words;
 pub mod unit_verbs;
+pub mod update;
 pub mod verbs;
 
 pub mod plugin;
