@@ -93,6 +93,7 @@ impl World {
                     | Effect::LauncherUsed(_)
                     | Effect::OpenLauncher(_)
                     | Effect::AdjusterValue { .. }
+                    | Effect::ModeToggleChanged { .. }
                     | Effect::ReadVolume
                     | Effect::ReadBrightness
                     | Effect::ReadWindowSize(_)
@@ -1358,7 +1359,15 @@ proptest! {
         mode in prop::sample::select(vec!["open", "button", "off"]),
         opening in prop::sample::select(vec![("Y", ButtonName::North), ("west", ButtonName::West)]),
         mouse in prop::bool::ANY,
-        events in prop::collection::vec(every_button(), 0..30),
+        events in prop_oneof![
+            Just(vec![
+                Event::Button { name: ButtonName::Guide, state: ButtonState::Pressed },
+                Event::Button { name: ButtonName::East, state: ButtonState::Pressed },
+                Event::Button { name: ButtonName::Guide, state: ButtonState::Released },
+                Event::Button { name: ButtonName::North, state: ButtonState::Pressed },
+            ]),
+            prop::collection::vec(every_button(), 0..30),
+        ],
     ) {
         let context = tehuti_protocol::parse_context(&format!(
             "app_id = 'editor'\n[buttons]\n[keyboard]\non_text_field = '{mode}'\nbutton = '{}'", opening.0
@@ -6974,8 +6983,8 @@ fn settings_previous_version_row_steps_and_requires_confirmation() {
     let state = settings_button(&mut world, state, ButtonName::DpadDown);
     assert_eq!(
         state.settings().category,
-        Category::Wallpaper,
-        "without a previous version stepping stops at Wallpaper"
+        Category::Toggles,
+        "without a previous version stepping stops at Toggles"
     );
 
     let state = world.run(
@@ -7285,4 +7294,58 @@ fn the_right_stick_scrolls_an_open_choice_list_as_time_passes() {
         .and_then(crate::choice::Open::selected)
         .unwrap_or_default();
     assert!(selected > 10, "a second at full push moved {selected} rows");
+}
+
+#[test]
+fn mode_and_update_chips_share_bar_navigation() {
+    let mut world = World::default();
+    let state = world.run(State::default(), speech_event("stay awake on"));
+    let state = world.run(
+        state,
+        Input::ReleaseInfo(crate::update::ReleaseInfo {
+            installed: Some("v0.148.2".into()),
+            previous: Some("v0.148.1".into()),
+            available: Some("v0.149.0".into()),
+        }),
+    );
+    let state = tap_button(&mut world, state, ButtonName::Guide);
+    let state = tap_button(&mut world, state, ButtonName::DpadDown);
+    assert!(
+        state
+            .core()
+            .bar()
+            .segments()
+            .iter()
+            .any(|segment| segment.tone == crate::bar::Tone::ModeFocused)
+    );
+    let state = tap_button(&mut world, state, ButtonName::DpadRight);
+    assert!(state.core().bar().update_focused());
+    let index = state.core().bar().update_segment().unwrap();
+    assert_eq!(
+        state.core().bar().segments()[index].text,
+        crate::update::BAR_CHIP_LABEL
+    );
+    let state = tap_button(&mut world, state, ButtonName::DpadLeft);
+    assert!(!state.core().bar().update_focused());
+    assert!(
+        state
+            .core()
+            .bar()
+            .segments()
+            .iter()
+            .any(|segment| segment.tone == crate::bar::Tone::ModeFocused)
+    );
+    let state = tap_button(&mut world, state, ButtonName::South);
+    assert!(
+        !state
+            .core()
+            .bar()
+            .segments()
+            .iter()
+            .any(|segment| segment.tone == crate::bar::Tone::Mode)
+    );
+    let state = tap_button(&mut world, state, ButtonName::DpadDown);
+    assert!(state.core().bar().update_focused());
+    let state = tap_button(&mut world, state, ButtonName::South);
+    assert!(state.update_confirmation_text().is_some());
 }

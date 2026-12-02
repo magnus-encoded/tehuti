@@ -254,7 +254,7 @@ mod tests {
         compositor.handle(&Event::Speech {
             text: Text::new("Pop the hood.".into())?,
         });
-        for _ in 0..3 {
+        for _ in 0..4 {
             tap(&mut compositor, ButtonName::DpadDown);
         }
         assert_eq!(compositor.settings().category, Category::PreviousVersion);

@@ -38,6 +38,8 @@ pub enum Tone {
     Live,
     Result,
     Error,
+    Mode,
+    ModeFocused,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,6 +61,7 @@ pub struct Bar {
     feedback: Option<Segment>,
     status: Option<String>,
     recording: bool,
+    mode_chips: Vec<(String, bool)>,
     update_focus: Option<bool>,
     muted: bool,
     mic_muted: bool,
@@ -148,6 +151,7 @@ impl Bar {
             feedback: None,
             status: None,
             recording: false,
+            mode_chips: Vec::new(),
             update_focus: None,
             muted: false,
             mic_muted: false,
@@ -284,6 +288,15 @@ impl Bar {
                 tone: Tone::Error,
             });
         }
+        segments.extend(self.mode_segments());
+        self.append_status_segments(&mut segments);
+        segments.extend(self.adjuster.clone());
+        segments.extend(self.feedback.clone());
+        segments.extend(self.navigation.clone());
+        segments
+    }
+
+    fn append_status_segments(&self, segments: &mut Vec<Segment>) {
         if self.update_focus.is_some() {
             segments.push(Segment {
                 text: crate::update::BAR_CHIP_LABEL.into(),
@@ -302,10 +315,33 @@ impl Bar {
                 tone: Tone::Error,
             });
         }
-        segments.extend(self.adjuster.clone());
-        segments.extend(self.feedback.clone());
-        segments.extend(self.navigation.clone());
-        segments
+    }
+
+    fn mode_segments(&self) -> impl Iterator<Item = Segment> + '_ {
+        self.mode_chips.iter().map(|(label, focused)| Segment {
+            text: label.clone(),
+            tone: if *focused { Tone::ModeFocused } else { Tone::Mode },
+        })
+    }
+
+    /// Active mode chips shown while their modes are active, with focus state.
+    #[must_use]
+    pub fn with_mode_chips(mut self, chips: Vec<(String, bool)>) -> Self {
+        self.mode_chips = chips;
+        self
+    }
+
+    pub(crate) fn set_mode_chips(&mut self, chips: Vec<(String, bool)>) {
+        self.mode_chips = chips;
+    }
+
+    /// The segment the columns bar should scroll into view: a focused mode chip, else the focused window.
+    #[must_use]
+    pub fn focused_bar_segment(&self) -> Option<usize> {
+        self.segments()
+            .iter()
+            .position(|segment| segment.tone == Tone::ModeFocused)
+            .or_else(|| self.focused_window_segment())
     }
 
     /// Shows or hides the bar's `Update` chip and its D-pad focus highlight.
@@ -348,7 +384,7 @@ impl Bar {
         if self.recording {
             index = index.saturating_add(1);
         }
-        Some(index)
+        Some(index.saturating_add(self.mode_chips.len()))
     }
 
     /// Keeps the recording indicator visible at every navigation level.

@@ -76,6 +76,7 @@ mod quick_info {
             | Effect::ListAudioOutputs
             | Effect::SelectAudioOutputId(_)
             | Effect::SelectAudioOutput(_)
+            | Effect::ModeToggleChanged { .. }
             | Effect::ApplyUpdate
             | Effect::ApplyRollback
             | Effect::UpdateNotice(_)

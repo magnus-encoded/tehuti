@@ -106,6 +106,7 @@ mod tests {
                     | Effect::SetBrightness(_)
                     | Effect::ShowInfo(_)
                     | Effect::DismissInfo
+                    | Effect::ModeToggleChanged { .. }
                     | Effect::ApplyUpdate
                     | Effect::ApplyRollback
                     | Effect::UpdateNotice(_)

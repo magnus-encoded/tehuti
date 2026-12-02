@@ -96,7 +96,7 @@ impl Buffer {
             width,
             unit,
             bar.level(),
-            focused_update.or_else(|| bar.focused_window_segment()),
+            focused_update.or_else(|| bar.focused_bar_segment()),
         );
         let ticker = self.ticker_key(bar, &layout, unit);
         let key = (
@@ -288,6 +288,8 @@ const fn colour(tone: Tone) -> [u8; 4] {
         Tone::Live => [119, 88, 36, 255],
         Tone::Result => [77, 96, 42, 255],
         Tone::Error => [65, 53, 138, 255],
+        Tone::Mode => [42, 118, 168, 255],
+        Tone::ModeFocused => [200, 178, 52, 255],
     }
 }
 
@@ -364,6 +366,9 @@ impl Canvas {
             let draw_start = start.saturating_sub(layout.scroll).min(layout.clock_start);
             let draw_end = clipped_end.saturating_sub(layout.scroll);
             self.rectangle(draw_start, draw_end, colour(segment.tone));
+            if segment.tone == Tone::ModeFocused {
+                self.focus_edges(draw_start, draw_end, unit);
+            }
             if focused {
                 self.focus_border(draw_start, draw_end, unit);
             }
@@ -396,12 +401,25 @@ impl Canvas {
                 self.pixel(column, row, background);
             }
         }
+        if segment.tone == Tone::ModeFocused {
+            self.focus_edges(start, end, unit);
+        }
         self.text(
             &segment.text,
             start.saturating_add(18usize.saturating_mul(unit)),
             end.saturating_sub(4usize.saturating_mul(unit)),
             unit,
         );
+    }
+
+    fn focus_edges(&mut self, start: usize, end: usize, unit: usize) {
+        let thickness = 2usize.saturating_mul(unit).min(self.height / 4).max(1);
+        let edge = [244, 240, 225, 255];
+        for row in (0..thickness).chain(self.height.saturating_sub(thickness)..self.height) {
+            for column in start..end {
+                self.pixel(column, row, edge);
+            }
+        }
     }
 
     fn pixel(&mut self, column: usize, row: usize, colour: [u8; 4]) {
