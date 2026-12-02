@@ -36,25 +36,28 @@ mod neovim_context {
         Action::Sequence {
             steps: actions
                 .into_iter()
-                .map(|action| match action {
-                    Action::Key { key, mods } => SequenceStep::Key { key, mods },
-                    Action::Text { text } => SequenceStep::Text { text },
-                    other => panic!("unexpected sequence step: {other:?}"),
+                .map(|action| {
+                    if let Action::Key { key, mods } = action {
+                        SequenceStep::Key { key, mods }
+                    } else if let Action::Text { text } = action {
+                        SequenceStep::Text { text }
+                    } else {
+                        panic!("unexpected sequence step: {action:?}");
+                    }
                 })
                 .collect(),
         }
     }
 
     fn starts_with_escape(action: &Action) -> bool {
-        match action {
-            Action::Sequence { steps } => {
-                steps.first()
-                    == Some(&SequenceStep::Key {
-                        key: KeyName::Escape,
-                        mods: vec![],
-                    })
-            }
-            action => action == &key(KeyName::Escape),
+        if let Action::Sequence { steps } = action {
+            steps.first()
+                == Some(&SequenceStep::Key {
+                    key: KeyName::Escape,
+                    mods: vec![],
+                })
+        } else {
+            action == &key(KeyName::Escape)
         }
     }
 
