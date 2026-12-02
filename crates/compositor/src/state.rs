@@ -1139,18 +1139,25 @@ impl Compositor {
                 .map_or_else(Vec::new, crate::plugins::Plugins::speech_verbs),
             chosen: None,
             outcome: "none".into(),
-            backend: if self.intent_stopped.is_some() {
-                "unknown"
-            } else {
-                "typed"
-            }
-            .into(),
-            decode_ms: self
-                .intent_stopped
-                .map(|stop| u64::try_from(now.elapsed.saturating_sub(stop).as_millis()).unwrap_or(u64::MAX)),
+            backend: self.intent_backend(),
+            decode_ms: self.intent_decode.as_ref().map(|decode| decode.decode_ms),
             latency_ms: None,
             correction: None,
         });
+    }
+
+    fn intent_backend(&self) -> String {
+        self.intent_decode.as_ref().map_or_else(
+            || {
+                if self.intent_stopped.is_some() {
+                    "unknown"
+                } else {
+                    "typed"
+                }
+                .into()
+            },
+            |decode| decode.backend.clone(),
+        )
     }
 
     fn intent_hints(&self) -> Vec<String> {
