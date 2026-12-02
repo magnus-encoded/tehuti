@@ -1357,6 +1357,43 @@ fn function_keys_stay_with_the_app_when_shoulders_do_nothing_or_pass_through() {
 }
 
 #[test]
+fn function_keys_use_reserved_shoulders_for_talk_even_in_passthrough() {
+    for (code, shoulder) in [(59, ButtonName::LeftBumper), (88, ButtonName::RightBumper)] {
+        let context = tehuti_protocol::parse_context("app_id = 'test'\n[pad]\npassthrough = true").unwrap();
+        let mut setup = World::default();
+        let mut initial = configured(vec![context], "test");
+        initial.core_mut().set_controller_push_to_talk(Some(shoulder));
+        initial = setup.run(initial, Input::Speech(SpeechInput::Available));
+        assert!(initial.takes_keyboard_shoulder(shoulder));
+        let mut key_world = World::default();
+        let mut pad_world = World::default();
+        let mut key_state = initial.clone();
+        let mut pad_state = initial;
+        for button in [ButtonState::Pressed, ButtonState::Released] {
+            key_state = key_world.run(
+                key_state,
+                pad_button(State::keyboard_shoulder(code).unwrap(), button),
+            );
+            pad_state = pad_world.run(pad_state, pad_button(shoulder, button));
+        }
+        assert_eq!(key_world.trace, pad_world.trace);
+        assert!(
+            key_world
+                .trace
+                .contains(&Effect::SpeechCommand(SpeechEffect::Start { session: 0 }))
+        );
+        assert!(
+            key_world
+                .trace
+                .contains(&Effect::SpeechCommand(SpeechEffect::Stop {
+                    session: 0,
+                    transcribe: true,
+                }))
+        );
+    }
+}
+
+#[test]
 fn escape_chord_quits_while_the_keyboard_is_open() {
     let mut world = World::default();
     let mut state = with_open_keyboard(&mut world, State::default());

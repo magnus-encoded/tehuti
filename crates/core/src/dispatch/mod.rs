@@ -408,16 +408,11 @@ impl State {
     /// Whether dispatch would take this shoulder from the application.
     #[must_use]
     pub fn takes_keyboard_shoulder(&self, name: ButtonName) -> bool {
-        if pad_passed_through(self) {
-            return false;
-        }
-        !open_overlays(self).is_empty()
+        let mut view = self.core.ownership_view(false);
+        view.held_buttons.clone_from(&self.passthrough_buttons);
+        (!pad_passed_through(self) && !open_overlays(self).is_empty())
             || !matches!(
-                crate::ownership::owner(
-                    &self.core.ownership_view(false),
-                    name,
-                    crate::ownership::Phase::Pressed,
-                ),
+                crate::ownership::owner(&view, name, crate::ownership::Phase::Pressed,),
                 crate::ownership::Owner::App | crate::ownership::Owner::Dropped
             )
     }
