@@ -116,7 +116,8 @@ south = "Primary"
                 | Effect::ToggleMute
                 | Effect::SetMicrophoneMute(_)
                 | Effect::ToggleMicrophoneMute
-                | Effect::NextAudioOutput
+                | Effect::ListAudioOutputs
+                | Effect::SelectAudioOutputId(_)
                 | Effect::SelectAudioOutput(_)
                 | Effect::SetBrightness(_)
                 | Effect::ShowInfo(_)
@@ -161,7 +162,10 @@ south = "Primary"
                 | Effect::PluginRejected(_)
                 | Effect::SpeechFailed { .. }
                 | Effect::TranscriptReceived { .. }
-                | Effect::SpeechRouted { .. } => None,
+                | Effect::SpeechRouted { .. }
+                | Effect::ApplyUpdate
+                | Effect::ApplyRollback
+                | Effect::UpdateNotice(_) => None,
             }
         }
 
@@ -601,7 +605,7 @@ app_id = "{app_id}"
                             | Effect::ToggleMute
                             | Effect::SetMicrophoneMute(_)
                             | Effect::ToggleMicrophoneMute
-                            | Effect::NextAudioOutput
+                            | Effect::ListAudioOutputs
                             | Effect::SelectAudioOutput(_)
                             | Effect::SetBrightness(_)
                             | Effect::ShowInfo(_)
