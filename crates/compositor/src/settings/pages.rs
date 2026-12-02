@@ -111,11 +111,18 @@ impl Canvas {
                 self.font_tile(corner, grid.side(), font);
             }
         }
+        self.corner_row(settings, &grid, focus);
+        if settings.modes.is_empty() {
+            self.text(420, 190, "NO DRIVER MODES AVAILABLE", 2, AMBER);
+        }
+    }
+
+    fn corner_row(&mut self, settings: &Settings, grid: &Grid, focus: Focus) {
         for col in 0..=tehuti_core::bar::CornerItem::ALL.len() {
             let item = tehuti_core::bar::CornerItem::ALL.get(col);
             let position = item.and_then(|item| settings.bar_corner.iter().position(|known| known == item));
             let marked = position.is_some() || (item.is_none() && settings.bar_corner.is_empty());
-            if let Some((x, y)) = self.tile_frame(&grid, (4, col), focus, marked) {
+            if let Some((x, y)) = self.tile_frame(grid, (4, col), focus, marked) {
                 let side = grid.side();
                 let symbol = ["◷", "▦", "▰", "♪", "●", "☀", "∅"]
                     .get(col)
@@ -142,9 +149,6 @@ impl Canvas {
                     WHITE,
                 );
             }
-        }
-        if settings.modes.is_empty() {
-            self.text(420, 190, "NO DRIVER MODES AVAILABLE", 2, AMBER);
         }
     }
 

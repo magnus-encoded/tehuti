@@ -126,6 +126,17 @@ impl core::fmt::Debug for InjectedClock {
     }
 }
 
+#[derive(Debug, Default)]
+struct CornerReadings {
+    store: Option<crate::display_mode_store::Store>,
+    sound: Option<bool>,
+    microphone: Option<bool>,
+    brightness: Option<u8>,
+    audio_pending: bool,
+    brightness_pending: bool,
+    refresh: core::time::Duration,
+}
+
 #[derive(Debug)]
 pub struct Compositor {
     pub start_time: Instant,
@@ -142,13 +153,7 @@ pub struct Compositor {
     menu_failures: (std::sync::mpsc::Sender<String>, std::sync::mpsc::Receiver<String>),
     settings_display: crate::settings::Display,
     bar_font_store: Option<crate::display_mode_store::Store>,
-    bar_corner_store: Option<crate::display_mode_store::Store>,
-    corner_sound: Option<bool>,
-    corner_microphone: Option<bool>,
-    corner_brightness: Option<u8>,
-    corner_audio_pending: bool,
-    corner_brightness_pending: bool,
-    corner_refresh: core::time::Duration,
+    corner: CornerReadings,
     modality_log_store: Option<(crate::display_mode_store::Store, std::path::PathBuf)>,
     /// The pad that drives Tehuti; previews before confirmation too.
     controller_names: Vec<String>,
@@ -339,13 +344,7 @@ impl Compositor {
             ),
             settings_display: crate::settings::Display::default(),
             bar_font_store: None,
-            bar_corner_store: None,
-            corner_sound: None,
-            corner_microphone: None,
-            corner_brightness: None,
-            corner_audio_pending: false,
-            corner_brightness_pending: false,
-            corner_refresh: core::time::Duration::ZERO,
+            corner: CornerReadings::default(),
             modality_log_store: None,
             controller_names: Vec::new(),
             disabled_controllers: Vec::new(),
@@ -2188,8 +2187,8 @@ impl Compositor {
             vec![tehuti_core::bar::CornerItem::Clock]
         });
         let _rejection = self.dispatch(DispatchInput::BarCorner(items));
-        self.bar_corner_store = Some(store);
-        self.corner_refresh = core::time::Duration::ZERO;
+        self.corner.store = Some(store);
+        self.corner.refresh = core::time::Duration::ZERO;
         self.refresh_bar_corner();
     }
 
@@ -2221,11 +2220,11 @@ impl Compositor {
     fn refresh_bar_corner(&mut self) {
         use tehuti_core::bar::CornerItem;
         let now = self.clock_elapsed();
-        if now < self.corner_refresh {
+        if now < self.corner.refresh {
             return;
         }
-        self.corner_refresh = now.saturating_add(core::time::Duration::from_secs(5));
-        if let Some(store) = &self.bar_corner_store {
+        self.corner.refresh = now.saturating_add(core::time::Duration::from_secs(5));
+        if let Some(store) = &self.corner.store {
             match Self::read_bar_corner(store) {
                 Ok(items) if items != self.settings().bar_corner => {
                     let _rejection = self.dispatch(DispatchInput::BarCorner(items));
@@ -2237,29 +2236,29 @@ impl Compositor {
         let items = &self.settings().bar_corner;
         let audio = items.contains(&CornerItem::Sound) || items.contains(&CornerItem::Microphone);
         let brightness = items.contains(&CornerItem::Brightness);
-        if audio && !self.corner_audio_pending {
+        if audio && !self.corner.audio_pending {
             if self.volume.is_none() {
                 self.volume = crate::volume::Backend::start().ok();
             }
-            self.corner_audio_pending = self
+            self.corner.audio_pending = self
                 .volume
                 .as_ref()
                 .is_some_and(|backend| backend.request(crate::volume::Request::ReadCorner).is_ok());
-            if !self.corner_audio_pending {
-                self.corner_sound = None;
-                self.corner_microphone = None;
+            if !self.corner.audio_pending {
+                self.corner.sound = None;
+                self.corner.microphone = None;
             }
         }
-        if brightness && !self.corner_brightness_pending {
+        if brightness && !self.corner.brightness_pending {
             if self.brightness.is_none() {
                 self.brightness = crate::brightness::Backend::start().ok();
             }
-            self.corner_brightness_pending = self
+            self.corner.brightness_pending = self
                 .brightness
                 .as_ref()
                 .is_some_and(|backend| backend.request(crate::brightness::Request::ReadCorner).is_ok());
-            if !self.corner_brightness_pending {
-                self.corner_brightness = None;
+            if !self.corner.brightness_pending {
+                self.corner.brightness = None;
             }
         }
     }
@@ -2271,25 +2270,30 @@ impl Compositor {
             bar::CornerItem,
             quick_info::{InfoItem, notice_text},
         };
-        let reading = self.quick_info.read();
+        let reading = core::cell::OnceCell::new();
         self.settings()
             .bar_corner
             .iter()
             .filter_map(|item| match item {
                 CornerItem::Clock => Some(clock.to_owned()),
-                CornerItem::Date => Some(reading.date.clone()),
-                CornerItem::Battery => reading.battery.map(|_| {
-                    notice_text(InfoItem::Battery, &reading)
-                        .trim_start_matches("battery: ")
-                        .to_owned()
-                }),
+                CornerItem::Date => Some(reading.get_or_init(|| self.quick_info.read()).date.clone()),
+                CornerItem::Battery => {
+                    let reading = reading.get_or_init(|| self.quick_info.read());
+                    reading.battery.map(|_| {
+                        notice_text(InfoItem::Battery, reading)
+                            .trim_start_matches("battery: ")
+                            .to_owned()
+                    })
+                }
                 CornerItem::Sound => self
-                    .corner_sound
+                    .corner
+                    .sound
                     .map(|muted| if muted { "sound muted" } else { "sound on" }.to_owned()),
                 CornerItem::Microphone => self
-                    .corner_microphone
+                    .corner
+                    .microphone
                     .map(|muted| if muted { "mic muted" } else { "mic on" }.to_owned()),
-                CornerItem::Brightness => self.corner_brightness.map(|value| format!("{value}%")),
+                CornerItem::Brightness => self.corner.brightness.map(|value| format!("{value}%")),
             })
             .collect::<Vec<_>>()
             .join(" | ")
@@ -2962,7 +2966,8 @@ impl Compositor {
                 let result = serde_json::to_string(&names)
                     .map_err(std::io::Error::other)
                     .and_then(|text| {
-                        self.bar_corner_store
+                        self.corner
+                            .store
                             .as_ref()
                             .ok_or_else(|| std::io::Error::other("bar corner store unavailable"))?
                             .write(&text)
@@ -2970,7 +2975,7 @@ impl Compositor {
                 match result {
                     Ok(()) => {
                         let _rejection = self.dispatch(DispatchInput::BarCorner(items));
-                        self.corner_refresh = core::time::Duration::ZERO;
+                        self.corner.refresh = core::time::Duration::ZERO;
                         self.refresh_bar_corner();
                     }
                     Err(error) => {
@@ -5292,9 +5297,9 @@ impl Compositor {
         for reply in replies {
             match reply {
                 crate::volume::Reply::Corner { sound, microphone } => {
-                    self.corner_audio_pending = false;
-                    self.corner_sound = sound;
-                    self.corner_microphone = microphone;
+                    self.corner.audio_pending = false;
+                    self.corner.sound = sound;
+                    self.corner.microphone = microphone;
                 }
                 crate::volume::Reply::Read(result) => {
                     if let Err(error) = &result {
@@ -5309,7 +5314,7 @@ impl Compositor {
                 }
                 crate::volume::Reply::Set(Ok(())) => {}
                 crate::volume::Reply::Mute(result) => {
-                    self.corner_sound = result.as_ref().ok().copied();
+                    self.corner.sound = result.as_ref().ok().copied();
                     if let Err(error) = &result {
                         tracing::warn!(%error, "audio mute failed");
                         self.show_notice("SOUND UNAVAILABLE");
@@ -5317,7 +5322,7 @@ impl Compositor {
                     let _rejection = self.dispatch(DispatchInput::AudioMuted(result.ok()));
                 }
                 crate::volume::Reply::MicrophoneMute(result) => {
-                    self.corner_microphone = result.as_ref().ok().copied();
+                    self.corner.microphone = result.as_ref().ok().copied();
                     if let Err(error) = &result {
                         tracing::warn!(%error, "microphone mute failed");
                         self.show_notice("SOUND UNAVAILABLE");
@@ -5364,11 +5369,11 @@ impl Compositor {
         for reply in replies {
             match reply {
                 crate::brightness::Reply::Corner(result) => {
-                    self.corner_brightness_pending = false;
-                    self.corner_brightness = result.ok();
+                    self.corner.brightness_pending = false;
+                    self.corner.brightness = result.ok();
                 }
                 crate::brightness::Reply::Read(result) => {
-                    self.corner_brightness = result.as_ref().ok().copied();
+                    self.corner.brightness = result.as_ref().ok().copied();
                     if let Err(error) = &result {
                         tracing::warn!(%error, "brightness read failed");
                         self.show_brightness_error(error);
