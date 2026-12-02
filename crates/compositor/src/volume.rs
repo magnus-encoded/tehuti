@@ -21,7 +21,8 @@ pub enum Request {
     ToggleMute,
     SetMicrophoneMute(bool),
     ToggleMicrophoneMute,
-    NextOutput,
+    ListOutputs,
+    SelectOutputId(u32),
     SelectOutput(String),
 }
 
@@ -32,6 +33,7 @@ pub enum Reply {
     Mute(Result<bool, String>),
     MicrophoneMute(Result<bool, String>),
     OutputSelected(Result<AudioOutput, String>),
+    Outputs(Result<Vec<AudioOutput>, String>),
 }
 
 #[derive(Debug)]
@@ -95,7 +97,8 @@ fn handle_request(run: &mut impl FnMut(&[String]) -> Result<String, String>, req
             Reply::MicrophoneMute(set_mute(run, DEFAULT_SOURCE, if muted { "1" } else { "0" }))
         }
         Request::ToggleMicrophoneMute => Reply::MicrophoneMute(set_mute(run, DEFAULT_SOURCE, "toggle")),
-        Request::NextOutput => Reply::OutputSelected(switch_output(run, None)),
+        Request::ListOutputs => Reply::Outputs(run(&["status".into()]).map(|status| parse_sinks(&status))),
+        Request::SelectOutputId(id) => Reply::OutputSelected(select_output_id(run, id)),
         Request::SelectOutput(query) => Reply::OutputSelected(switch_output(run, Some(&query))),
     }
 }
@@ -124,6 +127,22 @@ fn switch_output(
     Ok(AudioOutput {
         default: true,
         ..chosen.clone()
+    })
+}
+
+fn select_output_id(
+    run: &mut impl FnMut(&[String]) -> Result<String, String>,
+    id: u32,
+) -> Result<AudioOutput, String> {
+    let status = run(&["status".into()])?;
+    let chosen = parse_sinks(&status)
+        .into_iter()
+        .find(|output| output.node_id == id)
+        .ok_or("Audio output disconnected")?;
+    let _applied = run(&["set-default".into(), id.to_string()])?;
+    Ok(AudioOutput {
+        default: true,
+        ..chosen
     })
 }
 

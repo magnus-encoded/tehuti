@@ -64,7 +64,8 @@ mod tests {
                     | Effect::ToggleMute
                     | Effect::SetMicrophoneMute(_)
                     | Effect::ToggleMicrophoneMute
-                    | Effect::NextAudioOutput
+                    | Effect::ListAudioOutputs
+                    | Effect::SelectAudioOutputId(_)
                     | Effect::SelectAudioOutput(_)
                     | Effect::PasswordSpeechIgnored
                     | Effect::RunMenuCommand(_)
@@ -191,8 +192,8 @@ mod tests {
         );
         assert_eq!(
             SoundCommand::parse("speaker"),
-            None,
-            "bare speaker without an output name is not a destination"
+            Some(SoundCommand::ChooseOutput),
+            "speaker opens the named output choice"
         );
     }
 
@@ -213,7 +214,7 @@ mod tests {
             assert!(
                 !effects.iter().any(|effect| matches!(
                     effect,
-                    Effect::ToggleMute | Effect::ToggleMicrophoneMute | Effect::NextAudioOutput
+                    Effect::ToggleMute | Effect::ToggleMicrophoneMute | Effect::ListAudioOutputs
                 )),
                 "Guide + {chord_button:?} must leave sound unchanged: {effects:?}"
             );
@@ -221,11 +222,11 @@ mod tests {
     }
 
     #[test]
-    fn guide_chords_toggle_mute_microphone_mute_and_cycle_output() {
+    fn guide_chords_toggle_mute_microphone_mute_and_offer_outputs() {
         let cases = [
             (ButtonName::West, Effect::ToggleMute),
             (ButtonName::North, Effect::ToggleMicrophoneMute),
-            (ButtonName::East, Effect::NextAudioOutput),
+            (ButtonName::East, Effect::ListAudioOutputs),
         ];
         for (chord_button, expected) in cases {
             let (state, _) = button(State::default(), ButtonName::Guide, ButtonState::Pressed);
@@ -275,7 +276,7 @@ mod tests {
         let (state, effects) = button(state, ButtonName::East, ButtonState::Pressed);
         assert!(state.core().menu().is_none(), "East closes the open system menu");
         assert!(
-            !effects.contains(&Effect::NextAudioOutput),
+            !effects.contains(&Effect::ListAudioOutputs),
             "East must not cycle outputs while the system menu is open"
         );
     }
