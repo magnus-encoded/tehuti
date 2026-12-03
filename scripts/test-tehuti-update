@@ -26,6 +26,7 @@ out=; for a; do [ "$prev" = -o ] && out=$a; prev=$a; done
 url=$prev
 case $url in
     https://api.github.com/*/releases\?*) src=$WEB/releases.json ;;
+    https://api.github.com/*/commits/*) src=$WEB/commit.json ;;
     https://api.github.com/*) src=$WEB/release.json ;;
     *) src=$WEB/${url##*/} ;;
 esac
@@ -44,12 +45,24 @@ grep -q 'channel latest: installed v1' "$work/out" || { echo 'install message mi
 grep -q 'newer pre-release v2-pre exists' "$work/out" || { echo 'pre-release hint missing' >&2; exit 1; }
 grep -q 'TEHUTI_CHANNEL=prerelease tehuti-update' "$work/out" || { echo 'posix command missing' >&2; exit 1; }
 grep -q 'set -Ux TEHUTI_CHANNEL prerelease' "$work/out" || { echo 'fish command missing' >&2; exit 1; }
+echo '{"sha":"abcdef1234567890"}' > "$work/web/commit.json"
+printf '#!/bin/sh\necho "tehuti 1 (abcdef123 2026-12-02)"\n' > "$lib/tehuti"
+chmod +x "$lib/tehuti"
 # Already current: say which channel and version is kept, and still name the pre-release.
 WEB=$work/web PATH=$work/bin:$PATH "$repo/scripts/tehuti-update" > "$work/out2" 2>&1
-grep -q 'channel latest: kept v1' "$work/out2" || { echo 'kept message missing' >&2; cat "$work/out2"; exit 1; }
+grep -q 'already on v1 (newest on latest)' "$work/out2" || { echo 'kept message missing' >&2; cat "$work/out2"; exit 1; }
 grep -q 'set -Ux TEHUTI_CHANNEL prerelease' "$work/out2" || { echo 'hint missing when kept' >&2; exit 1; }
 # No newer pre-release: no hint.
 echo '[{"tag_name":"v1","draft":false,"prerelease":false,"assets":[{"name":"tehuti-x86_64-linux.tar.gz"}]}]' > "$work/web/releases.json"
 WEB=$work/web PATH=$work/bin:$PATH "$repo/scripts/tehuti-update" > "$work/out3" 2>&1
 ! grep -q 'pre-release' "$work/out3" || { echo 'unexpected hint' >&2; exit 1; }
+grep -q 'already on v1 (newest on latest)' "$work/out3"
+[ "$(wc -l < "$work/out3")" -eq 1 ]
+# A try-out with the same version number must not pass as the tagged release.
+printf '#!/bin/sh\necho "tehuti 1 (999999999 2026-12-02)"\n' > "$lib/tehuti"
+cp "$lib/tehuti" "$work/tryout"
+WEB=$work/web PATH=$work/bin:$PATH "$repo/scripts/tehuti-update" > "$work/out4" 2>&1
+cmp "$lib/tehuti" "$work/pkg/tehuti"
+cmp "$lib/tehuti.prev" "$work/tryout"
+grep -q 'channel latest: installed v1' "$work/out4"
 echo 'tehuti-update tests passed'
