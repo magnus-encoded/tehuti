@@ -200,8 +200,8 @@ impl State {
             .with_hidden(self.menu_hidden.clone())
     }
 
-    /// The push-to-talk buttons and where they come from: the controller's binding, then the
-    /// focused context's own list, then the global list, then Record. One lookup for every mode.
+    /// The app Record opt-in takes its alternative first; otherwise use the controller's
+    /// binding, focused context list, global list, then Record.
     #[must_use]
     pub fn talk_buttons(&self) -> (&[ButtonName], ownership::TalkSource) {
         use ownership::TalkSource;

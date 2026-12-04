@@ -2622,6 +2622,14 @@ fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>)
             return;
         }
     }
+    if state.core.record_override_active()
+        && !state.keyboard.password_field_active()
+        && !matches!(&event, Event::Button { name, state: button }
+            if state.core.chord_owner(*name, (*button).into()).is_some())
+        && record_press(state, &event, effects)
+    {
+        return;
+    }
     if reserved_input(state, &event, effects) {
         return;
     }

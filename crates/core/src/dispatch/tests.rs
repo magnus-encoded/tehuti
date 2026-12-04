@@ -7755,3 +7755,49 @@ fn record_override_leaves_the_open_keyboard_talk_binding_unchanged() {
         Some(SpeechEffect::Start { .. })
     ));
 }
+
+#[test]
+fn record_alternative_select_and_supported_chord_talk_instead_of_default_actions() {
+    for alternative in ["['select']", "['select', 'left_bumper']"] {
+        let source = format!(
+            "app_id = 'record-fixture'\n[pad]\nrecord_action = {{ keys = 'ctrl+shift+d', force = true }}\npush_to_talk = {alternative}"
+        );
+        let mut state = configured(
+            vec![tehuti_protocol::parse_context(&source).unwrap()],
+            "record-fixture",
+        );
+        state
+            .core_mut()
+            .set_controller_push_to_talk(Some(ButtonName::Record));
+        let mut world = World::default();
+        state = world.run(state, Input::Speech(SpeechInput::Available));
+        world.trace.clear();
+        state = world.run(state, pad_button(ButtonName::Select, ButtonState::Pressed));
+        if alternative.contains("left_bumper") {
+            assert!(record_speech_commands(&world).is_empty());
+            state = world.run(state, pad_button(ButtonName::LeftBumper, ButtonState::Pressed));
+        }
+        state = world.run(state, pad_button(ButtonName::Select, ButtonState::Released));
+        if alternative.contains("left_bumper") {
+            state = world.run(state, pad_button(ButtonName::LeftBumper, ButtonState::Released));
+        }
+        assert_eq!(
+            record_speech_commands(&world),
+            [
+                SpeechEffect::Start { session: 0 },
+                SpeechEffect::Stop {
+                    session: 0,
+                    transcribe: true
+                },
+            ]
+        );
+        assert_eq!(record_key_witness(&world), 0);
+        assert!(state.core().push_to_talk(ButtonName::Select));
+        assert!(
+            !world
+                .trace
+                .iter()
+                .any(|effect| matches!(effect, Effect::MouseMode(true)))
+        );
+    }
+}
