@@ -4103,7 +4103,7 @@ else:
             &receiver,
         );
         use tehuti_core::dispatch::{Category, Page};
-        let tap = |target: &mut Compositor, code| host_tap(target, Keycode::new(code + 8));
+        let tap = |target: &mut Compositor, code: u32| host_tap(target, Keycode::new(code + 8));
         // An editable client keeps ordinary navigation when no menu is open.
         tap(&mut compositor, 108);
         tap(&mut compositor, 28);
@@ -4150,15 +4150,15 @@ else:
                 .unwrap()
                 .contains("RESTART TEHUTI")
         );
-        compositor.host_key(Keycode::new(28 + 8), true);
+        compositor.host_key(Keycode::new(96 + 8), true);
         assert!(!compositor.quit_requested());
-        compositor.host_key(Keycode::new(28 + 8), true);
+        compositor.host_key(Keycode::new(96 + 8), true);
         assert!(
             !compositor.quit_requested(),
             "repeat cannot approve a confirmation"
         );
-        compositor.host_key(Keycode::new(28 + 8), false);
-        tap(&mut compositor, 96);
+        compositor.host_key(Keycode::new(96 + 8), false);
+        tap(&mut compositor, 28);
         assert!(compositor.restart_requested());
         assert!(compositor.visible_notice_text().is_none());
         await_finished(
