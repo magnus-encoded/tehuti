@@ -249,6 +249,7 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
     fn ranker_candidates_preserve_the_offered_phrases_and_hints() {
         let mut rig = rig(Vec::new());
         let path = rig.directory.path().join("modality.jsonl");
+        std::fs::write(rig.directory.path().join("modality-switch"), "on").unwrap();
         rig.compositor.load_modality_log(
             Store::new(rig.directory.path().join("modality-switch")),
             path.clone(),
