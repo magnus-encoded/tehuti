@@ -62,6 +62,8 @@ pub struct Take {
     pub latency_ms: Option<u64>,
     #[serde(default)]
     pub correction: Option<Correction>,
+    #[serde(default)]
+    pub confirmed: bool,
 }
 
 /// Completed takes only. A recent window is never counted as success.
@@ -79,6 +81,11 @@ pub fn takes(lines: &[Line], since: Option<u64>) -> Vec<Take> {
                     take.correction = Some(correction.clone());
                 }
             }
+            Record::Confirmation { take_id } => {
+                if let Some(take) = takes.get_mut(&(session, *take_id)) {
+                    take.confirmed = true;
+                }
+            }
             Record::SessionStart => session = session.saturating_add(1),
             Record::TakeSkipped { .. }
             | Record::SessionEnd
@@ -92,7 +99,7 @@ pub fn takes(lines: &[Line], since: Option<u64>) -> Vec<Take> {
         .into_values()
         .filter(|take| {
             since.is_none_or(|since| take.time_unix_ms >= since)
-                && (take.correction.is_some() || now.saturating_sub(take.time_unix_ms) > WINDOW_MS)
+                && (take.correction.is_some() || take.confirmed)
         })
         .collect()
 }
@@ -197,12 +204,15 @@ fn render_misses(takes: &[Take]) -> String {
     text
 }
 
-/// Gold cases retain unknown correction labels as null rather than guessing intent.
+/// Completed gold cases retain unknown correction labels as null.
 /// # Errors
 /// A case could not be serialized.
 pub fn export(takes: &[Take]) -> Result<String, serde_json::Error> {
     let mut text = String::new();
-    for take in takes {
+    for take in takes
+        .iter()
+        .filter(|take| take.confirmed || take.correction.is_some())
+    {
         let expected = take
             .correction
             .as_ref()
@@ -211,7 +221,7 @@ pub fn export(takes: &[Take]) -> Result<String, serde_json::Error> {
             });
         let case = serde_json::json!({
             "app": take.app, "transcript": take.transcript, "expected_action": expected,
-            "source": "real", "difficulty": "real", "correction": take.correction
+            "source": "real", "difficulty": if expected.is_some() { "paraphrase" } else { "none" }
         });
         text.push_str(&serde_json::to_string(&case)?);
         text.push('\n');

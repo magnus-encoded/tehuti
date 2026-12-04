@@ -10,6 +10,13 @@ use std::{
 use tehuti_core::speech::{SpeechEffect, SpeechFailure, SpeechInput};
 use tehuti_protocol::{MAX_MESSAGE_BYTES, Text};
 
+/// Decode work measured by the sidecar, excluding capture and queue time.
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct Decode {
+    pub backend: String,
+    pub decode_ms: u64,
+}
+
 #[derive(Debug)]
 struct Running {
     child: Child,
@@ -20,6 +27,7 @@ struct Running {
     ready: bool,
     source_missing: bool,
     device: Option<SpeechDevice>,
+    decodes: VecDeque<(u64, Decode)>,
     vocabulary: Option<Vec<u8>>,
     age: core::time::Duration,
 }
@@ -112,6 +120,7 @@ impl SpeechProcess {
                 ready: false,
                 source_missing: false,
                 device: None,
+                decodes: VecDeque::new(),
                 vocabulary: (!self.vocabulary.is_empty()).then(|| self.vocabulary.clone()),
                 age: core::time::Duration::ZERO,
             }),

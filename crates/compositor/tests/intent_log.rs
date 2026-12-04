@@ -121,6 +121,7 @@ mod intent_log {
             let case: serde_json::Value = serde_json::from_str(export.trim())?;
             assert_eq!(case["source"], "real");
             assert_eq!(case["expected_action"], "open");
+            assert_eq!(case["difficulty"], "paraphrase");
         }
         Ok(())
     }
@@ -136,6 +137,7 @@ mod intent_log {
             None,
             stamp(10_101),
         );
+        log.confirm(stamp(10_101));
         let lines = log.end(stamp(10_102));
         let parsed = lines
             .iter()
@@ -243,8 +245,8 @@ mod compositor_takes {
                 .is_some_and(|correction| correction.kind == intent::CorrectionKind::Repeated)
         }));
         let report = intent::render(&takes);
-        assert!(report.contains("1/2"), "{report}");
-        assert_eq!(intent::export(&takes)?.lines().count(), 2);
+        assert!(report.contains("0/1"), "{report}");
+        assert_eq!(intent::export(&takes)?.lines().count(), 1);
         Ok(())
     }
 }

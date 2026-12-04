@@ -193,6 +193,7 @@ pub struct Compositor {
     intent_take: Option<crate::modality_log::intent::Take>,
     intent_started: Option<core::time::Duration>,
     intent_stopped: Option<core::time::Duration>,
+    intent_decode: Option<crate::speech::Decode>,
     intent_input: IntentInput,
     intent_held: Vec<tehuti_protocol::ButtonName>,
     intent_stop_buttons: Option<Vec<tehuti_protocol::ButtonName>>,
@@ -398,6 +399,7 @@ impl Compositor {
             intent_take: None,
             intent_started: None,
             intent_stopped: None,
+            intent_decode: None,
             intent_input: IntentInput::Other,
             intent_held: Vec::new(),
             intent_stop_buttons: None,
@@ -1143,6 +1145,7 @@ impl Compositor {
             decode_ms: self.intent_decode.as_ref().map(|decode| decode.decode_ms),
             latency_ms: None,
             correction: None,
+            confirmed: false,
         });
     }
 
@@ -1190,6 +1193,7 @@ impl Compositor {
         }
         self.intent_stop_buttons = None;
         self.intent_stopped = None;
+        self.intent_decode = None;
         self.intent_started = None;
     }
 
@@ -2076,8 +2080,13 @@ impl Compositor {
     /// Runs one event through the core dispatch step and carries out its effects.
     pub fn handle(&mut self, event: &Event) {
         self.settle_restored_focus();
+        let stamp = self.modality_stamp();
+        if let Some(log) = self.modality_log.as_mut() {
+            log.confirm(stamp);
+        }
         self.prepare_intent_event(event);
         let intent_edits = self.dispatch.keyboard().edit_counts();
+        let dictated = matches!(event, Event::Speech { .. }) && self.dispatch.keyboard().is_open();
         self.prepare_button_event(event);
         if matches!(
             event,
@@ -3379,6 +3388,13 @@ impl Compositor {
                 text,
                 admitted,
             } => {
+                self.intent_decode = self
+                    .speech_process
+                    .as_mut()
+                    .and_then(|process| process.take_decode(session));
+                if !admitted {
+                    self.intent_decode = None;
+                }
                 log_transcript(session, &text, admitted);
             }
             DispatchEffect::SpeechRouted {
@@ -3645,7 +3661,6 @@ impl Compositor {
         }
         if matches!(action, Action::UndoDictation) {
             self.correct_intent(crate::modality_log::intent::CorrectionKind::Undo, None);
-
         }
     }
 

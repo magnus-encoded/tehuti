@@ -120,6 +120,10 @@ pub enum Record {
         take_id: u64,
         correction: intent::Correction,
     },
+    Confirmation {
+        #[serde(rename = "id")]
+        take_id: u64,
+    },
     SessionStart,
     SessionEnd,
     Input {
@@ -286,6 +290,7 @@ impl<S: Sink> Recorder<S> {
     /// Closes the session span and hands back the sink.
     #[must_use]
     pub fn end(mut self, when: Stamp) -> S {
+        self.confirm(when);
         self.write(when, Record::SessionEnd);
         self.sink
     }
@@ -397,9 +402,7 @@ impl<S: Sink> Recorder<S> {
 
     /// Records one completed speech outcome and watches it for corrections.
     pub fn take(&mut self, take: intent::Take, when: Stamp) {
-        self.pending_takes.retain(|(_, _, recorded_at)| {
-            when.elapsed.saturating_sub(*recorded_at).as_millis() <= u128::from(intent::WINDOW_MS)
-        });
+        self.confirm(when);
         if self
             .pending_takes
             .last()
@@ -423,6 +426,20 @@ impl<S: Sink> Recorder<S> {
         self.pending_takes.push((self.take_id, take, when.elapsed));
     }
 
+    /// Persists success only after the correction window has elapsed in this session.
+    pub fn confirm(&mut self, when: Stamp) {
+        let mut pending = core::mem::take(&mut self.pending_takes);
+        pending.retain(|(take_id, _, recorded_at)| {
+            if when.elapsed.saturating_sub(*recorded_at).as_millis() > u128::from(intent::WINDOW_MS) {
+                self.write(when, Record::Confirmation { take_id: *take_id });
+                false
+            } else {
+                true
+            }
+        });
+        self.pending_takes = pending;
+    }
+
     /// The latest eligible take on this target owns the correction.
     pub fn correct(
         &mut self,
@@ -431,6 +448,7 @@ impl<S: Sink> Recorder<S> {
         followed: Option<&str>,
         when: Stamp,
     ) {
+        self.confirm(when);
         let candidate = self.pending_takes.iter().rposition(|(_, take, recorded_at)| {
             take.target.as_deref() == target
                 && when

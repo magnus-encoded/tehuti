@@ -280,7 +280,6 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
         );
         assert!(take["take"]["hints"].is_array());
         assert!(take["take"]["verbs"].is_array());
-
     }
 
     #[test]
