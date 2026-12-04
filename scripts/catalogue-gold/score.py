@@ -82,4 +82,5 @@ def main():
         Path(a.out).write_text(json.dumps(res, indent=2) + "\n")
 
 
-main()
+if __name__ == "__main__":
+    main()
