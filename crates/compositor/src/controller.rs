@@ -1187,9 +1187,7 @@ impl<D: PadDevice> EvdevPad<D> {
         }
         if let Some(parked) = self.parked.as_mut() {
             let source = &self.handles.events;
-            parked
-                .device
-                .set_source(source.input_id(), source.get_absinfo()?);
+            parked.device.set_source(source.input_id(), source.get_absinfo()?);
         }
         let (device, centres) = if let Some(parked) = self.parked.take() {
             (parked.device, parked.centres)

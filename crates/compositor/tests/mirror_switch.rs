@@ -1568,7 +1568,10 @@ mod tests {
             .filter(|(kind, _, _)| *kind == EventType::KEY.0)
             .copied()
             .collect();
-        assert_eq!(keys, [(EventType::KEY.0, target.0, 1), (EventType::KEY.0, target.0, 0)]);
+        assert_eq!(
+            keys,
+            [(EventType::KEY.0, target.0, 1), (EventType::KEY.0, target.0, 0)]
+        );
     }
 
     #[test]
