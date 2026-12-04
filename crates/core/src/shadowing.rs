@@ -54,6 +54,7 @@ fn static_view(context: &Context, global: Option<&Context>, pad: crate::pad::Pad
         level: Level::App,
         guide_mode: tehuti_protocol::GuideMode::Tehuti,
         guide_held: false,
+        guide_window: false,
         start_in_chord: false,
         chord_buttons: Vec::new(),
         menu_open: false,

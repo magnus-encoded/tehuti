@@ -1054,6 +1054,9 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
     match input {
         Input::SecretPrompt(visible) => state.secret_prompt = SecretPrompt::from(*visible),
         Input::Sticks(sticks) => {
+            if sticks.left != (0, 0) || sticks.right != (0, 0) {
+                state.core.guide_preview = None;
+            }
             state.choice_stick = sticks.right.1;
             adjuster_sticks(&mut state, *sticks);
         }
@@ -2199,7 +2202,12 @@ fn bar_update_input(state: &mut State, event: &Event, dictation: bool) -> bool {
         .update
         .bar_button(state.core.pad_family(), state.core.level(), *name, *button);
     state.sync_bar_update();
-    action == crate::update::BarAction::Consumed
+    if action == crate::update::BarAction::Consumed {
+        state.core.hide_guide_preview_on(event);
+        true
+    } else {
+        false
+    }
 }
 
 fn launcher_event(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {

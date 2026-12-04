@@ -60,7 +60,7 @@ pub(super) fn sound_chord(state: &mut State, event: &Event, effects: &mut Vec<Ef
     let mut view = state.core.ownership_view(false);
     view.passthrough = super::pad_passed_through(state);
     view.held_buttons.clone_from(&state.passthrough_buttons);
-    if owner(&view, *name, (*button).into()) != Owner::Tehuti(Why::GuideSoundChord) {
+    if owner(&view, *name, (*button).into()) != Owner::Tehuti(Why::GuideFaceChord) {
         return false;
     }
     let fresh = *button == ButtonState::Pressed && !state.core.in_chord(*name);

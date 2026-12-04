@@ -1617,6 +1617,10 @@ mod synthetic_pad {
                             state,
                         });
                     }
+                    // Y inside the Guide preview window would be the microphone chord.
+                    synthetic.push(Event::Tick {
+                        elapsed: tehuti_core::guide_preview::GUIDE_PREVIEW_WINDOW,
+                    });
                     route(&mut compositor, &mut synthetic).unwrap();
                     assert!(!compositor.pad_passthrough());
                     assert!(
