@@ -166,6 +166,65 @@ mod tests {
     }
 
     #[test]
+    fn long_terminal_and_codex_columns_keep_the_ticker_visible() {
+        use core::time::Duration;
+        use tehuti_protocol::{ButtonName, ButtonState};
+        let mut state = State::with_contexts(vec![
+            tehuti_protocol::parse_context(
+                "app_id = '*'\n[buttons]\n[ticker]\nenabled = true",
+            )
+            .unwrap(),
+        ]);
+        for state_of_button in [ButtonState::Pressed, ButtonState::Released] {
+            (state, _) = step(
+                state,
+                &Event::Button {
+                    name: ButtonName::Guide,
+                    state: state_of_button,
+                },
+            );
+        }
+        assert!(state.bar().ticker().is_some());
+        let (advanced, _) = step(
+            state.clone(),
+            &Event::Tick {
+                elapsed: Duration::from_millis(250),
+            },
+        );
+        for scale in [1, 2] {
+            let output = output(1280 * scale, 720 * scale, scale);
+            let unit = usize::try_from(scale).unwrap();
+            for focused in [0, 2, 4] {
+                let windows: Vec<_> = (0..5)
+                    .map(|index| {
+                        let label = if index == 4 { "Codex" } else { "Terminal" };
+                        (format!("{label}: {}", "long project label ".repeat(8)), index == focused)
+                    })
+                    .collect();
+                let mut frames = Vec::new();
+                for bar in [state.bar(), advanced.bar()] {
+                    let bar = bar.clone().with_windows(windows.clone());
+                    let mut buffer = Buffer::default();
+                    let (memory, _) = buffer.update(&output, &bar, "12:34").unwrap();
+                    let mut memory = memory.clone();
+                    let mut viewport = Vec::new();
+                    memory
+                        .render()
+                        .draw(|bytes| {
+                            for row in bytes.chunks_exact(1280 * unit * 4) {
+                                viewport.extend_from_slice(&row[1136 * unit * 4..1168 * unit * 4]);
+                            }
+                            Ok::<_, core::convert::Infallible>(Vec::new())
+                        })
+                        .unwrap();
+                    frames.push(viewport);
+                }
+                assert_ne!(frames[0], frames[1], "ticker scrolls with focused column {focused}");
+            }
+        }
+    }
+
+    #[test]
     fn columns_chips_have_flat_edges() {
         use tehuti_protocol::{ButtonName, ButtonState};
         let mut state = State::new();
