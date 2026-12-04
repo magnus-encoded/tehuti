@@ -2467,6 +2467,7 @@ fn controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
         && let Some(index) = state.record_presses.iter().position(|(held, _)| held == name)
     {
         if *button == ButtonState::Released {
+            state.passthrough_buttons.retain(|held| held != name);
             let (_, owner) = state.record_presses.remove(index);
             match owner {
                 RecordPress::Talk(chord)

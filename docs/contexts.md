@@ -201,6 +201,7 @@ with `force = true` and an explicit valid `[pad] push_to_talk` alternative
 that contains no Record. Missing opt-in or an invalid alternative rejects the
 context. Record then taps the action once on press, with nothing on release;
 the alternative talks even when the saved controller talk binding is Record.
+The [Record opt-in schema](protocol/context.schema.json) describes these fields.
 The saved binding stays unchanged. Each press keeps its owner across focus
 changes. Passthrough, overlays and Columns keep their usual bindings.
 

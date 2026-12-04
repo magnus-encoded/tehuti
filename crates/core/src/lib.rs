@@ -370,6 +370,8 @@ impl State {
             held_keys: Vec::new(),
             pad_family: pad::PadFamily::Letters,
             controller_talk: None,
+            record_action_held: false,
+            record_override_suspended: false,
             app_names: Vec::new(),
             plugin_invoke_words: Vec::new(),
             sticks: stick_actions::StickActions::default(),
