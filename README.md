@@ -277,13 +277,16 @@ Commands outside phase one return a not-yet error naming their issue.
 
 ### Local activity log
 
-Tehuti records input modality locally by default in flat JSONL at
+Logging ships off. After explicit local opt-in, Tehuti records input modality in JSONL at
 `$XDG_STATE_HOME/tehuti/modality.jsonl` (otherwise
 `$HOME/.local/state/tehuti/modality.jsonl`). The Local activity log tile in
 Input settings stops or resumes recording immediately and saves the choice.
-Writing `off` to `$XDG_CONFIG_HOME/tehuti/modality-log` (otherwise
-`$HOME/.config/tehuti/modality-log`) also disables logging at startup.
-Records contain input kind, key class and app id, never typed text or transcripts.
+Write `on` to `$XDG_CONFIG_HOME/tehuti/modality-log` (otherwise
+`$HOME/.config/tehuti/modality-log`) to opt in; missing or invalid settings keep it off.
+Records contain input kind, key class, app id, speech text takes and corrections,
+except in password fields. Raw microphone audio is never stored.
+`modality-log-retention-days` beside the switch accepts positive days and defaults
+to seven; it applies only while logging is on. Disabled logging leaves existing logs untouched.
 `tehuti --keyboard-report [log-file]` ranks situations that needed the keyboard,
 with the dates and session hours the log covers and each situation's rate per hour.
 Nothing leaves the machine by default. OTLP export is separate work in #916
