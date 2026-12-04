@@ -68,6 +68,12 @@ mod tests {
     }
 
     impl PadDevice for Synthetic {
+        fn input_id(&self) -> evdev::InputId {
+            if self.log.borrow().calibrated && !self.log.borrow().brake_gas {
+                return evdev::InputId::new(evdev::BusType::BUS_USB, 0x054c, 0x09cc, 1);
+            }
+            tehuti::controller::virtual_pad_identity()
+        }
         fn grab(&mut self) -> io::Result<()> {
             let mut log = self.log.borrow_mut();
             log.grabs = log.grabs.saturating_add(1);
@@ -141,7 +147,7 @@ mod tests {
             if calibrated {
                 return Ok(Box::new(tehuti::controller::VirtualPadSink::new(
                     sink,
-                    tehuti::controller::virtual_pad_identity(),
+                    self.input_id(),
                     self.get_absinfo()?,
                 )));
             }
@@ -1504,6 +1510,67 @@ mod tests {
             prop_assert_eq!(log.created, 1);
         }
     }
+    fn shown_axes(log: &Rc<RefCell<Log>>) -> Vec<(u16, i32)> {
+        log.borrow()
+            .frames
+            .iter()
+            .flat_map(|(_, frame)| frame.iter())
+            .filter(|(kind, _, _)| *kind == EventType::ABSOLUTE.0)
+            .map(|(_, code, value)| (*code, *value))
+            .collect()
+    }
+
+    fn assert_axis_travel(
+        pad: &mut EvdevPad<Synthetic>,
+        handles: &Handles,
+        log: &Rc<RefCell<Log>>,
+        axes: [AbsoluteAxisCode; 4],
+    ) {
+        use AbsoluteAxisCode as Axis;
+        for (source, target, values) in [
+            (axes[0], Axis::ABS_RX, [(0, -32768), (65535, 32767), (32767, 0)]),
+            (axes[1], Axis::ABS_RY, [(0, -32768), (65535, 32767), (32767, 0)]),
+            (axes[2], Axis::ABS_Z, [(0, 0), (1023, 255), (0, 0)]),
+            (axes[3], Axis::ABS_RZ, [(10, 0), (2056, 255), (10, 0)]),
+        ] {
+            for (value, expected) in values {
+                log.borrow_mut().frames.clear();
+                handles.raw.borrow_mut().extend([
+                    InputEvent::new(EventType::ABSOLUTE.0, source.0, value),
+                    InputEvent::new(EventType::SYNCHRONIZATION.0, SynchronizationCode::SYN_REPORT.0, 0),
+                ]);
+                pad.pump_mirror(&mut |_, _| false).unwrap();
+                assert_eq!(shown_axes(log), [(target.0, expected)]);
+            }
+        }
+    }
+
+    fn assert_face_mapping(
+        pad: &mut EvdevPad<Synthetic>,
+        handles: &Handles,
+        log: &Rc<RefCell<Log>>,
+        brake_gas: bool,
+    ) {
+        log.borrow_mut().frames.clear();
+        queue(handles, KeyCode::BTN_NORTH, 1);
+        queue(handles, KeyCode::BTN_NORTH, 0);
+        pad.pump_mirror(&mut |_, _| false).unwrap();
+        let target = if brake_gas {
+            KeyCode::BTN_NORTH
+        } else {
+            KeyCode::BTN_WEST
+        };
+        let keys: Vec<_> = log
+            .borrow()
+            .frames
+            .iter()
+            .flat_map(|(_, frame)| frame.iter())
+            .filter(|(kind, _, _)| *kind == EventType::KEY.0)
+            .copied()
+            .collect();
+        assert_eq!(keys, [(EventType::KEY.0, target.0, 1), (EventType::KEY.0, target.0, 0)]);
+    }
+
     #[test]
     fn both_layouts_keep_sticks_and_triggers_separate_and_neutral() {
         use AbsoluteAxisCode as Axis;
@@ -1529,42 +1596,20 @@ mod tests {
                 (Axis::ABS_RY.0, 0),
                 (Axis::ABS_RZ.0, 0),
             ];
-            let shown = || {
-                log.borrow()
-                    .frames
-                    .iter()
-                    .flat_map(|(_, frame)| frame.iter())
-                    .filter(|(kind, _, _)| *kind == EventType::ABSOLUTE.0)
-                    .map(|(_, code, value)| (*code, *value))
-                    .collect::<Vec<_>>()
-            };
+            let shown = || shown_axes(&log);
             if let Some(virtual_pad) = kept.take() {
                 pad.adopt_virtual_pad(virtual_pad);
                 assert!(!pad.park_virtual_pad().unwrap());
-                assert!(shown().is_empty());
+                assert_eq!(shown(), []);
             } else {
                 assert!(pad.park_virtual_pad().unwrap());
                 assert_eq!(shown(), neutral);
             }
             log.borrow_mut().frames.clear();
             assert!(pad.set_mirror(true, &|_| false).unwrap());
-            assert!(shown().is_empty());
-            for (source, target, values) in [
-                (axes[0], Axis::ABS_RX, [(0, -32768), (65535, 32767), (32767, 0)]),
-                (axes[1], Axis::ABS_RY, [(0, -32768), (65535, 32767), (32767, 0)]),
-                (axes[2], Axis::ABS_Z, [(0, 0), (1023, 255), (0, 0)]),
-                (axes[3], Axis::ABS_RZ, [(10, 0), (2056, 255), (10, 0)]),
-            ] {
-                for (value, expected) in values {
-                    log.borrow_mut().frames.clear();
-                    handles.raw.borrow_mut().extend([
-                        InputEvent::new(EventType::ABSOLUTE.0, source.0, value),
-                        InputEvent::new(EventType::SYNCHRONIZATION.0, SynchronizationCode::SYN_REPORT.0, 0),
-                    ]);
-                    pad.pump_mirror(&mut |_, _| false).unwrap();
-                    assert_eq!(shown(), [(target.0, expected)]);
-                }
-            }
+            assert_eq!(shown(), []);
+            assert_axis_travel(&mut pad, &handles, &log, axes);
+            assert_face_mapping(&mut pad, &handles, &log, brake_gas);
             log.borrow_mut().frames.clear();
             assert!(!pad.set_mirror(false, &|_| false).unwrap());
             assert_eq!(shown(), neutral);

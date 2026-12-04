@@ -493,6 +493,9 @@ impl core::fmt::Debug for Mirror {
 
 /// Where a virtual controller's frames go.
 pub trait MirrorSink {
+    /// Refreshes the physical source mapping without replacing the virtual device.
+    fn set_source(&mut self, _source: evdev::InputId, _axes: Vec<(AbsoluteAxisCode, evdev::AbsInfo)>) {}
+
     /// Sends one frame, ending in `SYN_REPORT`, to the application.
     /// # Errors
     /// The virtual controller could not be written.
@@ -959,6 +962,11 @@ impl<S: MirrorSink> VirtualPadSink<S> {
 }
 
 impl<S: MirrorSink> MirrorSink for VirtualPadSink<S> {
+    fn set_source(&mut self, source: evdev::InputId, axes: Vec<(AbsoluteAxisCode, evdev::AbsInfo)>) {
+        self.source = source;
+        self.axes = axes;
+    }
+
     fn emit(&mut self, frame: &[evdev::InputEvent]) -> io::Result<()> {
         let frame: Vec<_> = frame
             .iter()
@@ -978,6 +986,11 @@ impl<S: MirrorSink> MirrorSink for VirtualPadSink<S> {
 
 /// Kernel operations used by a controller client.
 pub trait PadDevice {
+    /// The source identity used to translate face positions.
+    fn input_id(&self) -> evdev::InputId {
+        virtual_pad_identity()
+    }
+
     /// Acquires exclusive input ownership.
     /// # Errors
     /// The kernel refused the grab.
@@ -1013,6 +1026,10 @@ pub trait PadDevice {
 }
 
 impl PadDevice for Device {
+    fn input_id(&self) -> evdev::InputId {
+        Self::input_id(self)
+    }
+
     fn grab(&mut self) -> io::Result<()> {
         Self::grab(self)
     }
@@ -1167,6 +1184,12 @@ impl<D: PadDevice> EvdevPad<D> {
         }
         if self.mirror.is_some() || self.mirror_failed || self.lost {
             return Ok(false);
+        }
+        if let Some(parked) = self.parked.as_mut() {
+            let source = &self.handles.events;
+            parked
+                .device
+                .set_source(source.input_id(), source.get_absinfo()?);
         }
         let (device, centres) = if let Some(parked) = self.parked.take() {
             (parked.device, parked.centres)
