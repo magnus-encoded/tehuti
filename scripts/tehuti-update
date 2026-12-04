@@ -84,7 +84,8 @@ installed_release() {
     version=$("$lib/tehuti" --version 2>/dev/null) || return 1
     binary_version=$(printf '%s\n' "$version" | sed -n 's/^tehuti \([^ ]*\) (.*/\1/p')
     hash=$(printf '%s\n' "$version" | sed -n 's/^tehuti [^ ]* (\([0-9a-f]*\) .*/\1/p')
-    [ "$binary_version" = "${installed#v}" ] && [ -n "$hash" ] || return 1
+    [ "$binary_version" = "${installed#v}" ] || return 1
+    [ -n "$hash" ] || return 1
     curl -fsSL -H 'Accept: application/vnd.github+json' \
         "https://api.github.com/repos/$repo/commits/$installed" > "$work/commit.json" || return 1
     commit=$(jq -r '.sha // empty' "$work/commit.json") || return 1
