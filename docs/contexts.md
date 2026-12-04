@@ -205,6 +205,7 @@ fields are rejected.
 | Value | Effect |
 | --- | --- |
 | `{ key = "tab", mods = ["ctrl"], hold = true }` | Taps a key. `mods` lists `ctrl`, `alt`, `shift` or `super`. `hold` keeps the key down while the button is held (buttons only; no `mods`). |
+| `{ sequence = [{ key = "b", mods = ["ctrl"] }, { key = "n" }] }` | Sends 1 to 32 key or text steps in order, releasing each step's keys and modifiers before the next (for prefix chords such as tmux). |
 | `{ text = "Hello" }` | Types Unicode text. |
 | `{ launch = "org.example.App.desktop" }` | Launches an installed desktop entry. |
 | `{ close = "focused" }` | Closes the focused window. |
@@ -327,6 +328,18 @@ a push-to-talk button, and a context whose `app_id` an earlier file already
 claims. Modal screens such as the on-screen keyboard, mouse mode and the
 settings pages take buttons only while open and are not reported. It exits 1 when any file has an error, and 0
 when only warnings remain. It never starts a session.
+
+### Number phrases
+
+A trailing `<number>` slot captures an unsigned 32-bit decimal integer or a
+spoken number from zero to twenty. It substitutes decimal digits for `{number}`
+in a text action or the text steps of a sequence. Exact phrases take priority.
+The slot belongs to the phrase; sequence steps remain `{ key, mods }` or `{ text }`.
+
+```toml
+[speech]
+"Window <number>" = { sequence = [{ key = "b", mods = ["ctrl"] }, { text = "{number}" }] }
+```
 
 ### Fuzzy speech matching
 
