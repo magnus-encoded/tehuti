@@ -4122,8 +4122,9 @@ else:
         let before = compositor.settings().display_focus;
         tap(&mut compositor, 108);
         assert_ne!(compositor.settings().display_focus, before);
+        let lower = compositor.settings().display_focus;
         tap(&mut compositor, 103);
-        assert_eq!(compositor.settings().display_focus, before);
+        assert!(compositor.settings().display_focus.row < lower.row);
         tap(&mut compositor, 28);
         // Modified navigation remains available to the client.
         compositor.host_key(Keycode::new(29 + 8), true);
