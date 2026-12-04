@@ -60,8 +60,7 @@ pub struct State {
     held_keys: Vec<(ButtonName, KeyName)>,
     pad_family: pad::PadFamily,
     controller_talk: Option<ButtonName>,
-    record_action_held: bool,
-    record_override_suspended: bool,
+    record: RecordState,
     app_names: Vec<(String, String)>,
     /// Invoke words each plugin supplies, kept per plugin so its exit clears exactly its own.
     plugin_invoke_words: Vec<(usize, Vec<String>)>,
@@ -70,6 +69,12 @@ pub struct State {
     dictated: Option<usize>,
     /// The button whose undo press is still held, so it repeats Backspace.
     undo_hold: Option<UndoHold>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct RecordState {
+    held: bool,
+    suspended: bool,
 }
 
 /// A held undo button: how long it has been down and when its next Backspace is due.
@@ -223,7 +228,7 @@ impl State {
 
     fn record_override_active(&self) -> bool {
         self.level == Level::App
-            && !self.record_override_suspended
+            && !self.record.suspended
             && !self.passthrough_context()
             && self.menu.is_none()
             && focused_context(self).is_some_and(|context| context.record_action().is_some())
@@ -237,14 +242,14 @@ impl State {
         else {
             return None;
         };
-        if self.record_action_held {
+        if self.record.held {
             if *button == ButtonState::Released {
-                self.record_action_held = false;
+                self.record.held = false;
             }
             return Some(Vec::new());
         }
         if *button == ButtonState::Pressed && self.record_override_active() {
-            self.record_action_held = true;
+            self.record.held = true;
             return Some(
                 focused_context(self)
                     .and_then(Context::record_action)
@@ -370,8 +375,7 @@ impl State {
             held_keys: Vec::new(),
             pad_family: pad::PadFamily::Letters,
             controller_talk: None,
-            record_action_held: false,
-            record_override_suspended: false,
+            record: RecordState::default(),
             app_names: Vec::new(),
             plugin_invoke_words: Vec::new(),
             sticks: stick_actions::StickActions::default(),
@@ -843,12 +847,7 @@ fn route(mut state: State, event: &Event, plugin_active: bool) -> (State, Vec<Ac
     if state.passthrough() && matches!(event, Event::Button { .. }) {
         return (state, Vec::new(), false);
     }
-    if let Some(action) = global_layer(&state, event) {
-        let actions = if focused_maps(&state, event) {
-            hold_key(&mut state, event).unwrap_or_else(|| active_context(&state, event).into_iter().collect())
-        } else {
-            vec![action]
-        };
+    if let Some(actions) = mapped_confirm(&mut state, event) {
         return (state, actions, false);
     }
     if let Some((actions, routed)) = stick_modifier(&mut state, event, plugin_active) {
@@ -871,6 +870,15 @@ fn route(mut state: State, event: &Event, plugin_active: bool) -> (State, Vec<Ac
         .into_iter()
         .collect();
     (state, actions, false)
+}
+
+fn mapped_confirm(state: &mut State, event: &Event) -> Option<Vec<Action>> {
+    let action = global_layer(state, event)?;
+    Some(if focused_maps(state, event) {
+        hold_key(state, event).unwrap_or_else(|| active_context(state, event).into_iter().collect())
+    } else {
+        vec![action]
+    })
 }
 
 /// A push-to-talk button stops ahead of the columns level, global layer, stick modifiers and contexts.

@@ -34,3 +34,23 @@ fn record_requires_force_and_a_valid_app_alternative() {
             .contains("buttons.record is reserved")
     );
 }
+
+#[test]
+fn record_action_and_its_alternative_are_visible_in_the_app_ticker() {
+    use tehuti_core::{
+        Level,
+        ticker::{self, PadFamily},
+    };
+    let context = parse_context("app_id = 'fixture'\n[pad]\nrecord_action = { keys = 'ctrl+shift+d', force = true }\npush_to_talk = ['paddle_1']").unwrap();
+    let shown: Vec<_> = ticker::entries(&[context], Some("fixture"), PadFamily::Letters, Level::App)
+        .iter()
+        .map(|entry| entry.text(|_| true))
+        .collect();
+    assert!(
+        shown
+            .iter()
+            .any(|entry| entry.contains("Ctrl") && entry.contains("Shift") && entry.contains("[D]")),
+        "{shown:?}"
+    );
+    assert!(shown.iter().any(|entry| entry == "P1 -> 🎤"), "{shown:?}");
+}

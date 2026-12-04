@@ -2456,7 +2456,7 @@ fn passthrough_talk_held(state: &State) -> bool {
 }
 
 fn controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
-    state.core.record_override_suspended = state.overlay_owns_pad()
+    state.core.record.suspended = state.overlay_owns_pad()
         || state.keyboard.is_open()
         || state.mouse.active()
         || state.settings.open
@@ -2475,10 +2475,10 @@ fn controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
                         *member == *name || state.record_presses.iter().any(|(held, _)| held == member)
                     }) =>
                 {
-                    speech(state, SpeechInput::Release, effects)
+                    speech(state, SpeechInput::Release, effects);
                 }
                 RecordPress::Action => {
-                    let _ = state.core.record_action_input(&event);
+                    drop(state.core.record_action_input(&event));
                 }
                 RecordPress::Talk(_) | RecordPress::Ignored => {}
             }
@@ -2597,6 +2597,14 @@ fn record_press(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> 
     true
 }
 
+fn app_record_press(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
+    state.core.record_override_active()
+        && !state.keyboard.password_field_active()
+        && !matches!(event, Event::Button { name, state: button }
+            if state.core.chord_owner(*name, (*button).into()).is_some())
+        && record_press(state, event, effects)
+}
+
 fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
     if system_voice_request(state, &event, effects) {
         return;
@@ -2623,18 +2631,10 @@ fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>)
             return;
         }
     }
-    if state.core.record_override_active()
-        && !state.keyboard.password_field_active()
-        && !matches!(&event, Event::Button { name, state: button }
-            if state.core.chord_owner(*name, (*button).into()).is_some())
-        && record_press(state, &event, effects)
+    if app_record_press(state, &event, effects)
+        || reserved_input(state, &event, effects)
+        || record_press(state, &event, effects)
     {
-        return;
-    }
-    if reserved_input(state, &event, effects) {
-        return;
-    }
-    if record_press(state, &event, effects) {
         return;
     }
     let Some(frame) = state.frames.last_mut() else {

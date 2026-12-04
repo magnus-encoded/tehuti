@@ -215,17 +215,23 @@ record_action = { keys = "ctrl+shift+d", force = true }
 push_to_talk = ["paddle_1"] # Placeholder; choose an available alternative.
 ```
 
-Single Select conflicts with its View menu, double-tap mouse mode and hold
-behaviours. Paddles 1–4 have no built-in or example-global binding and are free
-if the controller exposes them and the app has no paddle mapping. A supported
-multi-button alternative takes each member from its app mapping: LB/RB conflict
-with example-global Shift+Tab/Tab; face buttons with confirm, back, keyboard or
-launcher; D-pad with navigation; triggers with scrolling; stick clicks with
-pointer clicks. Columns also uses bumpers, triggers and stick clicks for window
-and workspace actions. Guide and Start are invalid app alternatives. Prefer an
-unmapped paddle; on a controller without paddles, choose an otherwise unused
-supported chord after checking the app's mappings. Keyboard keys are not
-supported by the existing `[pad] push_to_talk` list.
+Check the app's mappings as well as these default and example-global conflicts:
+
+| Alternative | Binding conflicts |
+| --- | --- |
+| Select alone | View's delayed single tap mapping and double-tap mouse mode; its hold takes the pad back in passthrough. |
+| Any paddle alone | No built-in or example-global binding; free when exposed by the controller and unmapped in the app. |
+| A supported chord containing LB/RB | Example-global Shift+Tab/Tab; Columns uses them for column focus. |
+| A chord containing face buttons | Confirm sends Enter; the keyboard button opens the keyboard in a text field. Overlays use confirm and back; Guide+face opens tools. |
+| A chord containing D-pad | App mappings, overlay navigation and Guide+D-pad layout chords. |
+| A chord containing triggers | No ordinary app or example-global default; Columns uses them for workspace focus. |
+| A chord containing stick clicks | No ordinary app or example-global default; Columns uses them for full width and fullscreen. |
+
+Prefer an unmapped paddle. Without paddles, LT+RT or LS+RS are supported
+chords with no ordinary app or example-global defaults; check the app's own
+mappings before choosing. The opt-in leaves Columns and overlays unchanged.
+Guide and Start are invalid app alternatives. Keyboard keys are not supported
+by the existing `[pad] push_to_talk` list.
 
 ## Mapping values
 
