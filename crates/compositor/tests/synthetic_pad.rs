@@ -3902,10 +3902,6 @@ else:
     }
 
     #[test]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the client setup and hold transitions share one keyboard trace"
-    )]
     fn function_keys_follow_shoulders_and_only_consumed_holds_stay_out_of_the_client() {
         use smithay::input::keyboard::Keycode;
         let mut display: Display<Compositor> = Display::new().unwrap();
