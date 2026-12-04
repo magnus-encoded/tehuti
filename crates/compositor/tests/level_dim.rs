@@ -482,6 +482,42 @@ mod level_dim {
     }
 
     #[test]
+    fn long_terminal_and_codex_columns_keep_the_ticker_visible() {
+        scene(5, |compositor, output| {
+            let mut contexts = vec![
+                tehuti_protocol::parse_context("app_id = '*'\n[buttons]\n[ticker]\nenabled = true")
+                    .unwrap(),
+            ];
+            contexts.extend((0..5).map(|index| {
+                let label = if index == 4 { "Codex" } else { "Terminal" };
+                tehuti_protocol::parse_context(&format!(
+                    "app_id = 'org.example.Window{index}'\nlabel = '{label}: long project and workspace label'\nbuttons = {{}}"
+                ))
+                .unwrap()
+            }));
+            compositor.set_contexts(contexts);
+            tap(compositor);
+            tick(compositor, 4000);
+            let mut capture = Capture::new();
+            let before = capture.pixels(compositor, output);
+            tick(compositor, 250);
+            let after = capture.pixels(compositor, output);
+            assert_ne!(
+                image::imageops::crop_imm(&before, 656, 568, 32, 32).to_image(),
+                image::imageops::crop_imm(&after, 656, 568, 32, 32).to_image(),
+                "the ticker scrolls beside five long column labels"
+            );
+            if let Some(destination) = std::env::var_os("SHOT_DIR") {
+                let destination = std::path::PathBuf::from(destination);
+                std::fs::create_dir_all(&destination).unwrap();
+                after
+                    .save(destination.join("issue-1004-columns-ticker.png"))
+                    .unwrap();
+            }
+        });
+    }
+
+    #[test]
     fn shoulders_transfer_the_title_highlight_and_outline_at_columns_level() {
         use tehuti_core::bar::{Segment, Tone};
         scene(2, |compositor, output| {
