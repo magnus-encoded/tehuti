@@ -4082,6 +4082,7 @@ else:
     )]
     fn menu_host_keys_navigate_confirm_and_never_reach_the_client() {
         use smithay::input::keyboard::Keycode;
+        use tehuti_core::dispatch::{Category, Page};
         let mut display: Display<Compositor> = Display::new().unwrap();
         let mut compositor = instant_compositor(&display);
         let mut event_loop = smithay::reexports::calloop::EventLoop::<Compositor>::try_new().unwrap();
@@ -4102,7 +4103,6 @@ else:
             &mut compositor,
             &receiver,
         );
-        use tehuti_core::dispatch::{Category, Page};
         let tap = |target: &mut Compositor, code: u32| host_tap(target, Keycode::new(code + 8));
         // An editable client keeps ordinary navigation when no menu is open.
         tap(&mut compositor, 108);
