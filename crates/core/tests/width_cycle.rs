@@ -53,7 +53,11 @@ mod width_cycle {
     fn wider_cycles_from_initial_full_width_without_changing_focus() {
         let mut layout = layout(Some(PresetSize::Proportion(1.0)));
         let snapshot = layout.snapshot();
-        assert_eq!(snapshot.outputs[0].workspaces[0].columns[0].tiles[0].tile.width, 1180.0);
+        assert_eq!(snapshot.focused_window, Some(WindowId(0)));
+        assert_eq!(
+            snapshot.outputs[0].workspaces[0].columns[0].tiles[0].tile.width,
+            1180.0
+        );
         assert_cycle(
             &mut layout,
             Command::SwitchPresetColumnWidth,
@@ -65,6 +69,7 @@ mod width_cycle {
                 386.666_666_666_666_63,
             ],
         );
+        assert_eq!(layout.snapshot().focused_window, Some(WindowId(0)));
     }
 
     #[test]
