@@ -80,7 +80,7 @@ pub fn check(path: &Path) -> Result<Reloaded, LoadError> {
     } else {
         Ok(reload_paths(
             vec![path.to_path_buf()],
-            path.parent().unwrap_or(Path::new(".")),
+            path.parent().unwrap_or_else(|| Path::new(".")),
         ))
     }
 }
