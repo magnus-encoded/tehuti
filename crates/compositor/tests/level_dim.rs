@@ -485,8 +485,7 @@ mod level_dim {
     fn long_terminal_and_codex_columns_keep_the_ticker_visible() {
         scene(5, |compositor, output| {
             let mut contexts = vec![
-                tehuti_protocol::parse_context("app_id = '*'\n[buttons]\n[ticker]\nenabled = true")
-                    .unwrap(),
+                tehuti_protocol::parse_context("app_id = '*'\n[buttons]\n[ticker]\nenabled = true").unwrap(),
             ];
             contexts.extend((0..5).map(|index| {
                 let label = if index == 4 { "Codex" } else { "Terminal" };
