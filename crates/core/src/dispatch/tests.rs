@@ -1379,6 +1379,108 @@ fn guide_tap_switches_level_while_open_and_shoulders_then_move_columns() {
 }
 
 #[test]
+fn function_keys_dispatch_the_same_actions_as_shoulders_in_each_mode() {
+    let context = tehuti_protocol::parse_context(
+        "app_id = 'test'\n[buttons]\nleft_bumper = { key = 'left', hold = true }\nright_bumper = { key = 'right', hold = true }",
+    )
+    .unwrap();
+    for columns in [false, true] {
+        for keyboard in [false, true] {
+            for (code, shoulder) in [(59, ButtonName::LeftBumper), (88, ButtonName::RightBumper)] {
+                let mut setup = World::default();
+                let mut initial = configured(vec![context.clone()], "test");
+                if keyboard {
+                    initial = with_open_keyboard(&mut setup, initial);
+                }
+                if columns {
+                    initial = tap_button(&mut setup, initial, ButtonName::Guide);
+                }
+                assert!(initial.takes_keyboard_shoulder(shoulder, false));
+                let mut key_world = World::default();
+                let mut pad_world = World::default();
+                let mut key_state = initial.clone();
+                let mut pad_state = initial;
+                let mapped = State::keyboard_shoulder(code).unwrap();
+                assert_eq!(mapped, shoulder);
+                for button in [ButtonState::Pressed, ButtonState::Released] {
+                    key_state = key_world.run(key_state, pad_button(mapped, button));
+                    pad_state = pad_world.run(pad_state, pad_button(shoulder, button));
+                    for elapsed in [Duration::from_millis(500), Duration::from_secs(1)] {
+                        key_state = key_world.run(key_state, Input::Tick { elapsed });
+                        pad_state = pad_world.run(pad_state, Input::Tick { elapsed });
+                    }
+                }
+                assert_eq!(key_world.trace, pad_world.trace);
+                assert_eq!(key_state.keyboard(), pad_state.keyboard());
+            }
+        }
+    }
+}
+
+#[test]
+fn function_keys_stay_with_the_app_when_shoulders_do_nothing_or_pass_through() {
+    for config in ["app_id = 'test'", "app_id = 'test'\n[pad]\npassthrough = true"] {
+        let context = tehuti_protocol::parse_context(config).unwrap();
+        let mut state = configured(vec![context], "test");
+        for code in [59, 88] {
+            assert!(!state.takes_keyboard_shoulder(State::keyboard_shoulder(code).unwrap(), false));
+        }
+        state = tap_button(&mut World::default(), state, ButtonName::Guide);
+        for code in [59, 88] {
+            assert!(state.takes_keyboard_shoulder(State::keyboard_shoulder(code).unwrap(), false));
+        }
+    }
+    assert_eq!(State::keyboard_shoulder(60), None);
+}
+
+#[test]
+fn function_keys_use_reserved_shoulders_for_talk_even_in_passthrough() {
+    for (code, shoulder) in [(59, ButtonName::LeftBumper), (88, ButtonName::RightBumper)] {
+        let context = tehuti_protocol::parse_context("app_id = 'test'\n[pad]\npassthrough = true").unwrap();
+        let mut setup = World::default();
+        let mut initial = configured(vec![context], "test");
+        initial.core_mut().set_controller_push_to_talk(Some(shoulder));
+        initial = setup.run(initial, Input::Speech(SpeechInput::Available));
+        assert!(initial.takes_keyboard_shoulder(shoulder, false));
+        let mut key_world = World::default();
+        let mut pad_world = World::default();
+        let mut key_state = initial.clone();
+        let mut pad_state = initial;
+        for button in [ButtonState::Pressed, ButtonState::Released] {
+            key_state = key_world.run(
+                key_state,
+                pad_button(State::keyboard_shoulder(code).unwrap(), button),
+            );
+            pad_state = pad_world.run(pad_state, pad_button(shoulder, button));
+        }
+        assert_eq!(key_world.trace, pad_world.trace);
+        assert!(
+            key_world
+                .trace
+                .contains(&Effect::SpeechCommand(SpeechEffect::Start { session: 0 }))
+        );
+        assert!(
+            key_world
+                .trace
+                .contains(&Effect::SpeechCommand(SpeechEffect::Stop {
+                    session: 0,
+                    transcribe: true,
+                }))
+        );
+    }
+}
+
+#[test]
+fn function_keys_follow_plugin_ownership_for_unmapped_shoulders() {
+    let state = configured(Vec::new(), "test");
+    for code in [59, 88] {
+        let shoulder = State::keyboard_shoulder(code).unwrap();
+        assert!(!state.takes_keyboard_shoulder(shoulder, false));
+        assert!(state.takes_keyboard_shoulder(shoulder, true));
+    }
+}
+
+#[test]
 fn escape_chord_quits_while_the_keyboard_is_open() {
     let mut world = World::default();
     let mut state = with_open_keyboard(&mut world, State::default());
