@@ -142,6 +142,7 @@ mod modality_log {
         let display = Display::<Compositor>::new()?;
         let mut compositor = Compositor::new(&display.handle())?;
         compositor.use_driver_clock();
+        std::fs::write(&switch, "on")?;
         compositor.load_modality_log(
             tehuti::display_mode_store::Store::new(switch.clone()),
             path.clone(),

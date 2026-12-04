@@ -1239,10 +1239,11 @@ impl Compositor {
 
     fn apply_modality_log(&mut self, enabled: bool) {
         drop(self.end_modality_log());
-        if enabled && let Some((_, path)) = &self.modality_log_store {
-            match crate::modality_log::FileSink::open(
+        if enabled && let Some((store, path)) = &self.modality_log_store {
+            match crate::modality_log::FileSink::open_with_retention(
                 path.clone(),
                 crate::modality_log::FileSink::DEFAULT_CAP_BYTES,
+                crate::modality_log::retention_days(store),
             ) {
                 Ok(sink) => {
                     self.set_modality_log(crate::modality_log::Recorder::start(sink, self.modality_stamp()));
@@ -6217,6 +6218,7 @@ mod speech_take_privacy_and_osk_corrections {
         let path = root.path().join("modality.jsonl");
         let display = Display::<Compositor>::new()?;
         let mut compositor = Compositor::new(&display.handle())?;
+        std::fs::write(root.path().join("switch"), "on")?;
         compositor.load_modality_log(
             crate::display_mode_store::Store::new(root.path().join("switch")),
             path.clone(),
@@ -6250,6 +6252,7 @@ mod speech_take_privacy_and_osk_corrections {
             let display = Display::<Compositor>::new()?;
             let mut compositor = Compositor::new(&display.handle())?;
             compositor.use_driver_clock();
+            std::fs::write(root.path().join("switch"), "on")?;
             compositor.load_modality_log(
                 crate::display_mode_store::Store::new(root.path().join("switch")),
                 path.clone(),

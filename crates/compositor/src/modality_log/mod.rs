@@ -1,6 +1,7 @@
 //! The modality log: which input kind carried each action, kept on this machine to show where the keyboard is still needed.
 //!
-//! Take records include local transcripts except in password fields.
+//! Take records include transcripts except in password fields. Transcripts stay on this machine
+//! only after explicit local opt-in, with configurable retention. Raw audio is never stored.
 
 use core::time::Duration;
 use std::{
@@ -491,6 +492,8 @@ pub struct FileSink {
     cap_bytes: u64,
     file: Option<std::fs::File>,
     written: u64,
+    pruned_day: u64,
+    retention_days: u32,
 }
 
 impl FileSink {
@@ -499,9 +502,16 @@ impl FileSink {
     /// # Errors
     /// The directory or file could not be created or read.
     pub fn open(path: PathBuf, cap_bytes: u64) -> io::Result<Self> {
+        Self::open_with_retention(path, cap_bytes, 7)
+    }
+
+    /// # Errors
+    /// The directory or file could not be created or read.
+    pub fn open_with_retention(path: PathBuf, cap_bytes: u64, retention_days: u32) -> io::Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        Self::prune(&path, unix_ms_now(), retention_days)?;
         let file = Self::append_to(&path)?;
         let written = file.metadata()?.len();
         Ok(Self {
@@ -509,6 +519,8 @@ impl FileSink {
             cap_bytes,
             file: Some(file),
             written,
+            pruned_day: unix_ms_now() / 86_400_000,
+            retention_days,
         })
     }
 
@@ -520,8 +532,8 @@ impl FileSink {
         path.with_file_name(name)
     }
 
-    fn prune(path: &Path, now: u64) -> io::Result<()> {
-        let cutoff = now.saturating_sub(90 * 86_400_000);
+    fn prune(path: &Path, now: u64, retention_days: u32) -> io::Result<()> {
+        let cutoff = now.saturating_sub(u64::from(retention_days) * 86_400_000);
         for log_path in [path.to_path_buf(), Self::rotated(path)] {
             let text = match std::fs::read_to_string(&log_path) {
                 Ok(text) => text,
@@ -561,6 +573,15 @@ impl FileSink {
 
 impl Sink for FileSink {
     fn append(&mut self, line: &str) -> io::Result<()> {
+        let now = unix_ms_now();
+        if self.pruned_day != now / 86_400_000 {
+            self.file = None;
+            Self::prune(&self.path, now, self.retention_days)?;
+            let file = Self::append_to(&self.path)?;
+            self.written = file.metadata()?.len();
+            self.file = Some(file);
+            self.pruned_day = now / 86_400_000;
+        }
         let mut bytes = String::with_capacity(line.len().saturating_add(1));
         bytes.push_str(line);
         bytes.push('\n');
@@ -597,14 +618,23 @@ pub fn default_path() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "state directory unavailable"))
 }
 
-/// The switch file: `off` on its first line turns the log off; absent means on; unreadable means off.
+/// Only an explicit `on` in the local setting enables logging.
 #[must_use]
 pub fn enabled(switch: &crate::display_mode_store::Store) -> bool {
-    match switch.read() {
-        Ok(None) => true,
-        Ok(Some(value)) => value != "off",
-        Err(_) => false,
-    }
+    matches!(switch.read(), Ok(Some(value)) if value == "on")
+}
+
+/// Positive days in `modality-log-retention-days`; absent or invalid means seven days.
+#[must_use]
+pub fn retention_days(switch: &crate::display_mode_store::Store) -> u32 {
+    switch
+        .sibling("modality-log-retention-days")
+        .read()
+        .ok()
+        .flatten()
+        .and_then(|value| value.parse().ok())
+        .filter(|days| *days > 0)
+        .unwrap_or(7)
 }
 
 /// The switch file beside the other settings: `~/.config/tehuti/modality-log`.
