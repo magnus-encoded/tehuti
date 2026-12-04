@@ -140,14 +140,14 @@ pub enum Event {
 }
 
 macro_rules! key_names {
-    ($(($variant:ident, $name:literal, $code:literal, $keysym:literal, $alias:literal $(, $symbol:literal)?)),+ $(,)?) => {
+    ($(($variant:ident, $name:literal, $code:literal, $keysym:literal, $alias:literal $(, $symbol:literal)*)),+ $(,)?) => {
         /// A key the core can send to the focused client.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
         #[expect(clippy::min_ident_chars, reason = "Variants use keyboard labels")]
         pub enum KeyName {
             $(
                 #[serde(rename = $name, alias = $alias)]
-                $(#[serde(alias = $symbol)])?
+                $(#[serde(alias = $symbol)])*
                 $variant,
             )+
         }
@@ -220,8 +220,8 @@ key_names! {
     (Digit9, "9", 10, "9", "Digit9"),
     (Minus, "minus", 12, "minus", "Minus", "-"),
     (Equal, "equal", 13, "equal", "Equal", "="),
-    (LeftBracket, "left_bracket", 26, "bracketleft", "LeftBracket", "["),
-    (RightBracket, "right_bracket", 27, "bracketright", "RightBracket", "]"),
+    (LeftBracket, "left_bracket", 26, "bracketleft", "LeftBracket", "[", "bracketleft"),
+    (RightBracket, "right_bracket", 27, "bracketright", "RightBracket", "]", "bracketright"),
     (Semicolon, "semicolon", 39, "semicolon", "Semicolon", ";"),
     (Apostrophe, "apostrophe", 40, "apostrophe", "Apostrophe", "'"),
     (Grave, "grave", 41, "grave", "Grave", "`"),

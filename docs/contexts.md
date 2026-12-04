@@ -34,13 +34,88 @@ Button names use snake case: `south`, `east`, `north`, `west`, `left_bumper`,
 `dpad_right` and `paddle_1` to `paddle_4`. The face buttons also accept the
 Xbox letters `A`, `B`, `Y` and `X` for `south`, `east`, `north` and `west`.
 The analogue triggers are `left_trigger` and `right_trigger`; each presses at 40 percent of its travel and releases below 20 percent.
-Keys are `a` to `z`, `0` to `9`, `f1` to `f12`, `enter`, `escape`, `space`,
-`tab`, `backspace`, `up`, `down`, `left`, `right`, `home`, `end`, `page_up`,
-`page_down`, `insert` and `delete`. Punctuation keys on a US
-layout may be written as the character or its name: `-` or `minus`, `=` or
-`equal`, `[` or `left_bracket`, `]` or `right_bracket`, `;` or `semicolon`,
-`'` or `apostrophe`, `` ` `` or `grave`, `,` or `comma`, `.` or `period`, `/` or
-`slash`, and `\` or `backslash`. An unknown key is reported by name.
+Key names and accepted aliases are listed below. This table is checked against
+the protocol parser by the key-name tests. Names are case-sensitive.
+
+<!-- key-names:start -->
+| Key name | Aliases |
+| --- | --- |
+| `escape` | `Escape` |
+| `enter` | `Enter` |
+| `space` | `Space` |
+| `tab` | `Tab` |
+| `backspace` | `Backspace` |
+| `up` | `Up` |
+| `down` | `Down` |
+| `left` | `Left` |
+| `right` | `Right` |
+| `a` | `A` |
+| `b` | `B` |
+| `c` | `C` |
+| `d` | `D` |
+| `e` | `E` |
+| `f` | `F` |
+| `g` | `G` |
+| `h` | `H` |
+| `i` | `I` |
+| `j` | `J` |
+| `k` | `K` |
+| `l` | `L` |
+| `m` | `M` |
+| `n` | `N` |
+| `o` | `O` |
+| `p` | `P` |
+| `q` | `Q` |
+| `r` | `R` |
+| `s` | `S` |
+| `t` | `T` |
+| `u` | `U` |
+| `v` | `V` |
+| `w` | `W` |
+| `x` | `X` |
+| `y` | `Y` |
+| `z` | `Z` |
+| `0` | `Digit0` |
+| `1` | `Digit1` |
+| `2` | `Digit2` |
+| `3` | `Digit3` |
+| `4` | `Digit4` |
+| `5` | `Digit5` |
+| `6` | `Digit6` |
+| `7` | `Digit7` |
+| `8` | `Digit8` |
+| `9` | `Digit9` |
+| `minus` | `Minus`, `-` |
+| `equal` | `Equal`, `=` |
+| `left_bracket` | `LeftBracket`, `[`, `bracketleft` |
+| `right_bracket` | `RightBracket`, `]`, `bracketright` |
+| `semicolon` | `Semicolon`, `;` |
+| `apostrophe` | `Apostrophe`, `'` |
+| `grave` | `Grave`, `` ` `` |
+| `comma` | `Comma`, `,` |
+| `period` | `Period`, `.` |
+| `slash` | `Slash`, `/` |
+| `backslash` | `Backslash`, `\` |
+| `f1` | `F1` |
+| `f2` | `F2` |
+| `f3` | `F3` |
+| `f4` | `F4` |
+| `f5` | `F5` |
+| `f6` | `F6` |
+| `f7` | `F7` |
+| `f8` | `F8` |
+| `f9` | `F9` |
+| `f10` | `F10` |
+| `f11` | `F11` |
+| `f12` | `F12` |
+| `home` | `Home` |
+| `end` | `End` |
+| `page_up` | `PageUp` |
+| `page_down` | `PageDown` |
+| `insert` | `Insert` |
+| `delete` | `Delete` |
+<!-- key-names:end -->
+
 A mapping sends a complete
 key tap on button press. Releases send
 nothing. Key names are lowercase; the CamelCase spelling (`Tab`, `PageUp`)
@@ -236,6 +311,10 @@ there is one way to invoke; `tehuti --check-config` warns about each such
 phrase. A lone "invoke" with nothing after it reaches context phrases as usual.
 
 ## Checking a config
+
+`tehuti ctl context check [PATH]` checks a context file or a directory through
+the running session. Relative paths start at the caller's working directory.
+Without a path, it checks the session's context directory.
 
 `tehuti --check-config [directory]` parses every `context.toml` and the
 `menu.toml` in the directory, `~/.config/tehuti` by default, with the parsers

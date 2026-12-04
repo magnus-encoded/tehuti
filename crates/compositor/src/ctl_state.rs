@@ -170,8 +170,8 @@ impl Compositor {
                 return Ok(self.control_contexts());
             }
             Command::ContextCheck { path } => {
-                let checked = crate::contexts::reload(path.as_deref().unwrap_or(directory))
-                    .map_err(|_| "context directory unavailable".to_owned())?;
+                let checked = crate::contexts::check(path.as_deref().unwrap_or(directory))
+                    .map_err(|error| error.to_string())?;
                 if !checked.skipped.is_empty() || !checked.phrase_warnings.is_empty() {
                     return Err("context check failed; repair invalid files or phrases".into());
                 }

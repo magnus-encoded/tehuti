@@ -83,6 +83,54 @@ mod keys {
     ];
 
     #[test]
+    fn documented_key_names_and_aliases_parse() {
+        let table = include_str!("../../../docs/contexts.md")
+            .split("<!-- key-names:start -->")
+            .nth(1)
+            .unwrap()
+            .split("<!-- key-names:end -->")
+            .next()
+            .unwrap();
+        let rows: Vec<_> = table.lines().filter(|line| line.starts_with("| `")).collect();
+        assert_eq!(rows.len(), KeyName::ALL.len());
+        for (row, &(name, _)) in rows.iter().zip(EXPECTED) {
+            let columns: Vec<_> = row.split('|').collect();
+            assert_eq!(columns[1].trim(), format!("`{name}`"));
+            let expected: KeyName = serde_json::from_value(serde_json::json!(name)).unwrap();
+            for alias in columns[2].split(", ") {
+                let alias = alias.trim();
+                let alias = if alias == "`` ` ``" {
+                    "`"
+                } else {
+                    alias.strip_prefix('`').unwrap().strip_suffix('`').unwrap()
+                };
+                let parsed: KeyName = serde_json::from_value(serde_json::json!(alias)).unwrap();
+                assert_eq!(parsed, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn bracket_spellings_work_in_context_actions() {
+        for (name, key) in [
+            ("bracketleft", KeyName::LeftBracket),
+            ("bracketright", KeyName::RightBracket),
+            ("[", KeyName::LeftBracket),
+            ("]", KeyName::RightBracket),
+            ("left_bracket", KeyName::LeftBracket),
+            ("right_bracket", KeyName::RightBracket),
+        ] {
+            let context = parse_context(&format!(
+                "app_id = 'test'\n[buttons.east]\nkey = '{name}'\nmods = ['ctrl', 'alt']"
+            ))
+            .unwrap();
+            assert!(
+                matches!(context.action_for(ButtonName::East), Some(Action::Key { key: actual, .. }) if actual == key)
+            );
+        }
+    }
+
+    #[test]
     fn every_keyboard_name_round_trips_and_has_a_unique_evdev_code() {
         assert_eq!(EXPECTED.len(), KeyName::ALL.len());
         let mut keys = HashSet::new();
