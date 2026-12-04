@@ -81,9 +81,7 @@ pub fn open_grabbed(
                 device.name().unwrap_or_default(),
             );
             if let Ok(axes) = device.get_absinfo() {
-                for (axis, info) in axes {
-                    translator.set_trigger_range(axis, info.minimum(), info.maximum());
-                }
+                translator.set_trigger_axes(axes);
             }
             tracing::debug!(
                 name = device.name().unwrap_or("unnamed"),
@@ -1556,14 +1554,13 @@ fn drain_device(device: &mut Device, hat: &mut DpadHat) -> io::Result<Vec<Event>
     }
 }
 
-/// Translates controller keys into physical button positions, d-pad hat axes
-/// (`ABS_HAT0X`, `ABS_HAT0Y`) into d-pad button events, and trigger axes
-/// (`ABS_Z`, `ABS_RZ`) into trigger button events.
+/// Translates controller keys, d-pad hats and selected trigger axes into button events.
 #[derive(Debug, Default)]
 pub struct DpadHat {
     identity: tehuti_core::pad::Identity,
     horizontal: i32,
     vertical: i32,
+    brake_gas: bool,
     left_trigger: Trigger,
     right_trigger: Trigger,
 }
@@ -1643,11 +1640,22 @@ impl DpadHat {
         }
     }
 
+    /// Selects brake/gas when both exist, otherwise Z/RZ, with each axis's own range.
+    pub fn set_trigger_axes(&mut self, axes: impl IntoIterator<Item = (AbsoluteAxisCode, evdev::AbsInfo)>) {
+        let axes: Vec<_> = axes.into_iter().collect();
+        self.brake_gas = [AbsoluteAxisCode::ABS_BRAKE, AbsoluteAxisCode::ABS_GAS]
+            .iter()
+            .all(|code| axes.iter().any(|(axis, _)| axis == code));
+        for (axis, info) in axes {
+            self.set_trigger_range(axis, info.minimum(), info.maximum());
+        }
+    }
+
     /// Records the device's reported range for a trigger axis; other axes are ignored.
     pub const fn set_trigger_range(&mut self, axis: AbsoluteAxisCode, minimum: i32, maximum: i32) {
-        let trigger = match axis {
-            AbsoluteAxisCode::ABS_Z => &mut self.left_trigger,
-            AbsoluteAxisCode::ABS_RZ => &mut self.right_trigger,
+        let trigger = match (self.brake_gas, axis) {
+            (false, AbsoluteAxisCode::ABS_Z) | (true, AbsoluteAxisCode::ABS_BRAKE) => &mut self.left_trigger,
+            (false, AbsoluteAxisCode::ABS_RZ) | (true, AbsoluteAxisCode::ABS_GAS) => &mut self.right_trigger,
             _ => return,
         };
         if maximum > minimum {
@@ -1720,10 +1728,24 @@ impl DpadHat {
                 ButtonName::DpadUp,
                 ButtonName::DpadDown,
             ),
-            EventSummary::AbsoluteAxis(_, AbsoluteAxisCode::ABS_Z, value) => {
+            EventSummary::AbsoluteAxis(_, axis, value)
+                if axis
+                    == if self.brake_gas {
+                        AbsoluteAxisCode::ABS_BRAKE
+                    } else {
+                        AbsoluteAxisCode::ABS_Z
+                    } =>
+            {
                 trigger_event(&mut self.left_trigger, value, ButtonName::LeftTrigger)
             }
-            EventSummary::AbsoluteAxis(_, AbsoluteAxisCode::ABS_RZ, value) => {
+            EventSummary::AbsoluteAxis(_, axis, value)
+                if axis
+                    == if self.brake_gas {
+                        AbsoluteAxisCode::ABS_GAS
+                    } else {
+                        AbsoluteAxisCode::ABS_RZ
+                    } =>
+            {
                 trigger_event(&mut self.right_trigger, value, ButtonName::RightTrigger)
             }
             _ => Vec::new(),
