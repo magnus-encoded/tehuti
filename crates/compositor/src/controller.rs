@@ -493,10 +493,20 @@ impl core::fmt::Debug for Mirror {
 
 /// Where a virtual controller's frames go.
 pub trait MirrorSink {
+    /// Refreshes the physical source mapping without replacing the virtual device.
+    fn set_source(&mut self, _source: evdev::InputId, _axes: Vec<(AbsoluteAxisCode, evdev::AbsInfo)>) {}
+
     /// Sends one frame, ending in `SYN_REPORT`, to the application.
     /// # Errors
     /// The virtual controller could not be written.
     fn emit(&mut self, frame: &[evdev::InputEvent]) -> io::Result<()>;
+
+    /// Sends a release frame whose axes already use virtual coordinates.
+    /// # Errors
+    /// The virtual controller could not be written.
+    fn emit_rest(&mut self, frame: &[evdev::InputEvent]) -> io::Result<()> {
+        self.emit(frame)
+    }
 }
 
 impl MirrorSink for evdev::uinput::VirtualDevice {
@@ -870,6 +880,12 @@ pub fn scale_axis(value: i32, source: (i32, i32), target: (i32, i32)) -> i32 {
         .map_or(target_mid, |scaled| scaled.clamp(target.0, target.1))
 }
 
+fn has_brake_gas(axes: &[(AbsoluteAxisCode, evdev::AbsInfo)]) -> bool {
+    [AbsoluteAxisCode::ABS_BRAKE, AbsoluteAxisCode::ABS_GAS]
+        .iter()
+        .all(|code| axes.iter().any(|(axis, _)| axis == code))
+}
+
 /// Scales a source stick or trigger value into the advertised Xbox range.
 /// Hats and axes without a valid source range pass through unchanged.
 #[must_use]
@@ -884,7 +900,14 @@ pub fn virtual_pad_value(
     if axis == AbsoluteAxisCode::ABS_HAT0X || axis == AbsoluteAxisCode::ABS_HAT0Y {
         return event;
     }
-    let Some((_, minimum, maximum)) = XBOX_AXES.iter().find(|(code, _, _)| *code == axis) else {
+    let target = match (has_brake_gas(source), axis) {
+        (true, AbsoluteAxisCode::ABS_Z) => AbsoluteAxisCode::ABS_RX,
+        (true, AbsoluteAxisCode::ABS_RZ) => AbsoluteAxisCode::ABS_RY,
+        (true, AbsoluteAxisCode::ABS_BRAKE) => AbsoluteAxisCode::ABS_Z,
+        (true, AbsoluteAxisCode::ABS_GAS) => AbsoluteAxisCode::ABS_RZ,
+        _ => axis,
+    };
+    let Some((_, minimum, maximum)) = XBOX_AXES.iter().find(|(code, _, _)| *code == target) else {
         return event;
     };
     let Some((_, info)) = source.iter().find(|(code, _)| *code == axis) else {
@@ -898,7 +921,7 @@ pub fn virtual_pad_value(
         (info.minimum(), info.maximum()),
         (*minimum, *maximum),
     );
-    evdev::InputEvent::new(event.event_type().0, event.code(), value)
+    evdev::InputEvent::new(event.event_type().0, target.0, value)
 }
 
 /// Converts source face positions to the Xbox kernel button order.
@@ -917,14 +940,33 @@ pub fn virtual_pad_event(source: &evdev::InputId, event: evdev::InputEvent) -> e
     event
 }
 
-struct VirtualPadSink {
-    device: evdev::uinput::VirtualDevice,
+/// Converts physical controller frames into the advertised virtual layout.
+#[derive(Debug)]
+pub struct VirtualPadSink<S> {
+    device: S,
     source: evdev::InputId,
     /// The source pad's calibration, for scaling into the advertised Xbox ranges.
     axes: Vec<(AbsoluteAxisCode, evdev::AbsInfo)>,
 }
 
-impl MirrorSink for VirtualPadSink {
+impl<S: MirrorSink> VirtualPadSink<S> {
+    /// Uses the source capabilities to select and calibrate its axes.
+    #[must_use]
+    pub const fn new(
+        device: S,
+        source: evdev::InputId,
+        axes: Vec<(AbsoluteAxisCode, evdev::AbsInfo)>,
+    ) -> Self {
+        Self { device, source, axes }
+    }
+}
+
+impl<S: MirrorSink> MirrorSink for VirtualPadSink<S> {
+    fn set_source(&mut self, source: evdev::InputId, axes: Vec<(AbsoluteAxisCode, evdev::AbsInfo)>) {
+        self.source = source;
+        self.axes = axes;
+    }
+
     fn emit(&mut self, frame: &[evdev::InputEvent]) -> io::Result<()> {
         let frame: Vec<_> = frame
             .iter()
@@ -932,10 +974,23 @@ impl MirrorSink for VirtualPadSink {
             .collect();
         self.device.emit(&frame)
     }
+
+    fn emit_rest(&mut self, frame: &[evdev::InputEvent]) -> io::Result<()> {
+        let frame: Vec<_> = frame
+            .iter()
+            .map(|event| virtual_pad_event(&self.source, *event))
+            .collect();
+        self.device.emit_rest(&frame)
+    }
 }
 
 /// Kernel operations used by a controller client.
 pub trait PadDevice {
+    /// The source identity used to translate face positions.
+    fn input_id(&self) -> evdev::InputId {
+        virtual_pad_identity()
+    }
+
     /// Acquires exclusive input ownership.
     /// # Errors
     /// The kernel refused the grab.
@@ -971,6 +1026,10 @@ pub trait PadDevice {
 }
 
 impl PadDevice for Device {
+    fn input_id(&self) -> evdev::InputId {
+        Self::input_id(self)
+    }
+
     fn grab(&mut self) -> io::Result<()> {
         Self::grab(self)
     }
@@ -1117,7 +1176,7 @@ impl<D: PadDevice> EvdevPad<D> {
             if let Some(mut mirror) = self.mirror.take() {
                 // Outside passthrough the virtual pad shows rest: nothing held, sticks centred.
                 if let Some(frame) = mirror.rest() {
-                    mirror.device.emit(&frame)?;
+                    mirror.device.emit_rest(&frame)?;
                 }
                 self.parked = Some(mirror);
             }
@@ -1125,6 +1184,10 @@ impl<D: PadDevice> EvdevPad<D> {
         }
         if self.mirror.is_some() || self.mirror_failed || self.lost {
             return Ok(false);
+        }
+        if let Some(parked) = self.parked.as_mut() {
+            let source = &self.handles.events;
+            parked.device.set_source(source.input_id(), source.get_absinfo()?);
         }
         let (device, centres) = if let Some(parked) = self.parked.take() {
             (parked.device, parked.centres)
@@ -1173,7 +1236,7 @@ impl<D: PadDevice> EvdevPad<D> {
             centres: Self::centres(),
         };
         if let Some(frame) = mirror.rest() {
-            mirror.device.emit(&frame)?;
+            mirror.device.emit_rest(&frame)?;
         }
         self.parked = Some(mirror);
         Ok(true)
@@ -1206,7 +1269,7 @@ impl<D: PadDevice> EvdevPad<D> {
     pub fn detach_virtual_pad(&mut self) -> Option<VirtualPad> {
         let mut mirror = self.mirror.take().or_else(|| self.parked.take())?;
         if let Some(frame) = mirror.rest()
-            && let Err(error) = mirror.device.emit(&frame)
+            && let Err(error) = mirror.device.emit_rest(&frame)
         {
             warn!(%error, "virtual pad release failed");
         }
@@ -1271,7 +1334,7 @@ impl<D: PadDevice> EvdevPad<D> {
         self.lost = true;
         if let Some(mut mirror) = self.mirror.take() {
             if let Some(frame) = mirror.rest()
-                && let Err(error) = mirror.device.emit(&frame)
+                && let Err(error) = mirror.device.emit_rest(&frame)
             {
                 warn!(%error, "virtual pad release failed");
             }
@@ -1643,9 +1706,7 @@ impl DpadHat {
     /// Selects brake/gas when both exist, otherwise Z/RZ, with each axis's own range.
     pub fn set_trigger_axes(&mut self, axes: impl IntoIterator<Item = (AbsoluteAxisCode, evdev::AbsInfo)>) {
         let axes: Vec<_> = axes.into_iter().collect();
-        self.brake_gas = [AbsoluteAxisCode::ABS_BRAKE, AbsoluteAxisCode::ABS_GAS]
-            .iter()
-            .all(|code| axes.iter().any(|(axis, _)| axis == code));
+        self.brake_gas = has_brake_gas(&axes);
         for (axis, info) in axes {
             self.set_trigger_range(axis, info.minimum(), info.maximum());
         }
