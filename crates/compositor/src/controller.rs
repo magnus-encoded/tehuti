@@ -1554,9 +1554,7 @@ fn drain_device(device: &mut Device, hat: &mut DpadHat) -> io::Result<Vec<Event>
     }
 }
 
-/// Translates controller keys into physical button positions, d-pad hat axes
-/// (`ABS_HAT0X`, `ABS_HAT0Y`) into d-pad button events, and trigger axes
-/// selected from the device capabilities into trigger button events.
+/// Translates controller keys, d-pad hats and selected trigger axes into button events.
 #[derive(Debug, Default)]
 pub struct DpadHat {
     identity: tehuti_core::pad::Identity,
