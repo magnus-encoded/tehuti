@@ -196,6 +196,35 @@ transcripts do nothing. The option applies only to the focused window's context.
 Without the option, unmatched speech shows “No speech mapping” for three
 seconds above the client without changing focus. Record (Share) controls push-to-talk
 by default. Configured push-to-talk buttons never reach context mappings.
+`[buttons] record` is rejected. An app may instead set `[pad] record_action`
+with `force = true` and an explicit valid `[pad] push_to_talk` alternative
+that contains no Record. Missing opt-in or an invalid alternative rejects the
+context. Record then taps the action once on press, with nothing on release;
+the alternative talks even when the saved controller talk binding is Record.
+The saved binding stays unchanged. Each press keeps its owner across focus
+changes. Passthrough, overlays and Columns keep their usual bindings.
+
+For codex-desktop, this example uses a placeholder alternative. The owner must
+pick the real alternative for their controller; Tehuti never picks one:
+
+```toml
+app_id = "codex-desktop"
+[pad]
+record_action = { keys = "ctrl+shift+d", force = true }
+push_to_talk = ["paddle_1"] # Placeholder; choose an available alternative.
+```
+
+Single Select conflicts with its View menu, double-tap mouse mode and hold
+behaviours. Paddles 1–4 have no built-in or example-global binding and are free
+if the controller exposes them and the app has no paddle mapping. A supported
+multi-button alternative takes each member from its app mapping: LB/RB conflict
+with example-global Shift+Tab/Tab; face buttons with confirm, back, keyboard or
+launcher; D-pad with navigation; triggers with scrolling; stick clicks with
+pointer clicks. Columns also uses bumpers, triggers and stick clicks for window
+and workspace actions. Guide and Start are invalid app alternatives. Prefer an
+unmapped paddle; on a controller without paddles, choose an otherwise unused
+supported chord after checking the app's mappings. Keyboard keys are not
+supported by the existing `[pad] push_to_talk` list.
 
 ## Mapping values
 

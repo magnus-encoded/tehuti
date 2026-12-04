@@ -60,6 +60,8 @@ pub struct State {
     held_keys: Vec<(ButtonName, KeyName)>,
     pad_family: pad::PadFamily,
     controller_talk: Option<ButtonName>,
+    record_action_held: bool,
+    record_override_suspended: bool,
     app_names: Vec<(String, String)>,
     /// Invoke words each plugin supplies, kept per plugin so its exit clears exactly its own.
     plugin_invoke_words: Vec<(usize, Vec<String>)>,
@@ -203,6 +205,11 @@ impl State {
     #[must_use]
     pub fn talk_buttons(&self) -> (&[ButtonName], ownership::TalkSource) {
         use ownership::TalkSource;
+        if self.record_override_active()
+            && let Some(own) = focused_context(self).and_then(Context::own_push_to_talk)
+        {
+            return (own, TalkSource::Context);
+        }
         if let Some(button) = &self.controller_talk {
             return (core::slice::from_ref(button), TalkSource::Controller);
         }
@@ -212,6 +219,40 @@ impl State {
         global_context(self).map_or((&[ButtonName::Record][..], TalkSource::Default), |context| {
             (context.push_to_talk_buttons(), TalkSource::Global)
         })
+    }
+
+    fn record_override_active(&self) -> bool {
+        self.level == Level::App
+            && !self.record_override_suspended
+            && !self.passthrough_context()
+            && self.menu.is_none()
+            && focused_context(self).is_some_and(|context| context.record_action().is_some())
+    }
+
+    fn record_action_input(&mut self, event: &Event) -> Option<Vec<Action>> {
+        let Event::Button {
+            name: ButtonName::Record,
+            state: button,
+        } = event
+        else {
+            return None;
+        };
+        if self.record_action_held {
+            if *button == ButtonState::Released {
+                self.record_action_held = false;
+            }
+            return Some(Vec::new());
+        }
+        if *button == ButtonState::Pressed && self.record_override_active() {
+            self.record_action_held = true;
+            return Some(
+                focused_context(self)
+                    .and_then(Context::record_action)
+                    .into_iter()
+                    .collect(),
+            );
+        }
+        None
     }
 
     #[must_use]
@@ -787,6 +828,9 @@ fn route(mut state: State, event: &Event, plugin_active: bool) -> (State, Vec<Ac
     if state.menu.is_some() {
         let _command = menu_input(&mut state, event);
         return (state, Vec::new(), false);
+    }
+    if let Some(actions) = state.record_action_input(event) {
+        return (state, actions, false);
     }
     if talk_button(&state, event, plugin_active) {
         return (state, Vec::new(), false);

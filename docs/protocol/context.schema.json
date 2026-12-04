@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tehuti context pad Record opt-in",
+  "type": "object",
+  "properties": {
+    "pad": {
+      "type": "object",
+      "properties": {
+        "record_action": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["keys", "force"],
+          "properties": {
+            "keys": { "type": "string", "minLength": 1 },
+            "force": { "const": true }
+          }
+        },
+        "push_to_talk": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string" }
+        }
+      },
+      "if": { "required": ["record_action"] },
+      "then": {
+        "required": ["push_to_talk"],
+        "properties": {
+          "push_to_talk": {
+            "minItems": 1,
+            "items": { "not": { "enum": ["record", "guide", "start"] } }
+          }
+        }
+      }
+    }
+  }
+}

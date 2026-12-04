@@ -7571,3 +7571,187 @@ fn the_right_stick_scrolls_an_open_choice_list_as_time_passes() {
         .unwrap_or_default();
     assert!(selected > 10, "a second at full push moved {selected} rows");
 }
+
+fn record_fixture() -> State {
+    let context = tehuti_protocol::parse_context(
+        "app_id = 'record-fixture'\n[pad]\nrecord_action = { keys = 'ctrl+shift+d', force = true }\npush_to_talk = ['paddle_1']",
+    ).unwrap();
+    let mut state = configured(vec![context], "record-fixture");
+    state
+        .core_mut()
+        .set_controller_push_to_talk(Some(ButtonName::Record));
+    state
+}
+
+fn record_key_witness(world: &World) -> usize {
+    world
+        .trace
+        .iter()
+        .filter(|effect| {
+            matches!(effect,
+                Effect::Apply(Action::Key { key: KeyName::D, mods })
+                    if mods.contains(&tehuti_protocol::Modifier::Ctrl)
+                        && mods.contains(&tehuti_protocol::Modifier::Shift)
+            )
+        })
+        .count()
+}
+
+fn record_speech_commands(world: &World) -> Vec<SpeechEffect> {
+    world
+        .trace
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::SpeechCommand(command) => Some(command.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn record_opt_in_taps_once_without_speech_even_with_the_controller_bound_to_record() {
+    let mut world = World::default();
+    let mut state = world.run(record_fixture(), Input::Speech(SpeechInput::Available));
+    world.trace.clear();
+    for button in [ButtonState::Pressed, ButtonState::Pressed, ButtonState::Released] {
+        state = world.run(state, pad_button(ButtonName::Record, button));
+    }
+    assert_eq!(record_key_witness(&world), 1);
+    assert!(record_speech_commands(&world).is_empty());
+    assert!(
+        !world
+            .trace
+            .iter()
+            .any(|effect| matches!(effect, Effect::PersistControllerTalk(..)))
+    );
+}
+
+#[test]
+fn record_alternative_starts_and_stops_speech() {
+    let mut world = World::default();
+    let mut state = world.run(record_fixture(), Input::Speech(SpeechInput::Available));
+    world.trace.clear();
+    for button in [ButtonState::Pressed, ButtonState::Released] {
+        state = world.run(state, pad_button(ButtonName::Paddle1, button));
+    }
+    assert_eq!(
+        record_speech_commands(&world),
+        [
+            SpeechEffect::Start { session: 0 },
+            SpeechEffect::Stop {
+                session: 0,
+                transcribe: true
+            },
+        ]
+    );
+    assert_eq!(record_key_witness(&world), 0);
+}
+
+#[test]
+fn record_press_ownership_survives_focus_changes_in_both_directions() {
+    for from_override in [false, true] {
+        let mut world = World::default();
+        let mut state = world.run(record_fixture(), Input::Speech(SpeechInput::Available));
+        if !from_override {
+            state = world.event(state, focus("other-fixture"));
+        }
+        world.trace.clear();
+        state = world.run(state, pad_button(ButtonName::Record, ButtonState::Pressed));
+        state = world.event(
+            state,
+            focus(if from_override {
+                "other-fixture"
+            } else {
+                "record-fixture"
+            }),
+        );
+        state = world.run(state, pad_button(ButtonName::Record, ButtonState::Pressed));
+        state = world.run(state, pad_button(ButtonName::Record, ButtonState::Released));
+        assert_eq!(record_key_witness(&world), usize::from(from_override));
+        let commands = record_speech_commands(&world);
+        if from_override {
+            assert!(commands.is_empty());
+        } else {
+            assert!(matches!(commands.first(), Some(SpeechEffect::Start { .. })));
+            assert!(
+                commands
+                    .iter()
+                    .any(|command| matches!(command, SpeechEffect::Stop { .. }))
+            );
+        }
+        world.trace.clear();
+        let _state = world.run(state, pad_button(ButtonName::Record, ButtonState::Pressed));
+        assert_eq!(record_key_witness(&world), usize::from(!from_override));
+    }
+}
+
+#[test]
+fn record_override_does_not_replace_columns_or_passthrough_talk() {
+    for passthrough in [false, true] {
+        let mut world = World::default();
+        let mut state = record_fixture();
+        if passthrough {
+            let source = "app_id = 'record-fixture'\n[pad]\npassthrough = true\nrecord_action = { keys = 'ctrl+shift+d', force = true }\npush_to_talk = ['paddle_1']";
+            state = configured(
+                vec![tehuti_protocol::parse_context(source).unwrap()],
+                "record-fixture",
+            );
+            state
+                .core_mut()
+                .set_controller_push_to_talk(Some(ButtonName::Record));
+        } else {
+            state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Pressed));
+            state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Released));
+        }
+        state = world.run(state, Input::Speech(SpeechInput::Available));
+        world.trace.clear();
+        state = world.run(state, pad_button(ButtonName::Record, ButtonState::Pressed));
+        let _state = world.run(state, pad_button(ButtonName::Record, ButtonState::Released));
+        assert_eq!(record_key_witness(&world), 0);
+        assert!(matches!(
+            record_speech_commands(&world).first(),
+            Some(SpeechEffect::Start { .. })
+        ));
+    }
+}
+
+#[test]
+fn record_alternative_release_after_focus_change_cannot_leave_speech_running() {
+    let mut world = World::default();
+    let mut state = world.run(record_fixture(), Input::Speech(SpeechInput::Available));
+    world.trace.clear();
+    state = world.run(state, pad_button(ButtonName::Paddle1, ButtonState::Pressed));
+    state = world.event(state, focus("other-fixture"));
+    state = world.run(state, pad_button(ButtonName::Paddle1, ButtonState::Released));
+    let commands = record_speech_commands(&world);
+    assert!(matches!(commands.first(), Some(SpeechEffect::Start { .. })));
+    assert_eq!(
+        commands
+            .iter()
+            .filter(|command| matches!(command, SpeechEffect::Stop { .. }))
+            .count(),
+        1
+    );
+    world.trace.clear();
+    let _state = world.run(state, pad_button(ButtonName::Record, ButtonState::Pressed));
+    assert!(matches!(
+        record_speech_commands(&world).first(),
+        Some(SpeechEffect::Start { .. })
+    ));
+}
+
+#[test]
+fn record_override_leaves_the_open_keyboard_talk_binding_unchanged() {
+    let mut world = World::default();
+    let mut state = world.run(record_fixture(), Input::Speech(SpeechInput::Available));
+    state = world.run(state, speech_event("keyboard"));
+    assert!(state.keyboard().is_open());
+    world.trace.clear();
+    state = world.run(state, pad_button(ButtonName::Record, ButtonState::Pressed));
+    let _state = world.run(state, pad_button(ButtonName::Record, ButtonState::Released));
+    assert_eq!(record_key_witness(&world), 0);
+    assert!(matches!(
+        record_speech_commands(&world).first(),
+        Some(SpeechEffect::Start { .. })
+    ));
+}
