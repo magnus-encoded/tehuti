@@ -4085,6 +4085,8 @@ else:
         use tehuti_core::dispatch::{Category, Page};
         let mut display: Display<Compositor> = Display::new().unwrap();
         let mut compositor = instant_compositor(&display);
+        // This headless compositor has no detected modes; seed both resolution and refresh rows.
+        compositor.configure_display_modes(vec!["1920x1080@60".into(), "1920x1080@120".into()], 0);
         let mut event_loop = smithay::reexports::calloop::EventLoop::<Compositor>::try_new().unwrap();
         let (server_end, client_end) = UnixStream::pair().unwrap();
         let _client = display
