@@ -2920,64 +2920,67 @@ mod synthetic_pad {
         std::fs::remove_dir_all(directory).unwrap();
     }
 
-    #[test]
-    fn trigger_axis_layouts_send_page_keys_to_the_context_client() {
+    fn trigger_layout_events(brake_gas: bool) -> SyntheticPad {
         use evdev::{AbsInfo, AbsoluteAxisCode as Axis, EventType, InputEvent};
         use tehuti::controller::DpadHat;
 
+        let mut axes = if brake_gas {
+            vec![
+                (Axis::ABS_Z, AbsInfo::new(32768, 0, 65535, 0, 0, 0)),
+                (Axis::ABS_RZ, AbsInfo::new(32768, 0, 65535, 0, 0, 0)),
+                (Axis::ABS_BRAKE, AbsInfo::new(0, 0, 1023, 0, 0, 0)),
+                (Axis::ABS_GAS, AbsInfo::new(0, 0, 1023, 0, 0, 0)),
+            ]
+        } else {
+            vec![
+                (Axis::ABS_Z, AbsInfo::new(-100, -100, 900, 0, 0, 0)),
+                (Axis::ABS_RZ, AbsInfo::new(20, 20, 220, 0, 0, 0)),
+            ]
+        };
+        // Capability order must not choose the trigger pair.
+        if brake_gas {
+            axes.reverse();
+        }
+        let mut translator = DpadHat::default();
+        translator.set_trigger_axes(axes);
+        let mut pad = SyntheticPad::default();
+        if brake_gas {
+            for axis in [Axis::ABS_Z, Axis::ABS_RZ] {
+                for value in [32768, 65535, 0, 32768] {
+                    assert_eq!(
+                        translator
+                            .translate(&InputEvent::new(EventType::ABSOLUTE.0, axis.0, value).destructure()),
+                        []
+                    );
+                }
+            }
+        }
+        let travels = if brake_gas {
+            [(Axis::ABS_BRAKE, 0, 1023), (Axis::ABS_GAS, 0, 1023)]
+        } else {
+            [(Axis::ABS_Z, -100, 900), (Axis::ABS_RZ, 20, 220)]
+        };
+        for (axis, rest, pressed) in travels {
+            for value in [rest, pressed, pressed, rest, rest] {
+                for event in
+                    translator.translate(&InputEvent::new(EventType::ABSOLUTE.0, axis.0, value).destructure())
+                {
+                    pad.push(event);
+                }
+            }
+        }
+        pad
+    }
+
+    #[test]
+    fn trigger_axis_layouts_send_page_keys_to_the_context_client() {
         for brake_gas in [true, false] {
             let mut display: Display<Compositor> = Display::new().unwrap();
             let mut compositor = instant_compositor(&display);
             compositor.set_contexts(vec![tehuti_protocol::parse_context(
                 "app_id = 'test'\n[buttons]\nleft_trigger = { key = 'page_up' }\nright_trigger = { key = 'page_down' }",
             ).unwrap()]);
-            let mut axes = if brake_gas {
-                vec![
-                    (Axis::ABS_Z, AbsInfo::new(32768, 0, 65535, 0, 0, 0)),
-                    (Axis::ABS_RZ, AbsInfo::new(32768, 0, 65535, 0, 0, 0)),
-                    (Axis::ABS_BRAKE, AbsInfo::new(0, 0, 1023, 0, 0, 0)),
-                    (Axis::ABS_GAS, AbsInfo::new(0, 0, 1023, 0, 0, 0)),
-                ]
-            } else {
-                vec![
-                    (Axis::ABS_Z, AbsInfo::new(-100, -100, 900, 0, 0, 0)),
-                    (Axis::ABS_RZ, AbsInfo::new(20, 20, 220, 0, 0, 0)),
-                ]
-            };
-            // Capability order must not choose the trigger pair.
-            if brake_gas {
-                axes.reverse();
-            }
-            let mut translator = DpadHat::default();
-            translator.set_trigger_axes(axes);
-            let mut pad = SyntheticPad::default();
-            if brake_gas {
-                for axis in [Axis::ABS_Z, Axis::ABS_RZ] {
-                    for value in [32768, 65535, 0, 32768] {
-                        assert!(
-                            translator
-                                .translate(
-                                    &InputEvent::new(EventType::ABSOLUTE.0, axis.0, value,).destructure()
-                                )
-                                .is_empty()
-                        );
-                    }
-                }
-            }
-            let travels = if brake_gas {
-                [(Axis::ABS_BRAKE, 0, 1023), (Axis::ABS_GAS, 0, 1023)]
-            } else {
-                [(Axis::ABS_Z, -100, 900), (Axis::ABS_RZ, 20, 220)]
-            };
-            for (axis, rest, pressed) in travels {
-                for value in [rest, pressed, pressed, rest, rest] {
-                    for event in translator
-                        .translate(&InputEvent::new(EventType::ABSOLUTE.0, axis.0, value).destructure())
-                    {
-                        pad.push(event);
-                    }
-                }
-            }
+            let mut pad = trigger_layout_events(brake_gas);
             let (server, client) = UnixStream::pair().unwrap();
             let _client = display
                 .handle()
