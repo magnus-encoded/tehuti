@@ -170,10 +170,7 @@ mod tests {
         use core::time::Duration;
         use tehuti_protocol::{ButtonName, ButtonState};
         let mut state = State::with_contexts(vec![
-            tehuti_protocol::parse_context(
-                "app_id = '*'\n[buttons]\n[ticker]\nenabled = true",
-            )
-            .unwrap(),
+            tehuti_protocol::parse_context("app_id = '*'\n[buttons]\n[ticker]\nenabled = true").unwrap(),
         ]);
         for state_of_button in [ButtonState::Pressed, ButtonState::Released] {
             (state, _) = step(
@@ -198,7 +195,10 @@ mod tests {
                 let windows: Vec<_> = (0..5)
                     .map(|index| {
                         let label = if index == 4 { "Codex" } else { "Terminal" };
-                        (format!("{label}: {}", "long project label ".repeat(8)), index == focused)
+                        (
+                            format!("{label}: {}", "long project label ".repeat(8)),
+                            index == focused,
+                        )
                     })
                     .collect();
                 let mut frames = Vec::new();
@@ -219,7 +219,10 @@ mod tests {
                         .unwrap();
                     frames.push(viewport);
                 }
-                assert_ne!(frames[0], frames[1], "ticker scrolls with focused column {focused}");
+                assert_ne!(
+                    frames[0], frames[1],
+                    "ticker scrolls with focused column {focused}"
+                );
             }
         }
     }
