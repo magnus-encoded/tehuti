@@ -1507,12 +1507,14 @@ mod tests {
     #[test]
     fn both_layouts_keep_sticks_and_triggers_separate_and_neutral() {
         use AbsoluteAxisCode as Axis;
-        for brake_gas in [false, true] {
-            let log = Rc::new(RefCell::new(Log {
-                calibrated: true,
-                brake_gas,
-                ..Log::default()
-            }));
+        let log = Rc::new(RefCell::new(Log {
+            calibrated: true,
+            ..Log::default()
+        }));
+        let mut kept = None;
+        for brake_gas in [true, false, true] {
+            log.borrow_mut().brake_gas = brake_gas;
+            log.borrow_mut().frames.clear();
             let (mut pad, handles) = pad("source", &log);
             let axes = if brake_gas {
                 [Axis::ABS_Z, Axis::ABS_RZ, Axis::ABS_BRAKE, Axis::ABS_GAS]
@@ -1536,10 +1538,17 @@ mod tests {
                     .map(|(_, code, value)| (*code, *value))
                     .collect::<Vec<_>>()
             };
-            assert!(pad.park_virtual_pad().unwrap());
-            assert_eq!(shown(), neutral);
+            if let Some(virtual_pad) = kept.take() {
+                pad.adopt_virtual_pad(virtual_pad);
+                assert!(!pad.park_virtual_pad().unwrap());
+                assert!(shown().is_empty());
+            } else {
+                assert!(pad.park_virtual_pad().unwrap());
+                assert_eq!(shown(), neutral);
+            }
+            log.borrow_mut().frames.clear();
             assert!(pad.set_mirror(true, &|_| false).unwrap());
-            assert_eq!(shown(), neutral);
+            assert!(shown().is_empty());
             for (source, target, values) in [
                 (axes[0], Axis::ABS_RX, [(0, -32768), (65535, 32767), (32767, 0)]),
                 (axes[1], Axis::ABS_RY, [(0, -32768), (65535, 32767), (32767, 0)]),
@@ -1559,6 +1568,10 @@ mod tests {
             log.borrow_mut().frames.clear();
             assert!(!pad.set_mirror(false, &|_| false).unwrap());
             assert_eq!(shown(), neutral);
+            kept = pad.detach_virtual_pad();
+            assert!(kept.is_some());
+            assert_eq!(log.borrow().created, 1);
+            assert_eq!(log.borrow().live, 1);
         }
     }
 }
