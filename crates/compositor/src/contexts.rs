@@ -63,8 +63,31 @@ pub struct Reloaded {
 ///
 /// The directory itself cannot be listed.
 pub fn reload(directory: &Path) -> Result<Reloaded, LoadError> {
+    Ok(reload_paths(context_paths(directory, true)?, directory))
+}
+
+/// Checks one context file or the contexts in a directory.
+///
+/// # Errors
+/// Reports an unavailable path or directory.
+pub fn check(path: &Path) -> Result<Reloaded, LoadError> {
+    let metadata = std::fs::metadata(path).map_err(|error| LoadError {
+        path: path.to_path_buf(),
+        message: error.to_string(),
+    })?;
+    if metadata.is_dir() {
+        reload(path)
+    } else {
+        Ok(reload_paths(
+            vec![path.to_path_buf()],
+            path.parent().unwrap_or_else(|| Path::new(".")),
+        ))
+    }
+}
+
+fn reload_paths(paths: Vec<PathBuf>, directory: &Path) -> Reloaded {
     let mut reloaded = Reloaded::default();
-    for path in context_paths(directory, true)? {
+    for path in paths {
         match load_one(&path, directory) {
             Ok(Some(context)) => {
                 reloaded
@@ -80,7 +103,7 @@ pub fn reload(directory: &Path) -> Result<Reloaded, LoadError> {
             Err(error) => reloaded.skipped.push(error),
         }
     }
-    Ok(reloaded)
+    reloaded
 }
 
 /// The valid contexts of a reload, for callers that ignore skipped files.

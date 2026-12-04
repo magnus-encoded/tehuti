@@ -155,7 +155,29 @@ mod tests {
                     .status
                     .success()
             );
+            for path in [
+                "contexts/context.toml".to_owned(),
+                caller_contexts.to_str().unwrap().to_owned(),
+                caller_contexts.join("context.toml").to_str().unwrap().to_owned(),
+            ] {
+                let result = ctl_from(&socket, &["context", "check", &path], &caller);
+                assert!(
+                    result.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&result.stderr)
+                );
+            }
+            assert!(
+                !ctl_from(&socket, &["context", "check", "missing.toml"], &caller)
+                    .status
+                    .success()
+            );
             std::fs::write(caller_contexts.join("context.toml"), "invalid = '").unwrap();
+            assert!(
+                !ctl_from(&socket, &["context", "check", "contexts/context.toml"], &caller)
+                    .status
+                    .success()
+            );
             assert!(
                 !ctl_from(&socket, &["context", "check", "contexts"], &caller)
                     .status
