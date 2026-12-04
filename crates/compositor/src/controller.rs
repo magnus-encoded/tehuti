@@ -938,6 +938,7 @@ pub fn virtual_pad_event(source: &evdev::InputId, event: evdev::InputEvent) -> e
 }
 
 /// Converts physical controller frames into the advertised virtual layout.
+#[derive(Debug)]
 pub struct VirtualPadSink<S> {
     device: S,
     source: evdev::InputId,
