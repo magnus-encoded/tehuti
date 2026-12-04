@@ -733,9 +733,12 @@ fn left_stick_dispatches_wider_in_an_app_with_mouse_mode_on_and_off() {
         let actions: Vec<_> = world
             .trace
             .iter()
-            .filter_map(|effect| match effect {
-                Effect::Apply(action) => Some(action.clone()),
-                _ => None,
+            .filter_map(|effect| {
+                if let Effect::Apply(action) = effect {
+                    Some(action.clone())
+                } else {
+                    None
+                }
             })
             .collect();
         assert_eq!(
