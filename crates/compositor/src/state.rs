@@ -190,6 +190,13 @@ pub struct Compositor {
     speech_context: Option<String>,
     speech_resolver: Option<crate::speech::resolver_worker::Link>,
     modality_log: Option<crate::modality_log::SessionRecorder>,
+    intent_take: Option<crate::modality_log::intent::Take>,
+    intent_started: Option<core::time::Duration>,
+    intent_stopped: Option<core::time::Duration>,
+    intent_decode: Option<crate::speech::Decode>,
+    intent_input: IntentInput,
+    intent_held: Vec<tehuti_protocol::ButtonName>,
+    intent_stop_buttons: Option<Vec<tehuti_protocol::ButtonName>>,
     speech_title: String,
     warned_hotwords: crate::speech_vocabulary::OverCapWarned,
     launch_socket: Option<std::ffi::OsString>,
@@ -239,6 +246,12 @@ pub struct Compositor {
     display: DisplayHandle,
     /// Commits held back because their client buffer is not ready yet.
     waiting_buffers: crate::buffer_gate::Waiting,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum IntentInput {
+    Other,
+    PadPress,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -383,6 +396,13 @@ impl Compositor {
             speech_context: None,
             speech_resolver: None,
             modality_log: None,
+            intent_take: None,
+            intent_started: None,
+            intent_stopped: None,
+            intent_decode: None,
+            intent_input: IntentInput::Other,
+            intent_held: Vec::new(),
+            intent_stop_buttons: None,
             speech_title: String::new(),
             warned_hotwords: crate::speech_vocabulary::OverCapWarned::default(),
             surfaces: CompositorState::new_v6::<Self>(display),
@@ -1054,6 +1074,140 @@ impl Compositor {
         });
     }
 
+    fn intent_target(&self) -> Option<String> {
+        self.keyboard
+            .current_focus()
+            .map(|surface| format!("{:?}", smithay::reexports::wayland_server::Resource::id(&surface)))
+            .or_else(|| self.speech_context.clone())
+    }
+
+    fn can_record_intent(&mut self) -> bool {
+        if self.dispatch.keyboard().password_field_active() {
+            let stamp = self.modality_stamp();
+            if let Some(log) = self.modality_log.as_mut() {
+                log.skip_take("secret_field_focused", stamp);
+            }
+            false
+        } else {
+            self.modality_log.is_some()
+        }
+    }
+
+    fn begin_intent(&mut self, text: &str) {
+        use crate::modality_log::intent::{Resolver, Take};
+        if !self.can_record_intent() {
+            self.intent_take = None;
+            return;
+        }
+        let context = self
+            .speech_context
+            .as_deref()
+            .and_then(|app| tehuti_core::own_context(self.contexts(), app, &self.speech_title));
+        let offered = context
+            .into_iter()
+            .chain(
+                self.contexts()
+                    .iter()
+                    .filter(|candidate| candidate.app_id() == "*"),
+            )
+            .flat_map(|context| {
+                context
+                    .speech_mappings()
+                    .map(|mapping| (mapping.phrase.to_owned(), None))
+            })
+            .collect();
+        let now = self.modality_stamp();
+        let context = context.map(|context| context.app_id().to_owned());
+        self.intent_started = Some(now.elapsed);
+        self.intent_take = Some(Take {
+            time_unix_ms: now.unix_ms,
+            app: self.speech_context.clone(),
+            target: self.intent_target(),
+            context,
+            pad_layer: format!("{:?}", self.dispatch.core().level()).to_lowercase(),
+            locale: std::env::var("LANG").unwrap_or_else(|_| "und".into()),
+            transcript: text.to_owned(),
+            resolved_by: Resolver::None,
+            offered,
+            ranked: Vec::new(),
+            held_buttons: self
+                .intent_stop_buttons
+                .take()
+                .unwrap_or_else(|| self.intent_held.clone()),
+            hints: self.intent_hints(),
+            verbs: self
+                .plugins
+                .as_ref()
+                .map_or_else(Vec::new, crate::plugins::Plugins::speech_verbs),
+            chosen: None,
+            outcome: "none".into(),
+            backend: self.intent_backend(),
+            decode_ms: self.intent_decode.as_ref().map(|decode| decode.decode_ms),
+            latency_ms: None,
+            correction: None,
+            confirmed: false,
+        });
+    }
+
+    fn intent_backend(&self) -> String {
+        self.intent_decode.as_ref().map_or_else(
+            || {
+                if self.intent_stopped.is_some() {
+                    "unknown"
+                } else {
+                    "typed"
+                }
+                .into()
+            },
+            |decode| decode.backend.clone(),
+        )
+    }
+
+    fn intent_hints(&self) -> Vec<String> {
+        let own = self
+            .speech_context
+            .as_deref()
+            .and_then(|app| tehuti_core::own_context(self.contexts(), app, &self.speech_title));
+        let context = own
+            .into_iter()
+            .chain(self.contexts().iter().filter(|context| context.app_id() == "*"))
+            .flat_map(|context| context.hotwords().iter().cloned())
+            .collect();
+        let plugin = self
+            .speech_context
+            .as_deref()
+            .zip(self.plugins.as_ref())
+            .map_or_default(|(app, plugins)| plugins.speech_hints(app));
+        crate::speech_vocabulary::hotwords(context, plugin).0
+    }
+
+    fn finish_intent(&mut self) {
+        let stamp = self.modality_stamp();
+        if let Some(mut take) = self.intent_take.take() {
+            take.latency_ms = self.intent_stopped.or(self.intent_started).map(|start| {
+                u64::try_from(stamp.elapsed.saturating_sub(start).as_millis()).unwrap_or(u64::MAX)
+            });
+            if let Some(log) = self.modality_log.as_mut() {
+                log.take(take, stamp);
+            }
+        }
+        self.intent_stop_buttons = None;
+        self.intent_stopped = None;
+        self.intent_decode = None;
+        self.intent_started = None;
+    }
+
+    fn correct_intent(&mut self, kind: crate::modality_log::intent::CorrectionKind, followed: Option<&str>) {
+        if self.dispatch.keyboard().password_field_active() {
+            return;
+        }
+        let stamp = self.modality_stamp();
+        let target = self.intent_target();
+        if let Some(log) = self.modality_log.as_mut() {
+            log.correct(kind, target.as_deref(), followed, stamp);
+        }
+    }
+
     fn speech_outcome(&self, text: &str) -> crate::modality_log::SpeechOutcome {
         use crate::modality_log::SpeechOutcome;
         if self.dispatch.keyboard().is_open() || self.dispatch.keyboard().password_field_active() {
@@ -1089,10 +1243,11 @@ impl Compositor {
 
     fn apply_modality_log(&mut self, enabled: bool) {
         drop(self.end_modality_log());
-        if enabled && let Some((_, path)) = &self.modality_log_store {
-            match crate::modality_log::FileSink::open(
+        if enabled && let Some((store, path)) = &self.modality_log_store {
+            match crate::modality_log::FileSink::open_with_retention(
                 path.clone(),
                 crate::modality_log::FileSink::DEFAULT_CAP_BYTES,
+                crate::modality_log::retention_days(store),
             ) {
                 Ok(sink) => {
                     self.set_modality_log(crate::modality_log::Recorder::start(sink, self.modality_stamp()));
@@ -1298,7 +1453,22 @@ impl Compositor {
         }
         if self.speech_context != waiting.target {
             tracing::warn!("focus moved while speech was held; the utterance is discarded");
+            self.finish_intent();
             return;
+        }
+        if let Some(take) = self.intent_take.as_mut() {
+            if let Some(answer) = answer {
+                take.ranked = answer
+                    .ranked
+                    .iter()
+                    .map(|ranked| (ranked.command.clone(), Some(ranked.probability)))
+                    .collect();
+            }
+            take.resolved_by = if matches!(resolution, Resolution::Run(_)) {
+                crate::modality_log::intent::Resolver::Ranker
+            } else {
+                crate::modality_log::intent::Resolver::Text
+            };
         }
         let spoken = match resolution {
             Resolution::Run(command) => command,
@@ -1910,6 +2080,13 @@ impl Compositor {
     /// Runs one event through the core dispatch step and carries out its effects.
     pub fn handle(&mut self, event: &Event) {
         self.settle_restored_focus();
+        let stamp = self.modality_stamp();
+        if let Some(log) = self.modality_log.as_mut() {
+            log.confirm(stamp);
+        }
+        self.prepare_intent_event(event);
+        let intent_edits = self.dispatch.keyboard().edit_counts();
+        let dictated = matches!(event, Event::Speech { .. }) && self.dispatch.keyboard().is_open();
         self.prepare_button_event(event);
         if matches!(
             event,
@@ -1939,6 +2116,7 @@ impl Compositor {
                 .and_then(|_| text.as_str().get(13..))
         {
             self.save_destination(name.trim().trim_end_matches(['.', '!', '?']));
+            self.finish_intent();
             return;
         }
         if self.hold_for_resolver(event) {
@@ -1959,7 +2137,62 @@ impl Compositor {
         };
         let _rejection = self.dispatch(input);
         self.after_event(event);
+        self.finish_intent_event(event, intent_edits, dictated);
         self.record_screen();
+    }
+
+    fn prepare_intent_event(&mut self, event: &Event) {
+        self.intent_input = if matches!(
+            event,
+            Event::Button {
+                state: tehuti_protocol::ButtonState::Pressed,
+                ..
+            }
+        ) {
+            IntentInput::PadPress
+        } else {
+            IntentInput::Other
+        };
+        if let Event::Speech { text } = event {
+            if self.intent_take.is_none() {
+                self.begin_intent(text.as_str());
+            }
+            if text.as_str().trim().eq_ignore_ascii_case("undo") {
+                self.correct_intent(crate::modality_log::intent::CorrectionKind::Undo, None);
+            }
+        }
+        if matches!(
+            event,
+            Event::Button {
+                name: tehuti_protocol::ButtonName::East,
+                state: tehuti_protocol::ButtonState::Pressed
+            }
+        ) {
+            self.correct_intent(crate::modality_log::intent::CorrectionKind::Cancel, None);
+        }
+    }
+
+    fn finish_intent_event(&mut self, event: &Event, before: (u64, u64), dictated: bool) {
+        if dictated && let Some(take) = self.intent_take.as_mut() {
+            take.resolved_by = crate::modality_log::intent::Resolver::Text;
+            take.chosen = Some("text".into());
+            take.outcome = "ran".into();
+        }
+        let after = self.dispatch.keyboard().edit_counts();
+        if self.intent_input == IntentInput::PadPress {
+            if after.1 > before.1 {
+                self.correct_intent(crate::modality_log::intent::CorrectionKind::OskWordEdit, None);
+            } else if after.0 > before.0 {
+                self.correct_intent(
+                    crate::modality_log::intent::CorrectionKind::OskCharacterEdit,
+                    None,
+                );
+            }
+        }
+        if matches!(event, Event::Speech { .. }) {
+            self.finish_intent();
+        }
+        self.intent_input = IntentInput::Other;
     }
 
     fn settle_restored_focus(&mut self) {
@@ -1973,6 +2206,10 @@ impl Compositor {
 
     fn prepare_button_event(&mut self, event: &Event) {
         if let Event::Button { name, state } = event {
+            self.intent_held.retain(|held| held != name);
+            if *state == tehuti_protocol::ButtonState::Pressed {
+                self.intent_held.push(*name);
+            }
             self.log_button(*name, *state);
             // The menu opens a moment after Guide goes down; look for holders once, now.
             if *name == tehuti_protocol::ButtonName::Guide && *state == tehuti_protocol::ButtonState::Pressed
@@ -1984,6 +2221,12 @@ impl Compositor {
 
     fn after_event(&mut self, event: &Event) {
         if let Event::Focus { app_id, title } = event {
+            let stamp = self.modality_stamp();
+            if app_id.is_some()
+                && let Some(log) = self.modality_log.as_mut()
+            {
+                log.reopened(app_id.as_deref(), stamp);
+            }
             if self.speech_context != *app_id {
                 tracing::info!(?app_id, "focused application changed");
             }
@@ -2238,6 +2481,10 @@ impl Compositor {
                 }
             }
             tehuti_core::speech::SpeechEffect::Stop { session, transcribe } => {
+                if *transcribe {
+                    self.intent_stopped = Some(self.modality_stamp().elapsed);
+                    self.intent_stop_buttons = Some(self.intent_held.clone());
+                }
                 tracing::info!(session, transcribe, "speech session stopped");
             }
             tehuti_core::speech::SpeechEffect::Speech { .. }
@@ -3141,6 +3388,13 @@ impl Compositor {
                 text,
                 admitted,
             } => {
+                self.intent_decode = self
+                    .speech_process
+                    .as_mut()
+                    .and_then(|process| process.take_decode(session));
+                if !admitted {
+                    self.intent_decode = None;
+                }
                 log_transcript(session, &text, admitted);
             }
             DispatchEffect::SpeechRouted {
@@ -3156,6 +3410,19 @@ impl Compositor {
                         score = %thousandths(matched.score),
                         "speech fuzzy matched"
                     );
+                }
+                if let Some(take) = self.intent_take.as_mut() {
+                    take.resolved_by = if take.resolved_by == crate::modality_log::intent::Resolver::Ranker {
+                        crate::modality_log::intent::Resolver::Ranker
+                    } else if plugin {
+                        crate::modality_log::intent::Resolver::Plugin
+                    } else if matches!(first, Some(Action::Text { .. })) {
+                        crate::modality_log::intent::Resolver::Text
+                    } else if first.is_some() {
+                        crate::modality_log::intent::Resolver::Phrase
+                    } else {
+                        crate::modality_log::intent::Resolver::None
+                    };
                 }
                 log_speech_route(&text, first.as_ref(), plugin);
             }
@@ -3279,6 +3546,7 @@ impl Compositor {
 
     /// Carries out one action from the core step.
     fn apply(&mut self, action: &Action) {
+        self.record_intent_action(action);
         match action {
             Action::Key { key, mods } => {
                 let _sent: bool = self.tap_with_modifiers(*key, mods);
@@ -3364,6 +3632,35 @@ impl Compositor {
                     self.deliver_text(&text);
                 }
             }
+        }
+    }
+
+    fn record_intent_action(&mut self, action: &Action) {
+        if matches!(action, Action::Close) {
+            let target = self.intent_target();
+            if let Some(log) = self.modality_log.as_mut() {
+                log.closed(self.speech_context.as_deref(), target.as_deref());
+            }
+        }
+        let shown = if matches!(action, Action::Text { .. }) {
+            "text".to_owned()
+        } else {
+            format!("{action:?}")
+        };
+        if let Some(take) = self.intent_take.as_mut() {
+            take.chosen = Some(shown.clone());
+            take.outcome = "ran".into();
+            if matches!(action, Action::Text { .. }) {
+                take.resolved_by = crate::modality_log::intent::Resolver::Text;
+            }
+        } else if self.intent_input == IntentInput::PadPress && !self.dispatch.keyboard().is_open() {
+            self.correct_intent(
+                crate::modality_log::intent::CorrectionKind::PadAction,
+                Some(&shown),
+            );
+        }
+        if matches!(action, Action::UndoDictation) {
+            self.correct_intent(crate::modality_log::intent::CorrectionKind::Undo, None);
         }
     }
 
@@ -3653,6 +3950,9 @@ impl Compositor {
                     stamp,
                 );
             }
+        }
+        if pressed && keycode.raw() == 9 {
+            self.correct_intent(crate::modality_log::intent::CorrectionKind::Cancel, None);
         }
         self.recording_modality(crate::modality_log::Modality::Keyboard, |compositor| {
             compositor.route_host_key(keycode, pressed);
@@ -5912,4 +6212,87 @@ fn write_maximized(pending: &mut smithay::wayland::shell::xdg::ToplevelState, ma
     } else {
         pending.states.unset(xdg_toplevel::State::Maximized)
     };
+}
+
+#[cfg(test)]
+mod speech_take_privacy_and_osk_corrections {
+    use super::*;
+    use crate::modality_log::{self, Record, intent};
+    use smithay::reexports::wayland_server::Display;
+    use tehuti_protocol::{ButtonName, ButtonState};
+
+    fn press(compositor: &mut Compositor, name: ButtonName) {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            compositor.handle(&Event::Button { name, state });
+        }
+    }
+
+    #[test]
+    fn secret_fields_write_a_skip_reason_without_the_transcript() -> Result<(), Box<dyn core::error::Error>> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("modality.jsonl");
+        let display = Display::<Compositor>::new()?;
+        let mut compositor = Compositor::new(&display.handle())?;
+        std::fs::write(root.path().join("switch"), "on")?;
+        compositor.load_modality_log(
+            crate::display_mode_store::Store::new(root.path().join("switch")),
+            path.clone(),
+        );
+        let _rejection = compositor.dispatch(DispatchInput::TextField {
+            active: true,
+            changed: true,
+            kind: tehuti_core::keyboard::FieldKind::Password,
+        });
+        compositor.say(tehuti_protocol::Text::new("private sentinel".into())?);
+        drop(compositor.end_modality_log());
+        let content = std::fs::read_to_string(path)?;
+        assert!(!content.contains("private sentinel"));
+        let (lines, skipped) = modality_log::report::parse(&content);
+        assert_eq!(skipped, 0);
+        assert_eq!(lines.iter().filter(|line| matches!(&line.record, Record::TakeSkipped { reason } if reason == "secret_field_focused")).count(), 1);
+        assert!(
+            !lines
+                .iter()
+                .any(|line| matches!(line.record, Record::Take { .. }))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn osk_character_and_picked_word_edits_correct_dictated_takes() -> Result<(), Box<dyn core::error::Error>>
+    {
+        for word in [false, true] {
+            let root = tempfile::tempdir()?;
+            let path = root.path().join("modality.jsonl");
+            let display = Display::<Compositor>::new()?;
+            let mut compositor = Compositor::new(&display.handle())?;
+            compositor.use_driver_clock();
+            std::fs::write(root.path().join("switch"), "on")?;
+            compositor.load_modality_log(
+                crate::display_mode_store::Store::new(root.path().join("switch")),
+                path.clone(),
+            );
+            compositor.say(tehuti_protocol::Text::new("keyboard".into())?);
+            compositor.say(tehuti_protocol::Text::new("quiet meadow".into())?);
+            if word {
+                compositor.sample_sticks(tehuti_core::dispatch::Sticks {
+                    left: (-1000, 0),
+                    right: (0, 0),
+                });
+                compositor.sample_sticks(tehuti_core::dispatch::Sticks::default());
+            }
+            press(&mut compositor, ButtonName::West);
+            drop(compositor.end_modality_log());
+            let (lines, _) = modality_log::report::parse(&std::fs::read_to_string(path)?);
+            let takes = intent::takes(&lines, None);
+            assert!(takes.iter().any(|take| take.transcript == "quiet meadow"
+                && take.correction.as_ref().is_some_and(|correction| correction.kind
+                    == if word {
+                        intent::CorrectionKind::OskWordEdit
+                    } else {
+                        intent::CorrectionKind::OskCharacterEdit
+                    })));
+        }
+        Ok(())
+    }
 }

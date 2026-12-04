@@ -1,7 +1,7 @@
 //! The modality log: which input kind carried each action, kept on this machine to show where the keyboard is still needed.
 //!
-//! A record holds an input kind, a key class, the focused app id and a time. It never holds typed text, key codes
-//! of text keys or transcripts: the record types have no field that could carry them.
+//! Take records include transcripts except in password fields. Transcripts stay on this machine
+//! only after explicit local opt-in, with configurable retention. Raw audio is never stored.
 
 use core::time::Duration;
 use std::{
@@ -10,6 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub mod intent;
 pub mod report;
 
 /// The input kind that carried one action.
@@ -106,6 +107,23 @@ pub enum SpeechOutcome {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "name", rename_all = "snake_case")]
 pub enum Record {
+    TakeSkipped {
+        reason: String,
+    },
+    Take {
+        #[serde(rename = "id")]
+        take_id: u64,
+        take: Box<intent::Take>,
+    },
+    Correction {
+        #[serde(rename = "id")]
+        take_id: u64,
+        correction: intent::Correction,
+    },
+    Confirmation {
+        #[serde(rename = "id")]
+        take_id: u64,
+    },
     SessionStart,
     SessionEnd,
     Input {
@@ -247,6 +265,9 @@ pub struct Recorder<S: Sink> {
     held_command_modifiers: Vec<u32>,
     fallback: FallbackWatch,
     failing: bool,
+    take_id: u64,
+    closed_target: Option<(Option<String>, Option<String>)>,
+    pending_takes: Vec<(u64, intent::Take, Duration)>,
 }
 
 impl<S: Sink> Recorder<S> {
@@ -258,6 +279,9 @@ impl<S: Sink> Recorder<S> {
             held_command_modifiers: Vec::new(),
             fallback: FallbackWatch::default(),
             failing: false,
+            take_id: when.unix_ms,
+            closed_target: None,
+            pending_takes: Vec::new(),
         };
         recorder.write(when, Record::SessionStart);
         recorder
@@ -266,6 +290,7 @@ impl<S: Sink> Recorder<S> {
     /// Closes the session span and hands back the sink.
     #[must_use]
     pub fn end(mut self, when: Stamp) -> S {
+        self.confirm(when);
         self.write(when, Record::SessionEnd);
         self.sink
     }
@@ -351,6 +376,106 @@ impl<S: Sink> Recorder<S> {
         );
     }
 
+    pub fn skip_take(&mut self, reason: &str, when: Stamp) {
+        self.write(
+            when,
+            Record::TakeSkipped {
+                reason: reason.to_owned(),
+            },
+        );
+    }
+
+    pub fn closed(&mut self, app: Option<&str>, target: Option<&str>) {
+        self.closed_target = Some((app.map(str::to_owned), target.map(str::to_owned)));
+    }
+
+    pub fn reopened(&mut self, app: Option<&str>, when: Stamp) {
+        if self
+            .closed_target
+            .as_ref()
+            .is_some_and(|(closed, _)| closed.as_deref() == app)
+            && let Some((_, target)) = self.closed_target.take()
+        {
+            self.correct(intent::CorrectionKind::CloseReopen, target.as_deref(), None, when);
+        }
+    }
+
+    /// Records one completed speech outcome and watches it for corrections.
+    pub fn take(&mut self, take: intent::Take, when: Stamp) {
+        self.confirm(when);
+        if self
+            .pending_takes
+            .last()
+            .is_some_and(|(_, prior, _)| prior.target == take.target && prior.transcript == take.transcript)
+        {
+            self.correct(
+                intent::CorrectionKind::Repeated,
+                take.target.as_deref(),
+                take.chosen.as_deref(),
+                when,
+            );
+        }
+        self.take_id = self.take_id.saturating_add(1);
+        self.write(
+            when,
+            Record::Take {
+                take_id: self.take_id,
+                take: Box::new(take.clone()),
+            },
+        );
+        self.pending_takes.push((self.take_id, take, when.elapsed));
+    }
+
+    /// Persists success only after the correction window has elapsed in this session.
+    pub fn confirm(&mut self, when: Stamp) {
+        let mut pending = core::mem::take(&mut self.pending_takes);
+        pending.retain(|(take_id, _, recorded_at)| {
+            if when.elapsed.saturating_sub(*recorded_at).as_millis() > u128::from(intent::WINDOW_MS) {
+                self.write(when, Record::Confirmation { take_id: *take_id });
+                false
+            } else {
+                true
+            }
+        });
+        self.pending_takes = pending;
+    }
+
+    /// The latest eligible take on this target owns the correction.
+    pub fn correct(
+        &mut self,
+        kind: intent::CorrectionKind,
+        target: Option<&str>,
+        followed: Option<&str>,
+        when: Stamp,
+    ) {
+        self.confirm(when);
+        let candidate = self.pending_takes.iter().rposition(|(_, take, recorded_at)| {
+            take.target.as_deref() == target
+                && when
+                    .elapsed
+                    .checked_sub(*recorded_at)
+                    .is_some_and(|age| age.as_millis() <= u128::from(intent::WINDOW_MS))
+                && (!matches!(
+                    kind,
+                    intent::CorrectionKind::OskCharacterEdit | intent::CorrectionKind::OskWordEdit
+                ) || take.resolved_by == intent::Resolver::Text)
+                && (kind != intent::CorrectionKind::PadAction || take.chosen.as_deref() != followed)
+        });
+        if let Some(index) = candidate {
+            let (take_id, _, _) = self.pending_takes.remove(index);
+            self.write(
+                when,
+                Record::Correction {
+                    take_id,
+                    correction: intent::Correction {
+                        kind,
+                        followed: followed.map(str::to_owned),
+                    },
+                },
+            );
+        }
+    }
+
     fn write(&mut self, when: Stamp, record: Record) {
         let line = Line {
             time_unix_ms: when.unix_ms,
@@ -385,6 +510,8 @@ pub struct FileSink {
     cap_bytes: u64,
     file: Option<std::fs::File>,
     written: u64,
+    pruned_day: u64,
+    retention_days: u32,
 }
 
 impl FileSink {
@@ -393,9 +520,16 @@ impl FileSink {
     /// # Errors
     /// The directory or file could not be created or read.
     pub fn open(path: PathBuf, cap_bytes: u64) -> io::Result<Self> {
+        Self::open_with_retention(path, cap_bytes, 7)
+    }
+
+    /// # Errors
+    /// The directory or file could not be created or read.
+    pub fn open_with_retention(path: PathBuf, cap_bytes: u64, retention_days: u32) -> io::Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        Self::prune(&path, unix_ms_now(), retention_days)?;
         let file = Self::append_to(&path)?;
         let written = file.metadata()?.len();
         Ok(Self {
@@ -403,6 +537,8 @@ impl FileSink {
             cap_bytes,
             file: Some(file),
             written,
+            pruned_day: unix_ms_now() / 86_400_000,
+            retention_days,
         })
     }
 
@@ -412,6 +548,32 @@ impl FileSink {
         let mut name = path.file_name().unwrap_or_default().to_os_string();
         name.push(".1");
         path.with_file_name(name)
+    }
+
+    fn prune(path: &Path, now: u64, retention_days: u32) -> io::Result<()> {
+        let cutoff = now.saturating_sub(u64::from(retention_days) * 86_400_000);
+        for log_path in [path.to_path_buf(), Self::rotated(path)] {
+            let text = match std::fs::read_to_string(&log_path) {
+                Ok(text) => text,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            };
+            let mut kept = String::new();
+            for line in text.lines() {
+                if serde_json::from_str::<serde_json::Value>(line)
+                    .ok()
+                    .and_then(|value| value.get("time_unix_ms").and_then(serde_json::Value::as_u64))
+                    .is_some_and(|timestamp| timestamp >= cutoff)
+                {
+                    kept.push_str(line);
+                    kept.push('\n');
+                }
+            }
+            if kept != text {
+                std::fs::write(log_path, kept)?;
+            }
+        }
+        Ok(())
     }
 
     fn append_to(path: &Path) -> io::Result<std::fs::File> {
@@ -429,6 +591,15 @@ impl FileSink {
 
 impl Sink for FileSink {
     fn append(&mut self, line: &str) -> io::Result<()> {
+        let now = unix_ms_now();
+        if self.pruned_day != now / 86_400_000 {
+            self.file = None;
+            Self::prune(&self.path, now, self.retention_days)?;
+            let file = Self::append_to(&self.path)?;
+            self.written = file.metadata()?.len();
+            self.file = Some(file);
+            self.pruned_day = now / 86_400_000;
+        }
         let mut bytes = String::with_capacity(line.len().saturating_add(1));
         bytes.push_str(line);
         bytes.push('\n');
@@ -465,14 +636,23 @@ pub fn default_path() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "state directory unavailable"))
 }
 
-/// The switch file: `off` on its first line turns the log off; absent means on; unreadable means off.
+/// Only an explicit `on` in the local setting enables logging.
 #[must_use]
 pub fn enabled(switch: &crate::display_mode_store::Store) -> bool {
-    match switch.read() {
-        Ok(None) => true,
-        Ok(Some(value)) => value != "off",
-        Err(_) => false,
-    }
+    matches!(switch.read(), Ok(Some(value)) if value == "on")
+}
+
+/// Positive days in `modality-log-retention-days`; absent or invalid means seven days.
+#[must_use]
+pub fn retention_days(switch: &crate::display_mode_store::Store) -> u32 {
+    switch
+        .sibling("modality-log-retention-days")
+        .read()
+        .ok()
+        .flatten()
+        .and_then(|value| value.parse().ok())
+        .filter(|days| *days > 0)
+        .unwrap_or(7)
 }
 
 /// The switch file beside the other settings: `~/.config/tehuti/modality-log`.

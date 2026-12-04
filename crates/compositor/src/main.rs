@@ -265,6 +265,14 @@ fn keyboard_report(path: Option<std::ffi::OsString>) -> Result<ExitCode, Box<dyn
     Ok(ExitCode::SUCCESS)
 }
 
+fn intent_command(arguments: &[std::ffi::OsString], export: bool) -> Result<ExitCode, Box<dyn Error>> {
+    use std::io::Write as _;
+    let text =
+        tehuti::modality_log::intent::command(&tehuti::modality_log::default_path()?, arguments, export)?;
+    write!(std::io::stdout().lock(), "{text}")?;
+    Ok(ExitCode::SUCCESS)
+}
+
 /// Starts the modality log unless its switch file says `off`; a log that cannot open is skipped with a warning.
 fn start_modality_log(compositor: &mut Compositor) {
     use tehuti::modality_log::{default_path, switch_from_env};
@@ -329,6 +337,8 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         Ok(tehuti::cli::Invocation::CheckConfig(rest)) => return check_config(rest.into_iter()),
         Ok(tehuti::cli::Invocation::Config(rest)) => return config_command(&rest),
         Ok(tehuti::cli::Invocation::InstallSkill(path)) => return install_skill(path),
+        Ok(tehuti::cli::Invocation::SpeechReport(arguments)) => return intent_command(&arguments, false),
+        Ok(tehuti::cli::Invocation::IntentExport(arguments)) => return intent_command(&arguments, true),
         Ok(tehuti::cli::Invocation::KeyboardReport(path)) => return keyboard_report(path),
         Ok(tehuti::cli::Invocation::Session {
             context_directory,

@@ -93,7 +93,11 @@ fn a_modifier_alone_is_no_action_and_a_key_under_it_is_a_shortcut() {
             | Record::SessionEnd
             | Record::Speech { .. }
             | Record::Fallback { .. }
-            | Record::SurfaceOpened { .. } => None,
+            | Record::SurfaceOpened { .. }
+            | Record::Take { .. }
+            | Record::Correction { .. }
+            | Record::Confirmation { .. }
+            | Record::TakeSkipped { .. } => None,
         })
         .collect();
     assert_eq!(classes, [KeyClass::Shortcut, KeyClass::TextEntry], "{lines:?}");
@@ -171,7 +175,8 @@ proptest! {
                 | Record::SessionEnd
                 | Record::Input { .. }
                 | Record::Speech { .. }
-                | Record::SurfaceOpened { .. } => None,
+                | Record::SurfaceOpened { .. }
+            | Record::Take { .. } | Record::Correction { .. } | Record::Confirmation { .. } | Record::TakeSkipped { .. } => None,
             }).collect();
             if keyboard {
                 let expected = unmatched_at
@@ -293,10 +298,12 @@ fn the_file_moves_aside_at_the_cap_so_both_files_stay_under_it() {
 }
 
 #[test]
-fn the_switch_file_turns_the_log_off_and_absence_leaves_it_on() {
+fn only_explicit_on_enables_logging() {
     let root = tempfile::tempdir().unwrap();
     let switch = crate::display_mode_store::Store::new(root.path().join("modality-log"));
-    assert!(enabled(&switch), "absent");
+    assert!(!enabled(&switch), "absent");
+    std::fs::write(root.path().join("modality-log"), "unknown").unwrap();
+    assert!(!enabled(&switch), "invalid");
     std::fs::write(root.path().join("modality-log"), "off\n").unwrap();
     assert!(!enabled(&switch), "off");
     std::fs::write(root.path().join("modality-log"), "on\n").unwrap();
