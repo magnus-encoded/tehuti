@@ -580,7 +580,9 @@ struct SpeechEntry {
 
 impl SpeechEntry {
     fn is_template(&self) -> bool {
-        self.phrase.ends_with("<name>") || self.phrase.ends_with("<project>")
+        self.phrase.ends_with("<name>")
+            || self.phrase.ends_with("<project>")
+            || self.phrase.ends_with("<number>")
     }
 }
 
@@ -1047,6 +1049,7 @@ impl Context {
             | MappingAction::Layout { .. }
             | MappingAction::Ticker { .. }
             | MappingAction::UndoDictation { .. }
+            | MappingAction::Sequence { .. }
             | MappingAction::QuickInfo { .. } => None,
         })
     }
@@ -1071,6 +1074,7 @@ impl Context {
             | MappingAction::Layout { .. }
             | MappingAction::Ticker { .. }
             | MappingAction::UndoDictation { .. }
+            | MappingAction::Sequence { .. }
             | MappingAction::QuickInfo { .. } => None,
         }
     }
@@ -1173,6 +1177,81 @@ enum MappingAction {
     QuickInfo {
         quick_info: QuickInfoMapping,
     },
+    Sequence {
+        sequence: SequenceSteps,
+    },
+}
+
+/// The most steps one key sequence may hold.
+pub const MAX_SEQUENCE_STEPS: usize = 32;
+
+/// One step in a key sequence, sent after the previous step releases its keys and modifiers.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+#[serde(untagged)]
+#[cfg_attr(feature = "arbitrary", derive(proptest_derive::Arbitrary))]
+pub enum SequenceStep {
+    /// Tap a key with optional modifiers.
+    Key {
+        key: KeyName,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        mods: Vec<Modifier>,
+    },
+    /// Send Unicode text (layout-independent symbols such as `%` or `"`).
+    Text { text: Text },
+}
+
+/// A sequence containing between one and [`MAX_SEQUENCE_STEPS`] steps.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(transparent)]
+pub struct SequenceSteps(Vec<SequenceStep>);
+
+impl TryFrom<Vec<SequenceStep>> for SequenceSteps {
+    type Error = String;
+
+    fn try_from(steps: Vec<SequenceStep>) -> Result<Self, Self::Error> {
+        if steps.is_empty() {
+            return Err("sequence must contain at least one step".into());
+        }
+        if steps.len() > MAX_SEQUENCE_STEPS {
+            return Err(format!("sequence has at most {MAX_SEQUENCE_STEPS} steps"));
+        }
+        Ok(Self(steps))
+    }
+}
+
+impl core::ops::Deref for SequenceSteps {
+    type Target = [SequenceStep];
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl core::ops::DerefMut for SequenceSteps {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+#[cfg(feature = "arbitrary")]
+impl proptest::arbitrary::Arbitrary for SequenceSteps {
+    type Parameters = ();
+    type Strategy = proptest::strategy::BoxedStrategy<Self>;
+
+    fn arbitrary_with((): Self::Parameters) -> Self::Strategy {
+        use proptest::strategy::Strategy;
+        proptest::collection::vec(proptest::arbitrary::any::<SequenceStep>(), 1..=MAX_SEQUENCE_STEPS)
+            .prop_map(Self)
+            .boxed()
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for SequenceSteps {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let steps = Vec::<SequenceStep>::deserialize(deserializer)?;
+        Self::try_from(steps).map_err(serde::de::Error::custom)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1252,6 +1331,9 @@ impl MappingAction {
             Self::Ticker { .. } => Action::ToggleTicker,
             Self::UndoDictation { .. } => Action::UndoDictation,
             Self::QuickInfo { .. } => Action::CycleInfo,
+            Self::Sequence { sequence } => Action::Sequence {
+                steps: sequence.clone(),
+            },
         }
     }
 }
@@ -1663,6 +1745,8 @@ pub enum Action {
     /// Delete the last dictated phrase, or one character once anything else was typed; the core expands it
     /// into backspaces, so it never reaches the compositor.
     UndoDictation,
+    /// Send key taps and text steps in order, releasing each step before the next; reserved for the core.
+    Sequence { steps: SequenceSteps },
     /// Cycle the quick info notice through time, date and battery; reserved for the core.
     CycleInfo,
 }
