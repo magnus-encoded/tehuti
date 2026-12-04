@@ -47,6 +47,7 @@ mod speech_process {
         let path = directory.path().join("modality.jsonl");
         let display = Display::<Compositor>::new()?;
         let mut compositor = Compositor::new(&display.handle())?;
+        std::fs::write(directory.path().join("switch"), "on")?;
         compositor.load_modality_log(
             tehuti::display_mode_store::Store::new(directory.path().join("switch")),
             path.clone(),
