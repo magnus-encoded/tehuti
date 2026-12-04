@@ -905,7 +905,7 @@ impl Default for Settings {
             page: Page::Categories,
             category: Category::Display,
             input: InputSettings::default(),
-            modality_log: true,
+            modality_log: false,
             display_focus: Focus::default(),
             display_resolution: 0,
             current: 0,

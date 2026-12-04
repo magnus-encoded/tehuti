@@ -177,6 +177,7 @@ mod compositor_takes {
         compositor.set_contexts(vec![tehuti_protocol::parse_context(
             "app_id = 'editor'\n[buttons]\n[speech]\nclose = { close = 'focused' }",
         )?]);
+        std::fs::write(root.path().join("switch"), "on")?;
         compositor.load_modality_log(
             tehuti::display_mode_store::Store::new(root.path().join("switch")),
             path.clone(),
@@ -213,6 +214,7 @@ mod compositor_takes {
         let display = Display::<Compositor>::new()?;
         let mut compositor = Compositor::new(&display.handle())?;
         compositor.use_driver_clock();
+        std::fs::write(root.path().join("switch"), "on")?;
         compositor.load_modality_log(
             tehuti::display_mode_store::Store::new(root.path().join("switch")),
             path.clone(),
@@ -342,4 +344,73 @@ mod completed_take_export_and_retention {
         assert!(std::fs::read_to_string(path)?.contains("9999999999999"));
         Ok(())
     }
+}
+
+#[test]
+fn default_config_writes_nothing_and_explicit_opt_in_writes_text_only()
+-> Result<(), Box<dyn core::error::Error>> {
+    use smithay::reexports::wayland_server::Display;
+    use tehuti::{display_mode_store::Store, state::Compositor};
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("modality.jsonl");
+    let switch = root.path().join("modality-log");
+    let display = Display::<Compositor>::new()?;
+    let mut compositor = Compositor::new(&display.handle())?;
+    assert!(!compositor.settings().modality_log);
+    compositor.load_modality_log(Store::new(switch.clone()), path.clone());
+    compositor.say(tehuti_protocol::Text::new("quiet meadow".into())?);
+    drop(compositor.end_modality_log());
+    assert!(!path.exists());
+    assert!(!switch.exists());
+    std::fs::write(&switch, "on")?;
+    compositor.load_modality_log(Store::new(switch), path.clone());
+    compositor.say(tehuti_protocol::Text::new("quiet meadow".into())?);
+    drop(compositor.end_modality_log());
+    let content = std::fs::read_to_string(path)?;
+    let records = content
+        .lines()
+        .map(serde_json::from_str::<serde_json::Value>)
+        .collect::<Result<Vec<_>, _>>()?;
+    let take = records
+        .iter()
+        .find(|record| record["name"] == "take")
+        .ok_or("missing take")?;
+    assert_eq!(take["take"]["transcript"], "quiet meadow");
+    for record in records {
+        let line: tehuti::modality_log::Line = serde_json::from_value(record.clone())?;
+        assert_eq!(serde_json::to_value(line)?, record);
+        assert!(!record.to_string().contains("audio"));
+    }
+    assert_eq!(std::fs::read_dir(root.path())?.count(), 2);
+    Ok(())
+}
+
+#[test]
+fn retention_is_a_local_config_value() -> Result<(), Box<dyn core::error::Error>> {
+    use tehuti::{display_mode_store::Store, modality_log};
+    let root = tempfile::tempdir()?;
+    let switch = Store::new(root.path().join("modality-log"));
+    assert_eq!(modality_log::retention_days(&switch), 7);
+    std::fs::write(root.path().join("modality-log-retention-days"), "2")?;
+    assert_eq!(modality_log::retention_days(&switch), 2);
+    let path = root.path().join("log.jsonl");
+    let now = modality_log::unix_ms_now();
+    let line = format!(
+        "{{\"time_unix_ms\":{},\"name\":\"session_start\"}}\n",
+        now - 3 * 86_400_000
+    );
+    std::fs::write(&path, &line)?;
+    drop(modality_log::FileSink::open_with_retention(
+        path.clone(),
+        10000,
+        7,
+    )?);
+    assert_eq!(std::fs::read_to_string(&path)?, line);
+    drop(modality_log::FileSink::open_with_retention(
+        path.clone(),
+        10000,
+        modality_log::retention_days(&switch),
+    )?);
+    assert_eq!(std::fs::read_to_string(path)?, "");
+    Ok(())
 }
