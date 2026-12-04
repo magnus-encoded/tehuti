@@ -704,6 +704,50 @@ fn finish_view_double_tap(world: &mut World, state: State) -> State {
     world.run(state, pad_button(ButtonName::Select, ButtonState::Pressed))
 }
 
+#[test]
+fn left_stick_dispatches_wider_in_an_app_with_mouse_mode_on_and_off() {
+    let contexts = ["app", "*"]
+        .into_iter()
+        .map(|app| {
+            tehuti_protocol::parse_context(&format!(
+                "app_id = '{app}'\n[buttons]\nleft_stick = {{ layout = 'switch-preset-column-width' }}"
+            ))
+            .unwrap()
+        })
+        .collect();
+    let initial = configured(contexts, "app");
+    for mouse_mode in [true, false] {
+        let mut world = World::default();
+        let mut state = initial.clone();
+        if mouse_mode {
+            for _ in 0..2 {
+                state = world.run(state, pad_button(ButtonName::Select, ButtonState::Pressed));
+                state = world.run(state, pad_button(ButtonName::Select, ButtonState::Released));
+            }
+            assert!(world.trace.contains(&Effect::MouseMode(true)));
+        }
+        assert_eq!(state.core().level(), crate::Level::App);
+        world.trace.clear();
+        state = world.run(state, pad_button(ButtonName::LeftStick, ButtonState::Pressed));
+        let _state = world.run(state, pad_button(ButtonName::LeftStick, ButtonState::Released));
+        let actions: Vec<_> = world
+            .trace
+            .iter()
+            .filter_map(|effect| match effect {
+                Effect::Apply(action) => Some(action.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            actions,
+            vec![Action::Layout {
+                action: tehuti_protocol::LayoutAction::SwitchPresetColumnWidth,
+            }],
+            "Mouse Mode {mouse_mode}"
+        );
+    }
+}
+
 proptest! {
     #[test]
     fn single_view_presses_keep_the_mapping_without_toggling(
