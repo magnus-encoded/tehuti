@@ -82,8 +82,12 @@ mod shadowing {
         prop::collection::vec(
             (
                 prop::sample::select(vec!["*", "a", "b"]).prop_map(String::from),
-                prop::collection::btree_set(0..BUTTONS.len(), 0..=6)
-                    .prop_map(|set| set.into_iter().collect()),
+                prop::collection::btree_set(
+                    (0..BUTTONS.len())
+                        .prop_filter("mappable button", |index| BUTTONS[*index].0 != ButtonName::Record),
+                    0..=6,
+                )
+                .prop_map(|set| set.into_iter().collect()),
                 prop::option::of(
                     prop::collection::btree_set(0..BUTTONS.len(), 0..=3)
                         .prop_map(|set| set.into_iter().collect()),
@@ -181,15 +185,11 @@ mod shadowing {
 
     #[test]
     fn record_is_push_to_talk_without_a_global_context() {
-        let contexts = [parse_context("app_id = 'a'\n[buttons]\nrecord = { key = 'tab' }\n").unwrap()];
-        assert_eq!(
-            shadowed(&contexts),
-            vec![Shadowing::Button {
-                context: 0,
-                button: ButtonName::Record,
-                owner: Why::PushToTalk
-            }]
-        );
+        assert!(parse_context("app_id = 'a'\n[buttons]\nrecord = { key = 'tab' }\n").is_err());
+        let context = parse_context("app_id = 'a'\n[buttons]\n").unwrap();
+        assert!(press(&[context.clone()], "a", ButtonName::Record).is_empty());
+        let state = State::with_contexts(vec![context]);
+        assert!(state.push_to_talk(ButtonName::Record));
     }
 
     #[test]
