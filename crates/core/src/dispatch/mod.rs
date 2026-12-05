@@ -2386,7 +2386,9 @@ fn settings_input_layer(
 
 fn password_suppresses(state: &State, event: &Event) -> bool {
     state.keyboard.password_field_active()
-        && (matches!(event, Event::Button { name, .. } if state.core.push_to_talk(*name))
+        && (matches!(event, Event::Button { name, .. }
+            if state.core.push_to_talk(*name)
+                || (*name == ButtonName::Record && state.core.record_override_active()))
             || matches!(event, Event::Speech { .. }))
 }
 
@@ -2569,7 +2571,14 @@ fn record_press(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> 
     else {
         return false;
     };
-    if state.overlay_owns_pad() || state.core.level() != crate::Level::App || state.core.passthrough_context()
+    if state.overlay_owns_pad()
+        || state.core.level() != crate::Level::App
+        || state.core.passthrough_context()
+        || state.keyboard.password_field_active()
+        || state
+            .core
+            .chord_owner(*name, ButtonState::Pressed.into())
+            .is_some()
     {
         return false;
     }
@@ -2598,11 +2607,7 @@ fn record_press(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> 
 }
 
 fn app_record_press(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
-    state.core.record_override_active()
-        && !state.keyboard.password_field_active()
-        && !matches!(event, Event::Button { name, state: button }
-            if state.core.chord_owner(*name, (*button).into()).is_some())
-        && record_press(state, event, effects)
+    state.core.record_override_active() && record_press(state, event, effects)
 }
 
 fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
