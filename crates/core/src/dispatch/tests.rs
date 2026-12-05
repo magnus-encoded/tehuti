@@ -7671,11 +7671,12 @@ fn record_override_never_fires_in_a_password_field() {
 #[test]
 fn record_override_leaves_chord_owned_alternative_buttons_to_the_chord() {
     let context = tehuti_protocol::parse_context(
-        "app_id = 'record-fixture'\n[pad]\nrecord_action = { keys = 'ctrl+shift+d', force = true }\npush_to_talk = ['dpad_up']",
+        "app_id = 'record-fixture'\n[pad]\nrecord_action = { keys = 'ctrl+shift+d', force = true }\npush_to_talk = ['select', 'dpad_up']",
     ).unwrap();
     let mut world = World::default();
     let state = configured(vec![context], "record-fixture");
     let state = world.run(state, Input::Speech(SpeechInput::Available));
+    let state = world.run(state, pad_button(ButtonName::Select, ButtonState::Pressed));
     let state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Pressed));
     world.trace.clear();
     let _state = tap_button(&mut world, state, ButtonName::DpadUp);
