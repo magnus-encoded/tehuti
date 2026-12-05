@@ -7648,6 +7648,68 @@ fn record_alternative_starts_and_stops_speech() {
 }
 
 #[test]
+fn record_override_never_fires_in_a_password_field() {
+    let mut world = World::default();
+    let state = world.run(record_fixture(), Input::Speech(SpeechInput::Available));
+    let state = world.run(
+        state,
+        Input::TextField {
+            active: true,
+            changed: true,
+            kind: crate::keyboard::FieldKind::Password,
+        },
+    );
+    world.trace.clear();
+    let _state = tap_button(&mut world, state, ButtonName::Record);
+    assert_eq!(record_key_witness(&world), 0);
+    assert!(record_speech_commands(&world).is_empty());
+}
+
+#[test]
+fn record_override_leaves_chord_owned_alternative_buttons_to_the_chord() {
+    let context = tehuti_protocol::parse_context(
+        "app_id = 'record-fixture'\n[pad]\nrecord_action = { keys = 'ctrl+shift+d', force = true }\npush_to_talk = ['dpad_up']",
+    ).unwrap();
+    let mut world = World::default();
+    let state = configured(vec![context], "record-fixture");
+    let state = world.run(state, Input::Speech(SpeechInput::Available));
+    let state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Pressed));
+    world.trace.clear();
+    let _state = tap_button(&mut world, state, ButtonName::DpadUp);
+    assert_eq!(record_key_witness(&world), 0);
+    assert!(record_speech_commands(&world).is_empty());
+    assert!(world.trace.contains(&Effect::Apply(Action::Layout {
+        action: tehuti_protocol::LayoutAction::FocusWorkspaceUp,
+    })));
+}
+
+#[test]
+fn record_alternative_keeps_password_field_speech_suppressed() {
+    let mut world = World::default();
+    let state = world.run(record_fixture(), Input::Speech(SpeechInput::Available));
+    let state = world.run(
+        state,
+        Input::TextField {
+            active: true,
+            changed: true,
+            kind: crate::keyboard::FieldKind::Password,
+        },
+    );
+    world.trace.clear();
+    let _state = tap_button(&mut world, state, ButtonName::Paddle1);
+    assert_eq!(record_key_witness(&world), 0);
+    assert!(record_speech_commands(&world).is_empty());
+    assert_eq!(
+        world
+            .trace
+            .iter()
+            .filter(|effect| **effect == Effect::PasswordSpeechIgnored)
+            .count(),
+        2
+    );
+}
+
+#[test]
 fn record_press_ownership_survives_focus_changes_in_both_directions() {
     for from_override in [false, true] {
         let mut world = World::default();
