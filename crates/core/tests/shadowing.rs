@@ -188,7 +188,7 @@ mod shadowing {
         assert!(parse_context("app_id = 'a'\n[buttons]\nrecord = { key = 'tab' }\n").is_err());
         let context = parse_context("app_id = 'a'\n[buttons]\n").unwrap();
         assert_eq!(
-            press(std::slice::from_ref(&context), "a", ButtonName::Record),
+            press(core::slice::from_ref(&context), "a", ButtonName::Record),
             Vec::<Action>::new()
         );
         let state = State::with_contexts(vec![context]);
