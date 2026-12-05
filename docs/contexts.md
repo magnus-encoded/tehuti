@@ -196,6 +196,42 @@ transcripts do nothing. The option applies only to the focused window's context.
 Without the option, unmatched speech shows “No speech mapping” for three
 seconds above the client without changing focus. Record (Share) controls push-to-talk
 by default. Configured push-to-talk buttons never reach context mappings.
+`[buttons] record` is rejected. An app may instead set `[pad] record_action`
+with `force = true` and an explicit valid `[pad] push_to_talk` alternative
+that contains no Record. Missing opt-in or an invalid alternative rejects the
+context. Record then taps the action once on press, with nothing on release;
+the alternative talks even when the saved controller talk binding is Record.
+The [Record opt-in schema](protocol/context.schema.json) describes these fields.
+The saved binding stays unchanged. Each press keeps its owner across focus
+changes. Passthrough, overlays and Columns keep their usual bindings.
+
+For codex-desktop, this example uses a placeholder alternative. The owner must
+pick the real alternative for their controller; Tehuti never picks one:
+
+```toml
+app_id = "codex-desktop"
+[pad]
+record_action = { keys = "ctrl+shift+d", force = true }
+push_to_talk = ["paddle_1"] # Placeholder; choose an available alternative.
+```
+
+Check the app's mappings as well as these default and example-global conflicts:
+
+| Alternative | Binding conflicts |
+| --- | --- |
+| Select alone | View's delayed single tap mapping and double-tap mouse mode; its hold takes the pad back in passthrough. |
+| Any paddle alone | No built-in or example-global binding; free when exposed by the controller and unmapped in the app. |
+| A supported chord containing LB/RB | Example-global Shift+Tab/Tab; Columns uses them for column focus. |
+| A chord containing face buttons | Confirm sends Enter; the keyboard button opens the keyboard in a text field. Overlays use confirm and back; Guide+face opens tools. |
+| A chord containing D-pad | App mappings, overlay navigation and Guide+D-pad layout chords. |
+| A chord containing triggers | No ordinary app or example-global default; Columns uses them for workspace focus. |
+| A chord containing stick clicks | No ordinary app or example-global default; Columns uses them for full width and fullscreen. |
+
+Prefer an unmapped paddle. Without paddles, LT+RT or LS+RS are supported
+chords with no ordinary app or example-global defaults; check the app's own
+mappings before choosing. The opt-in leaves Columns and overlays unchanged.
+Guide and Start are invalid app alternatives. Keyboard keys are not supported
+by the existing `[pad] push_to_talk` list.
 
 ## Mapping values
 

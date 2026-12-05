@@ -369,6 +369,7 @@ pub struct State {
     opening_button: Option<ButtonName>,
     passthrough_buttons: Vec<ButtonName>,
     passthrough_ptt: bool,
+    record_presses: Vec<(ButtonName, RecordPress)>,
     focus_gap: FocusGap,
     /// Buttons held when a focus gap gave the pad back; their releases reach nothing.
     gap_held: Vec<ButtonName>,
@@ -394,6 +395,13 @@ pub struct State {
     quick_info: crate::quick_info::QuickInfo,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RecordPress {
+    Action,
+    Talk(Vec<ButtonName>),
+    Ignored,
+}
+
 impl State {
     #[must_use]
     pub fn new(core: crate::State) -> Self {
@@ -408,6 +416,7 @@ impl State {
             opening_button: None,
             passthrough_buttons: Vec::new(),
             passthrough_ptt: false,
+            record_presses: Vec::new(),
             focus_gap: FocusGap::Idle,
             gap_held: Vec::new(),
             takeback: Takeback::Idle,
@@ -2377,7 +2386,9 @@ fn settings_input_layer(
 
 fn password_suppresses(state: &State, event: &Event) -> bool {
     state.keyboard.password_field_active()
-        && (matches!(event, Event::Button { name, .. } if state.core.push_to_talk(*name))
+        && (matches!(event, Event::Button { name, .. }
+            if state.core.push_to_talk(*name)
+                || (*name == ButtonName::Record && state.core.record_override_active()))
             || matches!(event, Event::Speech { .. }))
 }
 
@@ -2447,6 +2458,35 @@ fn passthrough_talk_held(state: &State) -> bool {
 }
 
 fn controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
+    state.core.record.suspended = state.overlay_owns_pad()
+        || state.keyboard.is_open()
+        || state.mouse.active()
+        || state.settings.open
+        || state.choice_list_open()
+        || state.choice.is_some()
+        || state.launcher.is_some();
+    if let Event::Button { name, state: button } = &event
+        && let Some(index) = state.record_presses.iter().position(|(held, _)| held == name)
+    {
+        if *button == ButtonState::Released {
+            state.passthrough_buttons.retain(|held| held != name);
+            let (_, owner) = state.record_presses.remove(index);
+            match owner {
+                RecordPress::Talk(chord)
+                    if chord.iter().all(|member| {
+                        *member == *name || state.record_presses.iter().any(|(held, _)| held == member)
+                    }) =>
+                {
+                    speech(state, SpeechInput::Release, effects);
+                }
+                RecordPress::Action => {
+                    drop(state.core.record_action_input(&event));
+                }
+                RecordPress::Talk(_) | RecordPress::Ignored => {}
+            }
+        }
+        return;
+    }
     if let Event::Button { name, state: button } = &event {
         let was_held = state.passthrough_buttons.contains(name);
         state.passthrough_buttons.retain(|held| held != name);
@@ -2523,6 +2563,53 @@ fn system_voice_request(state: &mut State, event: &Event, effects: &mut Vec<Effe
             || (!state.keyboard.is_open() && update_phrase(state, event, effects)))
 }
 
+fn record_press(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
+    let Event::Button {
+        name,
+        state: ButtonState::Pressed,
+    } = event
+    else {
+        return false;
+    };
+    if state.overlay_owns_pad()
+        || state.core.level() != crate::Level::App
+        || state.core.passthrough_context()
+        || state.keyboard.password_field_active()
+        || state
+            .core
+            .chord_owner(*name, ButtonState::Pressed.into())
+            .is_some()
+    {
+        return false;
+    }
+    let override_active = state.core.record_override_active();
+    if *name != ButtonName::Record && !(override_active && state.core.push_to_talk(*name)) {
+        return false;
+    }
+    let owner = if *name == ButtonName::Record && override_active {
+        let actions = state.core.record_action_input(event).unwrap_or_default();
+        effects.extend(actions.into_iter().map(Effect::Apply));
+        RecordPress::Action
+    } else if state.core.push_to_talk(*name) {
+        RecordPress::Talk(state.core.talk_buttons().0.to_vec())
+    } else {
+        RecordPress::Ignored
+    };
+    state.record_presses.push((*name, owner.clone()));
+    if let RecordPress::Talk(chord) = owner
+        && chord
+            .iter()
+            .all(|member| state.record_presses.iter().any(|(held, _)| held == member))
+    {
+        speech(state, SpeechInput::Press, effects);
+    }
+    true
+}
+
+fn app_record_press(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
+    state.core.record_override_active() && record_press(state, event, effects)
+}
+
 fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
     if system_voice_request(state, &event, effects) {
         return;
@@ -2549,7 +2636,10 @@ fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>)
             return;
         }
     }
-    if reserved_input(state, &event, effects) {
+    if app_record_press(state, &event, effects)
+        || reserved_input(state, &event, effects)
+        || record_press(state, &event, effects)
+    {
         return;
     }
     let Some(frame) = state.frames.last_mut() else {

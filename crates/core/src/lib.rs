@@ -60,6 +60,7 @@ pub struct State {
     held_keys: Vec<(ButtonName, KeyName)>,
     pad_family: pad::PadFamily,
     controller_talk: Option<ButtonName>,
+    record: RecordState,
     app_names: Vec<(String, String)>,
     /// Invoke words each plugin supplies, kept per plugin so its exit clears exactly its own.
     plugin_invoke_words: Vec<(usize, Vec<String>)>,
@@ -68,6 +69,12 @@ pub struct State {
     dictated: Option<usize>,
     /// The button whose undo press is still held, so it repeats Backspace.
     undo_hold: Option<UndoHold>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct RecordState {
+    held: bool,
+    suspended: bool,
 }
 
 /// A held undo button: how long it has been down and when its next Backspace is due.
@@ -198,11 +205,16 @@ impl State {
             .with_hidden(self.menu_hidden.clone())
     }
 
-    /// The push-to-talk buttons and where they come from: the controller's binding, then the
-    /// focused context's own list, then the global list, then Record. One lookup for every mode.
+    /// The app Record opt-in takes its alternative first; otherwise use the controller's
+    /// binding, focused context list, global list, then Record.
     #[must_use]
     pub fn talk_buttons(&self) -> (&[ButtonName], ownership::TalkSource) {
         use ownership::TalkSource;
+        if self.record_override_active()
+            && let Some(own) = focused_context(self).and_then(Context::own_push_to_talk)
+        {
+            return (own, TalkSource::Context);
+        }
         if let Some(button) = &self.controller_talk {
             return (core::slice::from_ref(button), TalkSource::Controller);
         }
@@ -212,6 +224,40 @@ impl State {
         global_context(self).map_or((&[ButtonName::Record][..], TalkSource::Default), |context| {
             (context.push_to_talk_buttons(), TalkSource::Global)
         })
+    }
+
+    fn record_override_active(&self) -> bool {
+        self.level == Level::App
+            && !self.record.suspended
+            && !self.passthrough_context()
+            && self.menu.is_none()
+            && focused_context(self).is_some_and(|context| context.record_action().is_some())
+    }
+
+    fn record_action_input(&mut self, event: &Event) -> Option<Vec<Action>> {
+        let Event::Button {
+            name: ButtonName::Record,
+            state: button,
+        } = event
+        else {
+            return None;
+        };
+        if self.record.held {
+            if *button == ButtonState::Released {
+                self.record.held = false;
+            }
+            return Some(Vec::new());
+        }
+        if *button == ButtonState::Pressed && self.record_override_active() {
+            self.record.held = true;
+            return Some(
+                focused_context(self)
+                    .and_then(Context::record_action)
+                    .into_iter()
+                    .collect(),
+            );
+        }
+        None
     }
 
     #[must_use]
@@ -329,6 +375,7 @@ impl State {
             held_keys: Vec::new(),
             pad_family: pad::PadFamily::Letters,
             controller_talk: None,
+            record: RecordState::default(),
             app_names: Vec::new(),
             plugin_invoke_words: Vec::new(),
             sticks: stick_actions::StickActions::default(),
@@ -788,6 +835,9 @@ fn route(mut state: State, event: &Event, plugin_active: bool) -> (State, Vec<Ac
         let _command = menu_input(&mut state, event);
         return (state, Vec::new(), false);
     }
+    if let Some(actions) = state.record_action_input(event) {
+        return (state, actions, false);
+    }
     if talk_button(&state, event, plugin_active) {
         return (state, Vec::new(), false);
     }
@@ -797,12 +847,7 @@ fn route(mut state: State, event: &Event, plugin_active: bool) -> (State, Vec<Ac
     if state.passthrough() && matches!(event, Event::Button { .. }) {
         return (state, Vec::new(), false);
     }
-    if let Some(action) = global_layer(&state, event) {
-        let actions = if focused_maps(&state, event) {
-            hold_key(&mut state, event).unwrap_or_else(|| active_context(&state, event).into_iter().collect())
-        } else {
-            vec![action]
-        };
+    if let Some(actions) = mapped_confirm(&mut state, event) {
         return (state, actions, false);
     }
     if let Some((actions, routed)) = stick_modifier(&mut state, event, plugin_active) {
@@ -825,6 +870,15 @@ fn route(mut state: State, event: &Event, plugin_active: bool) -> (State, Vec<Ac
         .into_iter()
         .collect();
     (state, actions, false)
+}
+
+fn mapped_confirm(state: &mut State, event: &Event) -> Option<Vec<Action>> {
+    let action = global_layer(state, event)?;
+    Some(if focused_maps(state, event) {
+        hold_key(state, event).unwrap_or_else(|| active_context(state, event).into_iter().collect())
+    } else {
+        vec![action]
+    })
 }
 
 /// A push-to-talk button stops ahead of the columns level, global layer, stick modifiers and contexts.

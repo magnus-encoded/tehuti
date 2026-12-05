@@ -519,6 +519,13 @@ fn button_entries(
         .iter()
         .filter_map(|button| {
             let trigger = vec![pad.piece(*button)];
+            if *button == ButtonName::Record
+                && level == crate::Level::App
+                && !passthrough
+                && let Some(action) = active.and_then(Context::record_action)
+            {
+                return Some(Entry::new(trigger, &action, None));
+            }
             if talk.contains(button) {
                 return Some(talk_entry(trigger));
             }

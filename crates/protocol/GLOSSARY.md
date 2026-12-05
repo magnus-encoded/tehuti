@@ -14,7 +14,7 @@
 | Quit | The action that asks the compositor to release input and stop its event loop. |
 | Escape chord | Holding Guide and Start together for three seconds to emit one Quit. It consumes all Guide presses and releases before routing; releasing either button early cancels the hold. A Guide tap under 500 ms switches the focus level; holding Guide for 500 ms opens the system menu. |
 | Speech | Validated transcription text routed to the focused context or subscribed plugin. |
-| Record | The Share button, KEY_RECORD, the default push-to-talk button. A context can choose other buttons with `push_to_talk`. |
+| Record | The Share button, KEY_RECORD, the default push-to-talk button. An app can choose other buttons with `push_to_talk`. Its `pad.record_action` requires `force = true` and an explicit alternative without Record; Record then taps the action once per press. The press keeps its owner across focus changes. |
 | Notice | A core action displaying unmatched speech feedback without changing focus. |
 | Unmatched speech | A transcript with no phrase mapping. A context may opt into typing it with a trailing space through `unmatched_speech = "type"`. |
 | Fuzzy speech match | An opt-in match by a folded Norwegian spelling key when no exact phrase matches, with a unique action above the similarity threshold. |
