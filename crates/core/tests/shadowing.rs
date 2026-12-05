@@ -187,7 +187,10 @@ mod shadowing {
     fn record_is_push_to_talk_without_a_global_context() {
         assert!(parse_context("app_id = 'a'\n[buttons]\nrecord = { key = 'tab' }\n").is_err());
         let context = parse_context("app_id = 'a'\n[buttons]\n").unwrap();
-        assert!(press(&[context.clone()], "a", ButtonName::Record).is_empty());
+        assert_eq!(
+            press(std::slice::from_ref(&context), "a", ButtonName::Record),
+            Vec::<Action>::new()
+        );
         let state = State::with_contexts(vec![context]);
         assert!(state.push_to_talk(ButtonName::Record));
     }

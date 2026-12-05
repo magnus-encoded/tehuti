@@ -7601,9 +7601,12 @@ fn record_speech_commands(world: &World) -> Vec<SpeechEffect> {
     world
         .trace
         .iter()
-        .filter_map(|effect| match effect {
-            Effect::SpeechCommand(command) => Some(command.clone()),
-            _ => None,
+        .filter_map(|effect| {
+            if let Effect::SpeechCommand(command) = effect {
+                Some(command.clone())
+            } else {
+                None
+            }
         })
         .collect()
 }
@@ -7617,7 +7620,7 @@ fn record_opt_in_taps_once_without_speech_even_with_the_controller_bound_to_reco
         state = world.run(state, pad_button(ButtonName::Record, button));
     }
     assert_eq!(record_key_witness(&world), 1);
-    assert!(record_speech_commands(&world).is_empty());
+    assert_eq!(record_speech_commands(&world), Vec::<SpeechEffect>::new());
     assert!(
         !world
             .trace
@@ -7662,7 +7665,7 @@ fn record_override_never_fires_in_a_password_field() {
     world.trace.clear();
     let _state = tap_button(&mut world, state, ButtonName::Record);
     assert_eq!(record_key_witness(&world), 0);
-    assert!(record_speech_commands(&world).is_empty());
+    assert_eq!(record_speech_commands(&world), Vec::<SpeechEffect>::new());
 }
 
 #[test]
@@ -7677,7 +7680,7 @@ fn record_override_leaves_chord_owned_alternative_buttons_to_the_chord() {
     world.trace.clear();
     let _state = tap_button(&mut world, state, ButtonName::DpadUp);
     assert_eq!(record_key_witness(&world), 0);
-    assert!(record_speech_commands(&world).is_empty());
+    assert_eq!(record_speech_commands(&world), Vec::<SpeechEffect>::new());
     assert!(world.trace.contains(&Effect::Apply(Action::Layout {
         action: tehuti_protocol::LayoutAction::FocusWorkspaceUp,
     })));
@@ -7698,7 +7701,7 @@ fn record_alternative_keeps_password_field_speech_suppressed() {
     world.trace.clear();
     let _state = tap_button(&mut world, state, ButtonName::Paddle1);
     assert_eq!(record_key_witness(&world), 0);
-    assert!(record_speech_commands(&world).is_empty());
+    assert_eq!(record_speech_commands(&world), Vec::<SpeechEffect>::new());
     assert_eq!(
         world
             .trace
@@ -7732,7 +7735,7 @@ fn record_press_ownership_survives_focus_changes_in_both_directions() {
         assert_eq!(record_key_witness(&world), usize::from(from_override));
         let commands = record_speech_commands(&world);
         if from_override {
-            assert!(commands.is_empty());
+            assert_eq!(commands, Vec::<SpeechEffect>::new());
         } else {
             assert!(matches!(commands.first(), Some(SpeechEffect::Start { .. })));
             assert!(
@@ -7836,7 +7839,7 @@ fn record_alternative_select_and_supported_chord_talk_instead_of_default_actions
         world.trace.clear();
         state = world.run(state, pad_button(ButtonName::Select, ButtonState::Pressed));
         if alternative.contains("left_bumper") {
-            assert!(record_speech_commands(&world).is_empty());
+            assert_eq!(record_speech_commands(&world), Vec::<SpeechEffect>::new());
             state = world.run(state, pad_button(ButtonName::LeftBumper, ButtonState::Pressed));
         }
         state = world.run(state, pad_button(ButtonName::Select, ButtonState::Released));
