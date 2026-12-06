@@ -24,7 +24,7 @@ Baseline: [#132](https://github.com/magnus-encoded/tehuti/issues/132), specified
 
 **Assumed:** One application bridge uses protocol v0 without core changes.
 
-**Now:** Accepted `docs/adr/0007-plugin-kinds.md:9` separates application plugins from global verb plugins. Global verbs receive speech, not pad events. Application plugins can register focus-scoped verbs, which beat global verbs. Initial speech focus governs routing (#863, PR #865; `docs/protocol/README.md:347`, `:430`, `:657`). Built-in phrases still precede plugin verbs. Contexts support title matching, inherited mappings and unmatched dictation (`docs/contexts.md:53`, `:117`).
+**Now:** Accepted `docs/adr/0010-plugin-kinds.md:9` separates application plugins from global verb plugins. Global verbs receive speech, not pad events. Application plugins can register focus-scoped verbs, which beat global verbs. Initial speech focus governs routing (#863, PR #865; `docs/protocol/README.md:347`, `:430`, `:657`). Built-in phrases still precede plugin verbs. Contexts support title matching, inherited mappings and unmatched dictation (`docs/contexts.md:53`, `:117`).
 
 **Effect:** Strengthens a plugin boundary. A global verb plugin alone cannot implement the builder. Reserved speech and lifecycle rules qualify the original “core does not change” claim. ADR 0003 still supplies framing and compatibility rules (`docs/adr/0003-plugin-protocol.md:17`, `:24`); use the current protocol document for implemented behaviour.
 
