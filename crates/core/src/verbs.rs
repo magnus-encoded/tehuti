@@ -1,4 +1,4 @@
-//! First-word verbs that verb plugins own (ADR 0007).
+//! First-word verbs that verb plugins own (ADR 0010).
 //!
 //! A transcript whose first word sounds like a plugin's verb goes to that plugin,
 //! in any window, with the verb stripped. Words fold with the same sound key as
