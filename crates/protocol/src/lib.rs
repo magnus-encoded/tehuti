@@ -462,28 +462,27 @@ fn parse_ticker_buttons(
     })
 }
 
-fn parse_ticker_names(names: &std::collections::BTreeMap<String, String>) -> Result<Vec<TickerName>, String> {
+fn parse_key_chord(spelled: &str) -> Result<(KeyName, Vec<Modifier>), String> {
     fn word<'de, T: serde::Deserialize<'de>>(word: &'de str) -> Option<T> {
         T::deserialize(serde::de::value::StrDeserializer::<serde::de::value::Error>::new(
             word,
         ))
         .ok()
     }
+    let mut parts: Vec<&str> = spelled.split('+').map(str::trim).collect();
+    let key_word = parts.pop().unwrap_or_default();
+    let key = word(key_word).ok_or_else(|| format!("unknown key name in {spelled:?}"))?;
+    let mut mods = Vec::with_capacity(parts.len());
+    for part in parts {
+        mods.push(word::<Modifier>(part).ok_or_else(|| format!("unknown modifier {part:?} in {spelled:?}"))?);
+    }
+    Ok((key, sorted_mods(&mods)))
+}
+
+fn parse_ticker_names(names: &std::collections::BTreeMap<String, String>) -> Result<Vec<TickerName>, String> {
     let mut parsed: Vec<TickerName> = Vec::with_capacity(names.len());
     for (spelled, name) in names {
-        let mut parts: Vec<&str> = spelled.split('+').map(str::trim).collect();
-        let key_word = parts.pop().unwrap_or_default();
-        let key: KeyName = word(key_word).ok_or_else(|| {
-            format!("ticker.names key {spelled:?} is not a key name (use names like enter, escape or ctrl+s)")
-        })?;
-        let mut mods = Vec::with_capacity(parts.len());
-        for part in parts {
-            mods.push(
-                word::<Modifier>(part)
-                    .ok_or_else(|| format!("ticker.names key {spelled:?} has unknown modifier {part:?}"))?,
-            );
-        }
-        let mods = sorted_mods(&mods);
+        let (key, mods) = parse_key_chord(spelled)?;
         let trimmed = name.trim();
         if trimmed.is_empty() {
             return Err(format!("ticker.names {spelled:?} must not be empty"));
@@ -560,6 +559,7 @@ pub struct Context {
     window: WindowConfig,
     log: LogConfig,
     pad: PadConfig,
+    record_action: Option<Action>,
     pointer: PointerConfig,
     ticker: TickerConfig,
     ticker_names: Vec<TickerName>,
@@ -618,6 +618,8 @@ pub enum GuideMode {
 #[serde(deny_unknown_fields)]
 struct PadConfig {
     #[serde(default)]
+    record_action: Option<RecordAction>,
+    #[serde(default)]
     passthrough: bool,
     #[serde(default, rename = "virtual")]
     virtual_pad: bool,
@@ -625,6 +627,14 @@ struct PadConfig {
     guide: GuideMode,
     #[serde(default)]
     push_to_talk: Option<Vec<ButtonName>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecordAction {
+    keys: String,
+    #[serde(default)]
+    force: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
@@ -850,6 +860,12 @@ impl Context {
             action: entry.action.action(),
             icon: entry.icon.as_ref().map(Text::as_str),
         })
+    }
+
+    /// The explicitly opted-in Record tap for this application.
+    #[must_use]
+    pub fn record_action(&self) -> Option<Action> {
+        self.record_action.clone()
     }
 
     /// The context's own `[pad] push_to_talk` list, which replaces the global one.
@@ -1338,6 +1354,27 @@ impl MappingAction {
     }
 }
 
+fn validate_record_action(context: &ContextFile) -> Result<Option<Action>, String> {
+    let Some(record) = &context.pad.record_action else {
+        return Ok(None);
+    };
+    if !record.force {
+        return Err("pad.record_action requires force = true".into());
+    }
+    if context.app_id == "*" {
+        return Err("pad.record_action requires an app context".into());
+    }
+    let Some(alternative) = &context.pad.push_to_talk else {
+        return Err("pad.record_action requires an explicit pad.push_to_talk alternative".into());
+    };
+    if alternative.contains(&ButtonName::Record) {
+        return Err("pad.record_action alternative pad.push_to_talk cannot contain Record".into());
+    }
+    let (key, mods) =
+        parse_key_chord(&record.keys).map_err(|error| format!("pad.record_action keys: {error}"))?;
+    Ok(Some(Action::Key { key, mods }))
+}
+
 fn validate_push_to_talk(buttons: Option<&[ButtonName]>) -> Result<(), String> {
     let Some(buttons) = buttons else {
         return Ok(());
@@ -1451,6 +1488,13 @@ fn key_error(source: &str, error: &toml::de::Error) -> String {
 #[expect(clippy::too_many_lines, reason = "one pass over every context.toml field")]
 pub fn parse_context(source: &str) -> Result<Context, String> {
     let mut context: ContextFile = toml::from_str(source).map_err(|error| key_error(source, &error))?;
+    if context.buttons.contains_key(&ButtonName::Record) {
+        return Err(
+            "buttons.record is reserved; use pad.record_action with force and an alternative push_to_talk"
+                .into(),
+        );
+    }
+    let record_action = validate_record_action(&context)?;
     validate_push_to_talk(context.pad.push_to_talk.as_deref())?;
     validate_holds(&context)?;
     validate_keyboard_button(context.keyboard.button)?;
@@ -1510,6 +1554,7 @@ pub fn parse_context(source: &str) -> Result<Context, String> {
         key_hold_ms: validate_key_hold(context.key_hold_ms)?,
         push_to_talk: context.push_to_talk,
         pad: context.pad,
+        record_action,
         pointer: context.pointer,
         window: context.window,
         log: context.log,
