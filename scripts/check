@@ -19,6 +19,7 @@ if [ "${1:-}" = --quick ]; then
     [ -z "$args" ] || cargo clippy -j1 $args --all-targets --locked -- -D warnings
     exit
 fi
+scripts/check-adr-numbers
 scripts/forbidden-paths
 scripts/test-forbidden-paths
 scripts/test-check-red-test
