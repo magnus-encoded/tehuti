@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod width_cycle {
-    use core::ops::{Div as _, Sub as _};
+    use core::ops::{Add as _, Div as _, Sub as _};
     use tehuti_core::layout::{
         Command, Layout, LayoutConfig, OutputGeometry, OutputId, PresetSize, Rect, SizeChange, WindowId,
         WindowRules,
@@ -46,6 +46,43 @@ mod width_cycle {
             let snapshot = layout.snapshot();
             let actual = snapshot.outputs[0].workspaces[0].columns[0].tiles[0].tile.width;
             assert!(actual.sub(width).abs() < 0.000_001, "{actual} != {width}");
+        }
+    }
+
+    #[test]
+    fn cycling_the_right_column_fits_before_a_focus_round_trip() {
+        for command in [
+            Command::SwitchPresetColumnWidth,
+            Command::SwitchPresetColumnWidthBack,
+        ] {
+            let mut layout = Layout::new(LayoutConfig::default());
+            let area = Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 2560.0,
+                height: 1440.0,
+            };
+            layout
+                .add_output(OutputId(0), OutputGeometry { area, usable: area }, None)
+                .unwrap();
+            layout.add_window(WindowId(0), WindowRules::default()).unwrap();
+            layout.apply(Command::SetColumnWidth(SizeChange::SetProportion(0.5)));
+            layout.add_window(WindowId(1), WindowRules::default()).unwrap();
+            for _ in 0..3 {
+                layout.apply(command);
+                let snapshot = layout.snapshot();
+                assert_eq!(snapshot.focused_window, Some(WindowId(1)));
+                let direct = snapshot.outputs[0].workspaces[0].columns[1].tiles[0].tile;
+                layout.apply(Command::FocusColumnLeft);
+                layout.apply(Command::FocusColumnRight);
+                let returned = layout.snapshot().outputs[0].workspaces[0].columns[1].tiles[0].tile;
+                assert!(
+                    direct.x >= 0.0 && direct.x.add(direct.width) <= 2560.0,
+                    "{direct:?}"
+                );
+                assert_eq!(direct, returned);
+                assert_eq!(layout.snapshot().focused_window, Some(WindowId(1)));
+            }
         }
     }
 

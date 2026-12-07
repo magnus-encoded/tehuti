@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 mod widen_resizing_client {
-    use core::time::Duration;
+    use core::{ops::Add as _, time::Duration};
     use std::{
         io::Write,
         os::{fd::AsFd, unix::net::UnixStream},
@@ -14,6 +14,7 @@ mod widen_resizing_client {
     use smithay::{
         output::{Mode, Output, PhysicalProperties, Subpixel},
         reexports::wayland_server::Display,
+        utils::{Logical, Point, Size},
     };
     use tehuti::{
         scale,
@@ -41,7 +42,7 @@ mod widen_resizing_client {
 
     /// Client-side shadow around the window geometry, as decorated toolkits draw.
     const SHADOW: i32 = 20;
-    const OUTPUT_WIDTH: i32 = 1920;
+    const OUTPUT_WIDTH: i32 = 2560;
     const OUTPUT_HEIGHT: i32 = 1080;
 
     #[derive(Default)]
@@ -120,9 +121,9 @@ mod widen_resizing_client {
         clippy::arithmetic_side_effects,
         reason = "buffer sizes are small test constants"
     )]
-    /// Draws a buffer of the configured size plus a shadow on every side.
+    /// Keeps the buffer fixed while window geometry follows each configure.
     fn draw(shm: &WlShm, surface: &WlSurface, xdg: &XdgSurface, handle: &QueueHandle<App>, size: (i32, i32)) {
-        let (width, height) = (size.0 + 2 * SHADOW, size.1 + 2 * SHADOW);
+        let (width, height) = (OUTPUT_WIDTH + 2 * SHADOW, OUTPUT_HEIGHT + 2 * SHADOW);
         let bytes = width * height * 4;
         let mut file = tempfile::tempfile().unwrap();
         file.write_all(&vec![255; usize::try_from(bytes).unwrap()])
@@ -214,6 +215,20 @@ mod widen_resizing_client {
 
     #[test]
     fn widening_the_middle_window_keeps_it_inside_the_output() {
+        assert_cycle(3, Command::SwitchPresetColumnWidth);
+    }
+
+    #[test]
+    fn cycling_the_right_window_with_a_fixed_buffer_fits_before_a_focus_round_trip() {
+        for command in [
+            Command::SwitchPresetColumnWidth,
+            Command::SwitchPresetColumnWidthBack,
+        ] {
+            assert_cycle(2, command);
+        }
+    }
+
+    fn assert_cycle(count: usize, command: Command) {
         let mut display = Display::<Compositor>::new().unwrap();
         let mut compositor = Compositor::new(&display.handle()).unwrap();
         attach_output(&display, &mut compositor);
@@ -224,43 +239,68 @@ mod widen_resizing_client {
             .unwrap();
         let (ready, received) = mpsc::channel();
         let (stop, stopped) = mpsc::channel();
-        let thread = thread::spawn(move || client(stream, 3, &ready, &stopped));
+        let thread = thread::spawn(move || client(stream, count, &ready, &stopped));
         let started = Instant::now();
         while received.try_recv().is_err() {
             assert!(started.elapsed() < Duration::from_secs(5), "client timed out");
             pump(&mut display, &mut compositor, Duration::from_millis(1));
         }
         compositor.apply_layout_command(Command::FocusColumnLeft);
+        if count == 2 {
+            compositor.apply_layout_command(Command::SetColumnWidth(
+                tehuti_core::layout::SizeChange::SetProportion(0.5),
+            ));
+            compositor.apply_layout_command(Command::FocusColumnRight);
+        }
         pump(&mut display, &mut compositor, Duration::from_millis(200));
+        let focus = compositor.layout_snapshot().focused_window;
+        let mut geometries = Vec::new();
         for _ in 0..3 {
-            compositor.apply_layout_command(Command::SwitchPresetColumnWidth);
+            compositor.apply_layout_command(command);
             pump(&mut display, &mut compositor, Duration::from_millis(200));
-            let window = compositor
-                .space
-                .elements()
-                .find(|window| app_id(window).as_deref() == Some("org.example.Window1"))
-                .unwrap();
-            let location = compositor.space.element_location(window).unwrap();
-            let size = window.geometry().size;
-            let snapshot = compositor.layout_snapshot();
-            let tile = snapshot.outputs[0].workspaces[snapshot.outputs[0].active_workspace]
-                .columns
-                .iter()
-                .flat_map(|column| &column.tiles)
-                .find(|tile| Some(tile.window) == snapshot.focused_window)
-                .unwrap();
-            assert_eq!(
-                f64::from(size.w),
-                tile.requested_client.width.round(),
-                "the client resized to its tile"
-            );
-            assert!(location.x >= 0, "{location:?} {size:?}");
-            assert!(location.x + size.w <= OUTPUT_WIDTH, "{location:?} {size:?}");
+            assert_eq!(compositor.layout_snapshot().focused_window, focus);
+            let (location, size) = focused_geometry(&compositor);
+            compositor.apply_layout_command(Command::FocusColumnLeft);
+            compositor.apply_layout_command(Command::FocusColumnRight);
+            let (returned, returned_size) = focused_geometry(&compositor);
+            assert_eq!(size, returned_size);
+            geometries.push((location, size, returned));
+            assert_eq!(compositor.layout_snapshot().focused_window, focus);
         }
         stop.send(()).unwrap();
         while !thread.is_finished() {
             pump(&mut display, &mut compositor, Duration::from_millis(1));
         }
         thread.join().unwrap();
+        assert!(
+            geometries.iter().all(|(location, size, returned)| {
+                location == returned && location.x >= 0 && location.x.saturating_add(size.w) <= OUTPUT_WIDTH
+            }),
+            "direct location/size/round trip: {geometries:?}"
+        );
+    }
+
+    fn focused_geometry(compositor: &Compositor) -> (Point<i32, Logical>, Size<i32, Logical>) {
+        let window = compositor
+            .space
+            .elements()
+            .find(|window| app_id(window).as_deref() == Some("org.example.Window1"))
+            .unwrap();
+        let location = compositor.space.element_location(window).unwrap();
+        let size = window.geometry().size;
+        let snapshot = compositor.layout_snapshot();
+        let tile = snapshot.outputs[0].workspaces[snapshot.outputs[0].active_workspace]
+            .columns
+            .iter()
+            .flat_map(|column| &column.tiles)
+            .find(|tile| Some(tile.window) == snapshot.focused_window)
+            .unwrap();
+        assert!(tile.tile.x >= 0.0 && tile.tile.x.add(tile.tile.width) <= f64::from(OUTPUT_WIDTH));
+        assert_eq!(
+            f64::from(size.w),
+            tile.requested_client.width.round(),
+            "the client resized to its tile"
+        );
+        (location, size)
     }
 }
