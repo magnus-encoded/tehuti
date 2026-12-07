@@ -21,6 +21,7 @@ if [ "${1:-}" = --quick ]; then
     scripts/comment-lint
     exit
 fi
+scripts/check-adr-numbers
 scripts/forbidden-paths
 scripts/prose-lint
 scripts/comment-lint
