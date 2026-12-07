@@ -641,8 +641,6 @@ fn encoder_command(
         .args(["-hide_banner", "-nostdin", "-n", "-copyts"])
         .args(["-probesize", "32", "-analyzeduration", "1"])
         .args([
-            "-thread_queue_size",
-            "64",
             "-f",
             "rawvideo",
             "-fpsprobesize",
@@ -655,8 +653,6 @@ fn encoder_command(
         .args(["-video_size", &format!("{width}x{height}"), "-i", "pipe:0"]);
     for source in sources {
         let _input = command.args(["-probesize", "32", "-analyzeduration", "1"]).args([
-            "-thread_queue_size",
-            "64",
             "-f",
             "pulse",
             "-wallclock",
