@@ -377,7 +377,7 @@ pub fn classify_origin(pad: &PadOrigin<'_>) -> tehuti_core::dispatch::Origin {
     } else if part("xone") || part("gip") {
         // xone puts wired pads and dongle pads under the same `gip` bus; the USB device tells them apart.
         match pad.usb_device {
-            Some(id) if !XBOX_RECEIVERS.contains(&id) => Origin::Usb,
+            Some(device) if !XBOX_RECEIVERS.contains(&device) => Origin::Usb,
             _ => Origin::Dongle,
         }
     } else if part("usb") {
