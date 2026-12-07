@@ -931,6 +931,7 @@ const NO_MAPPING_NOTICE: &str = "NO SPEECH MAPPING";
 pub fn speech_falls_through(state: &State, phrase: &str) -> bool {
     if phrase.trim().is_empty()
         || unit_verbs::launcher_request(phrase).is_some()
+        || unit_verbs::settings_route(phrase, None).is_some()
         || update::is_reserved_phrase(phrase)
         || sound::is_reserved_phrase(phrase)
         || quick_info_default(state, phrase)
@@ -1157,6 +1158,7 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
         }
         let phrase = text.as_str();
         if unit_verbs::launcher_request(phrase).is_some()
+            || unit_verbs::settings_route(phrase, None).is_some()
             || update::is_reserved_phrase(phrase)
             || (update::parse_phrase(phrase).is_some() && !state.context_maps_speech(phrase))
             || sound::is_reserved_phrase(phrase)

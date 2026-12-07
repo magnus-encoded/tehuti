@@ -389,6 +389,26 @@ order = 1
     }
 
     #[test]
+    fn configure_app_phrases_warn_about_the_core_route() {
+        let directory = tempfile::tempdir().unwrap();
+        write(
+            directory.path(),
+            "context.toml",
+            "app_id = 'editor'\n[speech]\n'configure microphone' = { notify = 'shadow' }\n'konfigurer denne appen' = { notify = 'shadow' }",
+        );
+        let report = check(directory.path());
+        assert!(!report.has_errors(), "{report}");
+        assert_eq!(report.findings.len(), 2, "{report}");
+        for finding in &report.findings {
+            assert_eq!(finding.severity, Severity::Warning);
+            assert!(finding.message.contains("reserved unit verb"), "{report}");
+        }
+        let text = report.to_string();
+        assert!(text.contains("configure microphone"), "{text}");
+        assert!(text.contains("konfigurer denne appen"), "{text}");
+    }
+
+    #[test]
     fn reserved_unit_verbs_warn_but_unrelated_phrases_remain_reachable() {
         let directory = tempfile::tempdir().unwrap();
         write(

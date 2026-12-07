@@ -2667,6 +2667,7 @@ impl Compositor {
             effect @ (DispatchEffect::ChooseLauncher(_)
             | DispatchEffect::LauncherUsed(_)
             | DispatchEffect::OpenLauncher(_)
+            | DispatchEffect::ConfigureCurrentContext { .. }
             | DispatchEffect::ReadVolume
             | DispatchEffect::SetVolume(_)
             | DispatchEffect::SetMute(_)
@@ -2929,6 +2930,12 @@ impl Compositor {
     fn carry_out(&mut self, effect: DispatchEffect) {
         use tehuti_core::speech::SpeechFailure;
         match effect {
+            DispatchEffect::ConfigureCurrentContext { app_id } => {
+                self.show_notice(&app_id.map_or_else(
+                    || "NO FOCUSED APP CONTEXT".to_owned(),
+                    |app_id| format!("CONTEXT: {app_id}"),
+                ));
+            }
             DispatchEffect::OpenLauncher(request) => {
                 self.open_launcher(&request);
             }

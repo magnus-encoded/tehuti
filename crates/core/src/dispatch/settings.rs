@@ -93,6 +93,19 @@ pub struct Settings {
 }
 
 impl Settings {
+    pub(super) fn open_microphone(&mut self, effects: &mut Vec<Effect>) {
+        self.close(effects);
+        self.open = true;
+        self.page = Page::Input;
+        self.input.focus = Focus {
+            row: MICROPHONE_ROW,
+            col: 0,
+        };
+        self.input.pending_disable = None;
+        effects.push(Effect::ListMicrophones);
+        effects.push(Effect::ListRemoteHosts);
+    }
+
     #[must_use]
     pub fn button_hint(&self) -> String {
         let confirm = self.pad_family.label(self.pad_family.button(Role::Confirm));

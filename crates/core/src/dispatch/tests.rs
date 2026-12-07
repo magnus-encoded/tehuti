@@ -92,6 +92,7 @@ impl World {
                     Effect::ChooseLauncher(_)
                     | Effect::LauncherUsed(_)
                     | Effect::OpenLauncher(_)
+                    | Effect::ConfigureCurrentContext { .. }
                     | Effect::AdjusterValue { .. }
                     | Effect::ReadVolume
                     | Effect::ReadBrightness
@@ -7869,5 +7870,202 @@ fn record_alternative_select_and_supported_chord_talk_instead_of_default_actions
                 .iter()
                 .any(|effect| matches!(effect, Effect::MouseMode(true)))
         );
+    }
+}
+
+#[test]
+fn configure_aliases_resolve_to_canonical_routes() {
+    use crate::unit_verbs::{SettingsRoute, settings_route};
+    for phrase in [
+        "configure microphone",
+        "konfigurer mikrofon",
+        " CONFIGURE  microphone! ",
+    ] {
+        assert_eq!(
+            settings_route(phrase, Some("editor")),
+            Some(SettingsRoute::Microphone)
+        );
+    }
+    for phrase in [
+        "configure",
+        "configure this app",
+        "configure context",
+        "konfigurer",
+        "konfigurer denne appen",
+        "konfigurer kontekst",
+    ] {
+        assert_eq!(
+            settings_route(phrase, Some("editor")),
+            Some(SettingsRoute::CurrentContext {
+                app_id: Some("editor".into()),
+            }),
+            "{phrase}"
+        );
+    }
+    for phrase in [
+        "configure microphones",
+        "configure unknown",
+        "configuration microphone",
+        "reconfigure microphone",
+        "please configure microphone",
+        "configure mikrofon",
+    ] {
+        assert_eq!(settings_route(phrase, None), None, "{phrase}");
+        assert_eq!(crate::unit_verbs::reserved_word(phrase), None, "{phrase}");
+    }
+}
+
+#[test]
+fn configure_microphone_opens_input_at_the_control_without_changing_the_device() {
+    for phrase in ["configure microphone", "konfigurer mikrofon"] {
+        let mut world = World::default();
+        let chosen = MicrophoneChoice::Named("selected source".into());
+        let state = world.run(
+            State::default(),
+            Input::InputChoices {
+                controller: ControllerChoice::Auto,
+                microphone: chosen.clone(),
+                disabled_controllers: Vec::new(),
+                disabled_microphones: Vec::new(),
+            },
+        );
+        world.trace.clear();
+        let state = world.event(
+            state,
+            Event::Speech {
+                text: Text::new(phrase.into()).unwrap(),
+            },
+        );
+        assert!(state.settings().open);
+        assert_eq!(state.settings().page, Page::Input);
+        assert_eq!(state.settings().input.focus.row, MICROPHONE_ROW);
+        assert_eq!(state.settings().input.microphone, chosen);
+        assert!(
+            !world
+                .trace
+                .iter()
+                .any(|effect| matches!(effect, Effect::SettingsMicrophone(_)))
+        );
+    }
+}
+
+#[test]
+fn configure_current_context_names_the_focused_window_even_without_a_context_mapping() {
+    for phrase in [
+        "configure",
+        "configure this app",
+        "configure context",
+        "konfigurer",
+        "konfigurer denne appen",
+        "konfigurer kontekst",
+    ] {
+        for app_id in [Some("editor"), None] {
+            let mut world = World::default();
+            let state = world.event(State::default(), focus("previous"));
+            let state = world.event(
+                state,
+                Event::Focus {
+                    app_id: app_id.map(str::to_owned),
+                    title: String::new(),
+                },
+            );
+            world.trace.clear();
+            let state = world.event(
+                state,
+                Event::Speech {
+                    text: Text::new(phrase.into()).unwrap(),
+                },
+            );
+            assert_eq!(
+                world
+                    .trace
+                    .iter()
+                    .filter(|effect| matches!(effect, Effect::ConfigureCurrentContext { .. }))
+                    .collect::<Vec<_>>(),
+                vec![&Effect::ConfigureCurrentContext {
+                    app_id: app_id.map(str::to_owned)
+                }],
+                "{phrase}"
+            );
+            assert!(!state.settings().open);
+        }
+    }
+}
+
+#[test]
+fn configure_stays_literal_during_dictation() {
+    for phrase in [
+        "configure microphone",
+        "konfigurer mikrofon",
+        "configure",
+        "configure this app",
+    ] {
+        let mut world = World::default();
+        let state = world.event(
+            State::default(),
+            Event::Speech {
+                text: Text::new("keyboard".into()).unwrap(),
+            },
+        );
+        world.trace.clear();
+        let state = world.event(
+            state,
+            Event::Speech {
+                text: Text::new(phrase.into()).unwrap(),
+            },
+        );
+        assert_eq!(state.keyboard().draft(), phrase);
+        assert!(!state.settings().open);
+        assert!(
+            !world
+                .trace
+                .iter()
+                .any(|effect| matches!(effect, Effect::ConfigureCurrentContext { .. }))
+        );
+    }
+}
+
+#[test]
+fn configure_owns_the_phrase_before_app_contexts_and_plugins() {
+    for phrase in [
+        "configure microphone",
+        "configure this app",
+        "konfigurer mikrofon",
+        "konfigurer",
+    ] {
+        let context = tehuti_protocol::parse_context(&format!(
+            "app_id = 'editor'\n[speech]\n'{phrase}' = {{ notify = 'shadow' }}"
+        ))
+        .unwrap();
+        let mut world = World {
+            plugin_active: true,
+            ..World::default()
+        };
+        let state = world.event(
+            State::new(crate::State::with_contexts(vec![context])),
+            focus("editor"),
+        );
+        world.trace.clear();
+        let state = world.event(
+            state,
+            Event::Speech {
+                text: Text::new(phrase.into()).unwrap(),
+            },
+        );
+        assert!(
+            state.settings().open
+                || world.trace.contains(&Effect::ConfigureCurrentContext {
+                    app_id: Some("editor".into())
+                })
+        );
+        assert!(!world.trace.iter().any(|effect| matches!(
+            effect,
+            Effect::DispatchPlugin {
+                event: Event::Speech { .. },
+                ..
+            } | Effect::Apply(_)
+        )));
+        assert!(!crate::speech_falls_through(state.core(), phrase));
+        assert!(crate::unit_verbs::reserved_word(phrase).is_some());
     }
 }

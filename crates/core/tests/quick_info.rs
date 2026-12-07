@@ -25,6 +25,7 @@ mod quick_info {
             Effect::ChooseLauncher(_)
             | Effect::LauncherUsed(_)
             | Effect::OpenLauncher(_)
+            | Effect::ConfigureCurrentContext { .. }
             | Effect::AdjusterValue { .. }
             | Effect::ReadVolume
             | Effect::ReadWindowSize(_)
