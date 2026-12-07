@@ -23,9 +23,7 @@ mod step {
     }
 
     fn mapped_button() -> impl Strategy<Value = ButtonName> {
-        any::<ButtonName>().prop_filter("Record is reserved", |button| {
-            *button != ButtonName::Record
-        })
+        any::<ButtonName>().prop_filter("Record is reserved", |button| *button != ButtonName::Record)
     }
 
     const A_PRESSED: Event = Event::Button {

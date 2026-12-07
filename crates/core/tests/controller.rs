@@ -30,9 +30,7 @@ mod tests {
 
     fn mappings() -> impl Strategy<Value = std::collections::HashMap<ButtonName, KeyName>> {
         prop::collection::hash_map(
-            any::<ButtonName>().prop_filter("Record is reserved", |button| {
-                *button != ButtonName::Record
-            }),
+            any::<ButtonName>().prop_filter("Record is reserved", |button| *button != ButtonName::Record),
             any::<KeyName>(),
             0..=16,
         )
