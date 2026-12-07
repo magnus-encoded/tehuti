@@ -306,6 +306,20 @@ pub struct PadOrigin<'a> {
     pub name: &'a str,
     pub phys: &'a str,
     pub uniq: &'a str,
+    /// Vendor and product id of the nearest USB device above the event node in sysfs.
+    pub usb_device: Option<(u16, u16)>,
+}
+
+/// Reads the vendor and product id of the nearest USB device above `sysfs`.
+#[must_use]
+pub fn usb_device_id(sysfs: &std::path::Path) -> Option<(u16, u16)> {
+    let hex = |dir: &std::path::Path, file: &str| {
+        let text = std::fs::read_to_string(dir.join(file)).ok()?;
+        u16::from_str_radix(text.trim(), 16).ok()
+    };
+    sysfs
+        .ancestors()
+        .find_map(|dir| Some((hex(dir, "idVendor")?, hex(dir, "idProduct")?)))
 }
 
 /// The wireless receivers that carry Xbox pads, by USB vendor and product id.
@@ -358,8 +372,14 @@ pub fn classify_origin(pad: &PadOrigin<'_>) -> tehuti_core::dispatch::Origin {
     }
     if part("hci") || part("bluetooth") {
         Origin::Bluetooth
-    } else if known_dongle || part("xone") || part("gip") {
+    } else if known_dongle {
         Origin::Dongle
+    } else if part("xone") || part("gip") {
+        // xone puts wired pads and dongle pads under the same `gip` bus; the USB device tells them apart.
+        match pad.usb_device {
+            Some(id) if !XBOX_RECEIVERS.contains(&id) => Origin::Usb,
+            _ => Origin::Dongle,
+        }
     } else if part("usb") {
         Origin::Usb
     } else {
@@ -1140,6 +1160,7 @@ impl EvdevPad {
             name: events.name().unwrap_or_default(),
             phys: events.physical_path().unwrap_or_default(),
             uniq: events.unique_name().unwrap_or_default(),
+            usb_device: self.sysfs.as_deref().and_then(usb_device_id),
         })
     }
 
@@ -2075,6 +2096,7 @@ mod tests {
             name,
             phys: "",
             uniq: "",
+            usb_device: None,
         })
     }
 
@@ -2168,6 +2190,56 @@ mod tests {
         assert_eq!(origin(BusType::BUS_USB, pad, None, "Pad"), Origin::Usb);
     }
 
+    /// Builds a sysfs tree whose USB device holds `ids`, recorded from a real xone layout, and classifies
+    /// the event node under it.
+    fn xone_origin(ids: &str) -> Origin {
+        let root = std::env::temp_dir().join(format!("tehuti-xone-{ids}-{}", std::process::id()));
+        let usb = root.join("devices/pci0000:00/0000:00:14.0/usb1/1-14");
+        let event = usb.join("1-14:1.0/gip0/gip0.0/input/input143/event20");
+        std::fs::create_dir_all(&event).unwrap();
+        let (vendor, product) = ids.split_once(':').unwrap();
+        std::fs::write(usb.join("idVendor"), format!("{vendor}\n")).unwrap();
+        std::fs::write(usb.join("idProduct"), format!("{product}\n")).unwrap();
+        let origin = classify_origin(&PadOrigin {
+            bus: BusType::BUS_VIRTUAL,
+            vendor: 0x045e,
+            product: 0x0b12,
+            sysfs: Some(&event),
+            name: "Microsoft Xbox Controller",
+            phys: "",
+            uniq: "",
+            usb_device: super::usb_device_id(&event),
+        });
+        std::fs::remove_dir_all(&root).unwrap();
+        origin
+    }
+
+    #[test]
+    fn a_wired_xone_pad_is_usb_and_a_dongle_pad_is_dongle() {
+        // 045e:0b12 is the cable-connected pad recorded on 2026-12-07; 045e:02fe is the wireless adapter.
+        assert_eq!(xone_origin("045e:0b12"), Origin::Usb);
+        assert_eq!(xone_origin("045e:02fe"), Origin::Dongle);
+    }
+
+    #[test]
+    fn a_bluetooth_pad_stays_bluetooth_whatever_its_usb_ancestor() {
+        let mut pad = PadOrigin {
+            bus: BusType::BUS_BLUETOOTH,
+            vendor: 0x045e,
+            product: 0x0b13,
+            sysfs: Some(std::path::Path::new(
+                "/sys/devices/pci0000:00/0000:00:14.0/usb1/1-10/1-10:1.0/bluetooth/hci0/hci0:256/0005:045E:0B13.0007/input/input30/event12",
+            )),
+            name: "Xbox Wireless Controller",
+            phys: "",
+            uniq: "",
+            usb_device: Some((0x8087, 0x0026)),
+        };
+        assert_eq!(classify_origin(&pad), Origin::Bluetooth);
+        pad.usb_device = None;
+        assert_eq!(classify_origin(&pad), Origin::Bluetooth);
+    }
+
     #[test]
     fn a_virtual_pad_naming_its_creator_in_phys_is_streamed() {
         let pad = PadOrigin {
@@ -2178,6 +2250,7 @@ mod tests {
             name: "Virtual Pad",
             phys: "sunshine-gamepad-1",
             uniq: "",
+            usb_device: None,
         };
         assert_eq!(classify_origin(&pad), Origin::Streamed);
     }
