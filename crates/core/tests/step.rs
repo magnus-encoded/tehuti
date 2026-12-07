@@ -22,6 +22,12 @@ mod step {
         actions
     }
 
+    fn mapped_button() -> impl Strategy<Value = ButtonName> {
+        any::<ButtonName>().prop_filter("Record is reserved", |button| {
+            *button != ButtonName::Record
+        })
+    }
+
     const A_PRESSED: Event = Event::Button {
         name: ButtonName::South,
         state: ButtonState::Pressed,
@@ -31,7 +37,7 @@ mod step {
         #[test]
         fn step_returns_for_any_event_series(
             events in prop::collection::vec(any::<Event>(), 0..200),
-            configurations in prop::collection::vec(prop::collection::hash_map(any::<ButtonName>(), any::<KeyName>(), 0..=15), 0..20),
+            configurations in prop::collection::vec(prop::collection::hash_map(mapped_button(), any::<KeyName>(), 0..=15), 0..20),
         ) {
             let contexts = configurations.iter().map(|mappings| generated_context("test", mappings)).collect();
             let _actions = run_from(State::with_contexts(contexts), &events);
@@ -54,7 +60,7 @@ mod step {
             text in any::<tehuti_protocol::Text>(),
             app_id in "[a-z]{1,30}",
             name in any::<ButtonName>().prop_filter("context-routed button", |name| !matches!(name, ButtonName::South | ButtonName::Guide | ButtonName::Record)),
-            mappings in prop::collection::hash_map(any::<ButtonName>(), any::<KeyName>(), 0..=15),
+            mappings in prop::collection::hash_map(mapped_button(), any::<KeyName>(), 0..=15),
         ) {
             let mut source = format!("app_id = {}\n[buttons]\n", toml::Value::String(app_id.clone()));
             for (button, key) in mappings {
@@ -109,7 +115,7 @@ mod step {
     proptest! {
         #[test]
         fn plugin_routing_obeys_the_layer_laws_for_every_configuration(
-            configurations in prop::collection::vec((prop::sample::select(APP_IDS.to_vec()), prop::collection::hash_map(any::<ButtonName>(), any::<KeyName>(), 0..=15)), 0..6),
+            configurations in prop::collection::vec((prop::sample::select(APP_IDS.to_vec()), prop::collection::hash_map(mapped_button(), any::<KeyName>(), 0..=15)), 0..6),
             plugins in prop::collection::vec(plugin(), 0..6),
             events in prop::collection::vec(routed_event(), 0..100),
             millis in 3000u64..100_000,
@@ -342,7 +348,7 @@ mod step {
         #[test]
         fn start_release_reaches_the_plugin_when_its_press_did(
             millis in 0u64..3000,
-            configurations in prop::collection::vec(prop::collection::hash_map(any::<ButtonName>(), any::<KeyName>(), 0..=15), 0..6),
+            configurations in prop::collection::vec(prop::collection::hash_map(mapped_button(), any::<KeyName>(), 0..=15), 0..6),
         ) {
             let contexts = configurations.iter().map(|mappings| generated_context("org.example.Game", mappings)).collect();
             let (state, _) = step(State::with_contexts(contexts), &Event::Focus {
@@ -428,7 +434,7 @@ mod step {
         #[test]
         fn every_held_guide_series_quits_once_at_three_seconds(
             configurations in prop::collection::vec(
-                prop::collection::hash_map(any::<ButtonName>(), any::<KeyName>(), 0..=15), 1..20),
+                prop::collection::hash_map(mapped_button(), any::<KeyName>(), 0..=15), 1..20),
             guide_key in any::<KeyName>(),
             series in prop::collection::vec(
                 (
@@ -474,7 +480,7 @@ mod step {
         #[test]
         fn releasing_early_cancels_the_hold(
             elapsed in 0u64..3000,
-            mappings in prop::collection::hash_map(any::<ButtonName>(), any::<KeyName>(), 0..=15),
+            mappings in prop::collection::hash_map(mapped_button(), any::<KeyName>(), 0..=15),
         ) {
             let mut state = State::with_contexts(vec![generated_context("test", &mappings)]);
             for event in [tick(u64::MAX), guide(ButtonState::Pressed), start(), tick(elapsed), guide(ButtonState::Released), tick(u64::MAX), guide(ButtonState::Pressed), tick(2999)] {

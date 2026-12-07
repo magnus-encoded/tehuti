@@ -29,7 +29,13 @@ mod tests {
     }
 
     fn mappings() -> impl Strategy<Value = std::collections::HashMap<ButtonName, KeyName>> {
-        prop::collection::hash_map(any::<ButtonName>(), any::<KeyName>(), 0..=16)
+        prop::collection::hash_map(
+            any::<ButtonName>().prop_filter("Record is reserved", |button| {
+                *button != ButtonName::Record
+            }),
+            any::<KeyName>(),
+            0..=16,
+        )
     }
 
     fn context(mappings: &std::collections::HashMap<ButtonName, KeyName>) -> tehuti_core::State {

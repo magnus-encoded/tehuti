@@ -2786,7 +2786,7 @@ fn controller_ptt_uses_global_buttons_and_defaults_to_share() {
         ("push_to_talk = []", ButtonName::Record, false),
     ] {
         let context = tehuti_protocol::parse_context(&format!(
-            "app_id = '*'\n{setting}\n[buttons]\nstart = {{ key = 'enter' }}\nrecord = {{ key = 'enter' }}"
+            "app_id = '*'\n{setting}\n[buttons]\nstart = {{ key = 'enter' }}"
         ))
         .unwrap();
         let mut world = World::default();
@@ -2822,7 +2822,7 @@ fn controller_ptt_uses_global_buttons_and_defaults_to_share() {
                 key: tehuti_protocol::KeyName::Enter,
                 mods: Vec::new()
             })),
-            !talks
+            name == ButtonName::Start && !talks
         );
     }
 }
