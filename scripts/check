@@ -22,6 +22,7 @@ if [ "${1:-}" = --quick ]; then
     exit
 fi
 scripts/check-adr-numbers
+python3 -m unittest discover -s scripts -p 'test_check_adr_numbers.py'
 scripts/forbidden-paths
 scripts/prose-lint
 scripts/comment-lint
