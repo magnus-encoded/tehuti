@@ -2933,7 +2933,7 @@ impl Compositor {
             DispatchEffect::ConfigureCurrentContext { app_id } => {
                 self.show_notice(&app_id.map_or_else(
                     || "NO FOCUSED APP CONTEXT".to_owned(),
-                    |id| format!("CONTEXT: {id}"),
+                    |app_id| format!("CONTEXT: {app_id}"),
                 ));
             }
             DispatchEffect::OpenLauncher(request) => {
