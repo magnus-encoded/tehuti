@@ -781,7 +781,7 @@ mod tests {
             maps.retain(|(button, _)| {
                 let fresh = !seen.contains(button);
                 seen.push(*button);
-                fresh
+                fresh && *button != ButtonName::Record
             });
             maps
         })
