@@ -22,10 +22,6 @@ mod step {
         actions
     }
 
-    fn mapped_button() -> impl Strategy<Value = ButtonName> {
-        any::<ButtonName>().prop_filter("Record is reserved", |button| *button != ButtonName::Record)
-    }
-
     const A_PRESSED: Event = Event::Button {
         name: ButtonName::South,
         state: ButtonState::Pressed,
@@ -35,7 +31,7 @@ mod step {
         #[test]
         fn step_returns_for_any_event_series(
             events in prop::collection::vec(any::<Event>(), 0..200),
-            configurations in prop::collection::vec(prop::collection::hash_map(mapped_button(), any::<KeyName>(), 0..=15), 0..20),
+            configurations in prop::collection::vec(prop::collection::btree_map(any::<ButtonName>(), any::<KeyName>(), 0..=15), 0..20),
         ) {
             let contexts = configurations.iter().map(|mappings| generated_context("test", mappings)).collect();
             let _actions = run_from(State::with_contexts(contexts), &events);
@@ -58,14 +54,11 @@ mod step {
             text in any::<tehuti_protocol::Text>(),
             app_id in "[a-z]{1,30}",
             name in any::<ButtonName>().prop_filter("context-routed button", |name| !matches!(name, ButtonName::South | ButtonName::Guide | ButtonName::Record)),
-            mappings in prop::collection::hash_map(mapped_button(), any::<KeyName>(), 0..=15),
+            mut mappings in prop::collection::btree_map(any::<ButtonName>(), any::<KeyName>(), 0..=15),
         ) {
-            let mut source = format!("app_id = {}\n[buttons]\n", toml::Value::String(app_id.clone()));
-            for (button, key) in mappings {
-                if button != name {
-                    writeln!(source, "[buttons.{}]\nkey = '{key:?}'", button_name(button)).unwrap();
-                }
-            }
+            let _previous = mappings.remove(&name);
+            let alternative = if name == ButtonName::Paddle4 { ButtonName::Paddle3 } else { ButtonName::Paddle4 };
+            let mut source = context_source(&app_id, &mappings, alternative);
             writeln!(source, "[buttons.{}]\ntext = {}", button_name(name), toml::Value::String(text.as_str().into())).unwrap();
             let context = tehuti_protocol::parse_context(&source).unwrap();
             let (state, _) = step(State::with_contexts(vec![context]), &Event::Focus { app_id: Some(app_id), title: String::new() });
@@ -113,7 +106,7 @@ mod step {
     proptest! {
         #[test]
         fn plugin_routing_obeys_the_layer_laws_for_every_configuration(
-            configurations in prop::collection::vec((prop::sample::select(APP_IDS.to_vec()), prop::collection::hash_map(mapped_button(), any::<KeyName>(), 0..=15)), 0..6),
+            configurations in prop::collection::vec((prop::sample::select(APP_IDS.to_vec()), prop::collection::btree_map(any::<ButtonName>(), any::<KeyName>(), 0..=15)), 0..6),
             plugins in prop::collection::vec(plugin(), 0..6),
             events in prop::collection::vec(routed_event(), 0..100),
             millis in 3000u64..100_000,
@@ -175,22 +168,62 @@ mod step {
         name
     }
 
-    fn generated_context(
+    fn context_source(
         app_id: &str,
-        mappings: &std::collections::HashMap<ButtonName, KeyName>,
-    ) -> tehuti_protocol::Context {
+        mappings: &std::collections::BTreeMap<ButtonName, KeyName>,
+        alternative: ButtonName,
+    ) -> String {
         let mut source = format!("app_id = '{app_id}'\n[buttons]\n");
         for (button, key) in mappings {
-            write!(source, "[buttons.{}]\nkey = '{key:?}'\n", button_name(*button)).unwrap();
+            if *button == ButtonName::Record {
+                writeln!(
+                    source,
+                    "[pad]\nrecord_action = {{ keys = '{key:?}', force = true }}\npush_to_talk = ['{}']",
+                    button_name(alternative)
+                )
+                .unwrap();
+            } else {
+                writeln!(source, "[buttons.{}]\nkey = '{key:?}'", button_name(*button)).unwrap();
+            }
         }
-        tehuti_protocol::parse_context(&source).unwrap()
+        source
+    }
+
+    fn generated_context(
+        app_id: &str,
+        mappings: &std::collections::BTreeMap<ButtonName, KeyName>,
+    ) -> tehuti_protocol::Context {
+        tehuti_protocol::parse_context(&context_source(app_id, mappings, ButtonName::Paddle4)).unwrap()
+    }
+
+    proptest! {
+        #[test]
+        fn generated_record_routes_to_talk_or_its_forced_key(
+            mut mappings in prop::collection::btree_map(any::<ButtonName>(), any::<KeyName>(), 0..=15),
+            key in any::<KeyName>(),
+        ) {
+            for record_key in [None, Some(key)] {
+                let _previous = mappings.remove(&ButtonName::Record);
+                if let Some(key) = record_key {
+                    let _previous = mappings.insert(ButtonName::Record, key);
+                }
+                let context = generated_context("test", &mappings);
+                let (state, _) = step(State::with_contexts(vec![context]), &Event::Focus {
+                    app_id: Some("test".into()), title: String::new(),
+                });
+                prop_assert_eq!(state.push_to_talk(ButtonName::Record), record_key.is_none());
+                let (_, actions) = step(state, &Event::Button { name: ButtonName::Record, state: ButtonState::Pressed });
+                let expected: Vec<_> = record_key.into_iter().map(|key| Action::Key { key, mods: Vec::new() }).collect();
+                prop_assert_eq!(actions, expected);
+            }
+        }
     }
 
     proptest! {
         #[test]
         fn routing_stops_at_the_first_consuming_layer(
-            mappings in prop::collection::hash_map(prop::sample::select(vec![ButtonName::South, ButtonName::East, ButtonName::North, ButtonName::West]), any::<KeyName>(), 0..=4),
-            other_mappings in prop::collection::hash_map(prop::sample::select(vec![ButtonName::South, ButtonName::East, ButtonName::North, ButtonName::West]), any::<KeyName>(), 0..=4),
+            mappings in prop::collection::btree_map(prop::sample::select(vec![ButtonName::South, ButtonName::East, ButtonName::North, ButtonName::West]), any::<KeyName>(), 0..=4),
+            other_mappings in prop::collection::btree_map(prop::sample::select(vec![ButtonName::South, ButtonName::East, ButtonName::North, ButtonName::West]), any::<KeyName>(), 0..=4),
             focused in prop::option::of(prop::sample::select(vec!["test", "other", "unmatched"])),
             name in any::<ButtonName>(),
             button_state in any::<ButtonState>(),
@@ -346,7 +379,7 @@ mod step {
         #[test]
         fn start_release_reaches_the_plugin_when_its_press_did(
             millis in 0u64..3000,
-            configurations in prop::collection::vec(prop::collection::hash_map(mapped_button(), any::<KeyName>(), 0..=15), 0..6),
+            configurations in prop::collection::vec(prop::collection::btree_map(any::<ButtonName>(), any::<KeyName>(), 0..=15), 0..6),
         ) {
             let contexts = configurations.iter().map(|mappings| generated_context("org.example.Game", mappings)).collect();
             let (state, _) = step(State::with_contexts(contexts), &Event::Focus {
@@ -432,7 +465,7 @@ mod step {
         #[test]
         fn every_held_guide_series_quits_once_at_three_seconds(
             configurations in prop::collection::vec(
-                prop::collection::hash_map(mapped_button(), any::<KeyName>(), 0..=15), 1..20),
+                prop::collection::btree_map(any::<ButtonName>(), any::<KeyName>(), 0..=15), 1..20),
             guide_key in any::<KeyName>(),
             series in prop::collection::vec(
                 (
@@ -478,7 +511,7 @@ mod step {
         #[test]
         fn releasing_early_cancels_the_hold(
             elapsed in 0u64..3000,
-            mappings in prop::collection::hash_map(mapped_button(), any::<KeyName>(), 0..=15),
+            mappings in prop::collection::btree_map(any::<ButtonName>(), any::<KeyName>(), 0..=15),
         ) {
             let mut state = State::with_contexts(vec![generated_context("test", &mappings)]);
             for event in [tick(u64::MAX), guide(ButtonState::Pressed), start(), tick(elapsed), guide(ButtonState::Released), tick(u64::MAX), guide(ButtonState::Pressed), tick(2999)] {

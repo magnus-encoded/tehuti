@@ -300,6 +300,9 @@ for line in sys.stdin:
     ) -> tehuti_protocol::Context {
         let mut source = format!("app_id = '{app_id}'\n[buttons]\n");
         for (name, key) in mappings {
+            if *name == ButtonName::Record {
+                continue;
+            }
             let name = serde_json::to_value(name).unwrap();
             let key = serde_json::to_value(key).unwrap();
             source =
@@ -684,6 +687,9 @@ for line in sys.stdin:
     fn text_context(mappings: &std::collections::HashMap<ButtonName, String>) -> tehuti_protocol::Context {
         let mut source = String::from("app_id = 'test'\n[buttons]\n");
         for (name, text) in mappings {
+            if *name == ButtonName::Record {
+                continue;
+            }
             let name = serde_json::to_value(name).unwrap();
             source = source
                 + "[buttons."

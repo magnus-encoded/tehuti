@@ -28,25 +28,47 @@ mod tests {
         }
     }
 
-    fn mappings() -> impl Strategy<Value = std::collections::HashMap<ButtonName, KeyName>> {
-        prop::collection::hash_map(
-            any::<ButtonName>().prop_filter("Record is reserved", |button| *button != ButtonName::Record),
-            any::<KeyName>(),
-            0..=16,
-        )
+    fn mappings() -> impl Strategy<Value = std::collections::BTreeMap<ButtonName, KeyName>> {
+        prop::collection::btree_map(any::<ButtonName>(), any::<KeyName>(), 0..=16)
     }
 
-    fn context(mappings: &std::collections::HashMap<ButtonName, KeyName>) -> tehuti_core::State {
+    fn context(mappings: &std::collections::BTreeMap<ButtonName, KeyName>) -> tehuti_core::State {
         let mut config = String::from("app_id = 'test'\n[buttons]\n");
         for (button, key) in mappings {
             let button_value = toml::Value::try_from(button).expect("button serializes");
             let button_name = button_value.as_str().expect("button is a name");
             let key_value = toml::Value::try_from(key).expect("key serializes");
-            write!(config, "[buttons.{button_name}]\nkey = {key_value}\n").expect("string accepts mappings");
+            if *button == ButtonName::Record {
+                write!(config, "[pad]\nrecord_action = {{ keys = {key_value}, force = true }}\npush_to_talk = ['select', 'left_bumper']\n").expect("string accepts Record action");
+            } else {
+                write!(config, "[buttons.{button_name}]\nkey = {key_value}\n")
+                    .expect("string accepts mappings");
+            }
         }
         tehuti_core::State::with_contexts(vec![
             tehuti_protocol::parse_context(&config).expect("generated context is valid"),
         ])
+    }
+
+    proptest! {
+        #[test]
+        fn generated_record_routes_to_talk_or_its_forced_key(mut configuration in mappings(), key in any::<KeyName>()) {
+            for record_key in [None, Some(key)] {
+                let _previous = configuration.remove(&ButtonName::Record);
+                if let Some(key) = record_key {
+                    let _previous = configuration.insert(ButtonName::Record, key);
+                }
+                let (state, _) = tehuti_core::step(context(&configuration), &Event::Focus {
+                    app_id: Some("test".into()), title: String::new(),
+                });
+                prop_assert_eq!(state.push_to_talk(ButtonName::Record), record_key.is_none());
+                let (_, actions) = tehuti_core::step(state, &Event::Button {
+                    name: ButtonName::Record, state: ButtonState::Pressed,
+                });
+                let expected: Vec<_> = record_key.into_iter().map(|key| Action::Key { key, mods: Vec::new() }).collect();
+                prop_assert_eq!(actions, expected);
+            }
+        }
     }
 
     fn forward(core: &mut tehuti_core::State, events: &[Event]) -> Vec<(KeyName, ButtonState)> {
