@@ -2778,33 +2778,37 @@ fn controller_menu_binding_records_in_normal_and_passthrough_contexts() {
 
 #[test]
 fn controller_ptt_uses_global_buttons_and_defaults_to_share() {
-    for (setting, name, talks) in [
-        ("", ButtonName::Record, true),
-        ("", ButtonName::Start, false),
-        ("push_to_talk = ['start']", ButtonName::Start, true),
-        ("push_to_talk = ['start']", ButtonName::Record, false),
-        ("push_to_talk = []", ButtonName::Record, false),
+    for (app_id, setting, name, talks, sends_key) in [
+        ("*", "", ButtonName::Record, true, false),
+        ("*", "", ButtonName::Start, false, true),
+        ("*", "push_to_talk = ['start']", ButtonName::Start, true, false),
+        ("*", "push_to_talk = ['start']", ButtonName::Record, false, false),
+        ("*", "push_to_talk = []", ButtonName::Record, false, false),
+        (
+            "record-fixture",
+            "[pad]\nrecord_action = { keys = 'enter', force = true }\npush_to_talk = ['select']",
+            ButtonName::Record,
+            false,
+            true,
+        ),
+        (
+            "record-fixture",
+            "[pad]\nrecord_action = { keys = 'enter', force = true }\npush_to_talk = ['select']",
+            ButtonName::Select,
+            true,
+            false,
+        ),
     ] {
         let context = tehuti_protocol::parse_context(&format!(
-            "app_id = '*'\n{setting}\n[buttons]\nstart = {{ key = 'enter' }}\nrecord = {{ key = 'enter' }}"
+            "app_id = '{app_id}'\n{setting}\n[buttons]\nstart = {{ key = 'enter' }}"
         ))
         .unwrap();
         let mut world = World::default();
-        let state = State::new(crate::State::with_contexts(vec![context]));
+        let state = configured(vec![context], app_id);
         let state = world.run(state, Input::Speech(SpeechInput::Available));
         let state = world.run(state, pad_button(name, ButtonState::Pressed));
         let _state = world.run(state, pad_button(name, ButtonState::Released));
-        let commands: Vec<_> = world
-            .trace
-            .iter()
-            .filter_map(|effect| {
-                if let Effect::SpeechCommand(command) = effect {
-                    Some(command.clone())
-                } else {
-                    None
-                }
-            })
-            .collect();
+        let commands = record_speech_commands(&world);
         let expected = if talks {
             vec![
                 SpeechEffect::Start { session: 0 },
@@ -2822,7 +2826,7 @@ fn controller_ptt_uses_global_buttons_and_defaults_to_share() {
                 key: tehuti_protocol::KeyName::Enter,
                 mods: Vec::new()
             })),
-            !talks
+            sends_key
         );
     }
 }
