@@ -4842,19 +4842,15 @@ impl CompositorHandler for Compositor {
                 self.log_window_size(&window, old, requested, "client request");
             }
             window.on_commit();
-            let previous_size = window.replace_committed_size(window.client_geometry().size);
-            self.log_window_size(
-                &window,
-                previous_size,
-                window.client_geometry().size,
-                "client commit",
-            );
+            let geometry = window.client_geometry();
+            let previous_size = window.replace_committed_size(geometry.size);
+            self.log_window_size(&window, previous_size, geometry.size, "client commit");
             let membership_changed = window
                 .toplevel()
                 .is_some_and(|toplevel| self.update_helper(toplevel));
             if membership_changed {
                 self.place_layout();
-            } else if previous != Some((window.client_geometry(), window.mapped())) {
+            } else if previous_size != geometry.size || previous != Some((geometry, window.mapped())) {
                 self.place_windows(false);
             }
             if let Some(toplevel) = window.toplevel()
@@ -4862,7 +4858,7 @@ impl CompositorHandler for Compositor {
             {
                 let _serial = toplevel.send_configure();
             }
-            if previous_size != window.client_geometry().size {
+            if previous_size != geometry.size {
                 self.ask_back_to_tile(&root, &window);
             }
         }
