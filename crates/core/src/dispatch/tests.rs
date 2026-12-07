@@ -2808,17 +2808,7 @@ fn controller_ptt_uses_global_buttons_and_defaults_to_share() {
         let state = world.run(state, Input::Speech(SpeechInput::Available));
         let state = world.run(state, pad_button(name, ButtonState::Pressed));
         let _state = world.run(state, pad_button(name, ButtonState::Released));
-        let commands: Vec<_> = world
-            .trace
-            .iter()
-            .filter_map(|effect| {
-                if let Effect::SpeechCommand(command) = effect {
-                    Some(command.clone())
-                } else {
-                    None
-                }
-            })
-            .collect();
+        let commands = record_speech_commands(&world);
         let expected = if talks {
             vec![
                 SpeechEffect::Start { session: 0 },

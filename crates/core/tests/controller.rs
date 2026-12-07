@@ -52,11 +52,11 @@ mod tests {
 
     proptest! {
         #[test]
-        fn generated_record_routes_to_talk_or_its_forced_key(mut configuration in mappings(), key in any::<KeyName>()) {
-            for record_key in [None, Some(key)] {
-                let _previous = configuration.remove(&ButtonName::Record);
+        fn generated_record_routes_to_talk_or_its_forced_key(mut configuration in mappings(), generated_key in any::<KeyName>()) {
+            for record_key in [None, Some(generated_key)] {
+                let _removed = configuration.remove(&ButtonName::Record);
                 if let Some(key) = record_key {
-                    let _previous = configuration.insert(ButtonName::Record, key);
+                    let _replaced = configuration.insert(ButtonName::Record, key);
                 }
                 let (state, _) = tehuti_core::step(context(&configuration), &Event::Focus {
                     app_id: Some("test".into()), title: String::new(),

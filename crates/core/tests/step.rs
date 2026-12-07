@@ -200,12 +200,12 @@ mod step {
         #[test]
         fn generated_record_routes_to_talk_or_its_forced_key(
             mut mappings in prop::collection::btree_map(any::<ButtonName>(), any::<KeyName>(), 0..=15),
-            key in any::<KeyName>(),
+            generated_key in any::<KeyName>(),
         ) {
-            for record_key in [None, Some(key)] {
-                let _previous = mappings.remove(&ButtonName::Record);
+            for record_key in [None, Some(generated_key)] {
+                let _removed = mappings.remove(&ButtonName::Record);
                 if let Some(key) = record_key {
-                    let _previous = mappings.insert(ButtonName::Record, key);
+                    let _replaced = mappings.insert(ButtonName::Record, key);
                 }
                 let context = generated_context("test", &mappings);
                 let (state, _) = step(State::with_contexts(vec![context]), &Event::Focus {
