@@ -348,6 +348,7 @@ for line in sys.stdin:
             Effect::ChooseLauncher(_)
             | Effect::LauncherUsed(_)
             | Effect::OpenLauncher(_)
+            | Effect::ConfigureCurrentContext { .. }
             | Effect::ReadVolume
             | Effect::ReadBrightness
             | Effect::ReadWindowSize(_)

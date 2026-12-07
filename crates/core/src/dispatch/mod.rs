@@ -158,6 +158,9 @@ pub enum Effect {
     /// A launcher use ended; the compositor logs it.
     LauncherUsed(crate::launcher::Usage),
     OpenLauncher(crate::unit_verbs::LauncherRequest),
+    ConfigureCurrentContext {
+        app_id: Option<String>,
+    },
     AdjusterValue {
         plugin: usize,
         name: String,
@@ -1812,6 +1815,18 @@ fn route_event(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
         choice.tick(*elapsed);
     }
     if launcher_event(state, &event, effects) {
+        return;
+    }
+    if let Event::Speech { text } = &event
+        && let Some(route) =
+            crate::unit_verbs::settings_route(text.as_str(), state.core.focused_app_id.as_deref())
+    {
+        match route {
+            crate::unit_verbs::SettingsRoute::Microphone => state.settings.open_microphone(effects),
+            crate::unit_verbs::SettingsRoute::CurrentContext { app_id } => {
+                effects.push(Effect::ConfigureCurrentContext { app_id });
+            }
+        }
         return;
     }
     if let Event::Speech { text } = &event
