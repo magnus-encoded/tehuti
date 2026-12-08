@@ -919,7 +919,7 @@ mod layout_laws {
         assert_eq!(config.preset_window_heights, niri_presets());
         assert_eq!(
             config.default_column_width,
-            Some(PresetSize::Proportion(1.0 / 3.0))
+            Some(PresetSize::Proportion(0.5))
         );
     }
 

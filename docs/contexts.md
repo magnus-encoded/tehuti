@@ -763,7 +763,7 @@ cycle stays available to buttons, `layout = "switch-preset-column-width"` and
 voice names whole units, and the controller does the increments. A phrase
 that maps an action no button reaches draws a `--check-config` warning.
 
-New columns default to one-third of the available width, the narrowest preset.
+New columns default to half of the available width.
 `LayoutConfig.default_column_width` and per-window rules can override it.
 
 ## Layout phrases and chords
