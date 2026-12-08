@@ -198,7 +198,7 @@ mod fixed_size_client {
                 let &(width, height, _) = app.configures.last().unwrap();
                 // The bridge applies the configure before the fixed-size client restores its geometry.
                 draw(&shm, &surface, &handle, (width, height));
-                let _events = queue.roundtrip(&mut app).unwrap();
+                let _resized = queue.roundtrip(&mut app).unwrap();
                 draw(&shm, &surface, &handle, (320, 240));
             }
         }
