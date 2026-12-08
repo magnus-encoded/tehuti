@@ -4442,11 +4442,6 @@ impl Compositor {
         self.place_layout();
     }
 
-    /// Sends the tile configure again after a client commits a new size that
-    /// is not its tile, so an oversized client is asked back.
-    ///
-    /// Skipped while a configure awaits its ack: that one already asks, and a
-    /// client that answers every configure with a new size would never settle.
     fn report_fixed_width(&mut self, root: &WlSurface, window: &LayoutWindow) {
         let width = window.client_geometry().size.w;
         if window.toplevel().and_then(fixed_size).is_some()
@@ -4457,6 +4452,11 @@ impl Compositor {
         }
     }
 
+    /// Sends the tile configure again after a client commits a new size that
+    /// is not its tile, so an oversized client is asked back.
+    ///
+    /// Skipped while a configure awaits its ack: that one already asks, and a
+    /// client that answers every configure with a new size would never settle.
     fn ask_back_to_tile(&self, root: &WlSurface, window: &LayoutWindow) {
         let Some(toplevel) = window.toplevel() else {
             return;
