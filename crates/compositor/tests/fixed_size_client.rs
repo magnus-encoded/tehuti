@@ -211,7 +211,10 @@ mod fixed_size_client {
         let mut compositor = Compositor::new(&display.handle()).unwrap();
         attach_output(&display, &mut compositor);
         let (server, stream) = UnixStream::pair().unwrap();
-        let _client = display.handle().insert_client(server, Arc::new(ClientState::default())).unwrap();
+        let _client = display
+            .handle()
+            .insert_client(server, Arc::new(ClientState::default()))
+            .unwrap();
         let thread = thread::spawn(move || client(stream));
         let started = Instant::now();
         while !thread.is_finished() {
@@ -219,7 +222,16 @@ mod fixed_size_client {
             pump(&mut display, &mut compositor, Duration::from_millis(1));
         }
         let configures = thread.join().unwrap();
-        assert!(configures.len() <= 2, "configure loop: {} configures: {configures:?}", configures.len());
-        assert!(configures.iter().all(|(width, height, _)| (*width == 0 || *width == 320) && *height == 240), "{configures:?}");
+        assert!(
+            configures.len() <= 2,
+            "configure loop: {} configures: {configures:?}",
+            configures.len()
+        );
+        assert!(
+            configures
+                .iter()
+                .all(|(width, height, _)| (*width == 0 || *width == 320) && *height == 240),
+            "{configures:?}"
+        );
     }
 }
