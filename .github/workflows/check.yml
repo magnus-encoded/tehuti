@@ -119,4 +119,4 @@ jobs:
 
           flag=--no-issue
           if [ "$has_non_adr" = true ] || [ "$has_adr" = false ]; then flag=; fi
-          scripts/pr-body $flag "$RUNNER_TEMP/pr-body.md"
+          scripts/pr-body-check $flag "$RUNNER_TEMP/pr-body.md"
