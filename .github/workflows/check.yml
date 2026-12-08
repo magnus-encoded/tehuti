@@ -1,10 +1,23 @@
 name: check
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
 jobs:
+  recording-arch:
+    if: github.event_name != 'pull_request' || !contains(fromJSON('["edited","labeled","unlabeled"]'), github.event.action)
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install current Arch ffmpeg and build dependencies
+        run: pacman -Syu --noconfirm --needed base-devel git rust libxkbcommon wayland mesa systemd libseat libinput libdrm pixman python ffmpeg
+      - uses: actions/checkout@v4
+      - name: Record ffmpeg version
+        run: ffmpeg -version
+      - name: Test recording with current Arch ffmpeg
+        run: cargo test --locked -p tehuti --lib recording
   lint:
     if: github.event_name != 'pull_request' || !contains(fromJSON('["edited","labeled","unlabeled"]'), github.event.action)
     runs-on: ubuntu-latest
