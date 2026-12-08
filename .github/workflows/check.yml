@@ -12,7 +12,7 @@ jobs:
     container: archlinux:latest
     steps:
       - name: Install current Arch ffmpeg and build dependencies
-        run: pacman -Syu --noconfirm --needed base-devel git rust libxkbcommon wayland mesa systemd libseat libinput libdrm pixman python ffmpeg
+        run: pacman -Syu --noconfirm --needed base-devel git rust libxkbcommon wayland mesa systemd seatd libinput libdrm pixman python ffmpeg
       - uses: actions/checkout@v4
       - name: Record ffmpeg version
         run: ffmpeg -version
