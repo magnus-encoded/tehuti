@@ -82,7 +82,7 @@ mod layout_wiring {
                 0.0
             ),
             Rect {
-                x: 100.0,
+                x: 200.0,
                 y: 250.0,
                 width: 200.0,
                 height: 100.0
