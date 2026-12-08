@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Tests for scripts/pr-body, with a stub gh on PATH.
+# Tests for scripts/pr-body-check, with a stub gh on PATH.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin"
 cat > "$tmp/bin/gh" <<'STUB'
 #!/bin/sh
-case "$3" in 1) echo OPEN;; 2) echo CLOSED;; *) exit 1;; esac
+case "$3" in 1019|1) echo OPEN;; 2) echo CLOSED;; *) exit 1;; esac
 STUB
 chmod +x "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH"
 fail=0
 run() { # expected body
     printf '%s\n' "$2" > "$tmp/body.md"
-    scripts/pr-body "$tmp/body.md" >/dev/null 2>&1; got=$?
+    scripts/pr-body-check "$tmp/body.md" >/dev/null 2>&1; got=$?
     if { [ "$1" = ok ] && [ $got -ne 0 ]; } || { [ "$1" = bad ] && [ $got -eq 0 ]; }; then
         echo "FAIL ($1): $2"; fail=1; fi
 }
@@ -29,5 +29,40 @@ run ok $'Closes #1.\nOne. Two! Three?'
 run bad $'Closes #1.\nOne. Two! Three? Four.'
 run ok $'Closes #1.\nOne. Two. Three.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_example'
 run bad $'Closes #1.\nOne. Two. Three. Four.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_example'
-run bad "Closes #1. $(yes word | head -n 130 | tr '\n' ' ')"
+run bad "Closes #1. $(printf 'word %.0s' {1..130})"
+run bad $'Closes #1.\nA sea''mless change.'
+printf 'Four. Sentences. Are. Rejected.' > "$tmp/body.md"
+if scripts/pr-body-check --no-issue "$tmp/body.md" >/dev/null 2>&1; then
+    echo "FAIL ADR sentence limit"; fail=1
+fi
+printf 'A short description.' > "$tmp/body.md"
+scripts/pr-body-check --no-issue < "$tmp/body.md" || fail=1
+printf 'Closes #1.' > "$tmp/body.md"
+scripts/pr-body "$tmp/body.md" || fail=1
+checker="$PWD/scripts/pr-body-check"
+(cd "$tmp" && "$checker" body.md) || fail=1
+for fixture in issue words sentences merged; do
+    file="scripts/fixtures/pr-body-1018/$fixture.md"
+    expected=1
+    [ "$fixture" != merged ] || expected=0
+    for mode in file stdin dash; do
+        case "$mode" in
+            file) output=$(scripts/pr-body-check "$file" 2>&1); got=$? ;;
+            stdin) output=$(scripts/pr-body-check < "$file" 2>&1); got=$? ;;
+            dash) output=$(scripts/pr-body-check - < "$file" 2>&1); got=$? ;;
+        esac
+        if [ "$got" -ne "$expected" ]; then
+            echo "FAIL #1018 $fixture ($mode): $output"; fail=1
+        fi
+        case "$fixture" in
+            issue) message="must reference the issue" ;;
+            words) message="over 120 words" ;;
+            sentences) message="at most three" ;;
+            merged) message="" ;;
+        esac
+        if [[ "$output" != *"$message"* ]]; then
+            echo "FAIL #1018 $fixture diagnostic: $output"; fail=1
+        fi
+    done
+done
 exit $fail

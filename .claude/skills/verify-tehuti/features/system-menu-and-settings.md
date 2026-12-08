@@ -26,7 +26,7 @@ Preconditions:
 - **Fill a page.** `drive "$RUN" fixture display` or `fixture input` fills that page with invented hardware so it renders the same on every machine; navigate with `press dpad_down` / `press A` and capture each page.
 - **Close.** `drive "$RUN" press B` until `wait-for /overlays/settings false`; for the menu, `press B` and `wait-for /overlays/menu false`.
 - **Screenshot entry.** `menu-select SCREENSHOT`, `press A`; a PNG appears in the run's `pictures/`.
-- **Proof.** The captures, `/overlays/*` and `/menu_text` pointers in their scene files, and for screenshot or recording the file in `pictures/` or `home/Videos/Recordings/`.
+- **Proof.** The captures, `/overlays/*` and `/menu_text` pointers in their scene files, and for screenshots the PNG in `pictures/`. Under `--test-driver`, recording uses a fake runtime: no ffmpeg runs and only `timeline.jsonl` appears, with no video in `home/Videos/Recordings/`; use `cargo test -p tehuti --lib recording` for real encoder proof.
 
 ## Gotchas
 
