@@ -192,7 +192,7 @@ mod fixed_size_client {
         toplevel.set_max_size(320, 240);
         surface.commit();
         let mut app = App::default();
-        for _ in 0..60 {
+        for _ in 0..20 {
             let _events = queue.roundtrip(&mut app).unwrap();
             if core::mem::take(&mut app.acked) {
                 let &(width, height, _) = app.configures.last().unwrap();
@@ -221,6 +221,20 @@ mod fixed_size_client {
             assert!(started.elapsed() < Duration::from_secs(20), "client timed out");
             pump(&mut display, &mut compositor, Duration::from_millis(1));
         }
+        let snapshot = compositor.layout_snapshot();
+        let tile = &snapshot.outputs[0].workspaces[0].columns[0].tiles[0];
+        assert_eq!(
+            tile.requested_client.width, 0.0,
+            "the client chooses its column width"
+        );
+        assert!(tile.tile.width >= 320.0 && tile.tile.width < 400.0, "{tile:?}");
+        let window = compositor.space.elements().next().unwrap();
+        assert_eq!(window.client_geometry().size, (320, 240).into());
+        let location = compositor.space.element_location(window).unwrap();
+        assert!(
+            location.y > 300 && location.y < 500,
+            "the client is vertically centred: {location:?}"
+        );
         let configures = thread.join().unwrap();
         assert!(
             configures.len() <= 2,

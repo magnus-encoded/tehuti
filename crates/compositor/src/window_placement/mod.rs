@@ -124,6 +124,13 @@ impl<Key: Clone + Eq, Window> Placement<Key, Window> {
         Ok(())
     }
 
+    pub(crate) fn report_client_width(&mut self, key: &Key, width: f64) -> Result<(), LayoutError> {
+        if let Some(entry) = self.entries.iter().find(|entry| &entry.key == key) {
+            self.layout.report_client_width(entry.identity, width)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn unmap(&mut self, key: &Key) -> Option<Window> {
         self.early_fullscreen.retain(|candidate| candidate != key);
         let index = self.entries.iter().position(|entry| &entry.key == key)?;

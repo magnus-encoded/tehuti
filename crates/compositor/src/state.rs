@@ -4291,13 +4291,13 @@ impl Compositor {
         configure: bool,
     ) -> smithay::utils::Point<i32, smithay::utils::Logical> {
         let old_size = window.layout_size();
-        window.set_size(
+        window.set_size(window.toplevel().and_then(fixed_size).unwrap_or_else(|| {
             smithay::utils::Size::<f64, smithay::utils::Logical>::from((
                 tile.requested_client.width,
                 tile.requested_client.height,
             ))
-            .to_i32_round(),
-        );
+            .to_i32_round()
+        }));
         self.log_window_size(
             window,
             old_size,
@@ -4377,13 +4377,13 @@ impl Compositor {
         }
         let maximized = tiled && maximize_requested(toplevel);
         toplevel.with_pending_state(|pending| {
-            pending.size = Some(
+            pending.size = Some(fixed_size(toplevel).unwrap_or_else(|| {
                 smithay::utils::Size::<f64, smithay::utils::Logical>::from((
                     tile.requested_client.width,
                     tile.requested_client.height,
                 ))
-                .to_i32_round(),
-            );
+                .to_i32_round()
+            }));
             for (state, enabled) in [
                 (xdg_toplevel::State::Fullscreen, tile.fullscreen_requested),
                 (xdg_toplevel::State::Activated, focused),
@@ -4850,6 +4850,14 @@ impl CompositorHandler for Compositor {
             }
             window.on_commit();
             let geometry = window.client_geometry();
+            if window.toplevel().and_then(fixed_size).is_some() && geometry.size.w > 0 {
+                if let Err(error) = self
+                    .placement
+                    .report_client_width(&root, f64::from(geometry.size.w))
+                {
+                    tracing::warn!(%error, "client width report failed");
+                }
+            }
             let previous_size = window.replace_committed_size(geometry.size);
             self.log_window_size(&window, previous_size, geometry.size, "client commit");
             let membership_changed = window
@@ -4871,6 +4879,17 @@ impl CompositorHandler for Compositor {
         }
         self.record_surface_change();
     }
+}
+
+fn fixed_size(toplevel: &ToplevelSurface) -> Option<smithay::utils::Size<i32, smithay::utils::Logical>> {
+    smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
+        let mut cached = states
+            .cached_state
+            .get::<smithay::wayland::shell::xdg::SurfaceCachedState>();
+        let current = cached.current();
+        (current.min_size.w > 0 && current.min_size.h > 0 && current.min_size == current.max_size)
+            .then_some(current.min_size)
+    })
 }
 
 fn requested_size(root: &WlSurface) -> Option<smithay::utils::Size<i32, smithay::utils::Logical>> {
@@ -5098,7 +5117,11 @@ impl Compositor {
                 tehuti_core::layout::WindowKind::Ordinary
             },
             open_fullscreen: context.is_some_and(tehuti_protocol::Context::open_fullscreen),
-            default_column_width: width.map(|width| Some(tehuti_core::layout::PresetSize::Proportion(width))),
+            default_column_width: if fixed_size(surface).is_some() {
+                Some(None)
+            } else {
+                width.map(|width| Some(tehuti_core::layout::PresetSize::Proportion(width)))
+            },
             default_window_height: context
                 .and_then(tehuti_protocol::Context::window_height)
                 .map(tehuti_core::layout::PresetSize::Proportion),
