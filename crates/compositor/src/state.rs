@@ -4886,7 +4886,7 @@ impl CompositorHandler for Compositor {
 
 fn fixed_size(toplevel: &ToplevelSurface) -> Option<smithay::utils::Size<i32, smithay::utils::Logical>> {
     smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
-        let current = states
+        let current = *states
             .cached_state
             .get::<smithay::wayland::shell::xdg::SurfaceCachedState>()
             .current();
