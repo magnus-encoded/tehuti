@@ -4376,8 +4376,9 @@ impl Compositor {
             set_maximize_request(toplevel, false);
         }
         let maximized = tiled && maximize_requested(toplevel);
+        let size = fixed_size(toplevel);
         toplevel.with_pending_state(|pending| {
-            pending.size = Some(fixed_size(toplevel).unwrap_or_else(|| {
+            pending.size = Some(size.unwrap_or_else(|| {
                 smithay::utils::Size::<f64, smithay::utils::Logical>::from((
                     tile.requested_client.width,
                     tile.requested_client.height,
