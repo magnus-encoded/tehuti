@@ -1,0 +1,50 @@
+{
+    "bar": [
+        "fixed-client.py",
+        "Fixed size test"
+    ],
+    "clock_ms": 1000,
+    "focus": 1,
+    "keyboard": false,
+    "launcher": null,
+    "level": "App",
+    "menu_text": null,
+    "notice": null,
+    "notices": [],
+    "overlays": {
+        "keyboard": false,
+        "menu": false,
+        "settings": false
+    },
+    "recording": false,
+    "update_confirmation": null,
+    "version": 1,
+    "windows": [
+        {
+            "app_id": null,
+            "focused": false,
+            "geometry": {
+                "height": 656,
+                "width": 405,
+                "x": 16,
+                "y": 16
+            },
+            "id": 0,
+            "mapped": true,
+            "title": ""
+        },
+        {
+            "app_id": "fixed-client.py",
+            "focused": true,
+            "geometry": {
+                "height": 240,
+                "width": 320,
+                "x": 480,
+                "y": 224
+            },
+            "id": 1,
+            "mapped": true,
+            "title": "Fixed size test"
+        }
+    ]
+}
