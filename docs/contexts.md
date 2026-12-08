@@ -196,7 +196,7 @@ transcripts do nothing. The option applies only to the focused window's context.
 Without the option, unmatched speech shows “No speech mapping” for three
 seconds above the client without changing focus. Record (Share) controls push-to-talk
 by default. Configured push-to-talk buttons never reach context mappings.
-`[buttons] record` is rejected. An app may instead set `[pad] record_action`
+`[buttons] record` is rejected. Record is reserved so an app cannot take it away from push-to-talk without explicit opt-in and a valid alternative (#1009). An app may instead set `[pad] record_action`
 with `force = true` and an explicit valid `[pad] push_to_talk` alternative
 that contains no Record. Missing opt-in or an invalid alternative rejects the
 context. Record then taps the action once on press, with nothing on release;
