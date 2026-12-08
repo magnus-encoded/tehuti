@@ -6,7 +6,7 @@ mod fixed_size_client {
     use std::{
         io::Write,
         os::{fd::AsFd, unix::net::UnixStream},
-        sync::Arc,
+        sync::{Arc, mpsc},
         thread,
         time::Instant,
     };
@@ -176,7 +176,11 @@ mod fixed_size_client {
         compositor.fill_output();
     }
 
-    fn client(stream: UnixStream) -> Vec<(i32, i32, Vec<u32>)> {
+    fn client(
+        stream: UnixStream,
+        ready: &mpsc::Sender<()>,
+        stop: &mpsc::Receiver<()>,
+    ) -> Vec<(i32, i32, Vec<u32>)> {
         let connection = Connection::from_socket(stream).unwrap();
         let (globals, mut queue) = registry_queue_init::<App>(&connection).unwrap();
         let handle = queue.handle();
@@ -202,6 +206,8 @@ mod fixed_size_client {
                 draw(&shm, &surface, &handle, (320, 240));
             }
         }
+        ready.send(()).unwrap();
+        stop.recv().unwrap();
         app.configures
     }
 
@@ -215,9 +221,11 @@ mod fixed_size_client {
             .handle()
             .insert_client(server, Arc::new(ClientState::default()))
             .unwrap();
-        let thread = thread::spawn(move || client(stream));
+        let (ready, received) = mpsc::channel();
+        let (stop, stopped) = mpsc::channel();
+        let thread = thread::spawn(move || client(stream, &ready, &stopped));
         let started = Instant::now();
-        while !thread.is_finished() {
+        while received.try_recv().is_err() {
             assert!(started.elapsed() < Duration::from_secs(20), "client timed out");
             pump(&mut display, &mut compositor, Duration::from_millis(1));
         }
@@ -235,6 +243,7 @@ mod fixed_size_client {
             location.y > 300 && location.y < 500,
             "the client is vertically centred: {location:?}"
         );
+        stop.send(()).unwrap();
         let configures = thread.join().unwrap();
         assert!(
             configures.len() <= 2,
