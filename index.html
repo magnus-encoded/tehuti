@@ -142,6 +142,59 @@
       </div>
     </section>
 
+    <section aria-labelledby="workflow-heading">
+      <div class="wrap">
+        <h2 id="workflow-heading">From voice to pad</h2>
+        <p class="section-intro">One interface for opening an app, moving between windows, and changing a setting.</p>
+        <ol>
+          <li>With Firefox installed, hold your talk button, say “open firefox”, then release. Tehuti finds the application in its launcher.</li>
+          <li>Tap Guide briefly to enter Columns. Use the left and right shoulder buttons (LB and RB) to move between open columns; tap Guide again to return to the app.</li>
+          <li>Hold your talk button, say “configure microphone”, then release. Tehuti opens the microphone settings. You can also reach them through the system menu: hold Guide, then choose Settings → Input → Microphone.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section aria-labelledby="contexts-heading">
+      <div class="wrap">
+        <h2 id="contexts-heading">App contexts and plugins</h2>
+        <p class="section-intro">Give an ordinary app controls that fit the way you use it.</p>
+        <div class="grid">
+          <article class="card">
+            <h3>Start with context.toml</h3>
+            <p>A <code>context.toml</code> selects an app by its <code>app_id</code> and maps pad buttons and spoken phrases to actions such as key taps, text, or launching an app. The focused window selects its context. Save the file and Tehuti reloads it. The <a href="https://github.com/magnus-encoded/tehuti/blob/main/docs/contexts.md">context guide</a> covers mappings, shared sections, and checking your files with <code>tehuti --check-config</code>.</p>
+          </article>
+          <article class="card">
+            <h3>Extend it with a plugin</h3>
+            <p>For behaviour beyond a mapping, plugins run as separate programs and exchange JSON-RPC messages with Tehuti over standard input and output. Read the <a href="https://github.com/magnus-encoded/tehuti/blob/main/docs/protocol/README.md">plugin protocol</a> for messages and examples. A plugin can use any language that can speak that protocol.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="tooling-heading">
+      <div class="wrap">
+        <h2 id="tooling-heading">Agent tooling</h2>
+        <p class="section-intro">Inspect a running desktop, or prove a pad and voice journey in a private instance.</p>
+        <div class="grid">
+          <article class="card">
+            <h3>A running session: tehuti ctl</h3>
+            <p><code>tehuti ctl</code> inspects and controls a running session over a control socket; it never injects input. Use <code>tehuti ctl status</code> or <code>tehuti ctl windows</code> to inspect it, and <code>tehuti ctl context check</code> to check its contexts. Commands also cover layout, focus, launching apps, and screenshots. See the <a href="https://github.com/magnus-encoded/tehuti/blob/main/crates/compositor/src/cli.rs">CLI entry point</a> and <a href="https://github.com/magnus-encoded/tehuti/blob/main/crates/compositor/src/ctl_cli.rs">control command help and parser</a>.</p>
+          </article>
+          <article class="card">
+            <h3>A private session: tehuti-drive</h3>
+            <p>The <a href="https://github.com/magnus-encoded/tehuti/blob/main/.claude/skills/verify-tehuti/SKILL.md">verify-tehuti skill</a> wraps <code>tehuti-drive</code> to launch a private headless compositor with its own directories, deliver pad input and speech transcripts, inspect scenes, capture screenshots, and clean up. The <a href="https://github.com/magnus-encoded/tehuti/blob/main/crates/compositor/src/bin/tehuti-drive.rs">driver command help</a> includes <code>press</code>, <code>say</code>, <code>scene --json</code>, and <code>shot</code>, with an explicit <code>--socket PATH</code>. Transcripts test the command path; they do not test microphone recognition.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="neighbours-heading">
+      <div class="wrap">
+        <h2 id="neighbours-heading">Neighbouring tools</h2>
+        <p><a href="https://github.com/niri-wm/niri">Niri</a> is a scrolling tiling compositor driven by keyboard controls. <a href="https://talonvoice.com/">Talon</a> brings voice control to existing desktops. They explore neighbouring ways to use a computer; Tehuti brings voice and a game controller together as its desktop interface.</p>
+      </div>
+    </section>
+
     <section aria-labelledby="why-heading">
       <div class="wrap">
         <h2 id="why-heading">Why it is interesting</h2>
