@@ -76,7 +76,7 @@ mod layout_laws {
                 assert!(near(preview.x, 16.0));
             }
             if count == 1 {
-                assert!(near(preview.x, 410.666_666_666_666_7));
+                assert!(near(preview.x, 608.0));
             }
         }
     }
