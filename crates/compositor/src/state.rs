@@ -4446,6 +4446,16 @@ impl Compositor {
     ///
     /// Skipped while a configure awaits its ack: that one already asks, and a
     /// client that answers every configure with a new size would never settle.
+    fn report_fixed_width(&mut self, root: &WlSurface, window: &LayoutWindow) {
+        let width = window.client_geometry().size.w;
+        if window.toplevel().and_then(fixed_size).is_some()
+            && width > 0
+            && let Err(error) = self.placement.report_client_width(root, f64::from(width))
+        {
+            tracing::warn!(%error, "client width report failed");
+        }
+    }
+
     fn ask_back_to_tile(&self, root: &WlSurface, window: &LayoutWindow) {
         let Some(toplevel) = window.toplevel() else {
             return;
@@ -4850,14 +4860,7 @@ impl CompositorHandler for Compositor {
             }
             window.on_commit();
             let geometry = window.client_geometry();
-            if window.toplevel().and_then(fixed_size).is_some() && geometry.size.w > 0 {
-                if let Err(error) = self
-                    .placement
-                    .report_client_width(&root, f64::from(geometry.size.w))
-                {
-                    tracing::warn!(%error, "client width report failed");
-                }
-            }
+            self.report_fixed_width(&root, &window);
             let previous_size = window.replace_committed_size(geometry.size);
             self.log_window_size(&window, previous_size, geometry.size, "client commit");
             let membership_changed = window
@@ -4883,10 +4886,10 @@ impl CompositorHandler for Compositor {
 
 fn fixed_size(toplevel: &ToplevelSurface) -> Option<smithay::utils::Size<i32, smithay::utils::Logical>> {
     smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
-        let mut cached = states
+        let current = states
             .cached_state
-            .get::<smithay::wayland::shell::xdg::SurfaceCachedState>();
-        let current = cached.current();
+            .get::<smithay::wayland::shell::xdg::SurfaceCachedState>()
+            .current();
         (current.min_size.w > 0 && current.min_size.h > 0 && current.min_size == current.max_size)
             .then_some(current.min_size)
     })
