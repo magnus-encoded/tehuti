@@ -215,11 +215,23 @@ mod dictation_single_line {
         let search = dictate_into_field(
             ContentHint::empty(),
             ContentPurpose::Normal,
-            &["photos", "Photos.", "holiday photos?", "notes.txt.", "/home/example/"],
+            &[
+                "photos",
+                "Photos.",
+                "holiday photos?",
+                "notes.txt.",
+                "/home/example/",
+            ],
         );
         assert_eq!(
             search,
-            vec!["photos", "Photos", "holiday photos", "notes.txt", "/home/example/"]
+            vec![
+                "photos",
+                "Photos",
+                "holiday photos",
+                "notes.txt",
+                "/home/example/"
+            ]
         );
 
         let location = dictate_into_field(ContentHint::empty(), ContentPurpose::Url, &["example.com."]);
