@@ -23,7 +23,7 @@ mod tests {
         protocol::{
             wl_compositor::WlCompositor,
             wl_keyboard::{self, KeyState, WlKeyboard},
-            wl_registry::WlRegistry,
+            wl_registry::{self, WlRegistry},
             wl_seat::WlSeat,
             wl_surface::WlSurface,
         },
@@ -45,7 +45,6 @@ mod tests {
     const KEY_T: u32 = KeyName::T.evdev_code();
     const KEY_ENTER: u32 = KeyName::Enter.evdev_code();
 
-    #[derive(Debug)]
     struct ClientApp {
         text_input: Option<ZwpTextInputV3>,
         enable_on_ctrl_l: bool,
