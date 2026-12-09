@@ -256,12 +256,20 @@ mod tests {
                     pair[0]["sequence"].as_u64().unwrap() + 1
                 );
             }
-            assert!(records.iter().all(|record| {
-                record["data"]
+            let first = records.first().unwrap();
+            assert_eq!(first["event"], "state");
+            assert!(
+                first["data"]
                     .as_array()
                     .unwrap()
                     .iter()
                     .all(|event| serde_json::from_value::<tehuti::ctl::Event>(event.clone()).is_ok())
+            );
+            assert!(records.len() >= 2, "notice should arrive as a separate event");
+            assert!(records[1..].iter().all(|record| {
+                record["event"] != "state"
+                    && record["event"] == record["data"]["kind"]
+                    && serde_json::from_value::<tehuti::ctl::Event>(record["data"].clone()).is_ok()
             }));
             drop(event_process);
             malformed_requests_do_not_block(&socket);
@@ -475,6 +483,7 @@ mod tests {
             "workspaces",
             "outputs",
             "events",
+            "events --snapshot",
             "layout",
             "focus",
             "close",
@@ -738,6 +747,490 @@ mod windows {
         );
         first.finish();
         second.finish();
+    }
+
+    #[derive(Debug)]
+    struct StreamChild(std::process::Child);
+
+    impl Drop for StreamChild {
+        fn drop(&mut self) {
+            let _killed = self.0.kill();
+            let _waited = self.0.wait();
+        }
+    }
+
+    mod lifecycle_client {
+        use core::time::Duration;
+        use std::{
+            io::Write,
+            os::{fd::AsFd, unix::net::UnixStream},
+            path::Path,
+            sync::{Arc, mpsc},
+            thread,
+            time::Instant,
+        };
+
+        use smithay::reexports::wayland_server::Display;
+        use tehuti::state::{ClientState, Compositor};
+        use wayland_client::{
+            Connection, Dispatch, QueueHandle, delegate_noop,
+            globals::{GlobalListContents, registry_queue_init},
+            protocol::{
+                wl_buffer::WlBuffer,
+                wl_compositor::WlCompositor,
+                wl_output::WlOutput,
+                wl_registry::WlRegistry,
+                wl_shm::{self, WlShm},
+                wl_shm_pool::WlShmPool,
+                wl_surface::WlSurface,
+            },
+        };
+        use wayland_protocols::xdg::shell::client::{
+            xdg_surface::{self, XdgSurface},
+            xdg_toplevel::{self, XdgToplevel},
+            xdg_wm_base::{self, XdgWmBase},
+        };
+
+        #[derive(Default)]
+        struct App {
+            configures: Vec<(i32, i32)>,
+            acked: usize,
+        }
+
+        impl Dispatch<WlRegistry, GlobalListContents> for App {
+            fn event(
+                _: &mut Self,
+                _: &WlRegistry,
+                _: <WlRegistry as wayland_client::Proxy>::Event,
+                _: &GlobalListContents,
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+            }
+        }
+        impl Dispatch<XdgWmBase, ()> for App {
+            fn event(
+                _: &mut Self,
+                wm_base: &XdgWmBase,
+                event: xdg_wm_base::Event,
+                (): &(),
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+                if let xdg_wm_base::Event::Ping { serial } = event {
+                    wm_base.pong(serial);
+                }
+            }
+        }
+        impl Dispatch<XdgSurface, ()> for App {
+            fn event(
+                app: &mut Self,
+                surface: &XdgSurface,
+                event: xdg_surface::Event,
+                (): &(),
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+                if let xdg_surface::Event::Configure { serial } = event {
+                    surface.ack_configure(serial);
+                    app.acked = app.acked.saturating_add(1);
+                }
+            }
+        }
+        impl Dispatch<XdgToplevel, ()> for App {
+            fn event(
+                app: &mut Self,
+                _: &XdgToplevel,
+                event: xdg_toplevel::Event,
+                (): &(),
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+                if let xdg_toplevel::Event::Configure { width, height, .. } = event {
+                    app.configures.push((width, height));
+                }
+            }
+        }
+        delegate_noop!(App: ignore WlSurface);
+        delegate_noop!(App: ignore WlCompositor);
+        delegate_noop!(App: ignore WlOutput);
+        delegate_noop!(App: ignore WlShm);
+        delegate_noop!(App: ignore WlShmPool);
+        delegate_noop!(App: ignore WlBuffer);
+
+        fn draw(shm: &WlShm, surface: &WlSurface, handle: &QueueHandle<App>, size: (i32, i32)) {
+            let (width, height) = (size.0.max(1), size.1.max(1));
+            let bytes = width.saturating_mul(height).saturating_mul(4);
+            let mut file = tempfile::tempfile().unwrap();
+            file.write_all(&vec![0x80; usize::try_from(bytes).unwrap()])
+                .unwrap();
+            let pool = shm.create_pool(file.as_fd(), bytes, handle, ());
+            let buffer = pool.create_buffer(
+                0,
+                width,
+                height,
+                width.saturating_mul(4),
+                wl_shm::Format::Argb8888,
+                handle,
+                (),
+            );
+            surface.attach(Some(&buffer), 0, 0);
+            surface.damage_buffer(0, 0, width, height);
+            surface.commit();
+        }
+
+        enum Step {
+            DrawConfigured,
+            DrawCurrent,
+            Unmap,
+        }
+
+        #[derive(Debug)]
+        pub(super) struct LifecycleClient {
+            commands: mpsc::Sender<Step>,
+            replies: mpsc::Receiver<(i32, i32)>,
+            thread: thread::JoinHandle<()>,
+        }
+
+        impl LifecycleClient {
+            pub(super) fn connect(display: &Display<Compositor>, app_id: &str, title: &str) -> Self {
+                let (server, stream) = UnixStream::pair().unwrap();
+                let _client = display
+                    .handle()
+                    .insert_client(server, Arc::new(ClientState::default()))
+                    .unwrap();
+                let (commands, receive) = mpsc::channel();
+                let (reply, replies) = mpsc::channel();
+                let app_id = app_id.to_owned();
+                let title = title.to_owned();
+                let thread = thread::spawn(move || run_client(stream, app_id, title, &receive, &reply));
+                Self {
+                    commands,
+                    replies,
+                    thread,
+                }
+            }
+
+            pub(super) fn await_mapped(
+                &self,
+                display: &mut Display<Compositor>,
+                compositor: &mut Compositor,
+                server: &mut tehuti::ctl::Server,
+                directory: &Path,
+            ) -> (i32, i32) {
+                self.pump(display, compositor, server, directory)
+            }
+
+            pub(super) fn draw_configured(
+                &self,
+                display: &mut Display<Compositor>,
+                compositor: &mut Compositor,
+                server: &mut tehuti::ctl::Server,
+                directory: &Path,
+            ) -> (i32, i32) {
+                self.commands.send(Step::DrawConfigured).unwrap();
+                self.pump(display, compositor, server, directory)
+            }
+
+            pub(super) fn draw_current(
+                &self,
+                display: &mut Display<Compositor>,
+                compositor: &mut Compositor,
+                server: &mut tehuti::ctl::Server,
+                directory: &Path,
+            ) -> (i32, i32) {
+                self.commands.send(Step::DrawCurrent).unwrap();
+                self.pump(display, compositor, server, directory)
+            }
+
+            pub(super) fn unmap(
+                self,
+                display: &mut Display<Compositor>,
+                compositor: &mut Compositor,
+                server: &mut tehuti::ctl::Server,
+                directory: &Path,
+            ) {
+                self.commands.send(Step::Unmap).unwrap();
+                let _unmapped = self.pump(display, compositor, server, directory);
+                drop(self.commands);
+                self.thread.join().unwrap();
+            }
+
+            fn pump(
+                &self,
+                display: &mut Display<Compositor>,
+                compositor: &mut Compositor,
+                server: &mut tehuti::ctl::Server,
+                directory: &Path,
+            ) -> (i32, i32) {
+                let started = Instant::now();
+                loop {
+                    let _events = display.dispatch_clients(compositor).unwrap();
+                    display.flush_clients().unwrap();
+                    server.poll(|command| compositor.control(command, directory));
+                    if let Ok(size) = self.replies.try_recv() {
+                        compositor.space.refresh();
+                        return size;
+                    }
+                    assert!(started.elapsed() < Duration::from_secs(5), "client timed out");
+                    thread::sleep(Duration::from_millis(1));
+                }
+            }
+        }
+
+        fn run_client(
+            stream: UnixStream,
+            app_id: String,
+            title: String,
+            receive: &mpsc::Receiver<Step>,
+            reply: &mpsc::Sender<(i32, i32)>,
+        ) {
+            let connection = Connection::from_socket(stream).unwrap();
+            let (globals, mut queue) = registry_queue_init::<App>(&connection).unwrap();
+            let handle = queue.handle();
+            let compositor: WlCompositor = globals.bind(&handle, 1..=4, ()).unwrap();
+            let wm_base: XdgWmBase = globals.bind(&handle, 2..=6, ()).unwrap();
+            let shm: WlShm = globals.bind(&handle, 1..=1, ()).unwrap();
+            let surface = compositor.create_surface(&handle, ());
+            let xdg = wm_base.get_xdg_surface(&surface, &handle, ());
+            let toplevel = xdg.get_toplevel(&handle, ());
+            toplevel.set_app_id(app_id);
+            toplevel.set_title(title);
+            surface.commit();
+            let mut app = App::default();
+            while app.acked == 0 {
+                let _initial_events = queue.roundtrip(&mut app).unwrap();
+            }
+            let mut drawn_configure = app.acked;
+            let initial = *app.configures.last().unwrap();
+            draw(&shm, &surface, &handle, initial);
+            let _mapped = queue.roundtrip(&mut app).unwrap();
+            reply.send(initial).unwrap();
+            for step in receive {
+                match step {
+                    Step::DrawConfigured => {
+                        let target = drawn_configure.saturating_add(1);
+                        while app.acked < target {
+                            let _configure = queue.roundtrip(&mut app).unwrap();
+                        }
+                        drawn_configure = app.acked;
+                        let size = *app.configures.last().unwrap();
+                        draw(&shm, &surface, &handle, size);
+                        let _resized = queue.roundtrip(&mut app).unwrap();
+                        reply.send(size).unwrap();
+                    }
+                    Step::DrawCurrent => {
+                        let size = *app.configures.last().unwrap();
+                        draw(&shm, &surface, &handle, size);
+                        let _current = queue.roundtrip(&mut app).unwrap();
+                        reply.send(size).unwrap();
+                    }
+                    Step::Unmap => {
+                        toplevel.destroy();
+                        xdg.destroy();
+                        surface.destroy();
+                        let _destroyed = queue.roundtrip(&mut app).unwrap();
+                        reply.send((0, 0)).unwrap();
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    fn spawn_stream(socket: &std::path::Path, args: &[&str], path: &std::path::Path) -> StreamChild {
+        StreamChild(
+            std::process::Command::new(env!("CARGO_BIN_EXE_tehuti"))
+                .args(["ctl", "--json", "--socket"])
+                .arg(socket)
+                .args(args)
+                .stdout(std::fs::File::create(path).unwrap())
+                .spawn()
+                .unwrap(),
+        )
+    }
+
+    fn await_stream(
+        path: &std::path::Path,
+        needle: &str,
+        display: &mut Display<Compositor>,
+        compositor: &mut Compositor,
+        server: &mut tehuti::ctl::Server,
+        directory: &std::path::Path,
+    ) -> String {
+        let deadline = std::time::Instant::now()
+            .checked_add(core::time::Duration::from_secs(5))
+            .unwrap();
+        loop {
+            let _events = display.dispatch_clients(compositor).unwrap();
+            display.flush_clients().unwrap();
+            server.poll(|command| compositor.control(command, directory));
+            let text = std::fs::read_to_string(path).unwrap();
+            if text.ends_with('\n') && text.contains(needle) {
+                return text;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "event stream did not produce {needle}; got: {text}"
+            );
+            std::thread::sleep(core::time::Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one integration scenario drives map, resize and unmap through live streams"
+    )]
+    fn window_events_report_map_configure_commit_resize_and_unmap_in_order() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut display = Display::<Compositor>::new().unwrap();
+        let mut compositor = Compositor::new(&display.handle()).unwrap();
+        tehuti::driver::headless_output(&display.handle(), &mut compositor).unwrap();
+        let socket = directory.path().join("control/ctl");
+        let mut server = tehuti::ctl::Server::bind(socket.clone()).unwrap();
+        let events_path = directory.path().join("events.ndjson");
+        let snapshot_path = directory.path().join("snapshot.ndjson");
+        let events_child = spawn_stream(&socket, &["events"], &events_path);
+        let snapshot_child = spawn_stream(&socket, &["events", "--snapshot"], &snapshot_path);
+        let _initial = await_stream(
+            &events_path,
+            "\"event\":\"state\"",
+            &mut display,
+            &mut compositor,
+            &mut server,
+            directory.path(),
+        );
+        let _initial_snapshot = await_stream(
+            &snapshot_path,
+            "\"event\":\"state\"",
+            &mut display,
+            &mut compositor,
+            &mut server,
+            directory.path(),
+        );
+        let client = lifecycle_client::LifecycleClient::connect(
+            &display,
+            "org.example.WindowEvents",
+            "Lifecycle Test",
+        );
+        let initial_size = client.await_mapped(&mut display, &mut compositor, &mut server, directory.path());
+        assert!(initial_size.0 > 0 && initial_size.1 > 0);
+        let _fullscreen = compositor
+            .control(
+                tehuti::ctl::Command::Layout {
+                    action: tehuti_protocol::LayoutAction::ToggleFullscreen,
+                },
+                directory.path(),
+            )
+            .unwrap();
+        let resized_size =
+            client.draw_configured(&mut display, &mut compositor, &mut server, directory.path());
+        assert_ne!(resized_size, initial_size);
+        let repeated_size = client.draw_current(&mut display, &mut compositor, &mut server, directory.path());
+        assert_eq!(repeated_size, resized_size);
+        client.unmap(&mut display, &mut compositor, &mut server, directory.path());
+        let events_text = await_stream(
+            &events_path,
+            "\"event\":\"window_removed\"",
+            &mut display,
+            &mut compositor,
+            &mut server,
+            directory.path(),
+        );
+        let snapshot_text = await_stream(
+            &snapshot_path,
+            "\"sequence\":1",
+            &mut display,
+            &mut compositor,
+            &mut server,
+            directory.path(),
+        );
+        drop(events_child);
+        drop(snapshot_child);
+        let records: Vec<serde_json::Value> = events_text
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(records[0]["v"], 1);
+        assert_eq!(records[0]["event"], "state");
+        assert_eq!(records[0]["sequence"], 0);
+        for pair in records.windows(2) {
+            assert_eq!(
+                pair[1]["sequence"].as_u64().unwrap(),
+                pair[0]["sequence"].as_u64().unwrap().saturating_add(1)
+            );
+        }
+        for record in &records[1..] {
+            assert_eq!(record["v"], 1);
+            assert_ne!(record["event"], "state");
+            assert_eq!(record["event"], record["data"]["kind"]);
+            assert!(serde_json::from_value::<tehuti::ctl::Event>(record["data"].clone()).is_ok());
+        }
+        let window_events: Vec<&serde_json::Value> = records[1..]
+            .iter()
+            .filter(|record| {
+                matches!(
+                    record["event"].as_str(),
+                    Some("window_added" | "window_configured" | "window_committed" | "window_removed")
+                )
+            })
+            .collect();
+        assert_eq!(window_events.len(), 6, "window events: {window_events:?}");
+        let window_id = window_events[0]["data"]["id"].as_u64().unwrap();
+        let kinds: Vec<&str> = window_events
+            .iter()
+            .map(|record| record["event"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![
+                "window_added",
+                "window_configured",
+                "window_committed",
+                "window_configured",
+                "window_committed",
+                "window_removed",
+            ]
+        );
+        assert_eq!(window_events[0]["data"]["app_id"], "org.example.WindowEvents");
+        assert_eq!(window_events[0]["data"]["title"], "Lifecycle Test");
+        assert_eq!(
+            window_events[1]["data"]["size"],
+            serde_json::json!({"width": initial_size.0, "height": initial_size.1})
+        );
+        assert_eq!(
+            window_events[2]["data"]["size"],
+            serde_json::json!({"width": initial_size.0, "height": initial_size.1})
+        );
+        assert_eq!(
+            window_events[3]["data"]["size"],
+            serde_json::json!({"width": resized_size.0, "height": resized_size.1})
+        );
+        assert_eq!(
+            window_events[4]["data"]["size"],
+            serde_json::json!({"width": resized_size.0, "height": resized_size.1})
+        );
+        assert_eq!(window_events[5]["data"]["id"], window_id);
+        assert_eq!(window_events[5]["data"]["app_id"], "org.example.WindowEvents");
+        assert_eq!(window_events[5]["data"]["title"], "Lifecycle Test");
+        for event in &window_events {
+            assert_eq!(event["data"]["id"], window_id);
+        }
+        let snapshots: Vec<serde_json::Value> = snapshot_text
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert!(snapshots.len() >= 2);
+        assert!(snapshots.iter().all(|record| {
+            record["v"] == 1
+                && record["event"] == "state"
+                && record["data"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|event| serde_json::from_value::<tehuti::ctl::Event>(event.clone()).is_ok())
+        }));
     }
 }
 

@@ -18,7 +18,7 @@ impl Compositor {
             Command::Windows => return Ok(self.control_windows()),
             Command::Workspaces => return Ok(self.control_workspaces()),
             Command::Outputs => return Ok(self.control_outputs()),
-            Command::Events => {
+            Command::Events | Command::EventsSnapshot => {
                 return Ok(json!(self.control_events()));
             }
             Command::Layout { action } => self.apply_layout(action),
@@ -233,6 +233,54 @@ impl Compositor {
             return;
         };
         self.push_control_input(event);
+    }
+
+    pub(crate) fn observe_window_added(
+        &mut self,
+        identity: u64,
+        app_id: Option<String>,
+        title: Option<String>,
+    ) {
+        let sequence = self.next_control_sequence();
+        self.push_control_input(crate::ctl::Event::WindowAdded {
+            sequence,
+            identity,
+            app_id,
+            title,
+        });
+    }
+
+    pub(crate) fn observe_window_removed(
+        &mut self,
+        identity: u64,
+        app_id: Option<String>,
+        title: Option<String>,
+    ) {
+        let sequence = self.next_control_sequence();
+        self.push_control_input(crate::ctl::Event::WindowRemoved {
+            sequence,
+            identity,
+            app_id,
+            title,
+        });
+    }
+
+    pub(crate) fn observe_window_configured(&mut self, identity: u64, size: crate::ctl::Size) {
+        let sequence = self.next_control_sequence();
+        self.push_control_input(crate::ctl::Event::WindowConfigured {
+            sequence,
+            identity,
+            size,
+        });
+    }
+
+    pub(crate) fn observe_window_committed(&mut self, identity: u64, size: crate::ctl::Size) {
+        let sequence = self.next_control_sequence();
+        self.push_control_input(crate::ctl::Event::WindowCommitted {
+            sequence,
+            identity,
+            size,
+        });
     }
 
     const fn next_control_sequence(&mut self) -> u64 {
