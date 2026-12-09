@@ -383,6 +383,7 @@ impl State {
             sticks: stick_actions::StickActions::default(),
             dictated: None,
             undo_hold: None,
+            single_line_field: false,
         };
         state.refresh_ticker();
         state.refresh_labels();
