@@ -8069,3 +8069,206 @@ fn configure_owns_the_phrase_before_app_contexts_and_plugins() {
         assert!(crate::unit_verbs::reserved_word(phrase).is_some());
     }
 }
+
+#[test]
+fn dictation_into_single_line_search_or_location_field_drops_trailing_space_and_final_punctuation() {
+    let context = tehuti_protocol::parse_context(
+        "app_id = 'files'\nunmatched_speech = 'type'\n[buttons]\nwest = { undo_dictation = true }\n",
+    )
+    .unwrap();
+    for kind in [
+        crate::keyboard::FieldKind::Normal,
+        crate::keyboard::FieldKind::Url,
+        crate::keyboard::FieldKind::Email,
+    ] {
+        let mut world = World::default();
+        let state = configured(vec![context.clone()], "files");
+        let state = world.run(
+            state,
+            Input::TextField {
+                active: true,
+                changed: true,
+                kind,
+            },
+        );
+        for (spoken, expected) in [
+            ("photos", "photos"),
+            ("Photos.", "Photos"),
+            ("holiday photos?", "holiday photos"),
+            ("holiday photos!", "holiday photos"),
+            ("notes.txt.", "notes.txt"),
+            ("/home/example/", "/home/example/"),
+            ("foo, bar.", "foo, bar"),
+            ("type example.com.", "example.com"),
+        ] {
+            world.trace.clear();
+            let state = world.run(state.clone(), speech_event(spoken));
+            assert_eq!(
+                applied(&world),
+                vec![&Effect::Apply(Action::Text {
+                    text: Text::new(expected.into()).unwrap()
+                })],
+                "{spoken:?} into {kind:?}"
+            );
+            world.trace.clear();
+            let _after_undo = tap_button(&mut world, state, ButtonName::West);
+            assert_eq!(
+                applied(&world).len(),
+                expected.chars().count(),
+                "undo deletes the exact trimmed length for {spoken:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn single_line_field_keeps_explicit_text_and_spoken_symbols_and_drops_bare_punctuation() {
+    let context = tehuti_protocol::parse_context(
+        "app_id = 'files'\nunmatched_speech = 'type'\n[buttons]\n\
+         [speech]\n'fixed' = { text = 'keep. ' }\n'ask' = { text_after = true }\n",
+    )
+    .unwrap();
+    let mut world = World::default();
+    let state = configured(vec![context], "files");
+    let state = world.run(
+        state,
+        Input::TextField {
+            active: true,
+            changed: true,
+            kind: crate::keyboard::FieldKind::Normal,
+        },
+    );
+    world.trace.clear();
+    let _fixed = world.run(state.clone(), speech_event("fixed"));
+    assert_eq!(
+        applied(&world),
+        vec![&Effect::Apply(Action::Text {
+            text: Text::new("keep. ".into()).unwrap()
+        })],
+        "explicit text mappings keep their trailing punctuation and space"
+    );
+    world.trace.clear();
+    let _dot = world.run(state.clone(), speech_event("type period"));
+    assert_eq!(
+        applied(&world),
+        vec![&Effect::Apply(Action::Text {
+            text: Text::new(".".into()).unwrap()
+        })],
+        "spoken symbol keys stay intact in single-line fields"
+    );
+    world.trace.clear();
+    let _prefix = world.run(state.clone(), speech_event("Ask photos."));
+    assert_eq!(
+        applied(&world),
+        vec![&Effect::Apply(Action::Text {
+            text: Text::new("photos".into()).unwrap()
+        })],
+        "text_after prefix drops trailing space and final punctuation in single-line fields"
+    );
+    world.trace.clear();
+    let _bare = world.run(state, speech_event("..."));
+    assert!(
+        applied(&world).is_empty(),
+        "bare trailing punctuation emits nothing in single-line fields"
+    );
+}
+
+#[test]
+fn osk_dictation_into_single_line_field_drops_final_punctuation() {
+    let mut world = World::default();
+    let state = configured(Vec::new(), "files");
+    let state = world.run(
+        state,
+        Input::TextField {
+            active: true,
+            changed: true,
+            kind: crate::keyboard::FieldKind::Normal,
+        },
+    );
+    let state = with_open_keyboard(&mut world, state);
+    let state = world.run(state, speech_event("Photos."));
+    assert_eq!(state.keyboard().draft(), "Photos");
+    let state = world.run(state, speech_event("vacation?"));
+    assert_eq!(state.keyboard().draft(), "Photos vacation");
+}
+
+#[test]
+fn terminal_or_inactive_field_keeps_trailing_space_and_punctuation() {
+    let terminal_context = tehuti_protocol::parse_context(
+        "app_id = 'console'\nunmatched_speech = 'type'\n[buttons]\n[keyboard]\nterminal = true",
+    )
+    .unwrap();
+    let files_context =
+        tehuti_protocol::parse_context("app_id = 'files'\nunmatched_speech = 'type'\n[buttons]").unwrap();
+
+    for (contexts, app_id, field) in [
+        (
+            vec![terminal_context],
+            "console",
+            Input::TextField {
+                active: true,
+                changed: true,
+                kind: crate::keyboard::FieldKind::Normal,
+            },
+        ),
+        (
+            vec![files_context.clone()],
+            "files",
+            Input::TextField {
+                active: true,
+                changed: true,
+                kind: crate::keyboard::FieldKind::Terminal,
+            },
+        ),
+        (
+            vec![files_context],
+            "files",
+            Input::TextField {
+                active: false,
+                changed: false,
+                kind: crate::keyboard::FieldKind::Normal,
+            },
+        ),
+    ] {
+        let mut world = World::default();
+        let state = configured(contexts, app_id);
+        let state = world.run(state, field);
+        world.trace.clear();
+        let _state = world.run(state, speech_event("Photos."));
+        assert_eq!(
+            applied(&world),
+            vec![&Effect::Apply(Action::Text {
+                text: Text::new("Photos. ".into()).unwrap()
+            })]
+        );
+    }
+}
+
+proptest! {
+    #[test]
+    fn single_line_dictation_never_ends_with_space_or_sentence_punctuation(
+        words in "Zq[a-z]{1,6}( [a-z]{1,6}){0,3}",
+        punct in prop::sample::select(vec!["", ".", "!", "?", "...", ",", ";", ":", "…"]),
+        kind in prop::sample::select(vec![
+            crate::keyboard::FieldKind::Normal,
+            crate::keyboard::FieldKind::Url,
+            crate::keyboard::FieldKind::Email,
+        ]),
+    ) {
+        let context = tehuti_protocol::parse_context(
+            "app_id = 'files'\nunmatched_speech = 'type'\n[buttons]",
+        ).unwrap();
+        let mut world = World::default();
+        let state = configured(vec![context], "files");
+        let state = world.run(state, Input::TextField { active: true, changed: true, kind });
+        world.trace.clear();
+        let spoken = format!("{words}{punct}");
+        let _state = world.run(state, speech_event(&spoken));
+        prop_assert_eq!(
+            applied(&world),
+            vec![&Effect::Apply(Action::Text {
+                text: Text::new(words).unwrap()
+            })]
+        );
+    }
+}
