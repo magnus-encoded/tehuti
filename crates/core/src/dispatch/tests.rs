@@ -8264,11 +8264,9 @@ proptest! {
         world.trace.clear();
         let spoken = format!("{words}{punct}");
         let _state = world.run(state, speech_event(&spoken));
-        prop_assert_eq!(
-            applied(&world),
-            vec![&Effect::Apply(Action::Text {
-                text: Text::new(words).unwrap()
-            })]
-        );
+        let expected = Effect::Apply(Action::Text {
+            text: Text::new(words).unwrap(),
+        });
+        prop_assert_eq!(applied(&world), vec![&expected]);
     }
 }
