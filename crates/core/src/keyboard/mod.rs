@@ -563,7 +563,7 @@ pub struct Keyboard {
     edits: Vec<Edit>,
     mode: DraftMode,
     field_kind: FieldKind,
-    single_line_field: bool,
+    dictation: crate::DictationMode,
     app: AppKind,
     latched: Modifiers,
     revealed: Option<(Range<usize>, Duration)>,
@@ -606,7 +606,7 @@ impl Keyboard {
             mode: self.mode.clone(),
             word: self.word.clone(),
             field_kind: self.field_kind,
-            single_line_field: self.single_line_field,
+            dictation: self.dictation,
             app: self.app,
             draft: if self.synced() || self.draft_retention == DraftRetention::Keep {
                 core::mem::take(&mut self.draft)
@@ -834,7 +834,11 @@ impl Keyboard {
 
     /// Marks whether the focused field is a single-line non-terminal input.
     pub const fn set_single_line_field(&mut self, single_line: bool) {
-        self.single_line_field = single_line;
+        self.dictation = if single_line {
+            crate::DictationMode::SingleLine
+        } else {
+            crate::DictationMode::Sentence
+        };
     }
 
     /// Marks the focused app a terminal, which picks the terminal layout and B behaviour.
@@ -1312,7 +1316,7 @@ impl Keyboard {
         if self.password_field_active() {
             return;
         }
-        let text = if self.single_line_field {
+        let text = if self.dictation == crate::DictationMode::SingleLine {
             crate::trim_single_line_dictation(text)
         } else {
             text.trim()
