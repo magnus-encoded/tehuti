@@ -37,3 +37,4 @@ Each file has exactly these sections: `Sub-features` (named ids, one line each),
 | [on-screen-keyboard.md](on-screen-keyboard.md) | Docked keyboard, typing, send | open by voice, close; Y open, typing and send unproven |
 | [columns-focus.md](columns-focus.md) | App and Columns levels, column focus | level toggle; bumper focus unproven (needs two windows) |
 | [bar-and-notices.md](bar-and-notices.md) | Bar segments, notices | segments, `Keyboard` segment, route notice |
+| [installed-apps.md](installed-apps.md) | Host-installed app in a private run, `--contexts`, cleanup | unproven |

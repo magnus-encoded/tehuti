@@ -255,6 +255,32 @@ fields are rejected.
 
 A phrase may also carry `icon = "..."` beside its value (see the ticker).
 
+### Key chords and sequences
+
+A key action takes a `key` from the key-name table above (verified against the
+protocol parser) and an optional `mods` array holding any combination of
+`"ctrl"`, `"alt"`, `"shift"` and `"super"` in lowercase. `hold = true` works
+only on plain button keys without `mods`.
+
+A `sequence` action lists 1 to 32 steps that run in order. Each step is either
+`{ key = "...", mods = [...] }` (with `mods` optional) or `{ text = "..." }`.
+Tehuti releases each step's key and modifiers before starting the next step.
+
+For example, a phrase can focus an application's location field, type a fixed
+path and press Enter:
+
+```toml
+app_id = "org.example.Files"
+
+[speech]
+"Go to drafts" = { sequence = [{ key = "l", mods = ["ctrl"] }, { text = "/home/example/drafts" }, { key = "enter" }] }
+```
+
+When a separate key action changes focus inside a window, text sent in the same
+instant can be lost before the client enables text input for the new field
+(issue #1035). Putting the focus-changing key, the text and the confirming key
+into one `sequence` is the current workaround.
+
 ## Shared sections
 
 Contexts reuse a section without copying it. A shared section is a TOML file at
