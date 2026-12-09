@@ -178,7 +178,7 @@ mod tests {
             _: &Connection,
             _: &QueueHandle<Self>,
         ) {
-            if let xdg_toplevel::Event::Close = event {
+            if matches!(event, xdg_toplevel::Event::Close) {
                 app.close_requested = true;
             }
         }
@@ -228,7 +228,7 @@ mod tests {
                 | wl_keyboard::Event::Leave { .. }
                 | wl_keyboard::Event::RepeatInfo { .. }
                 | wl_keyboard::Event::Key { .. } => {}
-                _ => {}
+                _ => panic!("unexpected keyboard event"),
             }
         }
     }
@@ -243,23 +243,22 @@ mod tests {
             _: &QueueHandle<Self>,
         ) {
             match event {
-                zwp_text_input_v3::Event::CommitString { text } => {
-                    if let Some(chunk) = text {
-                        app.pending_text.push_str(&chunk);
-                    }
+                zwp_text_input_v3::Event::CommitString { text: Some(chunk) } => {
+                    app.pending_text.push_str(&chunk);
                 }
                 zwp_text_input_v3::Event::Done { .. } => {
                     app.committed_text
                         .push_str(&core::mem::take(&mut app.pending_text));
                 }
-                zwp_text_input_v3::Event::Enter { .. }
+                zwp_text_input_v3::Event::CommitString { text: None }
+                | zwp_text_input_v3::Event::Enter { .. }
                 | zwp_text_input_v3::Event::Leave { .. }
                 | zwp_text_input_v3::Event::PreeditString { .. }
                 | zwp_text_input_v3::Event::DeleteSurroundingText { .. }
                 | zwp_text_input_v3::Event::Action { .. }
                 | zwp_text_input_v3::Event::Language { .. }
                 | zwp_text_input_v3::Event::PreeditHint { .. } => {}
-                _ => {}
+                _ => panic!("unexpected text-input event"),
             }
         }
     }
@@ -387,8 +386,7 @@ confirm = { key = "enter" }
             .key_modifiers
             .iter()
             .position(|(key, _)| *key == KEY_L)
-            .map(|index| &app.key_modifiers[index.saturating_add(1)..])
-            .unwrap_or_default();
+            .map_or_default(|index| &app.key_modifiers[index.saturating_add(1)..]);
         assert!(
             after_ctrl_l.iter().all(|(_, mods)| *mods == 0),
             "every fallback character and Enter must arrive with Ctrl released: {after_ctrl_l:?}"
