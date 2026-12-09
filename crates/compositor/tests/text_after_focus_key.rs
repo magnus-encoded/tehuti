@@ -250,7 +250,7 @@ mod tests {
                     app.committed_text
                         .push_str(&core::mem::take(&mut app.pending_text));
                 }
-                zwp_text_input_v3::Event::CommitString { text: None }
+                zwp_text_input_v3::Event::CommitString { .. }
                 | zwp_text_input_v3::Event::Enter { .. }
                 | zwp_text_input_v3::Event::Leave { .. }
                 | zwp_text_input_v3::Event::PreeditString { .. }
