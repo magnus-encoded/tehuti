@@ -276,10 +276,9 @@ app_id = "org.example.Files"
 "Go to drafts" = { sequence = [{ key = "l", mods = ["ctrl"] }, { text = "/home/example/drafts" }, { key = "enter" }] }
 ```
 
-When a separate key action changes focus inside a window, text sent in the same
-instant can be lost before the client enables text input for the new field
-(issue #1035). Putting the focus-changing key, the text and the confirming key
-into one `sequence` is the current workaround.
+When a separate text action arrives while a tapped key is still held, Tehuti
+queues it behind the held tap so the key and its modifiers release before the
+text is delivered.
 
 ## Shared sections
 

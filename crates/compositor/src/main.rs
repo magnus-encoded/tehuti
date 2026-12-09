@@ -789,7 +789,9 @@ fn run(
             }
         }
         sync_pad_grab(data);
-        arm_key_release(data, &handle);
+        if data.driver.is_none() {
+            arm_key_release(data, &handle);
+        }
         if work_due || input_arrived {
             redraw(data);
         }
