@@ -69,8 +69,15 @@ pub struct State {
     dictated: Option<usize>,
     /// The button whose undo press is still held, so it repeats Backspace.
     undo_hold: Option<UndoHold>,
-    /// True while a focused non-terminal single-line text field is active.
-    single_line_field: bool,
+    /// How dictated text is shaped for the focused text field.
+    dictation: DictationMode,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum DictationMode {
+    #[default]
+    Sentence,
+    SingleLine,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -383,7 +390,7 @@ impl State {
             sticks: stick_actions::StickActions::default(),
             dictated: None,
             undo_hold: None,
-            single_line_field: false,
+            dictation: DictationMode::Sentence,
         };
         state.refresh_ticker();
         state.refresh_labels();
@@ -739,7 +746,11 @@ impl State {
 
     /// Records whether the focused window holds an active single-line text field.
     pub const fn set_single_line_field(&mut self, single_line: bool) {
-        self.single_line_field = single_line;
+        self.dictation = if single_line {
+            DictationMode::SingleLine
+        } else {
+            DictationMode::Sentence
+        };
     }
 
     /// Drops a waiting "Transcribing…" or "Resolving…" segment when a core adjuster takes the phrase.
@@ -956,7 +967,7 @@ pub fn speech_falls_through(state: &State, phrase: &str) -> bool {
     {
         return false;
     }
-    let Some(action) = route_speech(focused, global, phrase, state.single_line_field) else {
+    let Some(action) = route_speech(focused, global, phrase, state.dictation) else {
         return false;
     };
     if let Action::Notice { text } = &action {
@@ -965,7 +976,7 @@ pub fn speech_falls_through(state: &State, phrase: &str) -> bool {
         [focused, global].into_iter().flatten().any(|context| {
             context
                 .unmatched_speech_action(phrase)
-                .and_then(|unmatched| shape_dictation(unmatched, state.single_line_field))
+                .and_then(|unmatched| shape_dictation(unmatched, state.dictation))
                 .as_ref()
                 == Some(&action)
         })
@@ -998,18 +1009,14 @@ pub fn unmatched_speech_commands(state: &State, phrase: &str) -> Option<Vec<Stri
 
 /// Strips surrounding whitespace and sentence-final punctuation from text
 /// dictated into a single-line field such as a search or location bar.
-#[expect(
-    clippy::redundant_pub_crate,
-    reason = "crate-private helper shared with the keyboard module"
-)]
 pub(crate) fn trim_single_line_dictation(text: &str) -> &str {
     text.trim().trim_end_matches(|character: char| {
         character.is_whitespace() || matches!(character, '.' | '!' | '?' | ',' | ';' | ':' | '…')
     })
 }
 
-fn shape_dictation(action: Action, single_line: bool) -> Option<Action> {
-    if !single_line {
+fn shape_dictation(action: Action, dictation: DictationMode) -> Option<Action> {
+    if dictation != DictationMode::SingleLine {
         return Some(action);
     }
     let Action::Text { text } = action else {
@@ -1021,7 +1028,7 @@ fn shape_dictation(action: Action, single_line: bool) -> Option<Action> {
     }
     tehuti_protocol::Text::new(trimmed.to_owned())
         .ok()
-        .map(|text| Action::Text { text })
+        .map(|shaped| Action::Text { text: shaped })
 }
 
 /// Exact matches, built-in close, folded matches, plurals, prefix rules and fuzzy matches
@@ -1030,7 +1037,7 @@ fn route_speech(
     focused: Option<&Context>,
     global: Option<&Context>,
     phrase: &str,
-    single_line: bool,
+    dictation: DictationMode,
 ) -> Option<Action> {
     if let Some(action) = focused
         .and_then(|context| context.mapped_speech_action(phrase))
@@ -1044,7 +1051,7 @@ fn route_speech(
         return Some(action);
     }
     if let Some(action) = prefix_speech_action(focused, global, phrase) {
-        return shape_dictation(action, single_line);
+        return shape_dictation(action, dictation);
     }
     if let Some(action) = fuzzy_speech_match(focused, global, phrase)
         .map(|matched| matched.action)
@@ -1056,7 +1063,7 @@ fn route_speech(
         .and_then(|context| context.unmatched_speech_action(phrase))
         .or_else(|| global.and_then(|context| context.unmatched_speech_action(phrase)))
     {
-        return shape_dictation(action, single_line);
+        return shape_dictation(action, dictation);
     }
     tehuti_protocol::Text::new(NO_MAPPING_NOTICE.into())
         .ok()
@@ -1109,10 +1116,10 @@ fn spoken_key_actions(state: &State, event: &Event) -> Option<Vec<Action>> {
         .or_else(|| global_context(state).and_then(|context| context.prefix_speech_action(text.as_str())))
     {
         return action
-            .and_then(|action| shape_dictation(action, state.single_line_field))
+            .and_then(|action| shape_dictation(action, state.dictation))
             .map(|action| vec![action]);
     }
-    let formatted = if state.single_line_field {
+    let formatted = if state.dictation == DictationMode::SingleLine {
         let trimmed = trim_single_line_dictation(tail);
         if trimmed.is_empty() {
             return Some(Vec::new());
@@ -1262,7 +1269,7 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
         }
         let focused = focused_context(state);
         let global = global_context(state);
-        return route_speech(focused, global, phrase, state.single_line_field);
+        return route_speech(focused, global, phrase, state.dictation);
     }
     let Event::Button {
         name,
