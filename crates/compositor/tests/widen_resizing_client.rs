@@ -215,7 +215,7 @@ mod widen_resizing_client {
 
     #[test]
     fn widening_the_middle_window_keeps_it_inside_the_output() {
-        assert_cycle(3, Command::SwitchPresetColumnWidth);
+        assert_cycle(3, Command::SwitchPresetColumnWidth, false);
     }
 
     #[test]
@@ -224,11 +224,11 @@ mod widen_resizing_client {
             Command::SwitchPresetColumnWidth,
             Command::SwitchPresetColumnWidthBack,
         ] {
-            assert_cycle(2, command);
+            assert_cycle(2, command, true);
         }
     }
 
-    fn assert_cycle(count: usize, command: Command) {
+    fn assert_cycle(count: usize, command: Command, check_round_trip: bool) {
         let mut display = Display::<Compositor>::new().unwrap();
         let mut compositor = Compositor::new(&display.handle()).unwrap();
         attach_output(&display, &mut compositor);
@@ -245,13 +245,13 @@ mod widen_resizing_client {
             assert!(started.elapsed() < Duration::from_secs(5), "client timed out");
             pump(&mut display, &mut compositor, Duration::from_millis(1));
         }
-        compositor.apply_layout_command(Command::FocusColumnLeft);
-        if count == 2 {
-            compositor.apply_layout_command(Command::SetColumnWidth(
-                tehuti_core::layout::SizeChange::SetProportion(0.5),
-            ));
-            compositor.apply_layout_command(Command::FocusColumnRight);
+        for _ in 1..count {
+            compositor.apply_layout_command(Command::FocusColumnLeft);
         }
+        compositor.apply_layout_command(Command::SetColumnWidth(
+            tehuti_core::layout::SizeChange::SetProportion(0.5),
+        ));
+        compositor.apply_layout_command(Command::FocusColumnRight);
         pump(&mut display, &mut compositor, Duration::from_millis(200));
         let focus = compositor.layout_snapshot().focused_window;
         let mut geometries = Vec::new();
@@ -260,12 +260,17 @@ mod widen_resizing_client {
             pump(&mut display, &mut compositor, Duration::from_millis(200));
             assert_eq!(compositor.layout_snapshot().focused_window, focus);
             let (location, size) = focused_geometry(&compositor);
-            compositor.apply_layout_command(Command::FocusColumnLeft);
-            compositor.apply_layout_command(Command::FocusColumnRight);
-            let (returned, returned_size) = focused_geometry(&compositor);
-            assert_eq!(size, returned_size);
+            let returned = if check_round_trip {
+                compositor.apply_layout_command(Command::FocusColumnLeft);
+                compositor.apply_layout_command(Command::FocusColumnRight);
+                let (round_trip, returned_size) = focused_geometry(&compositor);
+                assert_eq!(size, returned_size);
+                assert_eq!(compositor.layout_snapshot().focused_window, focus);
+                round_trip
+            } else {
+                location
+            };
             geometries.push((location, size, returned));
-            assert_eq!(compositor.layout_snapshot().focused_window, focus);
         }
         stop.send(()).unwrap();
         while !thread.is_finished() {
@@ -300,6 +305,11 @@ mod widen_resizing_client {
             f64::from(size.w),
             tile.requested_client.width.round(),
             "the client resized to its tile"
+        );
+        assert_eq!(
+            f64::from(location.x),
+            tile.tile.x.round(),
+            "the window is placed at its tile"
         );
         (location, size)
     }

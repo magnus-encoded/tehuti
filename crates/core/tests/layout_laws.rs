@@ -76,7 +76,7 @@ mod layout_laws {
                 assert!(near(preview.x, 16.0));
             }
             if count == 1 {
-                assert!(near(preview.x, 410.666_666_666_666_7));
+                assert!(near(preview.x, 608.0));
             }
         }
     }
@@ -917,10 +917,7 @@ mod layout_laws {
         let config = LayoutConfig::default();
         assert_eq!(config.preset_column_widths, niri_presets());
         assert_eq!(config.preset_window_heights, niri_presets());
-        assert_eq!(
-            config.default_column_width,
-            Some(PresetSize::Proportion(1.0 / 3.0))
-        );
+        assert_eq!(config.default_column_width, Some(PresetSize::Proportion(0.5)));
     }
 
     // NH: window heights within a column.

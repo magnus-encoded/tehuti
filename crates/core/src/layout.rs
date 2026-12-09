@@ -126,7 +126,7 @@ impl Default for LayoutConfig {
             struts: Struts::default(),
             preset_column_widths: presets(),
             preset_window_heights: presets(),
-            default_column_width: Some(PresetSize::Proportion(1.0_f64.div(3.0))),
+            default_column_width: Some(PresetSize::Proportion(0.5_f64)),
             default_column_display: ColumnDisplay::Normal,
             center_focused_column: CenterFocusedColumn::Never,
             always_center_single_column: false,
