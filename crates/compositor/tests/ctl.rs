@@ -1127,8 +1127,7 @@ mod windows {
         let resized_size =
             client.draw_configured(&mut display, &mut compositor, &mut server, directory.path());
         assert_ne!(resized_size, initial_size);
-        let repeated_size =
-            client.draw_current(&mut display, &mut compositor, &mut server, directory.path());
+        let repeated_size = client.draw_current(&mut display, &mut compositor, &mut server, directory.path());
         assert_eq!(repeated_size, resized_size);
         client.unmap(&mut display, &mut compositor, &mut server, directory.path());
         let events_text = await_stream(
