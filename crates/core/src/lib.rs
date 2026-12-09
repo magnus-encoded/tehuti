@@ -69,6 +69,8 @@ pub struct State {
     dictated: Option<usize>,
     /// The button whose undo press is still held, so it repeats Backspace.
     undo_hold: Option<UndoHold>,
+    /// True while a focused non-terminal single-line text field is active.
+    single_line_field: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -734,6 +736,11 @@ impl State {
         self.bar.clear_feedback();
     }
 
+    /// Records whether the focused window holds an active single-line text field.
+    pub const fn set_single_line_field(&mut self, single_line: bool) {
+        self.single_line_field = single_line;
+    }
+
     /// Drops a waiting "Transcribing…" or "Resolving…" segment when a core adjuster takes the phrase.
     pub(crate) fn clear_bar_waiting(&mut self) {
         self.bar.clear_waiting();
@@ -948,16 +955,19 @@ pub fn speech_falls_through(state: &State, phrase: &str) -> bool {
     {
         return false;
     }
-    let Some(action) = route_speech(focused, global, phrase) else {
+    let Some(action) = route_speech(focused, global, phrase, state.single_line_field) else {
         return false;
     };
     if let Action::Notice { text } = &action {
         text.as_str() == NO_MAPPING_NOTICE
     } else {
-        [focused, global]
-            .into_iter()
-            .flatten()
-            .any(|context| context.unmatched_speech_action(phrase).as_ref() == Some(&action))
+        [focused, global].into_iter().flatten().any(|context| {
+            context
+                .unmatched_speech_action(phrase)
+                .and_then(|unmatched| shape_dictation(unmatched, state.single_line_field))
+                .as_ref()
+                == Some(&action)
+        })
     }
 }
 
@@ -985,10 +995,43 @@ pub fn unmatched_speech_commands(state: &State, phrase: &str) -> Option<Vec<Stri
     (!commands.is_empty()).then_some(commands)
 }
 
+/// Strips surrounding whitespace and sentence-final punctuation from text
+/// dictated into a single-line field such as a search or location bar.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "crate-private helper shared with the keyboard module"
+)]
+pub(crate) fn trim_single_line_dictation(text: &str) -> &str {
+    text.trim().trim_end_matches(|character: char| {
+        character.is_whitespace() || matches!(character, '.' | '!' | '?' | ',' | ';' | ':' | '…')
+    })
+}
+
+fn shape_dictation(action: Action, single_line: bool) -> Option<Action> {
+    if !single_line {
+        return Some(action);
+    }
+    let Action::Text { text } = action else {
+        return Some(action);
+    };
+    let trimmed = trim_single_line_dictation(text.as_str());
+    if trimmed.is_empty() {
+        return None;
+    }
+    tehuti_protocol::Text::new(trimmed.to_owned())
+        .ok()
+        .map(|text| Action::Text { text })
+}
+
 /// Exact matches, built-in close, folded matches, plurals, prefix rules and fuzzy matches
 /// precede default layout phrases and unmatched dictation.
-fn route_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &str) -> Option<Action> {
-    focused
+fn route_speech(
+    focused: Option<&Context>,
+    global: Option<&Context>,
+    phrase: &str,
+    single_line: bool,
+) -> Option<Action> {
+    if let Some(action) = focused
         .and_then(|context| context.mapped_speech_action(phrase))
         .or_else(|| global.and_then(|context| context.mapped_speech_action(phrase)))
         .or_else(|| (tehuti_protocol::normalize_phrase(phrase) == "close").then_some(Action::Close))
@@ -996,16 +1039,27 @@ fn route_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &st
         .or_else(|| global.and_then(|context| context.folded_speech_action(phrase)))
         .or_else(|| focused.and_then(|context| context.plural_speech_action(phrase)))
         .or_else(|| global.and_then(|context| context.plural_speech_action(phrase)))
-        .or_else(|| prefix_speech_action(focused, global, phrase))
-        .or_else(|| fuzzy_speech_match(focused, global, phrase).map(|matched| matched.action))
+    {
+        return Some(action);
+    }
+    if let Some(action) = prefix_speech_action(focused, global, phrase) {
+        return shape_dictation(action, single_line);
+    }
+    if let Some(action) = fuzzy_speech_match(focused, global, phrase)
+        .map(|matched| matched.action)
         .or_else(|| layout_phrases::parse(phrase).map(|action| Action::Layout { action }))
-        .or_else(|| focused.and_then(|context| context.unmatched_speech_action(phrase)))
+    {
+        return Some(action);
+    }
+    if let Some(action) = focused
+        .and_then(|context| context.unmatched_speech_action(phrase))
         .or_else(|| global.and_then(|context| context.unmatched_speech_action(phrase)))
-        .or_else(|| {
-            tehuti_protocol::Text::new(NO_MAPPING_NOTICE.into())
-                .ok()
-                .map(|notice| Action::Notice { text: notice })
-        })
+    {
+        return shape_dictation(action, single_line);
+    }
+    tehuti_protocol::Text::new(NO_MAPPING_NOTICE.into())
+        .ok()
+        .map(|notice| Action::Notice { text: notice })
 }
 
 /// The `text_after` rule of the focused context, else of the global one.
@@ -1053,9 +1107,20 @@ fn spoken_key_actions(state: &State, event: &Event) -> Option<Vec<Action>> {
         .and_then(|context| context.prefix_speech_action(text.as_str()))
         .or_else(|| global_context(state).and_then(|context| context.prefix_speech_action(text.as_str())))
     {
-        return action.map(|action| vec![action]);
+        return action
+            .and_then(|action| shape_dictation(action, state.single_line_field))
+            .map(|action| vec![action]);
     }
-    tehuti_protocol::Text::new(format!("{} ", tail.trim()))
+    let formatted = if state.single_line_field {
+        let trimmed = trim_single_line_dictation(tail);
+        if trimmed.is_empty() {
+            return Some(Vec::new());
+        }
+        trimmed.to_owned()
+    } else {
+        format!("{} ", tail.trim())
+    };
+    tehuti_protocol::Text::new(formatted)
         .ok()
         .map(|typed| vec![Action::Text { text: typed }])
 }
@@ -1196,7 +1261,7 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
         }
         let focused = focused_context(state);
         let global = global_context(state);
-        return route_speech(focused, global, phrase);
+        return route_speech(focused, global, phrase, state.single_line_field);
     }
     let Event::Button {
         name,

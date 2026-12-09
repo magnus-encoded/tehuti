@@ -835,6 +835,16 @@ fn sync_keyboard_config(state: &mut State) {
     if terminal != state.keyboard.terminal() {
         state.keyboard.set_terminal(terminal);
     }
+    let single_line = state.text_field
+        && !terminal
+        && matches!(
+            state.keyboard.field_kind(),
+            crate::keyboard::FieldKind::Normal
+                | crate::keyboard::FieldKind::Url
+                | crate::keyboard::FieldKind::Email
+        );
+    state.core.set_single_line_field(single_line);
+    state.keyboard.set_single_line_field(single_line);
 }
 
 /// Opens the volume gauge once the pending read arrives.
@@ -1604,6 +1614,9 @@ fn finish_route(
         };
         *core_state = next;
         actions.append(&mut routed);
+    }
+    if matches!(event, Event::Focus { .. }) {
+        sync_keyboard_config(state);
     }
     if let Event::Speech { text } = event {
         let first = actions.first().cloned();

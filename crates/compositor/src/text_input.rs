@@ -254,8 +254,8 @@ impl Dispatch<ZwpTextInputV3, ()> for Compositor {
                         ));
                     }
                 }
-                zwp_text_input_v3::Request::SetContentType { purpose, .. } if focused => {
-                    instance.pending_kind = Some(field_kind(purpose));
+                zwp_text_input_v3::Request::SetContentType { hint, purpose } if focused => {
+                    instance.pending_kind = Some(field_kind(hint, purpose));
                 }
                 zwp_text_input_v3::Request::SetSurroundingText { text, cursor, anchor } if focused => {
                     instance.set_surrounding(text, cursor, anchor);
@@ -310,15 +310,21 @@ impl Dispatch<ZwpTextInputV3, ()> for Compositor {
 }
 
 const fn field_kind(
+    hint: smithay::reexports::wayland_server::WEnum<zwp_text_input_v3::ContentHint>,
     purpose: smithay::reexports::wayland_server::WEnum<zwp_text_input_v3::ContentPurpose>,
 ) -> FieldKind {
     use smithay::reexports::wayland_server::WEnum;
-    use zwp_text_input_v3::ContentPurpose;
+    use zwp_text_input_v3::{ContentHint, ContentPurpose};
+    let multiline = match hint {
+        WEnum::Value(flags) => flags.contains(ContentHint::Multiline),
+        WEnum::Unknown(bits) => bits & ContentHint::Multiline.bits() != 0,
+    };
     match purpose {
         WEnum::Value(ContentPurpose::Url) => FieldKind::Url,
         WEnum::Value(ContentPurpose::Email) => FieldKind::Email,
         WEnum::Value(ContentPurpose::Password) => FieldKind::Password,
         WEnum::Value(ContentPurpose::Terminal) => FieldKind::Terminal,
+        WEnum::Value(_) | WEnum::Unknown(_) if multiline => FieldKind::Multiline,
         WEnum::Value(_) | WEnum::Unknown(_) => FieldKind::Normal,
     }
 }
