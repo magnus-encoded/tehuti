@@ -7,7 +7,7 @@ use std::{
 };
 
 pub const USAGE: &str = "usage: tehuti ctl [--json] [--socket PATH] COMMAND
-status | windows | workspaces | outputs | events
+status | windows | workspaces | outputs | events [--snapshot]
 layout ACTION | focus ID | close [ID] | launch APP | launch --command PROGRAM [ARGS...]
 notice TEXT | display mode WIDTHxHEIGHT[@HZ] | display mode --restore | display scale N
 shot [output|window] [PATH] | context list|active|reload|check [PATH] | plugin list | session restart
@@ -65,6 +65,7 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
         ["workspaces"] => Ok(Command::Workspaces),
         ["outputs"] => Ok(Command::Outputs),
         ["events"] => Ok(Command::Events),
+        ["events", "--snapshot"] => Ok(Command::EventsSnapshot),
         ["layout", action] => serde_json::from_value(serde_json::json!(action))
             .map(|action| Command::Layout { action })
             .map_err(|error| error.to_string()),

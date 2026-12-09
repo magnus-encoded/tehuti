@@ -4245,20 +4245,23 @@ impl Compositor {
         let snapshot = self.placement.snapshot();
         self.workspace_feedback.update(&snapshot, self.clock_elapsed());
         self.log_layout();
+        let mut configured = Vec::new();
         for placed in self
             .placement
             .placed(|window| f64::from(window.client_geometry().size.w))
         {
             let window = placed.window;
             if let Some(position) = placed.helper_position {
-                Self::place_helper(
+                if let Some(size) = Self::place_helper(
                     &mut self.space,
                     self.output.as_ref(),
                     window,
                     position,
                     placed.focused,
                     configure,
-                );
+                ) {
+                    configured.push((placed.identity, size));
+                }
                 continue;
             }
             let Some((tile, border)) = placed.tile.as_ref() else {
@@ -4275,9 +4278,15 @@ impl Compositor {
                 output.enter(toplevel.wl_surface());
                 Self::announce_scale(output, toplevel.wl_surface());
             }
-            if configure && let Some(toplevel) = window.toplevel() {
-                Self::configure_layout_window(toplevel, tile, placed.focused);
+            if configure
+                && let Some(toplevel) = window.toplevel()
+                && let Some(size) = Self::configure_layout_window(toplevel, tile, placed.focused)
+            {
+                configured.push((placed.identity, size));
             }
+        }
+        for (identity, size) in configured {
+            self.observe_window_configured(identity, size);
         }
         self.sync_window_focus();
         self.update_window_dimming();
@@ -4330,7 +4339,7 @@ impl Compositor {
         position: (f64, f64),
         focused: bool,
         configure: bool,
-    ) {
+    ) -> Option<crate::ctl::Size> {
         space.map_element(
             window.clone(),
             smithay::utils::Point::<f64, smithay::utils::Logical>::from(position).to_i32_round(),
@@ -4349,19 +4358,80 @@ impl Compositor {
                 }
             });
             if configure && toplevel.is_initial_configure_sent() {
-                let _serial = toplevel.send_pending_configure();
+                let size = Self::configured_size(toplevel);
+                if toplevel.send_pending_configure().is_some() {
+                    return Some(size);
+                }
             }
         }
+        None
     }
 
     fn configure_layout_window(
         toplevel: &ToplevelSurface,
         tile: &tehuti_core::layout::TileView,
         focused: bool,
-    ) {
+    ) -> Option<crate::ctl::Size> {
         Self::set_layout_state(toplevel, tile, focused);
         if toplevel.is_initial_configure_sent() {
-            let _serial = toplevel.send_pending_configure();
+            let size = Self::configured_size(toplevel);
+            if toplevel.send_pending_configure().is_some() {
+                return Some(size);
+            }
+        }
+        None
+    }
+
+    fn toplevel_label(surface: &WlSurface) -> (Option<String>, Option<String>) {
+        smithay::wayland::compositor::with_states(surface, |states| {
+            states
+                .data_map
+                .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()
+                .and_then(|data| {
+                    data.lock()
+                        .ok()
+                        .map(|attributes| (attributes.app_id.clone(), attributes.title.clone()))
+                })
+        })
+        .unwrap_or((None, None))
+    }
+
+    fn configured_size(toplevel: &ToplevelSurface) -> crate::ctl::Size {
+        let size = toplevel
+            .with_pending_state(|pending| pending.size)
+            .unwrap_or_default();
+        crate::ctl::Size {
+            width: size.w,
+            height: size.h,
+        }
+    }
+
+    fn send_toplevel_configure(&mut self, toplevel: &ToplevelSurface) {
+        let size = Self::configured_size(toplevel);
+        let _serial = toplevel.send_configure();
+        if let Some(identity) = self.placement.identity(toplevel.wl_surface()) {
+            self.observe_window_configured(identity, size);
+        }
+    }
+
+    fn record_committed_size(
+        &mut self,
+        root: &WlSurface,
+        window: &LayoutWindow,
+        previous: smithay::utils::Size<i32, smithay::utils::Logical>,
+        current: smithay::utils::Size<i32, smithay::utils::Logical>,
+    ) {
+        self.log_window_size(window, previous, current, "client commit");
+        if previous != current
+            && let Some(identity) = self.placement.identity(root)
+        {
+            self.observe_window_committed(
+                identity,
+                crate::ctl::Size {
+                    width: current.w,
+                    height: current.h,
+                },
+            );
         }
     }
 
@@ -4437,7 +4507,7 @@ impl Compositor {
             Self::set_layout_state(surface, tile, placed.focused);
         }
         if surface.has_pending_changes() || Self::awaits_answer(surface) {
-            let _serial = surface.send_configure();
+            self.send_toplevel_configure(surface);
         }
         self.place_layout();
     }
@@ -4457,7 +4527,7 @@ impl Compositor {
     ///
     /// Skipped while a configure awaits its ack: that one already asks, and a
     /// client that answers every configure with a new size would never settle.
-    fn ask_back_to_tile(&self, root: &WlSurface, window: &LayoutWindow) {
+    fn ask_back_to_tile(&mut self, root: &WlSurface, window: &LayoutWindow) {
         let Some(toplevel) = window.toplevel() else {
             return;
         };
@@ -4467,15 +4537,15 @@ impl Compositor {
         {
             return;
         }
-        if let Some(placed) = self
+        let target = self
             .placement
             .placed(|_| 0.0)
             .iter()
             .find(|placed| placed.key == root)
-            && let Some((tile, _)) = &placed.tile
-        {
-            Self::set_layout_state(toplevel, tile, placed.focused);
-            let _serial = toplevel.send_configure();
+            .and_then(|placed| placed.tile.as_ref().map(|(tile, _)| (tile.clone(), placed.focused)));
+        if let Some((tile, focused)) = target {
+            Self::set_layout_state(toplevel, &tile, focused);
+            self.send_toplevel_configure(toplevel);
         }
     }
 
@@ -4502,7 +4572,14 @@ impl Compositor {
             self.dispatch.close_keyboard();
             self.finish_control_keyboard();
         }
+        let identity = self.placement.identity(key);
         if let Some(window) = self.placement.unmap(key) {
+            if let Some(identity) = identity {
+                let (app_id, title) = window
+                    .toplevel()
+                    .map_or((None, None), |toplevel| Self::toplevel_label(toplevel.wl_surface()));
+                self.observe_window_removed(identity, app_id, title);
+            }
             if close && let Some(toplevel) = window.toplevel() {
                 toplevel.send_close();
             }
@@ -4863,7 +4940,7 @@ impl CompositorHandler for Compositor {
             let geometry = window.client_geometry();
             self.report_fixed_width(&root, &window);
             let previous_size = window.replace_committed_size(geometry.size);
-            self.log_window_size(&window, previous_size, geometry.size, "client commit");
+            self.record_committed_size(&root, &window, previous_size, geometry.size);
             let membership_changed = window
                 .toplevel()
                 .is_some_and(|toplevel| self.update_helper(toplevel));
@@ -4875,7 +4952,7 @@ impl CompositorHandler for Compositor {
             if let Some(toplevel) = window.toplevel()
                 && !toplevel.is_initial_configure_sent()
             {
-                let _serial = toplevel.send_configure();
+                self.send_toplevel_configure(toplevel);
             }
             if previous_size != geometry.size {
                 self.ask_back_to_tile(&root, &window);
@@ -4983,25 +5060,14 @@ impl Compositor {
 
     fn map_toplevel(&mut self, surface: ToplevelSurface) {
         self.fill_output();
-        let app_id = smithay::wayland::compositor::with_states(surface.wl_surface(), |states| {
-            states
-                .data_map
-                .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()
-                .and_then(|attributes| attributes.lock().ok()?.app_id.clone())
-        });
+        let (app_id, window_title) = Self::toplevel_label(surface.wl_surface());
         let windows = self
             .placement
             .windows()
             .filter_map(|window| window.toplevel().map(|toplevel| toplevel.wl_surface().clone()))
             .collect::<Vec<_>>();
         let ancestors = crate::window_context::ancestors(surface.wl_surface(), &windows, &self.display);
-        let title = smithay::wayland::compositor::with_states(surface.wl_surface(), |states| {
-            states
-                .data_map
-                .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()
-                .and_then(|attributes| attributes.lock().ok()?.title.clone())
-        })
-        .unwrap_or_default();
+        let title = window_title.clone().unwrap_or_default();
         let context = app_id
             .as_deref()
             .and_then(|app_id| tehuti_core::own_context(self.contexts(), app_id, &title))
@@ -5023,8 +5089,11 @@ impl Compositor {
         let claim = self.claim_restored_place(&surface);
         rules.open_at = claim.map(|claim| self.placement.open_at(claim));
         let window = LayoutWindow::new(Window::new_wayland_window(surface));
-        match self.placement.map(key, window, rules) {
+        match self.placement.map(key.clone(), window, rules) {
             Ok(()) => {
+                if let Some(identity) = self.placement.identity(&key) {
+                    self.observe_window_added(identity, app_id, window_title);
+                }
                 let _focus_changed = self.restore_prior_focus();
                 self.place_layout();
             }
@@ -5234,24 +5303,26 @@ fn dimmed_brightness(strength: f32, progress: f32) -> f32 {
     1.0 - (1.0 - strength) * progress
 }
 
-fn configure_server_side(toplevel: &ToplevelSurface) {
-    toplevel.with_pending_state(|state| state.decoration_mode = Some(DecorationMode::ServerSide));
-    if toplevel.is_initial_configure_sent() {
-        let _serial = toplevel.send_configure();
+impl Compositor {
+    fn configure_server_side(&mut self, toplevel: &ToplevelSurface) {
+        toplevel.with_pending_state(|state| state.decoration_mode = Some(DecorationMode::ServerSide));
+        if toplevel.is_initial_configure_sent() {
+            self.send_toplevel_configure(toplevel);
+        }
     }
 }
 
 impl XdgDecorationHandler for Compositor {
     fn new_decoration(&mut self, toplevel: ToplevelSurface) {
-        configure_server_side(&toplevel);
+        self.configure_server_side(&toplevel);
     }
 
     fn request_mode(&mut self, toplevel: ToplevelSurface, _mode: DecorationMode) {
-        configure_server_side(&toplevel);
+        self.configure_server_side(&toplevel);
     }
 
     fn unset_mode(&mut self, toplevel: ToplevelSurface) {
-        configure_server_side(&toplevel);
+        self.configure_server_side(&toplevel);
     }
 }
 

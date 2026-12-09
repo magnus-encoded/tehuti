@@ -3,6 +3,7 @@ use core::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
+    collections::VecDeque,
     io::{self, BufRead, Read, Write},
     os::unix::{
         fs::{DirBuilderExt, FileTypeExt, MetadataExt},
@@ -30,6 +31,7 @@ pub enum Command {
     Workspaces,
     Outputs,
     Events,
+    EventsSnapshot,
     Layout {
         action: tehuti_protocol::LayoutAction,
     },
@@ -73,7 +75,14 @@ pub enum Command {
     SessionRestart,
 }
 
-/// Session state, pad usage and count-only keyboard summaries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Size {
+    pub width: i32,
+    pub height: i32,
+}
+
+/// Session state, pad usage, window lifecycle and count-only keyboard summaries.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Event {
@@ -92,6 +101,32 @@ pub enum Event {
         inputs: std::collections::BTreeMap<String, u64>,
         character_edits: u64,
         word_edits: u64,
+    },
+    WindowAdded {
+        sequence: u64,
+        #[serde(rename = "id")]
+        identity: u64,
+        app_id: Option<String>,
+        title: Option<String>,
+    },
+    WindowRemoved {
+        sequence: u64,
+        #[serde(rename = "id")]
+        identity: u64,
+        app_id: Option<String>,
+        title: Option<String>,
+    },
+    WindowConfigured {
+        sequence: u64,
+        #[serde(rename = "id")]
+        identity: u64,
+        size: Size,
+    },
+    WindowCommitted {
+        sequence: u64,
+        #[serde(rename = "id")]
+        identity: u64,
+        size: Size,
     },
     Focus {
         #[serde(rename = "id")]
@@ -133,15 +168,25 @@ pub fn socket_path() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::other("XDG_RUNTIME_DIR is not set"))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Subscription {
+    None,
+    Events,
+    Snapshot,
+}
+
 #[derive(Debug)]
 struct Peer {
     stream: UnixStream,
     input: Vec<u8>,
     output: Vec<u8>,
+    pending: VecDeque<Vec<u8>>,
     written: usize,
     started: Instant,
-    events: bool,
+    subscription: Subscription,
     last: Option<Value>,
+    last_state: Vec<Value>,
+    log_cursor: u64,
     sequence: u64,
 }
 
@@ -209,10 +254,13 @@ impl Server {
                 stream,
                 input: vec![],
                 output: vec![],
+                pending: VecDeque::new(),
                 written: 0,
                 started: Instant::now(),
-                events: false,
+                subscription: Subscription::None,
                 last: None,
+                last_state: vec![],
+                log_cursor: 0,
                 sequence: 0,
             });
         }
@@ -225,95 +273,218 @@ fn same_user(stream: &UnixStream) -> bool {
         .is_ok_and(|credentials| credentials.uid == rustix::process::getuid())
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "bounded framing, execution and partial writes share one peer lifetime"
-)]
 fn service(peer: &mut Peer, execute: &mut impl FnMut(Command) -> Result<Value, String>) -> bool {
-    if peer.started.elapsed() > Duration::from_secs(5) && (!peer.events || !peer.output.is_empty()) {
+    let subscribed = peer.subscription != Subscription::None;
+    if peer.started.elapsed() > Duration::from_secs(5)
+        && (!subscribed || !peer.output.is_empty() || !peer.pending.is_empty())
+    {
         return false;
     }
-    if peer.events {
+    if subscribed {
         let mut probe = [0; 1];
         match peer.stream.read(&mut probe) {
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
             _ => return false,
         }
     }
-    if peer.output.is_empty() {
-        if peer.events {
-            let Ok(snapshot) = execute(Command::Events) else {
-                return false;
-            };
-            if peer.last.as_ref() == Some(&snapshot) {
-                return true;
-            }
-            peer.sequence = peer.sequence.saturating_add(1);
-            peer.output = json!({"v": 1, "event": "state", "sequence": peer.sequence, "data": snapshot})
-                .to_string()
-                .into_bytes();
-            peer.last = Some(snapshot);
-        } else {
-            let mut buffer = [0; 4096];
-            match peer.stream.read(&mut buffer) {
-                Ok(0) => return false,
-                Ok(count) => peer
-                    .input
-                    .extend_from_slice(buffer.get(..count).unwrap_or_default()),
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return true,
-                Err(_) => return false,
-            }
-            if peer.input.len() > LIMIT {
-                return false;
-            }
-            let Some(end) = peer.input.iter().position(|byte| *byte == b'\n') else {
-                return true;
-            };
-            let result = decode_request(peer.input.get(..end).unwrap_or_default()).and_then(|request| {
-                if request.version != 1 {
-                    return Err("unsupported ctl version".into());
+    if peer.output.is_empty() && peer.pending.is_empty() {
+        match peer.subscription {
+            Subscription::None => {
+                if !read_request(peer, execute) {
+                    return false;
                 }
-                peer.events = matches!(request.command, Command::Events);
-                execute(request.command)
-            });
-            let reply = match result {
-                Ok(value) if peer.events => {
-                    peer.last = Some(value.clone());
-                    json!({"v": 1, "event": "state", "sequence": 0, "data": value})
+                if peer.pending.is_empty() {
+                    return true;
                 }
-                Ok(value) => json!({"v": 1, "ok": value}),
-                Err(error) => {
-                    peer.events = false;
-                    json!({"v": 1, "error": error})
+            }
+            Subscription::Events => {
+                if !poll_events(peer, execute) {
+                    return false;
                 }
-            };
-            peer.output = reply.to_string().into_bytes();
+            }
+            Subscription::Snapshot => {
+                if !poll_snapshot(peer, execute) {
+                    return false;
+                }
+            }
         }
-        if peer.output.len() > 4_194_304 {
+    }
+    write_output(peer)
+}
+
+fn read_request(peer: &mut Peer, execute: &mut impl FnMut(Command) -> Result<Value, String>) -> bool {
+    let mut buffer = [0; 4096];
+    match peer.stream.read(&mut buffer) {
+        Ok(0) => return false,
+        Ok(count) => peer
+            .input
+            .extend_from_slice(buffer.get(..count).unwrap_or_default()),
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => return true,
+        Err(_) => return false,
+    }
+    if peer.input.len() > LIMIT {
+        return false;
+    }
+    let Some(end) = peer.input.iter().position(|byte| *byte == b'\n') else {
+        return true;
+    };
+    let result = decode_request(peer.input.get(..end).unwrap_or_default()).and_then(|request| {
+        if request.version != 1 {
+            return Err("unsupported ctl version".into());
+        }
+        peer.subscription = if matches!(request.command, Command::Events) {
+            Subscription::Events
+        } else if matches!(request.command, Command::EventsSnapshot) {
+            Subscription::Snapshot
+        } else {
+            Subscription::None
+        };
+        execute(request.command)
+    });
+    let reply = match result {
+        Ok(value) if peer.subscription == Subscription::Events => {
+            let Value::Array(items) = value else {
+                return false;
+            };
+            let (state_items, log_items) = split_events(items);
+            peer.log_cursor = max_sequence(&log_items);
+            peer.last_state = tracked_state(&state_items);
+            json!({"v": 1, "event": "state", "sequence": 0, "data": state_items})
+        }
+        Ok(value) if peer.subscription == Subscription::Snapshot => {
+            peer.last = Some(value.clone());
+            json!({"v": 1, "event": "state", "sequence": 0, "data": value})
+        }
+        Ok(value) => json!({"v": 1, "ok": value}),
+        Err(error) => {
+            peer.subscription = Subscription::None;
+            json!({"v": 1, "error": error})
+        }
+    };
+    queue_line(peer, &reply)
+}
+
+fn poll_events(peer: &mut Peer, execute: &mut impl FnMut(Command) -> Result<Value, String>) -> bool {
+    let Ok(Value::Array(items)) = execute(Command::Events) else {
+        return false;
+    };
+    let (state_items, log_items) = split_events(items);
+    for item in log_items {
+        let Some(sequence) = item.get("sequence").and_then(Value::as_u64) else {
+            continue;
+        };
+        if sequence <= peer.log_cursor {
+            continue;
+        }
+        peer.log_cursor = sequence;
+        if !queue_event(peer, &item) {
             return false;
         }
-        peer.output.push(b'\n');
-        peer.started = Instant::now();
     }
-    match peer
-        .stream
-        .write(peer.output.get(peer.written..).unwrap_or_default())
-    {
-        Ok(0) => false,
-        Ok(count) => {
-            peer.written = peer.written.saturating_add(count);
-            if peer.written < peer.output.len() {
-                return true;
-            }
-            if !peer.events {
+    let current_state = tracked_state(&state_items);
+    if current_state != peer.last_state {
+        for item in &current_state {
+            if !peer.last_state.contains(item) && !queue_event(peer, item) {
                 return false;
             }
-            peer.output.clear();
-            peer.written = 0;
-            true
         }
-        Err(error) => error.kind() == io::ErrorKind::WouldBlock,
+        peer.last_state = current_state;
     }
+    true
+}
+
+fn poll_snapshot(peer: &mut Peer, execute: &mut impl FnMut(Command) -> Result<Value, String>) -> bool {
+    let Ok(snapshot) = execute(Command::EventsSnapshot) else {
+        return false;
+    };
+    if peer.last.as_ref() == Some(&snapshot) {
+        return true;
+    }
+    peer.sequence = peer.sequence.saturating_add(1);
+    let reply = json!({"v": 1, "event": "state", "sequence": peer.sequence, "data": snapshot});
+    peer.last = Some(snapshot);
+    queue_line(peer, &reply)
+}
+
+fn queue_event(peer: &mut Peer, item: &Value) -> bool {
+    let Some(kind) = item.get("kind").and_then(Value::as_str) else {
+        return false;
+    };
+    peer.sequence = peer.sequence.saturating_add(1);
+    queue_line(
+        peer,
+        &json!({"v": 1, "event": kind, "sequence": peer.sequence, "data": item}),
+    )
+}
+
+fn queue_line(peer: &mut Peer, value: &Value) -> bool {
+    let mut bytes = value.to_string().into_bytes();
+    if bytes.len() > 4_194_304 {
+        return false;
+    }
+    bytes.push(b'\n');
+    peer.pending.push_back(bytes);
+    true
+}
+
+fn write_output(peer: &mut Peer) -> bool {
+    loop {
+        if peer.output.is_empty() {
+            let Some(next) = peer.pending.pop_front() else {
+                return peer.subscription != Subscription::None;
+            };
+            peer.output = next;
+            peer.written = 0;
+            peer.started = Instant::now();
+        }
+        match peer
+            .stream
+            .write(peer.output.get(peer.written..).unwrap_or_default())
+        {
+            Ok(0) => return false,
+            Ok(count) => {
+                peer.written = peer.written.saturating_add(count);
+                if peer.written < peer.output.len() {
+                    return true;
+                }
+                peer.output.clear();
+                peer.written = 0;
+                if peer.subscription == Subscription::None {
+                    return false;
+                }
+            }
+            Err(error) => return error.kind() == io::ErrorKind::WouldBlock,
+        }
+    }
+}
+
+fn split_events(items: Vec<Value>) -> (Vec<Value>, Vec<Value>) {
+    let mut state = Vec::new();
+    let mut log = Vec::new();
+    for item in items {
+        if item.get("sequence").is_some() {
+            log.push(item);
+        } else {
+            state.push(item);
+        }
+    }
+    (state, log)
+}
+
+fn max_sequence(items: &[Value]) -> u64 {
+    items
+        .iter()
+        .filter_map(|item| item.get("sequence").and_then(Value::as_u64))
+        .max()
+        .unwrap_or(0)
+}
+
+fn tracked_state(state_items: &[Value]) -> Vec<Value> {
+    state_items
+        .iter()
+        .filter(|item| item.get("kind").and_then(Value::as_str) != Some("window"))
+        .cloned()
+        .collect()
 }
 
 fn decode_request(bytes: &[u8]) -> Result<Request, String> {
@@ -341,7 +512,7 @@ impl Drop for Server {
 /// # Errors
 /// Reports transport and remote errors. Events stream until the consumer closes stdout.
 pub fn send(path: &Path, command: Command, output: &mut impl Write) -> io::Result<()> {
-    let events = matches!(command, Command::Events);
+    let events = matches!(command, Command::Events | Command::EventsSnapshot);
     let mut stream = UnixStream::connect(path)?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     if !events {

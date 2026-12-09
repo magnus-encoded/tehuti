@@ -247,6 +247,13 @@ impl<Key: Clone + Eq, Window> Placement<Key, Window> {
             .map(|entry| &entry.window)
     }
 
+    pub(crate) fn identity(&self, key: &Key) -> Option<u64> {
+        self.entries
+            .iter()
+            .find(|entry| &entry.key == key)
+            .map(|entry| entry.identity.0)
+    }
+
     pub(crate) fn placed(&self, width: impl Fn(&Window) -> f64) -> Vec<Placed<'_, Key, Window>> {
         let placements = self.layout.snapshot().placements();
         self.entries
