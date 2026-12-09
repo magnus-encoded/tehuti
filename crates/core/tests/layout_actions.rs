@@ -210,10 +210,10 @@ mod layout_actions {
     }
 
     #[test]
-    fn new_windows_open_at_half_width() {
+    fn new_windows_open_at_one_third_width() {
         let snapshot = layout(2).snapshot();
         for column in &snapshot.outputs[0].workspaces[0].columns {
-            assert_eq!(column.width, Some(layout::PresetSize::Proportion(0.5)));
+            assert_eq!(column.width, Some(layout::PresetSize::Proportion(1.0 / 3.0)));
         }
     }
 
