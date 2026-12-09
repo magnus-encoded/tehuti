@@ -4542,7 +4542,12 @@ impl Compositor {
             .placed(|_| 0.0)
             .iter()
             .find(|placed| placed.key == root)
-            .and_then(|placed| placed.tile.as_ref().map(|(tile, _)| (tile.clone(), placed.focused)));
+            .and_then(|placed| {
+                placed
+                    .tile
+                    .as_ref()
+                    .map(|(tile, _)| (tile.clone(), placed.focused))
+            });
         if let Some((tile, focused)) = target {
             Self::set_layout_state(toplevel, &tile, focused);
             self.send_toplevel_configure(toplevel);
@@ -4575,9 +4580,9 @@ impl Compositor {
         let identity = self.placement.identity(key);
         if let Some(window) = self.placement.unmap(key) {
             if let Some(identity) = identity {
-                let (app_id, title) = window
-                    .toplevel()
-                    .map_or((None, None), |toplevel| Self::toplevel_label(toplevel.wl_surface()));
+                let (app_id, title) = window.toplevel().map_or((None, None), |toplevel| {
+                    Self::toplevel_label(toplevel.wl_surface())
+                });
                 self.observe_window_removed(identity, app_id, title);
             }
             if close && let Some(toplevel) = window.toplevel() {
