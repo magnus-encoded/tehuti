@@ -999,37 +999,37 @@ mod windows {
             surface.commit();
             let mut app = App::default();
             while app.acked == 0 {
-                let _events = queue.roundtrip(&mut app).unwrap();
+                let _initial_events = queue.roundtrip(&mut app).unwrap();
             }
             let mut drawn_configure = app.acked;
             let initial = *app.configures.last().unwrap();
             draw(&shm, &surface, &handle, initial);
-            let _events = queue.roundtrip(&mut app).unwrap();
+            let _mapped = queue.roundtrip(&mut app).unwrap();
             reply.send(initial).unwrap();
             for step in receive {
                 match step {
                     Step::DrawConfigured => {
                         let target = drawn_configure.saturating_add(1);
                         while app.acked < target {
-                            let _events = queue.roundtrip(&mut app).unwrap();
+                            let _configure = queue.roundtrip(&mut app).unwrap();
                         }
                         drawn_configure = app.acked;
                         let size = *app.configures.last().unwrap();
                         draw(&shm, &surface, &handle, size);
-                        let _events = queue.roundtrip(&mut app).unwrap();
+                        let _resized = queue.roundtrip(&mut app).unwrap();
                         reply.send(size).unwrap();
                     }
                     Step::DrawCurrent => {
                         let size = *app.configures.last().unwrap();
                         draw(&shm, &surface, &handle, size);
-                        let _events = queue.roundtrip(&mut app).unwrap();
+                        let _current = queue.roundtrip(&mut app).unwrap();
                         reply.send(size).unwrap();
                     }
                     Step::Unmap => {
                         toplevel.destroy();
                         xdg.destroy();
                         surface.destroy();
-                        let _events = queue.roundtrip(&mut app).unwrap();
+                        let _destroyed = queue.roundtrip(&mut app).unwrap();
                         reply.send((0, 0)).unwrap();
                         break;
                     }
