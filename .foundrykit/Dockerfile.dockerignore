@@ -1,0 +1,5 @@
+# Build context of .foundrykit/Dockerfile: the sources cargo fetch reads, no build output.
+**/target
+.git
+.worktrees
+.scratch
