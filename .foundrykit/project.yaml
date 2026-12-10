@@ -1,0 +1,19 @@
+# .foundrykit/project.yaml. FoundryKit reads it from the default branch only.
+required:
+  - XDG_RUNTIME_DIR=/tmp scripts/check
+acceptance:
+  rust: 'command -v cargo >/dev/null || exit 127; out=$(XDG_RUNTIME_DIR=/tmp XKB_DEFAULT_LAYOUT=us cargo test --workspace --locked -- --exact "$1" --test-threads=1 2>&1 | tee /dev/stderr); printf "%s\n" "$out" | grep -q -F -- "test $1 ... ok"'
+test_files:
+  - "crates/*/tests/**"
+  - "sidecars/**/test_*.py"
+protected:
+  - "docs/adr/**"
+  - "crates/*/docs/adr/**"
+  - "scripts/**"
+  - ".github/**"
+  - "Cargo.toml"
+  - "Cargo.lock"
+  - "rust-toolchain.toml"
+  - "clippy.toml"
+  - "rustfmt.toml"
+  - "fuzz/Cargo.toml"
