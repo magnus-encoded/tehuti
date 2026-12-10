@@ -17,3 +17,6 @@ protected:
   - "clippy.toml"
   - "rustfmt.toml"
   - "fuzz/Cargo.toml"
+environment:
+  # Built from .foundrykit/Dockerfile.
+  image: localhost:5000/tehuti-ci@sha256:bf20a7053460526a8c6cf5bdc58542e67d97681b3476a4746c98a1e7a3ebf773
