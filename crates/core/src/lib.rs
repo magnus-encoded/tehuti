@@ -69,6 +69,18 @@ pub struct State {
     dictated: Option<usize>,
     /// The button whose undo press is still held, so it repeats Backspace.
     undo_hold: Option<UndoHold>,
+    /// How typed unmatched speech ends, by the focused text field's `multiline` content hint.
+    dictation_end: DictationEnd,
+}
+
+/// How unmatched speech typed into the focused window ends.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum DictationEnd {
+    /// One trailing space, so the next phrase starts a new word: a multiline field or no field.
+    #[default]
+    Space,
+    /// No trailing space and no final punctuation: a field without the `multiline` hint.
+    Bare,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -381,6 +393,7 @@ impl State {
             sticks: stick_actions::StickActions::default(),
             dictated: None,
             undo_hold: None,
+            dictation_end: DictationEnd::Space,
         };
         state.refresh_ticker();
         state.refresh_labels();
@@ -585,6 +598,15 @@ impl State {
             })
             .collect();
         self.bar.set_labels(labels, titled);
+    }
+
+    /// Whether the focused text field lacks the `multiline` content hint.
+    pub(crate) const fn set_single_line_field(&mut self, single_line: bool) {
+        self.dictation_end = if single_line {
+            DictationEnd::Bare
+        } else {
+            DictationEnd::Space
+        };
     }
 
     /// Names buttons on the ticker as the pad in use prints them.
@@ -1194,9 +1216,7 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
         if state.level == Level::App && unit_verbs::is_scratch_that(phrase) {
             return Some(Action::UndoDictation);
         }
-        let focused = focused_context(state);
-        let global = global_context(state);
-        return route_speech(focused, global, phrase);
+        return field_speech_action(state, phrase);
     }
     let Event::Button {
         name,
@@ -1208,6 +1228,43 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
     focused_context(state)
         .and_then(|context| context.action_for(*name))
         .or_else(|| global_context(state).and_then(|context| context.action_for(*name)))
+}
+
+/// Routes a phrase; unmatched speech typed into a single-line field ends bare.
+fn field_speech_action(state: &State, phrase: &str) -> Option<Action> {
+    let focused = focused_context(state);
+    let global = global_context(state);
+    let action = route_speech(focused, global, phrase);
+    if state.dictation_end == DictationEnd::Bare
+        && action.is_some()
+        && [focused, global]
+            .into_iter()
+            .flatten()
+            .any(|context| context.unmatched_speech_action(phrase) == action)
+    {
+        return single_line_dictation(phrase);
+    }
+    action
+}
+
+/// Unmatched speech typed into a single-line field: no trailing space and no final
+/// sentence punctuation, so a search or location field gets the bare words.
+fn single_line_dictation(phrase: &str) -> Option<Action> {
+    let words = phrase
+        .trim()
+        .trim_end_matches(|character: char| {
+            matches!(
+                character,
+                '.' | ',' | '!' | '?' | ';' | ':' | '…' | '。' | '、' | '，' | '！' | '？' | '；' | '：'
+            )
+        })
+        .trim_end();
+    if words.is_empty() {
+        return None;
+    }
+    tehuti_protocol::Text::new(words.to_owned())
+        .ok()
+        .map(|text| Action::Text { text })
 }
 
 /// The phrase `phrase` matches only fuzzily, under the focused context's `fuzzy`

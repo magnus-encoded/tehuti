@@ -133,6 +133,10 @@ mod synthetic_pad {
         commit_lengths: Vec<usize>,
         suppress_enable: bool,
         content_purpose: Option<zwp_text_input_v3::ContentPurpose>,
+        /// Commits after the first, each answered with a higher `done` serial.
+        later_commits: u32,
+        /// What the first field received before the client moved to a second one.
+        first_field_text: String,
         surrounding: Option<(String, i32, i32)>,
         deletions: Vec<(u32, u32)>,
         pending_deletion: (u32, u32),
@@ -640,7 +644,7 @@ mod synthetic_pad {
                     }
                 }
                 zwp_text_input_v3::Event::Done { serial } => {
-                    assert_eq!(serial, 1);
+                    assert_eq!(serial, app.later_commits.saturating_add(1));
                     if let Some((text, cursor, anchor)) = &mut app.surrounding {
                         let cursor_byte = usize::try_from(*cursor).unwrap();
                         let anchor_byte = usize::try_from(*anchor).unwrap();
@@ -1907,9 +1911,34 @@ mod synthetic_pad {
         while app.keys.len() < 2 && !app.close_requested {
             let _dispatched = queue.blocking_dispatch(&mut app).unwrap();
         }
+        if matches!(text_state, ClientTextState::SingleThenMultiline) {
+            enable_a_multiline_field(text_input.as_ref().unwrap(), &mut queue, &mut app, ready);
+        }
         // Any further key the compositor sent arrives before this roundtrip completes.
         let _dispatched = queue.roundtrip(&mut app).unwrap();
         app
+    }
+
+    /// Enables a second, multiline field after the first one's Enter, then waits for the next Enter.
+    fn enable_a_multiline_field(
+        input: &ZwpTextInputV3,
+        queue: &mut wayland_client::EventQueue<App>,
+        app: &mut App,
+        ready: &crate::harness::Notifier<()>,
+    ) {
+        app.first_field_text = core::mem::take(&mut app.text);
+        input.enable();
+        input.set_content_type(
+            zwp_text_input_v3::ContentHint::Multiline,
+            zwp_text_input_v3::ContentPurpose::Normal,
+        );
+        input.commit();
+        app.later_commits = 1;
+        let _switched = queue.roundtrip(app).unwrap();
+        ready.send(()).unwrap();
+        while app.keys.len() < 4 && !app.close_requested {
+            let _dispatched = queue.blocking_dispatch(app).unwrap();
+        }
     }
 
     #[derive(Clone, Debug)]
@@ -3055,6 +3084,8 @@ mod synthetic_pad {
         UnicodeSurrounding,
         InvalidSurrounding,
         Purpose(zwp_text_input_v3::ContentPurpose),
+        /// A normal single-line field; after the first Enter the client enables a multiline one.
+        SingleThenMultiline,
         Enabled,
         Absent,
         Disabled,
@@ -3073,7 +3104,8 @@ mod synthetic_pad {
                 content_purpose: if let Self::Purpose(purpose) | Self::Surrounding(purpose) = self {
                     Some(purpose)
                 } else {
-                    None
+                    matches!(self, Self::SingleThenMultiline)
+                        .then_some(zwp_text_input_v3::ContentPurpose::Normal)
                 },
                 ..App::default()
             }
@@ -5084,9 +5116,120 @@ for line in sys.stdin:
         }
     }
 
+    /// Speaks each phrase with no mapping into a context that types unmatched speech, then
+    /// confirms; each phrase waits until the client reports its field ready.
+    fn dictate_unmatched(text_state: ClientTextState, phrases: &[&str]) -> App {
+        let mut display: Display<Compositor> = Display::new().unwrap();
+        let mut compositor = instant_compositor(&display);
+        compositor.set_contexts(vec![
+            tehuti_protocol::parse_context(
+                "app_id = 'test'\nunmatched_speech = 'type'\n[buttons.south]\nkey = 'enter'",
+            )
+            .unwrap(),
+        ]);
+        let mut event_loop = smithay::reexports::calloop::EventLoop::<Compositor>::try_new().unwrap();
+        let (server, client) = UnixStream::pair().unwrap();
+        let _client = display
+            .handle()
+            .insert_client(server, Arc::new(ClientState::default()))
+            .unwrap();
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client =
+            harness.client(move || run_client_with_app_id(client, "test", "test", text_state, &sender));
+        for phrase in phrases {
+            await_ready(
+                &mut harness,
+                &mut display,
+                &mut event_loop,
+                &mut compositor,
+                &receiver,
+            );
+            let mut pad = SyntheticPad::default();
+            pad.push(Event::Speech {
+                text: tehuti_protocol::Text::new((*phrase).into()).unwrap(),
+            });
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                pad.push(Event::Button {
+                    name: ButtonName::South,
+                    state,
+                });
+            }
+            route(&mut compositor, &mut pad).unwrap();
+        }
+        await_finished(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &client,
+        );
+        client.join()
+    }
+
+    /// Dictates "photos." into a single-line field and returns what the client received.
+    #[expect(
+        clippy::redundant_pub_crate,
+        reason = "super visibility satisfies unreachable_pub for the crate-root acceptance tests"
+    )]
+    pub(super) fn dictate_into_a_single_line_field() -> (String, Vec<(u32, KeyState)>) {
+        let app = dictate_unmatched(
+            ClientTextState::Purpose(zwp_text_input_v3::ContentPurpose::Normal),
+            &["photos."],
+        );
+        (
+            app.text,
+            app.keys
+                .into_iter()
+                .filter(|&(key, _)| key == KEY_ENTER)
+                .collect(),
+        )
+    }
+
+    /// Dictates "photos." into a single-line field, then into a multiline field of the same
+    /// window, and returns the text each field received.
+    #[expect(
+        clippy::redundant_pub_crate,
+        reason = "super visibility satisfies unreachable_pub for the crate-root acceptance tests"
+    )]
+    pub(super) fn dictate_into_a_single_line_then_a_multiline_field() -> (String, String) {
+        let app = dictate_unmatched(ClientTextState::SingleThenMultiline, &["photos.", "photos."]);
+        (app.first_field_text, app.text)
+    }
+
     #[test]
     fn context_text_delivers_characters_outside_the_keymap() {
         assert_text("héllo ✓");
         assert_text(&"🦀é".repeat(2000));
     }
+}
+
+// At the crate root so the test names match the issue's acceptance checks exactly.
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance checks name this test without a module path"
+)]
+fn dictation_into_a_single_line_field_drops_the_trailing_space_and_final_punctuation() {
+    let (text, enter) = synthetic_pad::dictate_into_a_single_line_field();
+    assert_eq!(text, "photos");
+    assert_eq!(
+        enter.len(),
+        2,
+        "the confirm press still reaches the field as Enter"
+    );
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance checks name this test without a module path"
+)]
+fn dictation_into_a_multiline_field_keeps_the_trailing_space() {
+    let (single_line, multiline) = synthetic_pad::dictate_into_a_single_line_then_a_multiline_field();
+    assert_eq!(single_line, "photos");
+    assert_eq!(
+        multiline, "photos. ",
+        "the multiline hint of the next field is read afresh"
+    );
 }
