@@ -23,4 +23,4 @@ sites:
   - static.crates.io
 environment:
   # Built from .foundrykit/Dockerfile.
-  image: localhost:5000/tehuti-ci@sha256:fd25593126bb6b3d9fdf6592851b6ad260056890529bfb7ca981c9d84dae35ce
+  image: localhost:5000/tehuti-ci@sha256:08dcba0c8344e1fa33815b5d69b270fba181df5a98bf2496dc06410a33ba789d
