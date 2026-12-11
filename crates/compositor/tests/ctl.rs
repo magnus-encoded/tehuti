@@ -244,8 +244,11 @@ mod tests {
                 serde_json::from_str::<Value>(initial.lines().next().unwrap()).unwrap()["v"],
                 1
             );
-            let _barrier_notice = query(&socket, &["notice", "event stream barrier"]);
-            let changed = await_events(&event_path, "event stream barrier");
+            // A scale change, unlike a notice, is never replaced by the context watcher's late
+            // reload of the invalid file written above.
+            let _stream_scale_up = query(&socket, &["display", "scale", "2"]);
+            let changed = await_events(&event_path, "\"scale\":2.0");
+            let _stream_scale_restore = query(&socket, &["display", "scale", "1"]);
             let records: Vec<Value> = changed
                 .lines()
                 .map(|line| serde_json::from_str(line).unwrap())
@@ -265,7 +268,10 @@ mod tests {
                     .iter()
                     .all(|event| serde_json::from_value::<tehuti::ctl::Event>(event.clone()).is_ok())
             );
-            assert!(records.len() >= 2, "notice should arrive as a separate event");
+            assert!(
+                records.len() >= 2,
+                "a scale change should arrive as its own event"
+            );
             assert!(records[1..].iter().all(|record| {
                 record["event"] != "state"
                     && record["event"] == record["data"]["kind"]
@@ -1240,7 +1246,17 @@ mod credentials {
     use std::{os::unix::fs::PermissionsExt, process::Command, time::Instant};
 
     #[test]
+    #[expect(clippy::print_stderr, reason = "a skipped run says why it proved nothing")]
     fn a_different_uid_is_rejected_even_with_filesystem_access() {
+        // Unprivileged sandboxes, such as a FoundryKit run, cannot switch users; CI can.
+        if !Command::new("sudo")
+            .args(["-n", "-u", "nobody", "true"])
+            .status()
+            .is_ok_and(|status| status.success())
+        {
+            eprintln!("skipped: sudo -n -u nobody is unavailable, so no other uid can connect");
+            return;
+        }
         let directory = tempfile::tempdir().unwrap();
         let private = directory.path().join("control");
         let path = private.join("ctl");
