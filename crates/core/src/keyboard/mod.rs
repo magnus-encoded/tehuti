@@ -278,6 +278,7 @@ const SYMBOLS: Rows = [
 pub enum FieldKind {
     #[default]
     Normal,
+    Multiline,
     Url,
     Email,
     Password,
@@ -562,6 +563,7 @@ pub struct Keyboard {
     edits: Vec<Edit>,
     mode: DraftMode,
     field_kind: FieldKind,
+    dictation: crate::DictationMode,
     app: AppKind,
     latched: Modifiers,
     revealed: Option<(Range<usize>, Duration)>,
@@ -604,6 +606,7 @@ impl Keyboard {
             mode: self.mode.clone(),
             word: self.word.clone(),
             field_kind: self.field_kind,
+            dictation: self.dictation,
             app: self.app,
             draft: if self.synced() || self.draft_retention == DraftRetention::Keep {
                 core::mem::take(&mut self.draft)
@@ -824,6 +827,20 @@ impl Keyboard {
         self.clamp_highlight();
     }
 
+    #[must_use]
+    pub const fn field_kind(&self) -> FieldKind {
+        self.field_kind
+    }
+
+    /// Marks whether the focused field is a single-line non-terminal input.
+    pub const fn set_single_line_field(&mut self, single_line: bool) {
+        self.dictation = if single_line {
+            crate::DictationMode::SingleLine
+        } else {
+            crate::DictationMode::Sentence
+        };
+    }
+
     /// Marks the focused app a terminal, which picks the terminal layout and B behaviour.
     pub fn set_terminal(&mut self, terminal: bool) {
         self.app = if terminal {
@@ -906,7 +923,7 @@ impl Keyboard {
                 FieldKind::Url => &URL,
                 FieldKind::Email => &EMAIL,
                 FieldKind::Terminal => &TERMINAL_LETTERS,
-                FieldKind::Normal | FieldKind::Password => &LETTERS,
+                FieldKind::Normal | FieldKind::Multiline | FieldKind::Password => &LETTERS,
             },
         }
     }
@@ -1299,7 +1316,11 @@ impl Keyboard {
         if self.password_field_active() {
             return;
         }
-        let text = text.trim();
+        let text = if self.dictation == crate::DictationMode::SingleLine {
+            crate::trim_single_line_dictation(text)
+        } else {
+            text.trim()
+        };
         if text.is_empty() {
             return;
         }

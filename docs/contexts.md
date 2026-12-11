@@ -191,7 +191,9 @@ fold or plural takes the utterance before spoken keys do, as exact phrases alrea
 The first initialized plugin subscribed to speech whose `app_ids` contain the focused application id replaces these mappings; it need not subscribe to buttons.
 Set top-level `unmatched_speech = "type"` (the only accepted value) before any TOML table to type unmatched
 speech into the focused window, followed by one space. Mapped phrases still win.
-The transcript keeps its original casing and punctuation. Empty or whitespace-only
+The transcript keeps its original casing and punctuation. Into an active single-line
+text field (such as a search or location bar), dictation drops the trailing space and
+final punctuation; multiline fields and terminals keep them. Empty or whitespace-only
 transcripts do nothing. The option applies only to the focused window's context.
 Without the option, unmatched speech shows “No speech mapping” for three
 seconds above the client without changing focus. Record (Share) controls push-to-talk
