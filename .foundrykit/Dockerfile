@@ -26,3 +26,15 @@ ENV CARGO_TARGET_DIR=/var/tmp/cargo-target CARGO_INCREMENTAL=0
 # Python bytecode goes outside the worktree too: FoundryKit counts git-ignored
 # files under protected paths, such as scripts/__pycache__, as changes.
 ENV PYTHONPYCACHEPREFIX=/var/tmp/pycache
+# The locked dependencies, built in advance at this commit as the uid FoundryKit
+# runs commands as, so each run's fresh containers compile only the workspace's
+# own crates. Rebuild the image when Cargo.lock changes, or the head start shrinks.
+USER 1001
+RUN --mount=type=bind,target=/ctx \
+    cp -r /ctx /tmp/src && cd /tmp/src \
+ && cargo clippy --workspace --all-targets --locked -- -D warnings \
+ && XKB_DEFAULT_LAYOUT=us cargo test --workspace --locked --no-run \
+ && cargo check --manifest-path fuzz/Cargo.toml --locked \
+ && cd / && rm -rf /tmp/src \
+ && chmod -R a+rwX /var/tmp/cargo-target
+USER root
