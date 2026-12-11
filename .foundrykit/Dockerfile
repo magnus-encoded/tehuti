@@ -20,3 +20,6 @@ RUN cargo fetch --locked --manifest-path /src/Cargo.toml \
 FROM toolchain
 COPY --from=crates /usr/local/cargo /usr/local/cargo
 RUN chmod -R a+rwX /usr/local/rustup /usr/local/cargo
+# Build output goes outside the worktree, which FoundryKit copies whole after each
+# session and refuses past 4 GiB. CI's rust-cache also turns incremental builds off.
+ENV CARGO_TARGET_DIR=/var/tmp/cargo-target CARGO_INCREMENTAL=0
