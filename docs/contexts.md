@@ -192,7 +192,11 @@ The first initialized plugin subscribed to speech whose `app_ids` contain the fo
 Set top-level `unmatched_speech = "type"` (the only accepted value) before any TOML table to type unmatched
 speech into the focused window, followed by one space. Mapped phrases still win.
 The transcript keeps its original casing and punctuation. Empty or whitespace-only
-transcripts do nothing. The option applies only to the focused window's context.
+transcripts do nothing. When the focused text field lacks the text-input
+`multiline` content hint, as a search or location field does, the transcript
+loses its surrounding space and final `.`, `,`, `!`, `?`, `;`, `:` or `…`, so
+"Photos." types "Photos". A terminal keeps the space and punctuation: a field
+with the terminal purpose, or a context with `terminal = true` in `[keyboard]`. The option applies only to the focused window's context.
 Without the option, unmatched speech shows “No speech mapping” for three
 seconds above the client without changing focus. Record (Share) controls push-to-talk
 by default. Configured push-to-talk buttons never reach context mappings.

@@ -67,8 +67,19 @@ pub struct State {
     sticks: stick_actions::StickActions,
     /// Characters of the last dictated phrase, while nothing else was typed after it.
     dictated: Option<usize>,
+    dictation_ending: DictationEnding,
     /// The button whose undo press is still held, so it repeats Backspace.
     undo_hold: Option<UndoHold>,
+}
+
+/// How unmatched speech ends in the focused text field.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum DictationEnding {
+    /// One trailing space, so the next phrase starts a new word.
+    #[default]
+    Spaced,
+    /// No surrounding space and no final punctuation, for a single-line field such as a search.
+    Trimmed,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -380,6 +391,7 @@ impl State {
             plugin_invoke_words: Vec::new(),
             sticks: stick_actions::StickActions::default(),
             dictated: None,
+            dictation_ending: DictationEnding::Spaced,
             undo_hold: None,
         };
         state.refresh_ticker();
@@ -481,6 +493,15 @@ impl State {
             pick(|config| config.word_min_rate),
             pick(|config| config.word_max_rate),
         )
+    }
+
+    /// Records whether the focused text field takes one line and is no terminal's.
+    pub const fn set_single_line_field(&mut self, single_line: bool) {
+        self.dictation_ending = if single_line {
+            DictationEnding::Trimmed
+        } else {
+            DictationEnding::Spaced
+        };
     }
 
     /// Whether the focused context marks a terminal, plus its legacy level-opening option.
@@ -1196,7 +1217,8 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
         }
         let focused = focused_context(state);
         let global = global_context(state);
-        return route_speech(focused, global, phrase);
+        return route_speech(focused, global, phrase)
+            .and_then(|action| fit_dictation_to_field(state, phrase, action));
     }
     let Event::Button {
         name,
@@ -1208,6 +1230,27 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
     focused_context(state)
         .and_then(|context| context.action_for(*name))
         .or_else(|| global_context(state).and_then(|context| context.action_for(*name)))
+}
+
+/// Punctuation that ends a spoken phrase, which a search or location field would treat as part of the query.
+const FINAL_PUNCTUATION: &[char] = &['.', ',', '!', '?', ';', ':', '…'];
+
+/// Trims unmatched speech for a single-line field outside a terminal; other actions pass unchanged.
+fn fit_dictation_to_field(state: &State, phrase: &str, action: Action) -> Option<Action> {
+    let unmatched = [focused_context(state), global_context(state)]
+        .into_iter()
+        .flatten()
+        .any(|context| context.unmatched_speech_action(phrase).as_ref() == Some(&action));
+    if !unmatched || state.dictation_ending == DictationEnding::Spaced || state.terminal_config().0 {
+        return Some(action);
+    }
+    let typed = phrase.trim().trim_end_matches(FINAL_PUNCTUATION).trim_end();
+    if typed.is_empty() {
+        return None;
+    }
+    tehuti_protocol::Text::new(typed.to_owned())
+        .ok()
+        .map(|text| Action::Text { text })
 }
 
 /// The phrase `phrase` matches only fuzzily, under the focused context's `fuzzy`

@@ -5356,6 +5356,7 @@ impl SeatHandler for Compositor {
             active: false,
             changed: false,
             kind: tehuti_core::keyboard::FieldKind::Normal,
+            multiline: false,
         });
     }
 
@@ -5811,6 +5812,7 @@ mod tests {
             active: false,
             changed: false,
             kind: tehuti_core::keyboard::FieldKind::Normal,
+            multiline: false,
         });
         compositor.flush_focus_change();
         assert!(!is_down(&compositor, 9));
@@ -5824,6 +5826,7 @@ mod tests {
             active: false,
             changed: false,
             kind: tehuti_core::keyboard::FieldKind::Normal,
+            multiline: false,
         });
         let control = smithay::input::keyboard::Keycode::new(37);
         compositor.tap_held(smithay::input::keyboard::Keycode::new(38), &[control]);

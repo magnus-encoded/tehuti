@@ -123,6 +123,8 @@ pub enum Input {
         active: bool,
         changed: bool,
         kind: crate::keyboard::FieldKind,
+        /// The field's content hint allows more than one line.
+        multiline: bool,
     },
     ControllerDisconnected,
     /// The focused window, or the one a focus gap left, is closing.
@@ -1076,8 +1078,9 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
             active,
             changed,
             kind,
+            multiline,
         } => {
-            if apply_text_field(&mut state, *active, *changed, *kind) {
+            if apply_text_field(&mut state, *active, *changed, *kind, *multiline) {
                 return run_tasks(state, vec![Task::Speech(SpeechInput::Cancel)], effects);
             }
         }
@@ -1260,8 +1263,12 @@ fn apply_text_field(
     active: bool,
     changed: bool,
     kind: crate::keyboard::FieldKind,
+    multiline: bool,
 ) -> bool {
     update_text_field(state, active, changed, kind);
+    state
+        .core
+        .set_single_line_field(active && !multiline && kind != crate::keyboard::FieldKind::Terminal);
     if !active {
         state.keyboard.set_surrounding(None);
     }

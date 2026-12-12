@@ -133,6 +133,7 @@ mod synthetic_pad {
         commit_lengths: Vec<usize>,
         suppress_enable: bool,
         content_purpose: Option<zwp_text_input_v3::ContentPurpose>,
+        content_hint: Option<zwp_text_input_v3::ContentHint>,
         surrounding: Option<(String, i32, i32)>,
         deletions: Vec<(u32, u32)>,
         pending_deletion: (u32, u32),
@@ -625,7 +626,11 @@ mod synthetic_pad {
                     if !app.suppress_enable {
                         input.enable();
                         if let Some(purpose) = app.content_purpose {
-                            input.set_content_type(zwp_text_input_v3::ContentHint::empty(), purpose);
+                            input.set_content_type(
+                                app.content_hint
+                                    .unwrap_or_else(zwp_text_input_v3::ContentHint::empty),
+                                purpose,
+                            );
                         }
                         if let Some((text, cursor, anchor)) = &app.surrounding {
                             input.set_surrounding_text(text.clone(), *cursor, *anchor);
@@ -2900,16 +2905,9 @@ mod synthetic_pad {
     }
 
     fn load_test_context(compositor: &mut Compositor, text: Option<&str>) {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let directory = std::env::temp_dir().join(format!(
-            "tehuti-wayland-context-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&directory).unwrap();
-        std::fs::write(
-            directory.join("context.toml"),
-            text.map_or_else(
+        load_context_toml(
+            compositor,
+            &text.map_or_else(
                 || "app_id = 'test'\n[buttons.east]\nkey = 'tab'".into(),
                 |text| {
                     format!(
@@ -2918,8 +2916,18 @@ mod synthetic_pad {
                     )
                 },
             ),
-        )
-        .unwrap();
+        );
+    }
+
+    fn load_context_toml(compositor: &mut Compositor, toml: &str) {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let directory = std::env::temp_dir().join(format!(
+            "tehuti-wayland-context-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("context.toml"), toml).unwrap();
         compositor.set_contexts(tehuti::contexts::load(&directory));
         std::fs::remove_dir_all(directory).unwrap();
     }
@@ -3055,6 +3063,7 @@ mod synthetic_pad {
         UnicodeSurrounding,
         InvalidSurrounding,
         Purpose(zwp_text_input_v3::ContentPurpose),
+        Hint(zwp_text_input_v3::ContentHint),
         Enabled,
         Absent,
         Disabled,
@@ -3072,6 +3081,11 @@ mod synthetic_pad {
                     .or_else(|| matches!(self, Self::InvalidSurrounding).then(|| ("é".into(), 1, 1))),
                 content_purpose: if let Self::Purpose(purpose) | Self::Surrounding(purpose) = self {
                     Some(purpose)
+                } else {
+                    matches!(self, Self::Hint(_)).then_some(zwp_text_input_v3::ContentPurpose::Normal)
+                },
+                content_hint: if let Self::Hint(hint) = self {
+                    Some(hint)
                 } else {
                     None
                 },
@@ -5088,5 +5102,58 @@ for line in sys.stdin:
     fn context_text_delivers_characters_outside_the_keymap() {
         assert_text("héllo ✓");
         assert_text(&"🦀é".repeat(2000));
+    }
+
+    #[test]
+    fn dictation_follows_the_multiline_hint_a_client_commits() {
+        use zwp_text_input_v3::ContentHint;
+        for (hint, typed) in [
+            (ContentHint::empty(), "photos"),
+            (ContentHint::Multiline, "photos. "),
+        ] {
+            let mut display: Display<Compositor> = Display::new().unwrap();
+            let mut compositor = instant_compositor(&display);
+            load_context_toml(
+                &mut compositor,
+                "app_id = 'test'\nunmatched_speech = 'type'\n[buttons.east]\nkey = 'tab'",
+            );
+            let mut event_loop = smithay::reexports::calloop::EventLoop::<Compositor>::try_new().unwrap();
+            let (server, client) = UnixStream::pair().unwrap();
+            let _client = display
+                .handle()
+                .insert_client(server, Arc::new(ClientState::default()))
+                .unwrap();
+            let mut harness = crate::harness::Harness::new();
+            let (sender, receiver) = harness.channel();
+            let client = harness.client(move || {
+                run_client_with_app_id(client, "test", "test", ClientTextState::Hint(hint), &sender)
+            });
+            await_ready(
+                &mut harness,
+                &mut display,
+                &mut event_loop,
+                &mut compositor,
+                &receiver,
+            );
+            let mut pad = SyntheticPad::default();
+            pad.push(Event::Speech {
+                text: tehuti_protocol::Text::new("photos.".into()).unwrap(),
+            });
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                pad.push(Event::Button {
+                    name: ButtonName::East,
+                    state,
+                });
+            }
+            route(&mut compositor, &mut pad).unwrap();
+            await_finished(
+                &mut harness,
+                &mut display,
+                &mut event_loop,
+                &mut compositor,
+                &client,
+            );
+            assert_eq!(client.join().text, typed);
+        }
     }
 }

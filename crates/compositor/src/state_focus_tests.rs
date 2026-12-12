@@ -159,6 +159,7 @@ fn map_window_while_focus_change_relayouts(built: &mpsc::Sender<()>) -> bool {
         active: true,
         changed: true,
         kind: tehuti_core::keyboard::FieldKind::Terminal,
+        multiline: false,
     });
     assert!(compositor.dispatch.keyboard().is_open());
     let reserved = compositor.keyboard_reserved;
