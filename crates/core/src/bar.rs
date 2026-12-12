@@ -31,6 +31,40 @@ impl Font {
     }
 }
 
+/// One reading offered for the powerline's right corner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CornerItem {
+    Clock,
+    Date,
+    Battery,
+    Sound,
+    Microphone,
+    Brightness,
+}
+
+impl CornerItem {
+    pub const ALL: [Self; 6] = [
+        Self::Clock,
+        Self::Date,
+        Self::Battery,
+        Self::Sound,
+        Self::Microphone,
+        Self::Brightness,
+    ];
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Clock => "clock",
+            Self::Date => "date",
+            Self::Battery => "battery",
+            Self::Sound => "sound",
+            Self::Microphone => "microphone",
+            Self::Brightness => "brightness",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
     Context,

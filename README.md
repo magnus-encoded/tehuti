@@ -45,13 +45,13 @@ paste it.
 - **Scrolling columns.** Windows open as columns that scroll sideways. Shoulder
   buttons and the d-pad move focus; the right stick scrolls the focused window.
 - **Voice bar.** A bar along the bottom edge shows the focused app, live
-  dictation, command results and a clock.
+  dictation, command results and your chosen corner readings.
 - **Launcher.** Say or type what to open. Results are ranked from your desktop
   entries and your own names for them.
 - **On-screen keyboard.** Opens from a text field or by voice, edits with the
   pad, and dictates into its draft.
 - **System menu and settings.** Guide opens the menu. Settings cover controller,
-  microphone, bar font and wallpapers, all reachable from the pad.
+  microphone, bar font, corner readings and wallpapers, all reachable from the pad.
 - **Sound.** Say "mute", "unmute", "microphone mute", "microphone on" or
   "speaker <name>". Guide+West toggles speaker mute, Guide+North toggles microphone
   mute and Guide+East selects the next speaker. Bumpers stay free for layout
@@ -274,6 +274,21 @@ accepts integers from 1 to 8. A seat modeset refuses an active settings preview.
 `context reload` retains the last good version of broken files and reports a
 failure. `session restart` requests the existing supervisor restart exit status.
 Commands outside phase one return a not-yet error naming their issue.
+
+### Bar corner
+
+Say "pop the hood", open Display and move down to the corner row. Confirm
+adds or removes an item. West moves the focused item earlier; North moves it
+later. Numbers on selected tiles show the order. The nothing tile clears the
+corner. Every choice applies live and is saved.
+
+`$XDG_CONFIG_HOME/tehuti/bar-corner` (otherwise
+`$HOME/.config/tehuti/bar-corner`) holds a single-line JSON list, for example
+`["date","battery"]`. The default is `["clock"]`; `[]` shows nothing. Available
+names are `clock`, `date`, `battery`, `sound`, `microphone` and `brightness`.
+Config edits reload within five seconds. Missing sources take no space;
+brightness uses either a sysfs backlight or a DDC/CI monitor. Quick-info voice
+phrases keep working regardless of the corner choices.
 
 ### Local activity log
 

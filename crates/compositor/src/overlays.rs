@@ -115,7 +115,12 @@ impl Overlays {
             }
             Overlay::ChoiceList => self.choices.element(renderer, compositor, output),
             Overlay::Settings => crate::settings::element(renderer, compositor, output),
-            Overlay::Bar => self.bar.element(renderer, output, &compositor.voice_bar(), clock),
+            Overlay::Bar => self.bar.element(
+                renderer,
+                output,
+                &compositor.voice_bar(),
+                &compositor.bar_corner_text(clock),
+            ),
             Overlay::Keyboard => self
                 .keyboard
                 .element(renderer, output, compositor.on_screen_keyboard()),

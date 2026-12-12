@@ -26,7 +26,41 @@ pub(super) fn raster(
     if let Some(image) = cache.get(&key) {
         return Some(Arc::clone(image));
     }
-    let source = match icon {
+    let source = icon_source(icon)?;
+    let [blue, green, red, _] = colour;
+    let source = source.replace("#e1f0f4", &format!("#{red:02x}{green:02x}{blue:02x}"));
+    let tree = resvg::usvg::Tree::from_str(&source, &resvg::usvg::Options::default()).ok()?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)?;
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(width as f32 / 100.0, height as f32 / 100.0),
+        &mut pixmap.as_mut(),
+    );
+    let pixels = pixmap
+        .pixels()
+        .iter()
+        .flat_map(|pixel| {
+            let pixel = pixel.demultiply();
+            [pixel.blue(), pixel.green(), pixel.red(), pixel.alpha()]
+        })
+        .collect();
+    let image = Arc::new(image::RgbaImage::from_raw(width, height, pixels)?);
+    if cache.len() >= 128 {
+        cache.clear();
+    }
+    let _evicted = cache.insert(key, Arc::clone(&image));
+    drop(cache);
+    Some(image)
+}
+
+fn icon_source(icon: &str) -> Option<&'static str> {
+    Some(match icon {
+        "corner-clock" => include_str!("../../assets/corner/clock.svg"),
+        "corner-date" => include_str!("../../assets/corner/date.svg"),
+        "corner-battery" => include_str!("../../assets/corner/battery.svg"),
+        "corner-sound" => include_str!("../../assets/corner/sound.svg"),
+        "corner-brightness" => include_str!("../../assets/corner/brightness.svg"),
+        "corner-nothing" => include_str!("../../assets/corner/nothing.svg"),
         "all" => include_str!("../../assets/input/all.svg"),
         "auto" => include_str!("../../assets/input/auto.svg"),
         "bluetooth" => include_str!("../../assets/input/bluetooth.svg"),
@@ -55,29 +89,5 @@ pub(super) fn raster(
         "toggle-on" => include_str!("../../assets/input/toggle-on.svg"),
         "virtual" => include_str!("../../assets/input/virtual.svg"),
         _ => return None,
-    };
-    let [blue, green, red, _] = colour;
-    let source = source.replace("#e1f0f4", &format!("#{red:02x}{green:02x}{blue:02x}"));
-    let tree = resvg::usvg::Tree::from_str(&source, &resvg::usvg::Options::default()).ok()?;
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)?;
-    resvg::render(
-        &tree,
-        resvg::tiny_skia::Transform::from_scale(width as f32 / 100.0, height as f32 / 100.0),
-        &mut pixmap.as_mut(),
-    );
-    let pixels = pixmap
-        .pixels()
-        .iter()
-        .flat_map(|pixel| {
-            let pixel = pixel.demultiply();
-            [pixel.blue(), pixel.green(), pixel.red(), pixel.alpha()]
-        })
-        .collect();
-    let image = Arc::new(image::RgbaImage::from_raw(width, height, pixels)?);
-    if cache.len() >= 128 {
-        cache.clear();
-    }
-    let _evicted = cache.insert(key, Arc::clone(&image));
-    drop(cache);
-    Some(image)
+    })
 }

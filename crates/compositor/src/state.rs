@@ -78,6 +78,7 @@ const fn dispatch_elapsed(input: &DispatchInput) -> core::time::Duration {
         | DispatchInput::Choice(_)
         | DispatchInput::FocusTitle { .. }
         | DispatchInput::DisplayModes { .. }
+        | DispatchInput::BarCorner(_)
         | DispatchInput::BarFont(_)
         | DispatchInput::ModalityLog(_)
         | DispatchInput::DisplayScale(_)
@@ -129,6 +130,17 @@ impl core::fmt::Debug for InjectedClock {
     }
 }
 
+#[derive(Debug, Default)]
+struct CornerReadings {
+    store: Option<crate::display_mode_store::Store>,
+    sound: Option<bool>,
+    microphone: Option<bool>,
+    brightness: Option<u8>,
+    audio_pending: bool,
+    brightness_pending: bool,
+    refresh: core::time::Duration,
+}
+
 #[derive(Debug)]
 pub struct Compositor {
     pub start_time: Instant,
@@ -145,6 +157,7 @@ pub struct Compositor {
     menu_failures: (std::sync::mpsc::Sender<String>, std::sync::mpsc::Receiver<String>),
     settings_display: crate::settings::Display,
     bar_font_store: Option<crate::display_mode_store::Store>,
+    corner: CornerReadings,
     modality_log_store: Option<(crate::display_mode_store::Store, std::path::PathBuf)>,
     /// The pad that drives Tehuti; previews before confirmation too.
     controller_names: Vec<String>,
@@ -338,6 +351,7 @@ impl Compositor {
             ),
             settings_display: crate::settings::Display::default(),
             bar_font_store: None,
+            corner: CornerReadings::default(),
             modality_log_store: None,
             controller_names: Vec::new(),
             disabled_controllers: Vec::new(),
@@ -2329,6 +2343,125 @@ impl Compositor {
         }
     }
 
+    /// Loads the ordered JSON list in `bar-corner`; an absent or invalid file uses the clock.
+    pub fn load_bar_corner(&mut self, store: crate::display_mode_store::Store) {
+        let items = Self::read_bar_corner(&store).unwrap_or_else(|error| {
+            tracing::warn!(%error, "invalid bar corner; using clock");
+            vec![tehuti_core::bar::CornerItem::Clock]
+        });
+        let _rejection = self.dispatch(DispatchInput::BarCorner(items));
+        self.corner.store = Some(store);
+        self.corner.refresh = core::time::Duration::ZERO;
+        self.refresh_bar_corner();
+    }
+
+    fn read_bar_corner(
+        store: &crate::display_mode_store::Store,
+    ) -> std::io::Result<Vec<tehuti_core::bar::CornerItem>> {
+        store.read().and_then(|value| {
+            value.map_or_else(
+                || Ok(vec![tehuti_core::bar::CornerItem::Clock]),
+                |text| {
+                    let names: Vec<String> = serde_json::from_str(&text)?;
+                    let mut items = Vec::new();
+                    for name in names {
+                        let item = tehuti_core::bar::CornerItem::ALL
+                            .into_iter()
+                            .find(|item| item.name() == name)
+                            .ok_or_else(|| std::io::Error::other("unknown corner item"))?;
+                        if items.contains(&item) {
+                            return Err(std::io::Error::other("duplicate corner item"));
+                        }
+                        items.push(item);
+                    }
+                    Ok(items)
+                },
+            )
+        })
+    }
+
+    fn refresh_bar_corner(&mut self) {
+        use tehuti_core::bar::CornerItem;
+        let now = self.clock_elapsed();
+        if now < self.corner.refresh {
+            return;
+        }
+        self.corner.refresh = now.saturating_add(core::time::Duration::from_secs(5));
+        if let Some(store) = &self.corner.store {
+            match Self::read_bar_corner(store) {
+                Ok(items) if items != self.settings().bar_corner => {
+                    let _rejection = self.dispatch(DispatchInput::BarCorner(items));
+                }
+                Err(error) => tracing::warn!(%error, "bar corner could not be reloaded"),
+                Ok(_) => {}
+            }
+        }
+        let items = &self.settings().bar_corner;
+        let audio = items.contains(&CornerItem::Sound) || items.contains(&CornerItem::Microphone);
+        let brightness = items.contains(&CornerItem::Brightness);
+        if audio && !self.corner.audio_pending {
+            if self.volume.is_none() {
+                self.volume = crate::volume::Backend::start().ok();
+            }
+            self.corner.audio_pending = self
+                .volume
+                .as_ref()
+                .is_some_and(|backend| backend.request(crate::volume::Request::ReadCorner).is_ok());
+            if !self.corner.audio_pending {
+                self.corner.sound = None;
+                self.corner.microphone = None;
+            }
+        }
+        if brightness && !self.corner.brightness_pending {
+            if self.brightness.is_none() {
+                self.brightness = crate::brightness::Backend::start().ok();
+            }
+            self.corner.brightness_pending = self
+                .brightness
+                .as_ref()
+                .is_some_and(|backend| backend.request(crate::brightness::Request::ReadCorner).is_ok());
+            if !self.corner.brightness_pending {
+                self.corner.brightness = None;
+            }
+        }
+    }
+
+    /// Current corner readings in the configured order; unavailable sources occupy no space.
+    #[must_use]
+    pub fn bar_corner_text(&self, clock: &str) -> String {
+        use tehuti_core::{
+            bar::CornerItem,
+            quick_info::{InfoItem, notice_text},
+        };
+        let reading = core::cell::OnceCell::new();
+        self.settings()
+            .bar_corner
+            .iter()
+            .filter_map(|item| match item {
+                CornerItem::Clock => Some(clock.to_owned()),
+                CornerItem::Date => Some(reading.get_or_init(|| self.quick_info.read()).date.clone()),
+                CornerItem::Battery => {
+                    let reading = reading.get_or_init(|| self.quick_info.read());
+                    reading.battery.map(|_| {
+                        notice_text(InfoItem::Battery, reading)
+                            .trim_start_matches("battery: ")
+                            .to_owned()
+                    })
+                }
+                CornerItem::Sound => self
+                    .corner
+                    .sound
+                    .map(|muted| if muted { "sound muted" } else { "sound on" }.to_owned()),
+                CornerItem::Microphone => self
+                    .corner
+                    .microphone
+                    .map(|muted| if muted { "mic muted" } else { "mic on" }.to_owned()),
+                CornerItem::Brightness => self.corner.brightness.map(|value| format!("{value}%")),
+            })
+            .collect::<Vec<_>>()
+            .join(" | ")
+    }
+
     pub fn load_bar_font(&mut self, store: crate::display_mode_store::Store) {
         match store.read() {
             Ok(value) => {
@@ -2684,6 +2817,7 @@ impl Compositor {
             | DispatchEffect::AdjusterValue { .. }
             | DispatchEffect::SettingsMode(_)
             | DispatchEffect::PersistMode(_)
+            | DispatchEffect::SettingsBarCorner(_)
             | DispatchEffect::SettingsBarFont(_)
             | DispatchEffect::SettingsModalityLog(_)
             | DispatchEffect::SettingsScale(_)
@@ -3004,6 +3138,29 @@ impl Compositor {
                 }
             },
             DispatchEffect::SettingsModalityLog(enabled) => self.choose_modality_log(enabled),
+            DispatchEffect::SettingsBarCorner(items) => {
+                let names: Vec<_> = items.iter().map(|item| item.name()).collect();
+                let result = serde_json::to_string(&names)
+                    .map_err(std::io::Error::other)
+                    .and_then(|text| {
+                        self.corner
+                            .store
+                            .as_ref()
+                            .ok_or_else(|| std::io::Error::other("bar corner store unavailable"))?
+                            .write(&text)
+                    });
+                match result {
+                    Ok(()) => {
+                        let _rejection = self.dispatch(DispatchInput::BarCorner(items));
+                        self.corner.refresh = core::time::Duration::ZERO;
+                        self.refresh_bar_corner();
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "bar corner was not saved");
+                        self.show_notice("BAR CORNER WAS NOT SAVED");
+                    }
+                }
+            }
             DispatchEffect::SettingsBarFont(font) => {
                 let result = self
                     .bar_font_store
@@ -3108,6 +3265,7 @@ impl Compositor {
                 self.poll_volume();
                 self.poll_update();
                 self.poll_brightness();
+                self.refresh_bar_corner();
             }
             DispatchEffect::ApplyUpdate => self.apply_update(),
             DispatchEffect::ApplyRollback => self.apply_rollback(),
@@ -5433,9 +5591,9 @@ fn log_transcript(session: u64, text: &tehuti_protocol::Text, admitted: bool) {
 impl Compositor {
     fn volume_failure(request: &crate::volume::Request) -> (DispatchInput, &'static str) {
         match request {
-            crate::volume::Request::Read | crate::volume::Request::Set(_) => {
-                (DispatchInput::Volume(None), "VOLUME UNAVAILABLE")
-            }
+            crate::volume::Request::ReadCorner
+            | crate::volume::Request::Read
+            | crate::volume::Request::Set(_) => (DispatchInput::Volume(None), "VOLUME UNAVAILABLE"),
             crate::volume::Request::SetMute(_) | crate::volume::Request::ToggleMute => {
                 (DispatchInput::AudioMuted(None), "SOUND UNAVAILABLE")
             }
@@ -5484,6 +5642,11 @@ impl Compositor {
             .map_or_else(Vec::new, |backend| backend.poll().collect());
         for reply in replies {
             match reply {
+                crate::volume::Reply::Corner { sound, microphone } => {
+                    self.corner.audio_pending = false;
+                    self.corner.sound = sound;
+                    self.corner.microphone = microphone;
+                }
                 crate::volume::Reply::Read(result) => {
                     if let Err(error) = &result {
                         tracing::warn!(%error, "volume read failed");
@@ -5497,6 +5660,7 @@ impl Compositor {
                 }
                 crate::volume::Reply::Set(Ok(())) => {}
                 crate::volume::Reply::Mute(result) => {
+                    self.corner.sound = result.as_ref().ok().copied();
                     if let Err(error) = &result {
                         tracing::warn!(%error, "audio mute failed");
                         self.show_notice("SOUND UNAVAILABLE");
@@ -5504,6 +5668,7 @@ impl Compositor {
                     let _rejection = self.dispatch(DispatchInput::AudioMuted(result.ok()));
                 }
                 crate::volume::Reply::MicrophoneMute(result) => {
+                    self.corner.microphone = result.as_ref().ok().copied();
                     if let Err(error) = &result {
                         tracing::warn!(%error, "microphone mute failed");
                         self.show_notice("SOUND UNAVAILABLE");
@@ -5552,7 +5717,12 @@ impl Compositor {
             .map_or_else(Vec::new, |backend| backend.poll().collect());
         for reply in replies {
             match reply {
+                crate::brightness::Reply::Corner(result) => {
+                    self.corner.brightness_pending = false;
+                    self.corner.brightness = result.ok();
+                }
                 crate::brightness::Reply::Read(result) => {
+                    self.corner.brightness = result.as_ref().ok().copied();
                     if let Err(error) = &result {
                         tracing::warn!(%error, "brightness read failed");
                         self.show_brightness_error(error);

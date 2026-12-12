@@ -97,6 +97,7 @@ impl Buffer {
             unit,
             bar.level(),
             focused_update.or_else(|| bar.focused_window_segment()),
+            clock,
         );
         let ticker = self.ticker_key(bar, &layout, unit);
         let key = (
@@ -182,8 +183,19 @@ impl Layout {
         unit: usize,
         level: tehuti_core::Level,
         focused: Option<usize>,
+        clock: &str,
     ) -> Self {
-        let clock_width = 104usize.saturating_mul(unit).min(width);
+        let clock_width = if clock.is_empty() {
+            0
+        } else {
+            clock
+                .chars()
+                .count()
+                .saturating_mul(16)
+                .saturating_add(24)
+                .saturating_mul(unit)
+                .min(width)
+        };
         let clock_start = width.saturating_sub(clock_width);
         if level == tehuti_core::Level::Columns {
             return Self::columns(segments, width, unit, clock_start, focused);

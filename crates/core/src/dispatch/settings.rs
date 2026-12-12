@@ -79,6 +79,7 @@ pub struct Settings {
     pub wallpaper_selected: usize,
     pub wallpaper_current: usize,
     pub bar_font: crate::bar::Font,
+    pub bar_corner: Vec<crate::bar::CornerItem>,
     pub scale: core::num::NonZeroU32,
     /// Fallback release tag (`tehuti.prev`) offered in the Previous version row, when installed.
     pub previous_version: Option<String>,
@@ -123,6 +124,11 @@ impl Settings {
                 Page::Categories => format!("D-PAD: MOVE   {confirm}: OPEN   {back}: CLOSE"),
                 Page::Input if self.input.pending_disable.is_some() => {
                     format!("{confirm}: DISABLE THE PAD IN USE   {back}: KEEP IT")
+                }
+                Page::Display if self.display_focus.row == 4 => {
+                    let earlier = self.pad_family.label(ButtonName::West);
+                    let later = self.pad_family.label(ButtonName::North);
+                    format!("{confirm}: TOGGLE   {earlier}: EARLIER   {later}: LATER   {back}: BACK")
                 }
                 Page::Display | Page::Input => format!("D-PAD: MOVE   {confirm}: APPLY   {back}: BACK"),
                 Page::Wallpaper => format!("D-PAD: PREVIEW   {confirm}: SAVE   {back}: CANCEL"),
@@ -785,12 +791,13 @@ impl Settings {
 
     /// The tiles in each Display row: resolutions, refresh rates of the focused resolution, scales, fonts.
     #[must_use]
-    pub fn display_rows(&self) -> [usize; 4] {
+    pub fn display_rows(&self) -> [usize; 5] {
         [
             self.resolutions().len(),
             self.refresh_modes(self.display_resolution).len(),
             self.scale_steps().len(),
             crate::bar::Font::ALL.len(),
+            crate::bar::CornerItem::ALL.len().saturating_add(1),
         ]
     }
 
@@ -837,11 +844,43 @@ impl Settings {
                 self.apply_mode(mode, effects);
             }
             2 => self.apply_scale_tile(focus.col, effects),
-            _ => {
+            3 => {
                 if let Some(font) = crate::bar::Font::ALL.get(focus.col).copied() {
                     effects.push(Effect::SettingsBarFont(font));
                 }
             }
+            _ => {
+                let mut items = self.bar_corner.clone();
+                if let Some(item) = crate::bar::CornerItem::ALL.get(focus.col).copied() {
+                    if items.contains(&item) {
+                        items.retain(|known| *known != item);
+                    } else {
+                        items.push(item);
+                    }
+                } else {
+                    items.clear();
+                }
+                effects.push(Effect::SettingsBarCorner(items));
+            }
+        }
+    }
+
+    fn reorder_corner(&self, later: bool, effects: &mut Vec<Effect>) {
+        let Some(item) = crate::bar::CornerItem::ALL.get(self.display_focus.col) else {
+            return;
+        };
+        let Some(index) = self.bar_corner.iter().position(|known| known == item) else {
+            return;
+        };
+        let neighbor = if later {
+            index.checked_add(1)
+        } else {
+            index.checked_sub(1)
+        };
+        if let Some(neighbor) = neighbor.filter(|neighbor| *neighbor < self.bar_corner.len()) {
+            let mut items = self.bar_corner.clone();
+            items.swap(index, neighbor);
+            effects.push(Effect::SettingsBarCorner(items));
         }
     }
 
@@ -873,6 +912,8 @@ impl Settings {
             if name == self.pad_family.button(Role::Confirm) {
                 self.apply_display_tile(effects);
             }
+        } else if self.display_focus.row == 4 && matches!(name, ButtonName::West | ButtonName::North) {
+            self.reorder_corner(name == ButtonName::North, effects);
         } else if let Some(direction) = Direction::from_button(name) {
             self.move_display_focus(direction);
         } else if name == self.pad_family.button(Role::Confirm) {
@@ -915,6 +956,7 @@ impl Default for Settings {
             wallpaper_selected: 0,
             wallpaper_current: 0,
             bar_font: crate::bar::Font::default(),
+            bar_corner: vec![crate::bar::CornerItem::Clock],
             scale: core::num::NonZeroU32::MIN,
             previous_version: None,
             pending_rollback: false,

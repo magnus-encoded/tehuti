@@ -60,6 +60,35 @@ mod tests {
     }
 
     #[test]
+    fn corner_tiles_draw_distinct_clock_and_date_icons() -> Result<(), Box<dyn core::error::Error>> {
+        use tehuti_core::{bar::CornerItem, tiles::Focus};
+        let mut settings = Settings::default();
+        settings.open = true;
+        settings.page = Page::Display;
+        settings.display_focus = Focus { row: 4, col: 0 };
+        settings.bar_corner = vec![CornerItem::Clock, CornerItem::Date];
+        let pixels = pixels_of(&settings)?;
+        let clock: Vec<_> = (444..540)
+            .flat_map(|y| (128..224).map(move |x| (x, y)))
+            .map(|(x, y)| pixel_at(&pixels, x, y) == CYAN)
+            .collect();
+        let date: Vec<_> = (444..540)
+            .flat_map(|y| (334..430).map(move |x| (x, y)))
+            .map(|(x, y)| pixel_at(&pixels, x, y) == CYAN)
+            .collect();
+        assert!(
+            clock.iter().filter(|ink| **ink).count() > 50,
+            "clock icon is visible"
+        );
+        assert!(
+            date.iter().filter(|ink| **ink).count() > 50,
+            "date icon is visible"
+        );
+        assert_ne!(clock, date, "corner choices have their own artwork");
+        Ok(())
+    }
+
+    #[test]
     fn input_tiles_are_equal_squares() -> Result<(), Box<dyn core::error::Error>> {
         let mut settings = Settings::default();
         settings.open = true;

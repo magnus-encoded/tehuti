@@ -47,7 +47,14 @@ jobs:
         run: |
           git fetch origin "$BASE_SHA"
           scripts/check-xwayland-regression "$BASE_SHA"
-      - run: XDG_RUNTIME_DIR=/tmp scripts/check
+      - run: |
+          mkdir -p "$GITHUB_WORKSPACE/corner-shots"
+          XDG_RUNTIME_DIR=/tmp SHOT_DIR="$GITHUB_WORKSPACE/corner-shots" scripts/check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bar-corner
+          path: corner-shots/
       - name: Release smoke
         run: |
           cargo build --locked -p tehuti --bins
