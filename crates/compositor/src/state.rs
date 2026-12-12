@@ -5278,7 +5278,9 @@ impl XdgShellHandler for Compositor {
     /// GTK4 freezes until it gets `repositioned`: <https://wayland.app/protocols/xdg-shell#xdg_popup:request:reposition>
     fn reposition_request(&mut self, surface: PopupSurface, positioner: PositionerState, token: u32) {
         self.place_popup(&surface, positioner);
-        let _serial = surface.send_repositioned(token);
+        if surface.is_initial_configure_sent() {
+            let _serial = surface.send_repositioned(token);
+        }
     }
 }
 
