@@ -19,6 +19,21 @@ for (const [name, body, expected] of [
   ['supports other closing keywords', 'Fixes #1.\nOne. Two. Three. Four.', 1],
   ['checks ADR prose without an issue line', 'One. Two. Three. Four.', 1],
   ['accepts an empty description', 'Closes #1.\n', 0],
+  [
+    'scopes FoundryKit bodies to What changed & why',
+    '## What changed & why\n\nOne. Two. Three.\n\n## How FoundryKit checked it\n\nCloses #1\n\nFour. Five. Six. Seven.\n\nFoundryKit-Run: 20261212T130823Z-57d95a\n',
+    0,
+  ],
+  [
+    'rejects four sentences in FoundryKit lead',
+    '## What changed & why\n\nOne. Two. Three. Four.\n\n## How FoundryKit checked it\n\nCloses #1\n\nFoundryKit-Run: 20261212T130823Z-57d95a\n',
+    1,
+  ],
+  [
+    'checks whole body when FoundryKit-Run trailer is absent',
+    '## What changed & why\n\nOne. Two. Three.\n\n## How FoundryKit checked it\n\nCloses #1\n\nFour. Five. Six. Seven.\n',
+    1,
+  ],
 ]) {
   test(name, () => {
     const dir = mkdtempSync(join(tmpdir(), 'pr984-sentences-'));

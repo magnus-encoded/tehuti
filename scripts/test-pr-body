@@ -65,4 +65,61 @@ for fixture in issue words sentences merged; do
         fi
     done
 done
+
+fk_fixture="scripts/fixtures/pr-body-foundrykit/sample.md"
+for mode in file stdin dash; do
+    case "$mode" in
+        file) output=$(scripts/pr-body-check "$fk_fixture" 2>&1); got=$? ;;
+        stdin) output=$(scripts/pr-body-check < "$fk_fixture" 2>&1); got=$? ;;
+        dash) output=$(scripts/pr-body-check - < "$fk_fixture" 2>&1); got=$? ;;
+    esac
+    if [ "$got" -ne 0 ]; then
+        echo "FAIL foundrykit sample ($mode): $output"; fail=1
+    fi
+done
+
+grep -v '^FoundryKit-Run:' "$fk_fixture" > "$tmp/fk-no-trailer.md"
+output=$(scripts/pr-body-check "$tmp/fk-no-trailer.md" 2>&1); got=$?
+if [ "$got" -eq 0 ] || [[ "$output" != *"over 120 words"* ]]; then
+    echo "FAIL foundrykit without trailer: ($got) $output"; fail=1
+fi
+
+lead_121="$(printf 'word %.0s' {1..120})end."
+awk -v lead="$lead_121" '
+    /^## What changed & why$/ { print; print ""; print lead; skip=1; next }
+    skip && /^## / { print ""; skip=0 }
+    !skip { print }
+' "$fk_fixture" > "$tmp/fk-121-words.md"
+output=$(scripts/pr-body-check "$tmp/fk-121-words.md" 2>&1); got=$?
+if [ "$got" -eq 0 ] || [[ "$output" != *"over 120 words"* ]]; then
+    echo "FAIL foundrykit 121-word lead: ($got) $output"; fail=1
+fi
+
+awk '
+    /^## What changed & why$/ { print; print ""; print "One. Two. Three. Four."; skip=1; next }
+    skip && /^## / { print ""; skip=0 }
+    !skip { print }
+' "$fk_fixture" > "$tmp/fk-4-sentences.md"
+output=$(scripts/pr-body-check "$tmp/fk-4-sentences.md" 2>&1); got=$?
+if [ "$got" -eq 0 ] || [[ "$output" != *"at most three"* ]]; then
+    echo "FAIL foundrykit 4-sentence lead: ($got) $output"; fail=1
+fi
+
+grep -v '^Closes #1$' "$fk_fixture" > "$tmp/fk-no-issue.md"
+output=$(scripts/pr-body-check "$tmp/fk-no-issue.md" 2>&1); got=$?
+if [ "$got" -eq 0 ] || [[ "$output" != *"must reference the issue"* ]]; then
+    echo "FAIL foundrykit without Closes: ($got) $output"; fail=1
+fi
+
+{ cat "$fk_fixture"; printf '\nA sea''mless note.\n'; } > "$tmp/fk-prose-lint.md"
+output=$(scripts/pr-body-check "$tmp/fk-prose-lint.md" 2>&1); got=$?
+if [ "$got" -eq 0 ] || [[ "$output" != *"banned phrasing"* ]]; then
+    echo "FAIL foundrykit prose-lint: ($got) $output"; fail=1
+fi
+
+grep -v '^## What changed & why$' "$fk_fixture" > "$tmp/fk-no-heading.md"
+output=$(scripts/pr-body-check "$tmp/fk-no-heading.md" 2>&1); got=$?
+if [ "$got" -eq 0 ] || [[ "$output" != *"What changed & why"* ]]; then
+    echo "FAIL foundrykit missing heading: ($got) $output"; fail=1
+fi
 exit $fail
