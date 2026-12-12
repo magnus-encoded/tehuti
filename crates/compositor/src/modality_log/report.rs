@@ -81,7 +81,12 @@ pub fn build(lines: &[Line], skipped: u64) -> Report {
         report.records = report.records.saturating_add(1);
         clock.observe(line);
         match &line.record {
-            Record::SessionStart | Record::SessionEnd => {}
+            Record::TakeSkipped { .. }
+            | Record::SessionStart
+            | Record::SessionEnd
+            | Record::Take { .. }
+            | Record::Correction { .. }
+            | Record::Confirmation { .. } => {}
             Record::Input {
                 modality,
                 app_id,
@@ -121,15 +126,17 @@ pub fn build(lines: &[Line], skipped: u64) -> Report {
             after_unmatched_speech: tally.fallbacks,
         })
         .collect();
-    report.situations.sort_by(|left, right| {
-        right
-            .occurrences
-            .cmp(&left.occurrences)
-            .then(right.after_unmatched_speech.cmp(&left.after_unmatched_speech))
-            .then_with(|| left.app_id.cmp(&right.app_id))
-            .then(left.key_class.cmp(&right.key_class))
-    });
+    report.situations.sort_by(order_situations);
     report
+}
+
+fn order_situations(left: &Situation, right: &Situation) -> core::cmp::Ordering {
+    right
+        .occurrences
+        .cmp(&left.occurrences)
+        .then(right.after_unmatched_speech.cmp(&left.after_unmatched_speech))
+        .then_with(|| left.app_id.cmp(&right.app_id))
+        .then(left.key_class.cmp(&right.key_class))
 }
 
 #[derive(Default)]
