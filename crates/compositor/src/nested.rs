@@ -74,7 +74,7 @@ pub(crate) fn insert(
             model: "Nested".into(),
         },
     );
-    let _global = output.create_global::<Compositor>(display);
+    let _global = tehuti::registry::create_output_global(&output, display);
     output.change_current_state(Some(mode), Some(Transform::Flipped180), None, Some((0, 0).into()));
     tehuti::scale::apply(&output, mode, tehuti::scale::from_env(mode.size.w));
     output.set_preferred(mode);

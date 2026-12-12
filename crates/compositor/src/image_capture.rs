@@ -94,11 +94,6 @@ pub fn encode(
     Ok(())
 }
 
-pub(crate) fn register(display: &DisplayHandle) {
-    let _sources = display.create_global::<Compositor, ExtOutputImageCaptureSourceManagerV1, _>(1, ());
-    let _capture = display.create_global::<Compositor, ExtImageCopyCaptureManagerV1, _>(1, ());
-}
-
 #[derive(Debug, Default)]
 struct FrameState {
     buffer: Option<WlBuffer>,
