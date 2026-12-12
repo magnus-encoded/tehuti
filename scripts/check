@@ -17,9 +17,13 @@ if [ "${1:-}" = --quick ]; then
     done
     # shellcheck disable=SC2086
     [ -z "$args" ] || cargo clippy -j1 $args --all-targets --locked -- -D warnings
+    scripts/prose-lint
+    scripts/comment-lint
     exit
 fi
 scripts/forbidden-paths
+scripts/prose-lint
+scripts/comment-lint
 scripts/test-forbidden-paths
 scripts/test-check-red-test
 if [ -n "$(find crates -name Cargo.toml 2>/dev/null)" ]; then
@@ -37,5 +41,3 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 scripts/test-session
 scripts/test-pr-body
 scripts/test-pre-push
-scripts/prose-lint
-scripts/comment-lint
