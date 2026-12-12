@@ -12,10 +12,14 @@ echo "args: $*" >>"$STUB_LOG"
 cat crates/a/src/lib.rs >>"$STUB_LOG"
 diag() { printf '{"reason":"compiler-message","message":{"level":"error","message":"m","code":{"code":"%s"},"spans":[{"file_name":"%s","line_start":%s,"is_primary":true}]}}\n' "$1" "$2" "$3"; }
 if grep -q newapi crates/a/tests/t.rs; then diag E0599 crates/a/tests/t.rs 3; fi
+if grep -q new_variant_field crates/a/tests/t.rs; then diag E0559 crates/a/tests/t.rs 3; exit 101; fi
+if grep -q new_struct_field crates/a/tests/t.rs; then diag E0560 crates/a/tests/t.rs 3; exit 101; fi
 if grep -q nocompile crates/a/src/lib.rs; then diag E0308 crates/a/src/lib.rs 1; echo "error: could not compile \`a\`"; exit 101; fi
 if grep -q linkfail crates/a/tests/t.rs; then echo "error: linking with \`cc\` failed" >&2; fi
 if grep -q inline_api crates/a/src/lib.rs; then diag E0599 crates/a/src/lib.rs "$(grep -n 'cfg(test)' crates/a/src/lib.rs | head -1 | cut -d: -f1)"; exit 101; fi
 if grep -q inline_bad crates/a/src/lib.rs; then diag E0599 crates/a/src/lib.rs 1; exit 101; fi
+if grep -q inline_variant_bad crates/a/src/lib.rs; then diag E0559 crates/a/src/lib.rs 1; exit 101; fi
+if grep -q inline_struct_bad crates/a/src/lib.rs; then diag E0560 crates/a/src/lib.rs 1; exit 101; fi
 if grep -q newapi crates/a/tests/t.rs; then exit 101; fi
 if grep -q base crates/a/src/lib.rs; then echo "test result: FAILED"; exit 101; fi
 exit 0
@@ -124,6 +128,30 @@ printf '%s\nfn api_test() { newapi(); }\n' "$(cat crates/a/tests/t.rs)" >crates/
 git commit -qam newapi
 run || fail "new-API build error should be accepted"
 grep -q 'only because they use items the PR adds' "$work/out" || fail "acceptance not logged"
+
+# Base fails to build only on a new variant field (E0559) in the PR's test file: accepted; outside inline tests: fails.
+start variant-field
+fixed
+printf '%s\nfn variant_field_test() { new_variant_field(); }\n' "$(cat crates/a/tests/t.rs)" >crates/a/tests/t.rs
+git commit -qam variant-field
+run || fail "E0559 in a changed test file should be accepted"
+grep -q 'only because they use items the PR adds' "$work/out" || fail "E0559 acceptance not logged"
+start variant-field-bad
+printf 'fixed\n#[cfg(test)]\nmod tests {\n    fn inline_old() {}\n    fn inline_variant_bad() {}\n}\n' >crates/a/src/lib.rs
+git commit -qam variant-field-bad
+if run; then fail "E0559 outside the inline test module should fail"; fi
+
+# Base fails to build only on a new struct field (E0560) in the PR's test file: accepted; outside inline tests: fails.
+start struct-field
+fixed
+printf '%s\nfn struct_field_test() { new_struct_field(); }\n' "$(cat crates/a/tests/t.rs)" >crates/a/tests/t.rs
+git commit -qam struct-field
+run || fail "E0560 in a changed test file should be accepted"
+grep -q 'only because they use items the PR adds' "$work/out" || fail "E0560 acceptance not logged"
+start struct-field-bad
+printf 'fixed\n#[cfg(test)]\nmod tests {\n    fn inline_old() {}\n    fn inline_struct_bad() {}\n}\n' >crates/a/src/lib.rs
+git commit -qam struct-field-bad
+if run; then fail "E0560 outside the inline test module should fail"; fi
 
 # New-API error plus an unrelated error in the base source: fails.
 start mixed-errors
