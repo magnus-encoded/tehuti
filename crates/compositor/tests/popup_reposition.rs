@@ -1,4 +1,4 @@
-//! `xdg_popup.reposition` through a real Wayland client.
+//! `xdg_popup.reposition` through a real Wayland client: <https://wayland.app/protocols/xdg-shell#xdg_popup:request:reposition>
 
 #[cfg(test)]
 pub mod support {
@@ -155,10 +155,11 @@ pub mod support {
         (display, compositor)
     }
 
-    /// # Panics
-    ///
-    /// When the Wayland connection fails or the client gets no answer within five seconds.
     #[must_use]
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "test helper: a panic is the failure report"
+    )]
     pub fn reposition_events(first: &Placement, second: &Placement, token: u32) -> Vec<Seen> {
         let (mut display, mut compositor) = headless();
         let (server, stream) = UnixStream::pair().unwrap();
