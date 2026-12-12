@@ -107,7 +107,7 @@ impl Backend {
             .name("brightness".into())
             .spawn(move || {
                 let mut ddc_max: Option<u64> = None;
-                let mut selected = Vec::new();
+                let mut selected = None;
                 let mut pending = None;
                 while let Some((mut request, connector)) = pending.take().or_else(|| input.recv().ok()) {
                     if matches!(request, Request::Set(_)) && find_sysfs_device(&sysfs_root).is_none() {
@@ -126,6 +126,7 @@ impl Backend {
                         selected = selector;
                     }
                     let mut targeted_ddc = |args: &[String]| {
+                        let selected = selected.as_ref().ok_or(Error::MonitorUnresponsive)?;
                         let mut targeted = args.to_vec();
                         targeted.extend(selected.iter().cloned());
                         ddc(&targeted)
@@ -193,7 +194,7 @@ fn handle_request(
     }
 }
 
-fn ddc_selector(drm_root: &Path, connector: Option<&str>) -> Vec<String> {
+fn ddc_selector(drm_root: &Path, connector: Option<&str>) -> Option<Vec<String>> {
     if let Some(connector) = connector
         && let Ok(entries) = std::fs::read_dir(drm_root)
     {
@@ -216,13 +217,13 @@ fn ddc_selector(drm_root: &Path, connector: Option<&str>) -> Vec<String> {
                         .and_then(|name| name.strip_prefix("i2c-"))
                         && bus.parse::<u32>().is_ok()
                     {
-                        return vec!["--bus".into(), bus.into()];
+                        return Some(vec!["--bus".into(), bus.into()]);
                     }
                 }
             }
         }
     }
-    vec!["--display".into(), "1".into()]
+    connector.is_none().then(|| vec!["--display".into(), "1".into()])
 }
 
 fn read_brightness(
