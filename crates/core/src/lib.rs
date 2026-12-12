@@ -79,7 +79,8 @@ enum DictationEnd {
     /// One trailing space, so the next phrase starts a new word: a multiline field or no field.
     #[default]
     Space,
-    /// No trailing space and no final punctuation: a field without the `multiline` hint.
+    /// No trailing space and no final punctuation: a field without the `multiline` hint
+    /// that is not a terminal.
     Bare,
 }
 
@@ -600,7 +601,7 @@ impl State {
         self.bar.set_labels(labels, titled);
     }
 
-    /// Whether the focused text field lacks the `multiline` content hint.
+    /// Whether the focused text field lacks the `multiline` content hint and is not a terminal.
     pub(crate) const fn set_single_line_field(&mut self, single_line: bool) {
         self.dictation_end = if single_line {
             DictationEnd::Bare
@@ -1230,12 +1231,14 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
         .or_else(|| global_context(state).and_then(|context| context.action_for(*name)))
 }
 
-/// Routes a phrase; unmatched speech typed into a single-line field ends bare.
+/// Routes a phrase; unmatched speech typed into a single-line field ends bare, except in
+/// a terminal, whose prompt takes the words as they were spoken.
 fn field_speech_action(state: &State, phrase: &str) -> Option<Action> {
     let focused = focused_context(state);
     let global = global_context(state);
     let action = route_speech(focused, global, phrase);
     if state.dictation_end == DictationEnd::Bare
+        && !state.terminal_config().0
         && action.is_some()
         && [focused, global]
             .into_iter()

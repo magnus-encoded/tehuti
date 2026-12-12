@@ -1080,7 +1080,9 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
             kind,
             multiline,
         } => {
-            state.core.set_single_line_field(*active && !*multiline);
+            state.core.set_single_line_field(
+                *active && !*multiline && *kind != crate::keyboard::FieldKind::Terminal,
+            );
             if apply_text_field(&mut state, *active, *changed, *kind) {
                 return run_tasks(state, vec![Task::Speech(SpeechInput::Cancel)], effects);
             }

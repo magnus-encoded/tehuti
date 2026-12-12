@@ -195,8 +195,9 @@ The transcript keeps its original casing and punctuation. Into a focused text
 field that lacks the `multiline` content hint, such as a search or location field,
 the transcript is typed without the trailing space and without its final
 punctuation (`.`, `,`, `!`, `?`, `;`, `:`, `…` and their full-width forms), so
-"photos." types "photos". A multiline field, or a window with no text field,
-still gets the space. Empty or whitespace-only transcripts do nothing, as does
+"photos." types "photos". A multiline field, a terminal (a field with the
+`terminal` content purpose, or a context with `[keyboard] terminal = true`), or a
+window with no text field still gets the space. Empty or whitespace-only transcripts do nothing, as does
 one that is only punctuation in a single-line field. The option applies only to the focused window's context.
 Without the option, unmatched speech shows “No speech mapping” for three
 seconds above the client without changing focus. Record (Share) controls push-to-talk

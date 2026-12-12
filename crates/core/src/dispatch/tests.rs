@@ -1828,6 +1828,70 @@ fn typed_speech_into_a_terminal_keeps_commas_and_full_stops() {
     );
 }
 
+/// Types "echo hello" then "world." into a single-line field of kind `kind` in an app
+/// whose context types unmatched speech, marked a terminal when `marked`.
+fn typed_into_single_line_field(kind: crate::keyboard::FieldKind, marked: bool) -> Vec<Effect> {
+    let terminal = if marked {
+        "[keyboard]\nterminal = true\n"
+    } else {
+        ""
+    };
+    let context = tehuti_protocol::parse_context(&format!(
+        "app_id = 'console'\nunmatched_speech = 'type'\n[buttons]\n{terminal}"
+    ))
+    .unwrap();
+    let mut world = World::default();
+    let state = configured(vec![context], "console");
+    let state = world.run(
+        state,
+        Input::TextField {
+            active: true,
+            changed: true,
+            kind,
+            multiline: false,
+        },
+    );
+    world.trace.clear();
+    let state = world.run(state, speech_event("echo hello"));
+    let _state = world.run(state, speech_event("world."));
+    applied(&world).into_iter().cloned().collect()
+}
+
+fn typed(texts: &[&str]) -> Vec<Effect> {
+    texts
+        .iter()
+        .map(|text| {
+            Effect::Apply(Action::Text {
+                text: Text::new((*text).into()).unwrap(),
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn typed_speech_into_a_terminal_field_keeps_the_trailing_space() {
+    assert_eq!(
+        typed_into_single_line_field(crate::keyboard::FieldKind::Terminal, false),
+        typed(&["echo hello ", "world. "])
+    );
+}
+
+#[test]
+fn typed_speech_into_a_field_of_a_terminal_by_context_keeps_the_trailing_space() {
+    assert_eq!(
+        typed_into_single_line_field(crate::keyboard::FieldKind::Normal, true),
+        typed(&["echo hello ", "world. "])
+    );
+}
+
+#[test]
+fn typed_speech_into_a_single_line_field_ends_bare() {
+    assert_eq!(
+        typed_into_single_line_field(crate::keyboard::FieldKind::Normal, false),
+        typed(&["echo hello", "world"])
+    );
+}
+
 proptest! {
     #[test]
     fn guide_gestures_stay_above_contexts_and_plugins_in_every_mode(
