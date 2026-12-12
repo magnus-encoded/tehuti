@@ -1,0 +1,423 @@
+#!/usr/bin/env python3
+import argparse
+from collections import Counter
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+SLASH_EXTS = {".rs", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".c", ".h", ".cpp", ".hpp"}
+HASH_EXTS = {".sh", ".bash", ".py"}
+
+HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+ALLOWED_LINK_RE = re.compile(r"https?://\S+|docs/\S+|\bADR\b", re.IGNORECASE)
+SAFETY_RE = re.compile(r"^\s*//\s*SAFETY:")
+DOC_COMMENT_RE = re.compile(r"^(\s*)(///(?!/)|//!)(.*)$")
+DOC_HEADING_RE = re.compile(r"^\s*#\s+(.+?)\s*$")
+FN_ITEM_RE = re.compile(
+    r"^\s*(?:pub(?:\s*\([^)]*\))?\s+)?"
+    r"(?:default\s+)?"
+    r"(?:const\s+)?"
+    r"(?:async\s+)?"
+    r"(?:unsafe\s+)?"
+    r"(?:extern\s+(?:\"[^\"]*\"\s+)?)?"
+    r"fn\s+"
+)
+TEST_ATTR_RE = re.compile(r"#\[\s*(?:[\w:]+::)?test(?:\s*\(|\s*\])")
+CFG_TEST_ATTR_RE = re.compile(
+    r"#\[\s*cfg\s*\(\s*(?:test|all\s*\([^)]*\btest\b[^)]*\))\s*\)\s*\]"
+)
+MOD_ITEM_RE = re.compile(r"^\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+\w+")
+
+
+def run_git(repo_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(repo_root), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def git_ref_exists(repo_root: Path, ref: str) -> bool:
+    return run_git(repo_root, "rev-parse", "--verify", "--quiet", ref).returncode == 0
+
+
+def git_merge_base(repo_root: Path, ref: str) -> str | None:
+    res = run_git(repo_root, "merge-base", ref, "HEAD")
+    if res.returncode == 0 and res.stdout.strip():
+        return res.stdout.strip()
+    return None
+
+
+def resolve_base(repo_root: Path, explicit_base: str | None = None) -> str:
+    if explicit_base:
+        return git_merge_base(repo_root, explicit_base) or explicit_base
+    for ref in ("origin/main", "main"):
+        if git_ref_exists(repo_root, ref):
+            mb = git_merge_base(repo_root, ref)
+            if mb:
+                return mb
+    env_base = os.environ.get("COMMENT_LINT_BASE", "").strip()
+    if env_base:
+        return git_merge_base(repo_root, env_base) or env_base
+    raise RuntimeError("comment-lint: cannot resolve base (origin/main or main)")
+
+
+def comment_style(rel_path: str, file_lines: list[str]) -> str | None:
+    path = Path(rel_path)
+    ext = path.suffix.lower()
+    if ext in SLASH_EXTS:
+        return "slash"
+    if ext in HASH_EXTS:
+        return "hash"
+    if ext == "":
+        first = file_lines[0] if file_lines else ""
+        if first.startswith("#!") or (len(path.parts) > 1 and path.parts[0] == "scripts"):
+            return "hash"
+    return None
+
+
+def is_comment_line(style: str, line: str, line_no: int) -> bool:
+    stripped = line.lstrip()
+    if style == "slash":
+        return stripped.startswith("//")
+    if style == "hash":
+        if line_no == 1 and stripped.startswith("#!"):
+            return False
+        return stripped.startswith("#")
+    return False
+
+
+def parse_diff(diff_text: str) -> tuple[list[tuple[str, int, str]], Counter[str]]:
+    added: list[tuple[str, int, str]] = []
+    removed: Counter[str] = Counter()
+    current_file: str | None = None
+    new_line = 0
+
+    for raw in diff_text.splitlines():
+        if raw.startswith("+++ "):
+            target = raw[4:]
+            if target == "/dev/null":
+                current_file = None
+            elif target.startswith("b/"):
+                current_file = target[2:]
+            else:
+                current_file = target
+            continue
+        if raw.startswith("--- ") or raw.startswith("diff --git "):
+            continue
+        m = HUNK_RE.match(raw)
+        if m:
+            new_line = int(m.group(1))
+            continue
+        if raw.startswith("+"):
+            if current_file is not None:
+                added.append((current_file, new_line, raw[1:]))
+            new_line += 1
+        elif raw.startswith("-"):
+            removed[raw[1:].strip()] += 1
+    return added, removed
+
+
+def strip_rust_strings_and_comments(line: str, in_block_comment: bool) -> tuple[str, bool]:
+    out: list[str] = []
+    i = 0
+    n = len(line)
+    while i < n:
+        if in_block_comment:
+            end = line.find("*/", i)
+            if end == -1:
+                return "".join(out), True
+            in_block_comment = False
+            i = end + 2
+            continue
+        ch = line[i]
+        if ch == "/" and i + 1 < n and line[i + 1] == "/":
+            break
+        if ch == "/" and i + 1 < n and line[i + 1] == "*":
+            in_block_comment = True
+            i += 2
+            continue
+        if ch == '"':
+            i += 1
+            while i < n:
+                if line[i] == "\\":
+                    i += 2
+                    continue
+                if line[i] == '"':
+                    i += 1
+                    break
+                i += 1
+            continue
+        if ch == "'" and i + 2 < n:
+            if line[i + 1] == "\\" and i + 3 < n and line[i + 3] == "'":
+                i += 4
+                continue
+            if line[i + 1] != "'" and line[i + 2] == "'":
+                i += 3
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out), in_block_comment
+
+
+def find_cfg_test_ranges(file_lines: list[str]) -> list[tuple[int, int]]:
+    ranges: list[tuple[int, int]] = []
+    depth = 0
+    in_block_comment = False
+    pending_cfg_test = False
+    awaiting_mod_brace = False
+    active_starts: list[tuple[int, int]] = []
+
+    for idx, line in enumerate(file_lines, start=1):
+        code, in_block_comment = strip_rust_strings_and_comments(line, in_block_comment)
+        stripped = code.strip()
+        if CFG_TEST_ATTR_RE.search(stripped):
+            pending_cfg_test = True
+        elif pending_cfg_test and stripped and not stripped.startswith("#["):
+            if MOD_ITEM_RE.match(stripped):
+                pending_cfg_test = False
+                if ";" not in stripped:
+                    awaiting_mod_brace = True
+            else:
+                pending_cfg_test = False
+
+        for ch in code:
+            if ch == "{":
+                if awaiting_mod_brace:
+                    active_starts.append((depth, idx))
+                    awaiting_mod_brace = False
+                depth += 1
+            elif ch == "}":
+                depth = max(0, depth - 1)
+                if active_starts and active_starts[-1][0] == depth:
+                    _, start_line = active_starts.pop()
+                    ranges.append((start_line, idx))
+
+        if awaiting_mod_brace and ";" in stripped:
+            awaiting_mod_brace = False
+
+    return ranges
+
+
+def is_in_ranges(line_no: int, ranges: list[tuple[int, int]]) -> bool:
+    return any(start <= line_no <= end for start, end in ranges)
+
+
+def is_tests_path(rel_path: str) -> bool:
+    parts = Path(rel_path).parts
+    return "tests" in parts[:-1]
+
+
+def doc_comment_test_violation(
+    rel_path: str,
+    file_lines: list[str],
+    line_no: int,
+    cfg_test_ranges: list[tuple[int, int]],
+) -> str | None:
+    if Path(rel_path).suffix.lower() != ".rs":
+        return None
+    if line_no < 1 or line_no > len(file_lines):
+        return None
+    m = DOC_COMMENT_RE.match(file_lines[line_no - 1])
+    if not m or m.group(2) != "///":
+        return None
+
+    idx = line_no - 1
+    n = len(file_lines)
+    has_test_attr = False
+
+    back = line_no - 2
+    while back >= 0:
+        prev = file_lines[back]
+        prev_stripped = prev.strip()
+        if not prev_stripped or DOC_COMMENT_RE.match(prev):
+            back -= 1
+            continue
+        if prev_stripped.endswith("]"):
+            attr_lines = [prev_stripped]
+            brackets = prev_stripped.count("]") - prev_stripped.count("[")
+            back -= 1
+            while brackets > 0 and back >= 0:
+                part = file_lines[back].strip()
+                attr_lines.append(part)
+                brackets += part.count("]") - part.count("[")
+                back -= 1
+            attr_text = " ".join(reversed(attr_lines))
+            if attr_text.startswith("#["):
+                if TEST_ATTR_RE.search(attr_text):
+                    has_test_attr = True
+                continue
+        break
+
+    while idx < n:
+        cur = file_lines[idx]
+        stripped = cur.strip()
+        if not stripped or DOC_COMMENT_RE.match(cur):
+            idx += 1
+            continue
+        if stripped.startswith("#["):
+            attr_parts = [stripped]
+            brackets = stripped.count("[") - stripped.count("]")
+            idx += 1
+            while brackets > 0 and idx < n:
+                part = file_lines[idx].strip()
+                attr_parts.append(part)
+                brackets += part.count("[") - part.count("]")
+                idx += 1
+            attr_text = " ".join(attr_parts)
+            if TEST_ATTR_RE.search(attr_text):
+                has_test_attr = True
+            continue
+        if FN_ITEM_RE.match(cur):
+            if has_test_attr:
+                return "doc comment on #[test] fn"
+            if is_tests_path(rel_path):
+                return "doc comment on fn in tests/ file"
+            if is_in_ranges(line_no, cfg_test_ranges):
+                return "doc comment on fn inside #[cfg(test)] module"
+        break
+    return None
+
+
+def in_safety_block(file_lines: list[str], line_no: int) -> bool:
+    if line_no < 1 or line_no > len(file_lines):
+        return False
+    idx = line_no - 1
+    while idx >= 0:
+        cur = file_lines[idx]
+        stripped = cur.lstrip()
+        if not stripped.startswith("//") or DOC_COMMENT_RE.match(cur):
+            return False
+        if SAFETY_RE.match(cur):
+            return True
+        idx -= 1
+    return False
+
+
+def in_errors_or_panics_doc(file_lines: list[str], line_no: int) -> bool:
+    if line_no < 1 or line_no > len(file_lines):
+        return False
+    m = DOC_COMMENT_RE.match(file_lines[line_no - 1])
+    if not m:
+        return False
+    prefix = m.group(2)
+    idx = line_no - 1
+    while idx >= 0:
+        cur_m = DOC_COMMENT_RE.match(file_lines[idx])
+        if not cur_m or cur_m.group(2) != prefix:
+            return False
+        heading = DOC_HEADING_RE.match(cur_m.group(3))
+        if heading:
+            return heading.group(1) in ("Errors", "Panics")
+        idx -= 1
+    return False
+
+
+def is_allowed_comment(
+    style: str,
+    rel_path: str,
+    file_lines: list[str],
+    line_no: int,
+    line: str,
+) -> bool:
+    if ALLOWED_LINK_RE.search(line):
+        return True
+    if style == "slash":
+        if SAFETY_RE.match(line) or in_safety_block(file_lines, line_no):
+            return True
+        if Path(rel_path).suffix.lower() == ".rs" and in_errors_or_panics_doc(
+            file_lines, line_no
+        ):
+            return True
+    return False
+
+
+def lint_diff(repo_root: Path, diff_text: str) -> list[str]:
+    added, removed = parse_diff(diff_text)
+    file_cache: dict[str, list[str]] = {}
+    cfg_test_cache: dict[str, list[tuple[int, int]]] = {}
+    violations: list[str] = []
+
+    for rel_path, line_no, line in added:
+        if rel_path not in file_cache:
+            full_path = repo_root / rel_path
+            if full_path.is_file():
+                try:
+                    file_cache[rel_path] = full_path.read_text(
+                        encoding="utf-8", errors="replace"
+                    ).splitlines()
+                except OSError:
+                    file_cache[rel_path] = []
+            else:
+                file_cache[rel_path] = []
+
+        file_lines = file_cache[rel_path]
+        style = comment_style(rel_path, file_lines)
+        if style is None or not is_comment_line(style, line, line_no):
+            continue
+
+        key = line.strip()
+        if removed[key] > 0:
+            removed[key] -= 1
+            continue
+
+        if Path(rel_path).suffix.lower() == ".rs":
+            if rel_path not in cfg_test_cache:
+                cfg_test_cache[rel_path] = find_cfg_test_ranges(file_lines)
+            test_rule = doc_comment_test_violation(
+                rel_path, file_lines, line_no, cfg_test_cache[rel_path]
+            )
+            if test_rule:
+                violations.append(f"{rel_path}:{line_no}: {test_rule}")
+                continue
+
+        if is_allowed_comment(style, rel_path, file_lines, line_no, line):
+            continue
+
+        violations.append(
+            f"{rel_path}:{line_no}: added comment without URL, docs/ADR link, SAFETY, or Errors/Panics doc section (see docs/agents/comments.md)"
+        )
+
+    return violations
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Reject newly added comments that lack a link, SAFETY, or Errors/Panics doc block."
+    )
+    parser.add_argument(
+        "repo",
+        nargs="?",
+        default=str(Path(__file__).resolve().parent.parent),
+        help="Repository root to check (defaults to this repo).",
+    )
+    parser.add_argument(
+        "--base",
+        default=None,
+        help="Explicit base ref (defaults to merge-base with origin/main or main).",
+    )
+    args = parser.parse_args(argv)
+    repo_root = Path(args.repo).resolve()
+
+    try:
+        base = resolve_base(repo_root, args.base)
+    except RuntimeError as err:
+        print(str(err), file=sys.stderr)
+        return 2
+
+    diff = run_git(repo_root, "diff", "-U0", base)
+    if diff.returncode != 0:
+        print(diff.stderr.strip() or "comment-lint: git diff failed", file=sys.stderr)
+        return 2
+
+    violations = lint_diff(repo_root, diff.stdout)
+    for violation in violations:
+        print(violation)
+    return 1 if violations else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

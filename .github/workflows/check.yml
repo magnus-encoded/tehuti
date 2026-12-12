@@ -47,7 +47,9 @@ jobs:
         run: |
           git fetch origin "$BASE_SHA"
           scripts/check-xwayland-regression "$BASE_SHA"
-      - run: XDG_RUNTIME_DIR=/tmp scripts/check
+      - env:
+          COMMENT_LINT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: XDG_RUNTIME_DIR=/tmp scripts/check
       - name: Release smoke
         run: |
           cargo build --locked -p tehuti --bins
