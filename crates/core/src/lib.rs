@@ -1009,6 +1009,25 @@ pub fn unmatched_speech_commands(state: &State, phrase: &str) -> Option<Vec<Stri
 /// Exact matches, built-in close, folded matches, plurals, prefix rules and fuzzy matches
 /// precede default layout phrases and unmatched dictation.
 fn route_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &str) -> Option<Action> {
+    routed_speech(focused, global, phrase).map(RoutedSpeech::into_action)
+}
+
+/// Where a phrase's action came from: a mapping or rule, or the `unmatched_speech` fallback.
+enum RoutedSpeech {
+    Mapped(Action),
+    Unmatched(Action),
+}
+
+impl RoutedSpeech {
+    fn into_action(self) -> Action {
+        match self {
+            Self::Mapped(action) | Self::Unmatched(action) => action,
+        }
+    }
+}
+
+/// The action `route_speech` picks, marked by whether `unmatched_speech` produced it.
+fn routed_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &str) -> Option<RoutedSpeech> {
     focused
         .and_then(|context| context.mapped_speech_action(phrase))
         .or_else(|| global.and_then(|context| context.mapped_speech_action(phrase)))
@@ -1020,12 +1039,17 @@ fn route_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &st
         .or_else(|| prefix_speech_action(focused, global, phrase))
         .or_else(|| fuzzy_speech_match(focused, global, phrase).map(|matched| matched.action))
         .or_else(|| layout_phrases::parse(phrase).map(|action| Action::Layout { action }))
-        .or_else(|| focused.and_then(|context| context.unmatched_speech_action(phrase)))
-        .or_else(|| global.and_then(|context| context.unmatched_speech_action(phrase)))
+        .map(RoutedSpeech::Mapped)
+        .or_else(|| {
+            focused
+                .and_then(|context| context.unmatched_speech_action(phrase))
+                .or_else(|| global.and_then(|context| context.unmatched_speech_action(phrase)))
+                .map(RoutedSpeech::Unmatched)
+        })
         .or_else(|| {
             tehuti_protocol::Text::new(NO_MAPPING_NOTICE.into())
                 .ok()
-                .map(|notice| Action::Notice { text: notice })
+                .map(|notice| RoutedSpeech::Mapped(Action::Notice { text: notice }))
         })
 }
 
@@ -1217,8 +1241,10 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
         }
         let focused = focused_context(state);
         let global = global_context(state);
-        return route_speech(focused, global, phrase)
-            .and_then(|action| fit_dictation_to_field(state, phrase, action));
+        return routed_speech(focused, global, phrase).and_then(|routed| match routed {
+            RoutedSpeech::Mapped(action) => Some(action),
+            RoutedSpeech::Unmatched(action) => fit_dictation_to_field(state, phrase, action),
+        });
     }
     let Event::Button {
         name,
@@ -1235,13 +1261,9 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
 /// Punctuation that ends a spoken phrase, which a search or location field would treat as part of the query.
 const FINAL_PUNCTUATION: &[char] = &['.', ',', '!', '?', ';', ':', '…'];
 
-/// Trims unmatched speech for a single-line field outside a terminal; other actions pass unchanged.
+/// Trims unmatched speech for a single-line field outside a terminal; elsewhere it passes unchanged.
 fn fit_dictation_to_field(state: &State, phrase: &str, action: Action) -> Option<Action> {
-    let unmatched = [focused_context(state), global_context(state)]
-        .into_iter()
-        .flatten()
-        .any(|context| context.unmatched_speech_action(phrase).as_ref() == Some(&action));
-    if !unmatched || state.dictation_ending == DictationEnding::Spaced || state.terminal_config().0 {
+    if state.dictation_ending == DictationEnding::Spaced || state.terminal_config().0 {
         return Some(action);
     }
     let typed = phrase.trim().trim_end_matches(FINAL_PUNCTUATION).trim_end();

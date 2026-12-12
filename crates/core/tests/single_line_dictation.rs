@@ -147,3 +147,13 @@ fn mapped_phrases_in_a_single_line_field_type_their_own_text() {
     );
     assert_eq!(typed(state, "home"), vec!["home. "]);
 }
+
+#[test]
+fn a_mapping_that_types_its_phrase_and_a_space_keeps_the_space_in_a_single_line_field() {
+    let state = field(
+        focused("[buttons]\n[speech]\n'photos' = { text = 'photos ' }"),
+        FieldKind::Normal,
+        false,
+    );
+    assert_eq!(typed(state, "photos"), vec!["photos "]);
+}
