@@ -1,4 +1,4 @@
-# 7. Plugin permissions follow the plugin's kind
+# 10. Plugin permissions follow the plugin's kind
 
 ## Status
 

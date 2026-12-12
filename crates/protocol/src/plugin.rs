@@ -37,7 +37,7 @@ pub enum Permission {
     Quit,
 }
 
-/// What a plugin extends, which sets the permissions it may request (ADR 0007).
+/// What a plugin extends, which sets the permissions it may request (ADR 0010).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PluginKind {

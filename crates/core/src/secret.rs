@@ -146,7 +146,7 @@ pub trait SecretProvider: Send {
     /// readable only while unlocked.
     ///
     /// May block until the store's own prompt closes (up to the timeout), so
-    /// call it off the compositor thread (ADR 0007).
+    /// call it off the compositor thread (ADR 0011).
     ///
     /// # Errors
     /// The provider is unavailable or the store stays locked.
@@ -155,7 +155,7 @@ pub trait SecretProvider: Send {
     /// Unlocks the store, letting the store ask for its own credential.
     ///
     /// May block until the store's own prompt closes (up to the timeout), so
-    /// call it off the compositor thread (ADR 0007).
+    /// call it off the compositor thread (ADR 0011).
     ///
     /// # Errors
     /// The provider is unavailable or the store stays locked.
@@ -164,7 +164,7 @@ pub trait SecretProvider: Send {
     /// Locks the store.
     ///
     /// May block until the store's own prompt closes (up to the timeout), so
-    /// call it off the compositor thread (ADR 0007).
+    /// call it off the compositor thread (ADR 0011).
     ///
     /// # Errors
     /// The provider is unavailable or the store stays unlocked.
