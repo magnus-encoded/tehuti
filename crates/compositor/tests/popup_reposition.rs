@@ -27,7 +27,7 @@ pub mod support {
     };
     use wayland_protocols::xdg::shell::client::{
         xdg_popup::{self, XdgPopup},
-        xdg_positioner::XdgPositioner,
+        xdg_positioner::{ConstraintAdjustment, XdgPositioner},
         xdg_surface::{self, XdgSurface},
         xdg_toplevel::XdgToplevel,
         xdg_wm_base::{self, XdgWmBase},
@@ -117,6 +117,7 @@ pub mod support {
         pub size: (i32, i32),
         pub anchor_rect: (i32, i32, i32, i32),
         pub offset: (i32, i32),
+        pub adjustment: ConstraintAdjustment,
     }
 
     fn positioner(wm_base: &XdgWmBase, handle: &QueueHandle<App>, placement: &Placement) -> XdgPositioner {
@@ -125,6 +126,7 @@ pub mod support {
         let (x, y, width, height) = placement.anchor_rect;
         positioner.set_anchor_rect(x, y, width, height);
         positioner.set_offset(placement.offset.0, placement.offset.1);
+        positioner.set_constraint_adjustment(placement.adjustment);
         positioner
     }
 
@@ -160,7 +162,7 @@ pub mod support {
         clippy::missing_panics_doc,
         reason = "test helper: a panic is the failure report"
     )]
-    pub fn reposition_events(first: &Placement, second: &Placement, token: u32) -> Vec<Seen> {
+    pub fn reposition_events(first: &Placement, second: &Placement, token: u32) -> Reposition {
         let (mut display, mut compositor) = headless();
         let (server, stream) = UnixStream::pair().unwrap();
         let _client = display
@@ -205,17 +207,31 @@ pub mod support {
             thread::sleep(Duration::from_millis(1));
         };
         thread.join().unwrap();
-        seen
+        let parent = compositor
+            .space
+            .elements()
+            .next()
+            .and_then(|window| compositor.space.element_location(window))
+            .map(|location| (location.x, location.y));
+        Reposition { seen, parent }
+    }
+
+    #[derive(Debug)]
+    pub struct Reposition {
+        pub seen: Vec<Seen>,
+        pub parent: Option<(i32, i32)>,
     }
 
     pub const DROPDOWN: Placement = Placement {
         size: (120, 80),
         anchor_rect: (10, 10, 40, 20),
         offset: (0, 0),
+        adjustment: ConstraintAdjustment::empty(),
     };
 }
 
-use support::{DROPDOWN, OUTPUT_HEIGHT, OUTPUT_WIDTH, Placement, Seen, reposition_events};
+use support::{DROPDOWN, OUTPUT_HEIGHT, OUTPUT_WIDTH, Placement, Reposition, Seen, reposition_events};
+use wayland_protocols::xdg::shell::client::xdg_positioner::ConstraintAdjustment;
 
 #[test]
 #[expect(
@@ -227,7 +243,7 @@ fn a_repositioned_popup_receives_its_token_and_configures() {
         offset: (30, 40),
         ..DROPDOWN
     };
-    let seen = reposition_events(&DROPDOWN, &moved, 7);
+    let seen = reposition_events(&DROPDOWN, &moved, 7).seen;
     assert!(
         matches!(
             seen.as_slice(),
@@ -247,19 +263,22 @@ fn a_repositioned_popup_receives_its_token_and_configures() {
     reason = "the acceptance check runs it by its exact top-level name"
 )]
 fn a_repositioned_popup_follows_the_new_positioner_within_the_output() {
-    let moved = Placement {
+    let past_the_bottom_right = Placement {
         size: (200, 150),
-        anchor_rect: (100, 60, 50, 30),
+        anchor_rect: (OUTPUT_WIDTH - 100, OUTPUT_HEIGHT - 40, 50, 30),
         offset: (5, 7),
+        adjustment: ConstraintAdjustment::SlideX | ConstraintAdjustment::SlideY,
     };
-    let seen = reposition_events(&DROPDOWN, &moved, 1);
+    let Reposition { seen, parent } = reposition_events(&DROPDOWN, &past_the_bottom_right, 1);
+    let (parent_x, parent_y) = parent.expect("the parent window is placed");
     let configured = seen.iter().find_map(|event| match *event {
-        Seen::PopupConfigure { x, y, width, height } => Some((x, y, width, height)),
+        Seen::PopupConfigure { x, y, width, height } => Some((parent_x + x, parent_y + y, width, height)),
         Seen::Repositioned(_) | Seen::SurfaceConfigure => None,
     });
-    let centred_on_anchor_plus_offset = (30, 7, 200, 150);
-    let expected = centred_on_anchor_plus_offset;
-    assert_eq!(configured, Some(expected), "{seen:?}");
-    let (x, y, width, height) = expected;
-    assert!(x >= 0 && y >= 0 && x + width <= OUTPUT_WIDTH && y + height <= OUTPUT_HEIGHT);
+    let slid_into_the_bottom_right_corner = (OUTPUT_WIDTH - 200, OUTPUT_HEIGHT - 150, 200, 150);
+    assert_eq!(
+        configured,
+        Some(slid_into_the_bottom_right_corner),
+        "{seen:?} parent {parent:?}"
+    );
 }
