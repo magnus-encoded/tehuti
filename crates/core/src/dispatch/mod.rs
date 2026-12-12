@@ -406,6 +406,28 @@ enum RecordPress {
 }
 
 impl State {
+    /// The shoulder represented by a hardware function key (Linux key code).
+    #[must_use]
+    pub const fn keyboard_shoulder(code: u32) -> Option<ButtonName> {
+        match code {
+            59 => Some(ButtonName::LeftBumper),
+            88 => Some(ButtonName::RightBumper),
+            _ => None,
+        }
+    }
+
+    /// Whether dispatch would take this shoulder from the application.
+    #[must_use]
+    pub fn takes_keyboard_shoulder(&self, name: ButtonName, plugin_active: bool) -> bool {
+        let mut view = self.core.ownership_view(plugin_active);
+        view.held_buttons.clone_from(&self.passthrough_buttons);
+        (!pad_passed_through(self) && !open_overlays(self).is_empty())
+            || !matches!(
+                crate::ownership::owner(&view, name, crate::ownership::Phase::Pressed,),
+                crate::ownership::Owner::App | crate::ownership::Owner::Dropped
+            )
+    }
+
     #[must_use]
     pub fn new(core: crate::State) -> Self {
         Self {

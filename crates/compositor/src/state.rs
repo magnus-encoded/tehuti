@@ -3796,6 +3796,9 @@ impl Compositor {
             ButtonState::Released
         };
         let code = keycode.raw().saturating_sub(XKB_KEYCODE_OFFSET);
+        if let Some(name) = tehuti_core::dispatch::State::keyboard_shoulder(code) {
+            return self.host_shoulder(keycode, name, button_state);
+        }
         if matches!(code, KEY_LEFTMETA | KEY_RIGHTMETA) {
             let was_held = !self.meta_held.is_empty();
             self.meta_held.retain(|held| *held != code);
@@ -3838,6 +3841,37 @@ impl Compositor {
         true
     }
 
+    fn host_shoulder(
+        &mut self,
+        keycode: Keycode,
+        name: tehuti_protocol::ButtonName,
+        state: tehuti_protocol::ButtonState,
+    ) -> bool {
+        let held = self.consumed_host_keys.contains(&keycode);
+        if state == tehuti_protocol::ButtonState::Pressed {
+            if held {
+                return true;
+            }
+            let event = Event::Button { name, state };
+            let plugin_active = self
+                .plugins
+                .as_mut()
+                .is_some_and(|plugins| plugins.active(&event));
+            if self.keyboard.pressed_keys().contains(&keycode)
+                || !self.dispatch.takes_keyboard_shoulder(name, plugin_active)
+            {
+                return false;
+            }
+            self.consumed_host_keys.push(keycode);
+        } else if held {
+            self.consumed_host_keys.retain(|key| *key != keycode);
+        } else {
+            return !self.keyboard.pressed_keys().contains(&keycode);
+        }
+        self.handle(&Event::Button { name, state });
+        true
+    }
+
     /// Switches to the workspace holding `window`, so a moved column keeps the focus.
     fn follow_window(&mut self, window: Option<WlSurface>) {
         if let Some(window) = window
@@ -3860,17 +3894,19 @@ impl Compositor {
         }
     }
 
-    /// Releases the d-pad arrows and Guide that held host keys stand for, so core never keeps them down.
+    /// Releases the pad buttons that held host keys stand for, so core never keeps them down.
     fn release_synthesised_pad_buttons(&mut self) {
         use tehuti_protocol::{ButtonName, ButtonState};
-        let arrows = [
+        let buttons = [
+            (59, ButtonName::LeftBumper),
+            (88, ButtonName::RightBumper),
             (103, ButtonName::DpadUp),
             (105, ButtonName::DpadLeft),
             (106, ButtonName::DpadRight),
             (108, ButtonName::DpadDown),
         ];
         let consumed = core::mem::take(&mut self.consumed_host_keys);
-        for (code, name) in arrows {
+        for (code, name) in buttons {
             if consumed
                 .iter()
                 .any(|key| key.raw().saturating_sub(XKB_KEYCODE_OFFSET) == code)
