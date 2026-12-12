@@ -232,6 +232,7 @@ pub struct Compositor {
     meta_held: Vec<u32>,
     /// Host keys a Meta chord consumed, so their release is consumed too.
     consumed_host_keys: Vec<Keycode>,
+    overlay_host_keys: Vec<(Keycode, tehuti_protocol::ButtonName)>,
     virtual_pad_buttons: Vec<tehuti_protocol::ButtonName>,
     /// Buttons pressed with Guide held (Start for the escape chord); the stream sees neither their press nor their release.
     chord_buttons: Vec<tehuti_protocol::ButtonName>,
@@ -415,6 +416,7 @@ impl Compositor {
             held_pad_keys: Vec::new(),
             meta_held: Vec::new(),
             consumed_host_keys: Vec::new(),
+            overlay_host_keys: Vec::new(),
             virtual_pad_buttons: Vec::new(),
             chord_buttons: Vec::new(),
             virtual_pad_talk: Vec::new(),
@@ -3667,6 +3669,9 @@ impl Compositor {
     }
 
     fn route_host_key(&mut self, keycode: Keycode, pressed: bool) {
+        if self.host_key_in_menu(keycode, pressed) {
+            return;
+        }
         if self.host_key_as_pad(keycode, pressed) {
             return;
         }
@@ -3682,6 +3687,50 @@ impl Compositor {
             smithay::backend::input::KeyState::Released
         };
         self.send_keycode(keycode, state);
+    }
+
+    fn host_key_in_menu(&mut self, keycode: Keycode, pressed: bool) -> bool {
+        use tehuti_protocol::{ButtonName, ButtonState};
+        if let Some(index) = self
+            .overlay_host_keys
+            .iter()
+            .position(|(held, _)| *held == keycode)
+        {
+            if !pressed {
+                let (_, name) = self.overlay_host_keys.remove(index);
+                self.handle(&Event::Button {
+                    name,
+                    state: ButtonState::Released,
+                });
+            }
+            return true;
+        }
+        let modifiers = self.keyboard.modifier_state();
+        if !pressed
+            || modifiers.ctrl
+            || modifiers.alt
+            || modifiers.logo
+            || modifiers.shift
+            || !self.meta_held.is_empty()
+            || self.keyboard.pressed_keys().contains(&keycode)
+            || !(self.dispatch.core().menu().is_some() || self.settings().open)
+        {
+            return false;
+        }
+        let name = match keycode.raw().saturating_sub(XKB_KEYCODE_OFFSET) {
+            103 => ButtonName::DpadUp,
+            108 => ButtonName::DpadDown,
+            105 => ButtonName::DpadLeft,
+            106 => ButtonName::DpadRight,
+            28 | 96 => self.pad_family().button(tehuti_core::pad::Role::Confirm),
+            _ => return false,
+        };
+        self.overlay_host_keys.push((keycode, name));
+        self.handle(&Event::Button {
+            name,
+            state: ButtonState::Pressed,
+        });
+        true
     }
 
     /// Meta+Space opens the launcher, as the spoken route does; the client never sees the Space.
@@ -3853,6 +3902,12 @@ impl Compositor {
             log.release_keys();
         }
         self.held_pad_keys.clear();
+        for (_, name) in core::mem::take(&mut self.overlay_host_keys) {
+            self.handle(&Event::Button {
+                name,
+                state: tehuti_protocol::ButtonState::Released,
+            });
+        }
         self.release_synthesised_pad_buttons();
         self.consumed_host_keys.clear();
         for keycode in self.keyboard.pressed_keys() {

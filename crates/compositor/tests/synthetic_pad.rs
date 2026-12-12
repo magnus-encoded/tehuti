@@ -4076,6 +4076,125 @@ else:
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one client observes navigation across menu lifetimes"
+    )]
+    fn menu_host_keys_navigate_confirm_and_never_reach_the_client() {
+        use smithay::input::keyboard::Keycode;
+        use tehuti_core::dispatch::{Category, Page};
+        let mut display: Display<Compositor> = Display::new().unwrap();
+        let mut compositor = instant_compositor(&display);
+        // This headless compositor has no detected modes; seed both resolution and refresh rows.
+        compositor.configure_display_modes(vec!["1920x1080@60".into(), "1920x1080@120".into()], 0);
+        let mut event_loop = smithay::reexports::calloop::EventLoop::<Compositor>::try_new().unwrap();
+        let (server_end, client_end) = UnixStream::pair().unwrap();
+        let _client = display
+            .handle()
+            .insert_client(server_end, Arc::new(ClientState::default()))
+            .unwrap();
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client = harness.client(move || {
+            run_client_with_app_id(client_end, "test", "test", ClientTextState::Enabled, &sender)
+        });
+        await_ready(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &receiver,
+        );
+        let tap = |target: &mut Compositor, code: u32| host_tap(target, Keycode::new(code + 8));
+        // An editable client keeps ordinary navigation when no menu is open.
+        tap(&mut compositor, 108);
+        tap(&mut compositor, 28);
+        compositor.handle(&Event::Speech {
+            text: tehuti_protocol::Text::new("pop the hood".into()).unwrap(),
+        });
+        assert!(compositor.settings().open);
+        tap(&mut compositor, 106);
+        assert_eq!(compositor.settings().category, Category::Input);
+        tap(&mut compositor, 105);
+        assert_eq!(compositor.settings().category, Category::Display);
+        tap(&mut compositor, 108);
+        tap(&mut compositor, 103);
+        tap(&mut compositor, 96);
+        assert_eq!(compositor.settings().page, Page::Display);
+        let before = compositor.settings().display_focus;
+        tap(&mut compositor, 108);
+        assert_ne!(compositor.settings().display_focus, before);
+        let lower = compositor.settings().display_focus;
+        tap(&mut compositor, 103);
+        assert!(compositor.settings().display_focus.row < lower.row);
+        tap(&mut compositor, 28);
+        // Modified navigation remains available to the client.
+        compositor.host_key(Keycode::new(29 + 8), true);
+        tap(&mut compositor, 106);
+        compositor.host_key(Keycode::new(29 + 8), false);
+        compositor.handle(&Event::Speech {
+            text: tehuti_protocol::Text::new("pop the hood".into()).unwrap(),
+        });
+        compositor.handle(&Event::Button {
+            name: ButtonName::Guide,
+            state: ButtonState::Pressed,
+        });
+        compositor.handle(&Event::Tick {
+            elapsed: Duration::from_millis(500),
+        });
+        compositor.handle(&Event::Button {
+            name: ButtonName::Guide,
+            state: ButtonState::Released,
+        });
+        tap(&mut compositor, 108);
+        assert!(
+            compositor
+                .visible_notice_text()
+                .unwrap()
+                .contains("RESTART TEHUTI")
+        );
+        compositor.host_key(Keycode::new(96 + 8), true);
+        assert!(!compositor.quit_requested());
+        compositor.host_key(Keycode::new(96 + 8), true);
+        assert!(
+            !compositor.quit_requested(),
+            "repeat cannot approve a confirmation"
+        );
+        compositor.host_key(Keycode::new(96 + 8), false);
+        tap(&mut compositor, 28);
+        assert!(compositor.restart_requested());
+        assert!(compositor.visible_notice_text().is_none());
+        await_finished(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &client,
+        );
+        let trace: Vec<_> = client
+            .join()
+            .keyboard_trace
+            .into_iter()
+            .skip_while(|event| !matches!(event, Trace::Key(..)))
+            .collect();
+        assert_eq!(
+            trace,
+            vec![
+                Trace::Key(108, KeyState::Pressed),
+                Trace::Key(108, KeyState::Released),
+                Trace::Key(28, KeyState::Pressed),
+                Trace::Key(28, KeyState::Released),
+                Trace::Key(29, KeyState::Pressed),
+                Trace::Mods(4),
+                Trace::Key(106, KeyState::Pressed),
+                Trace::Key(106, KeyState::Released),
+                Trace::Key(29, KeyState::Released),
+                Trace::Mods(0),
+            ]
+        );
+    }
+
+    #[test]
     fn tapping_meta_switches_arrows_from_focus_to_moving_the_column() {
         use smithay::input::keyboard::Keycode;
         let mut display: Display<Compositor> = Display::new().unwrap();
