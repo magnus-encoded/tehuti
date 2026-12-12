@@ -5267,7 +5267,7 @@ impl XdgShellHandler for Compositor {
     }
 
     fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
-        surface.with_pending_state(|pending| pending.geometry = positioner.get_geometry());
+        place_popup(&surface, positioner);
         if let Err(error) = self.popups.track_popup(smithay::desktop::PopupKind::Xdg(surface)) {
             tracing::warn!(%error, "popup tracking failed");
         }
@@ -5275,7 +5275,18 @@ impl XdgShellHandler for Compositor {
 
     fn grab(&mut self, _surface: PopupSurface, _seat: WlSeat, _serial: Serial) {}
 
-    fn reposition_request(&mut self, _surface: PopupSurface, _positioner: PositionerState, _token: u32) {}
+    /// GTK4 freezes until it gets `repositioned`: <https://wayland.app/protocols/xdg-shell#xdg_popup:request:reposition>
+    fn reposition_request(&mut self, surface: PopupSurface, positioner: PositionerState, token: u32) {
+        place_popup(&surface, positioner);
+        let _serial = surface.send_repositioned(token);
+    }
+}
+
+fn place_popup(surface: &PopupSurface, positioner: PositionerState) {
+    surface.with_pending_state(|pending| {
+        pending.geometry = positioner.get_geometry();
+        pending.positioner = positioner;
+    });
 }
 
 impl Compositor {
