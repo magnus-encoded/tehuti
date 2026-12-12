@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+import re
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent
+seen = {}
+failed = False
+paths = sorted([*root.glob('docs/adr/*'), *root.glob('crates/*/docs/adr/*')])
+for path in paths:
+    match = re.match(r'([0-9]{4})-', path.name)
+    if not path.is_file() or not match:
+        continue
+    number = match[1]
+    relative = path.relative_to(root)
+    if number in seen:
+        print(f'duplicate ADR {number}: {seen[number]} and {relative}', file=sys.stderr)
+        failed = True
+    else:
+        seen[number] = relative
+sys.exit(1 if failed else 0)
