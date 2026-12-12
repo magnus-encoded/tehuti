@@ -38,3 +38,4 @@ scripts/test-session
 scripts/test-pr-body
 scripts/test-pre-push
 scripts/prose-lint
+scripts/comment-lint

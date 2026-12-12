@@ -1,6 +1,6 @@
 # Coding standards
 
-Reviewers apply these. Lints and `scripts/prose-lint` enforce the mechanical rules; this file holds the judgement calls.
+Reviewers apply these. Lints, `scripts/prose-lint` and `scripts/comment-lint` enforce the mechanical rules; this file holds the judgement calls.
 
 ## Where meaning lives
 
@@ -12,7 +12,7 @@ Reviewers apply these. Lints and `scripts/prose-lint` enforce the mechanical rul
 | How it changed | Git history |
 
 - Names carry the semantics. A long, exact name beats a short name plus a comment.
-- Comments are rare and short: a fact the code cannot express, such as an external constraint, with a link to its source.
+- Comments are rare and short: a fact the code cannot express, such as an external constraint, with a link to its source. See [docs/agents/comments.md](docs/agents/comments.md).
 - Every text in the repo describes the present. Change history stays in git.
 - Domain terms match the context's `GLOSSARY.md`.
 
