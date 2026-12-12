@@ -25,7 +25,7 @@ use wayland_client::{
     protocol::wl_registry::WlRegistry,
 };
 
-fn creates_a_global(line: &str) -> bool {
+fn creates_a_global(line: &str, local_types: &[String]) -> bool {
     let code = line.trim_start();
     if code.starts_with("//") {
         return false;
@@ -33,10 +33,45 @@ fn creates_a_global(line: &str) -> bool {
     code.contains("create_global")
         || code.contains("new_wl_seat")
         || code.match_indices("State::new").any(|(start, _)| {
-            code.get(..start)
-                .and_then(|before| before.chars().last())
-                .is_some_and(char::is_alphanumeric)
+            let before = code.get(..start).unwrap_or_default();
+            let name_start = before
+                .rfind(|character: char| !character.is_alphanumeric() && character != '_')
+                .map_or(0, |index| index.saturating_add(1));
+            let prefix = before.get(name_start..).unwrap_or_default();
+            !prefix.is_empty() && !local_types.iter().any(|local| *local == format!("{prefix}State"))
         })
+}
+
+fn non_protocol_state_types(source: &str) -> Vec<String> {
+    let renamed = source
+        .match_indices("State as ")
+        .filter(|(start, _)| {
+            source
+                .get(..*start)
+                .and_then(|before| before.chars().last())
+                .is_some_and(|character| !character.is_alphanumeric() && character != '_')
+        })
+        .filter_map(|(start, matched)| source.get(start.saturating_add(matched.len())..));
+    source
+        .lines()
+        .filter_map(|line| {
+            let code = line
+                .trim_start()
+                .trim_start_matches("pub ")
+                .trim_start_matches("pub(crate) ");
+            ["struct ", "enum ", "type "]
+                .iter()
+                .find_map(|keyword| code.strip_prefix(keyword))
+        })
+        .chain(renamed)
+        .filter_map(|rest| {
+            let name: String = rest
+                .chars()
+                .take_while(|character| character.is_alphanumeric() || *character == '_')
+                .collect();
+            (name.ends_with("State") && name != "State").then_some(name)
+        })
+        .collect()
 }
 
 fn rust_files(directory: &Path, files: &mut Vec<PathBuf>) -> std::io::Result<()> {
@@ -62,17 +97,26 @@ fn every_global_is_created_in_the_registry() -> std::io::Result<()> {
         "registry module missing: {}",
         registry.display()
     );
+    let this_test = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/registry.rs");
     let mut files = Vec::new();
     for entry in std::fs::read_dir(crates)? {
-        let source = entry?.path().join("src");
-        if source.is_dir() {
-            rust_files(&source, &mut files)?;
+        let crate_directory = entry?.path();
+        for part in ["src", "tests", "examples", "benches"] {
+            let directory = crate_directory.join(part);
+            if directory.is_dir() {
+                rust_files(&directory, &mut files)?;
+            }
         }
     }
     let mut outside = Vec::new();
-    for file in files.iter().filter(|file| **file != registry) {
-        for (number, line) in std::fs::read_to_string(file)?.lines().enumerate() {
-            if creates_a_global(line) {
+    for file in files
+        .iter()
+        .filter(|file| **file != registry && **file != this_test)
+    {
+        let source = std::fs::read_to_string(file)?;
+        let local_types = non_protocol_state_types(&source);
+        for (number, line) in source.lines().enumerate() {
+            if creates_a_global(line, &local_types) {
                 outside.push(format!(
                     "{}:{}: {}",
                     file.display(),
@@ -88,7 +132,9 @@ fn every_global_is_created_in_the_registry() -> std::io::Result<()> {
         outside.join("\n")
     );
     assert!(
-        std::fs::read_to_string(&registry)?.lines().any(creates_a_global),
+        std::fs::read_to_string(&registry)?
+            .lines()
+            .any(|line| creates_a_global(line, &[])),
         "the registry creates no global"
     );
     Ok(())
