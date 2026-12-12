@@ -10,6 +10,8 @@ Also count as broken behaviour, data loss or a security problem a panic reachabl
 - When input comes from outside the process (plugin messages, Wayland clients, devices, config files), it is validated at the boundary into types that cannot hold invalid states. Reason: invalid states must not reach the core. Source: [CODING_STANDARDS.md](CODING_STANDARDS.md).
 - When a change adds an `unsafe` block, an ADR covers it and the block has a `// SAFETY:` comment. Reason: each unsafe block needs a recorded decision. Source: [CODING_STANDARDS.md](CODING_STANDARDS.md).
 - When a change adds a test, it goes through public seams and needs no real device, uinput, display or microphone. Reason: tests must run anywhere and survive refactoring. Source: [CODING_STANDARDS.md](CODING_STANDARDS.md).
+- When a change adds a comment or doc comment, it states a fact the code cannot express, such as an external constraint, with a link to its source; names and types carry what the code does. Reason: a comment that restates the code goes stale beside it. Source: [CODING_STANDARDS.md](CODING_STANDARDS.md).
+- When a change adds or edits text in the repo, the text describes the present and uses the terms of the context's `GLOSSARY.md`. Reason: change history stays in git, and one term per concept keeps code, docs and speech in step. Source: [CODING_STANDARDS.md](CODING_STANDARDS.md).
 - When a change touches `docs/adr/` or `crates/*/docs/adr/`, flag it: only the owner writes ADRs. Reason: the owner accepts every hard-to-reverse decision. Source: [AGENTS.md](AGENTS.md).
 
 ## Rule files
