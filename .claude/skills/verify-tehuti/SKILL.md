@@ -31,7 +31,7 @@ RUN=$(scripts/verify-tehuti launch --bin "$BIN" --terminal)
 - `--wallpaper` copies `wallpapers.pak` in so captures show the release wallpaper instead of black.
 - `--size WxH` sets the output (default `1280x720`).
 
-Launch prints the run id and is ready when it returns: the driver answered a scene and the wait succeeded. On failure it copies `session.log` into the evidence directory and exits non-zero; read the log, then run cleanup. Several runs can live side by side; each has its own runtime directory and socket.
+Launch prints the run id and is ready when it returns: the driver answered a scene and the wait succeeded. On failure it copies `session.log` into the evidence directory and exits non-zero; read the log, then run cleanup. Each run has its own D-Bus session bus; `run.env` records it as `BUS`. A client you start yourself needs `DBUS_SESSION_BUS_ADDRESS=$BUS` along with the run's `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR`, or a GTK app can hand its start-up to the owner's running copy. Several runs can live side by side; each has its own runtime directory and socket.
 
 ## 3. Doctor
 

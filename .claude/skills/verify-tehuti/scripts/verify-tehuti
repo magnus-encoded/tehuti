@@ -165,6 +165,9 @@ SOCKET=$runtime/tehuti-drive.sock
 CONTEXTS=$contexts
 SIZE=$size
 EOF
+    local bus=$XDG_RUNTIME_DIR/verify-tehuti/$run.bus bus_pid
+    bus_pid=$(dbus-daemon --session --fork --address="unix:path=$bus" --print-pid=1) || die "dbus-daemon failed to start"
+    printf 'BUS=unix:path=%s\nBUS_PID=%s\n' "$bus" "$bus_pid" >>"$dir/run.env"
     echo "VERSION=\"$(env -u XDG_RUNTIME_DIR "$bin/tehuti" --version 2>/dev/null | head -n 1)\"" >>"$dir/run.env"
     local client=()
     if [ "$terminal" = 1 ]; then
@@ -175,7 +178,7 @@ EOF
     local reply
     # A private HOME too: recordings, projects and the bar font otherwise reach the owner's files.
     mkdir -p "$dir/home"
-    reply=$(cd "$dir" && env HOME="$dir/home" XDG_CACHE_HOME="$dir/home/.cache" XDG_PICTURES_DIR="$dir/pictures" \
+    reply=$(cd "$dir" && env HOME="$dir/home" DBUS_SESSION_BUS_ADDRESS="unix:path=$bus" XDG_CACHE_HOME="$dir/home/.cache" XDG_PICTURES_DIR="$dir/pictures" \
         XKB_DEFAULT_LAYOUT=us XKB_DEFAULT_VARIANT= XKB_DEFAULT_OPTIONS= \
         "$bin/tehuti-drive" --socket "$runtime/tehuti-drive.sock" start "$contexts" --headless --size "$size" "${client[@]}") || {
         [ -f "$runtime/session.log" ] && cp "$runtime/session.log" "$dir/session.log"
@@ -248,6 +251,10 @@ cmd_cleanup() {
             kill -TERM "$child" 2>/dev/null || true
         fi
     done
+    if [ -n "${BUS_PID:-}" ] && tr '\0' ' ' <"/proc/$BUS_PID/cmdline" 2>/dev/null | grep -qF -- "$BUS"; then
+        kill -TERM "$BUS_PID" 2>/dev/null || true
+    fi
+    case ${BUS:-} in "unix:path=$XDG_RUNTIME_DIR"/verify-tehuti/?*.bus) rm -f "${BUS#unix:path=}" ;; esac
     [ -f "$RUNTIME/session.log" ] && cp "$RUNTIME/session.log" "$RUN_DIR/session.log"
     case $RUNTIME in "$XDG_RUNTIME_DIR"/verify-tehuti/?*) rm -rf "$RUNTIME" ;; esac
     rm -rf "$RUN_DIR/wallpaper-seed"
