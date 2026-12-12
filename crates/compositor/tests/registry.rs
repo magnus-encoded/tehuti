@@ -1,4 +1,3 @@
-//! The registry module creates every Wayland global, and a client sees exactly the globals it lists.
 #![cfg(test)]
 
 use core::time::Duration;
@@ -26,7 +25,6 @@ use wayland_client::{
     protocol::wl_registry::WlRegistry,
 };
 
-/// Text that creates a global or a protocol state, which only the registry module may hold.
 fn creates_a_global(line: &str) -> bool {
     let code = line.trim_start();
     if code.starts_with("//") {

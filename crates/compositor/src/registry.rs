@@ -1,5 +1,3 @@
-//! Every Wayland global Tehuti advertises, and the only place that creates one.
-
 use smithay::{
     backend::allocator::Format,
     input::{Seat, SeatState},
@@ -28,22 +26,15 @@ use smithay::{
 
 use crate::state::Compositor;
 
-/// When a global is advertised.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Advertised {
-    /// From the moment the compositor starts.
     Always,
-    /// Once for each output.
     PerOutput,
-    /// While the decorations setting is `none`.
     WithoutClientDecorations,
-    /// Once a renderer with import formats and a known render device exists.
     WithDmabufFeedback,
-    /// Once a renderer with import formats exists but its render device is unknown.
     WithoutDmabufFeedback,
 }
 
-/// One advertised global: its interface name, its version and when a client sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Global {
     pub interface: &'static str,
@@ -62,8 +53,7 @@ const fn global(interface: &'static str, version: u32, advertised: Advertised) -
 const IMAGE_CAPTURE_VERSION: u32 = 1;
 const TEXT_INPUT_VERSION: u32 = 1;
 
-/// Every global Tehuti advertises. The Smithay versions follow
-/// [Smithay 0.7](https://docs.rs/smithay/0.7.0/smithay/wayland/index.html).
+/// Smithay versions: <https://docs.rs/smithay/0.7.0/smithay/wayland/index.html>
 pub const GLOBALS: &[Global] = &[
     global("wl_seat", 9, Advertised::Always),
     global(
@@ -99,17 +89,14 @@ pub const GLOBALS: &[Global] = &[
     global("zwp_linux_dmabuf_v1", 3, Advertised::WithoutDmabufFeedback),
 ];
 
-/// A protocol Tehuti advertises without the guarantee of the protocol compliance suite.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Exclusion {
     pub interface: &'static str,
     pub reason: &'static str,
 }
 
-/// The protocols in [`GLOBALS`] that the compliance suite does not cover, each with its reason.
 pub const EXCLUDED: &[Exclusion] = &[];
 
-/// The protocol state behind the globals advertised from startup.
 pub(crate) struct StartupGlobals {
     pub(crate) seat_state: SeatState<Compositor>,
     pub(crate) seat: Seat<Compositor>,
@@ -122,7 +109,6 @@ pub(crate) struct StartupGlobals {
     pub(crate) data_device: DataDeviceState,
 }
 
-/// Creates every [`Advertised::Always`] global.
 pub(crate) fn create_startup_globals(display: &DisplayHandle) -> StartupGlobals {
     let mut seat_state = SeatState::new();
     let seat = seat_state.new_wl_seat(display, "tehuti");
@@ -151,24 +137,19 @@ pub(crate) fn create_startup_globals(display: &DisplayHandle) -> StartupGlobals 
     }
 }
 
-/// Advertises `output` as a `wl_output` global.
 #[must_use]
 pub fn create_output_global(output: &Output, display: &DisplayHandle) -> GlobalId {
     output.create_global::<Compositor>(display)
 }
 
-/// Creates the [`Advertised::WithoutClientDecorations`] global.
 pub(crate) fn create_decoration_global(display: &DisplayHandle) -> XdgDecorationState {
     XdgDecorationState::new::<Compositor>(display)
 }
 
-/// The dmabuf state, which advertises nothing until [`create_dmabuf_global`].
 pub(crate) fn dmabuf_state() -> DmabufState {
     DmabufState::new()
 }
 
-/// Creates the dmabuf global: [`Advertised::WithDmabufFeedback`] with `feedback`,
-/// [`Advertised::WithoutDmabufFeedback`] without it.
 pub(crate) fn create_dmabuf_global(
     state: &mut DmabufState,
     display: &DisplayHandle,
