@@ -1448,7 +1448,7 @@ proptest! {
                 state = tap_button(&mut world, state, ButtonName::Select);
             }
         }
-        state = world.run(state, Input::TextField { active: true, changed: true, kind: crate::keyboard::FieldKind::Normal });
+        state = world.run(state, Input::TextField { active: true, changed: true, kind: crate::keyboard::FieldKind::Normal, multiline: false });
         prop_assert!(!state.keyboard().is_open());
         state = tap_button(&mut world, state, ButtonName::East);
         let mut held = Vec::new();
@@ -1470,10 +1470,10 @@ proptest! {
                 state = world.run(state, pad_button(ButtonName::East, ButtonState::Released));
                 state = tap_button(&mut world, state, ButtonName::East);
             }
-            state = world.run(state, Input::TextField { active: true, changed: false, kind: crate::keyboard::FieldKind::Normal });
+            state = world.run(state, Input::TextField { active: true, changed: false, kind: crate::keyboard::FieldKind::Normal, multiline: false });
             prop_assert!(!state.keyboard().is_open());
         }
-        state = world.run(state, Input::TextField { active: true, changed: true, kind: crate::keyboard::FieldKind::Normal });
+        state = world.run(state, Input::TextField { active: true, changed: true, kind: crate::keyboard::FieldKind::Normal, multiline: false });
         prop_assert!(!state.keyboard().is_open());
     }
 }
@@ -1492,6 +1492,7 @@ fn configured_button_opens_the_keyboard() {
             active: true,
             changed: true,
             kind: crate::keyboard::FieldKind::Normal,
+            multiline: false,
         },
     );
     let state = tap_button(&mut world, state, ButtonName::West);
@@ -1552,6 +1553,7 @@ fn password_fields_in_context(base: &State) {
                 active: true,
                 changed: true,
                 kind: crate::keyboard::FieldKind::Password,
+                multiline: false,
             },
         );
         if open {
@@ -1616,6 +1618,7 @@ fn entering_password_field_cancels_capture_without_transcribing() {
             active: true,
             changed: true,
             kind: crate::keyboard::FieldKind::Password,
+            multiline: false,
         },
     );
     assert!(world.trace.contains(&Effect::SpeechCommand(SpeechEffect::Stop {
@@ -1628,6 +1631,7 @@ fn entering_password_field_cancels_capture_without_transcribing() {
             active: false,
             changed: false,
             kind: crate::keyboard::FieldKind::Normal,
+            multiline: false,
         },
     );
     assert!(!state.keyboard().password_field_active());
@@ -1647,6 +1651,7 @@ fn terminal_field() -> Input {
         active: true,
         changed: true,
         kind: crate::keyboard::FieldKind::Terminal,
+        multiline: false,
     }
 }
 
@@ -1675,6 +1680,7 @@ proptest! {
             active: true,
             changed: true,
             kind: if by_context { crate::keyboard::FieldKind::Normal } else { crate::keyboard::FieldKind::Terminal },
+            multiline: false,
         });
         prop_assert!(!state.keyboard().is_open());
         for event in events {
@@ -1822,6 +1828,70 @@ fn typed_speech_into_a_terminal_keeps_commas_and_full_stops() {
     );
 }
 
+/// Types "echo hello" then "world." into a single-line field of kind `kind` in an app
+/// whose context types unmatched speech, marked a terminal when `marked`.
+fn typed_into_single_line_field(kind: crate::keyboard::FieldKind, marked: bool) -> Vec<Effect> {
+    let terminal = if marked {
+        "[keyboard]\nterminal = true\n"
+    } else {
+        ""
+    };
+    let context = tehuti_protocol::parse_context(&format!(
+        "app_id = 'console'\nunmatched_speech = 'type'\n[buttons]\n{terminal}"
+    ))
+    .unwrap();
+    let mut world = World::default();
+    let state = configured(vec![context], "console");
+    let state = world.run(
+        state,
+        Input::TextField {
+            active: true,
+            changed: true,
+            kind,
+            multiline: false,
+        },
+    );
+    world.trace.clear();
+    let state = world.run(state, speech_event("echo hello"));
+    let _state = world.run(state, speech_event("world."));
+    applied(&world).into_iter().cloned().collect()
+}
+
+fn typed(texts: &[&str]) -> Vec<Effect> {
+    texts
+        .iter()
+        .map(|text| {
+            Effect::Apply(Action::Text {
+                text: Text::new((*text).into()).unwrap(),
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn typed_speech_into_a_terminal_field_keeps_the_trailing_space() {
+    assert_eq!(
+        typed_into_single_line_field(crate::keyboard::FieldKind::Terminal, false),
+        typed(&["echo hello ", "world. "])
+    );
+}
+
+#[test]
+fn typed_speech_into_a_field_of_a_terminal_by_context_keeps_the_trailing_space() {
+    assert_eq!(
+        typed_into_single_line_field(crate::keyboard::FieldKind::Normal, true),
+        typed(&["echo hello ", "world. "])
+    );
+}
+
+#[test]
+fn typed_speech_into_a_single_line_field_ends_bare() {
+    assert_eq!(
+        typed_into_single_line_field(crate::keyboard::FieldKind::Normal, false),
+        typed(&["echo hello", "world"])
+    );
+}
+
 proptest! {
     #[test]
     fn guide_gestures_stay_above_contexts_and_plugins_in_every_mode(
@@ -1884,7 +1954,7 @@ proptest! {
             }
         } else if mode == 2 {
             state = world.run(state, Input::TextField {
-                active: true, changed: true, kind: crate::keyboard::FieldKind::Terminal,
+                active: true, changed: true, kind: crate::keyboard::FieldKind::Terminal, multiline: false,
             });
             state = world.run(state, speech_event("keyboard"));
             prop_assert!(state.keyboard().is_open());
@@ -3101,6 +3171,7 @@ fn y_opening_obeys_fields_terminals_and_context_overrides() {
                             active,
                             changed: true,
                             kind,
+                            multiline: false,
                         },
                     );
                     assert!(!state.keyboard().is_open());
@@ -4218,6 +4289,7 @@ proptest! {
             active: true,
             changed,
             kind: crate::keyboard::FieldKind::Normal,
+            multiline: false,
         };
         state = world.run(state, field(true));
         state = with_open_keyboard(&mut world, state);
@@ -4499,6 +4571,7 @@ fn settings_phrase_is_ignored_with_an_open_password_keyboard() {
             active: true,
             changed: true,
             kind: crate::keyboard::FieldKind::Password,
+            multiline: false,
         },
     );
     let state = tap_button(&mut world, state, ButtonName::North);
@@ -5128,6 +5201,7 @@ fn reserved_unit_verbs_remain_dictation_in_the_keyboard_and_are_ignored_in_passw
             active: true,
             changed: true,
             kind: crate::keyboard::FieldKind::Password,
+            multiline: false,
         },
     );
     world.trace.clear();
@@ -7665,6 +7739,7 @@ fn record_override_never_fires_in_a_password_field() {
             active: true,
             changed: true,
             kind: crate::keyboard::FieldKind::Password,
+            multiline: false,
         },
     );
     world.trace.clear();
@@ -7702,6 +7777,7 @@ fn record_alternative_keeps_password_field_speech_suppressed() {
             active: true,
             changed: true,
             kind: crate::keyboard::FieldKind::Password,
+            multiline: false,
         },
     );
     world.trace.clear();

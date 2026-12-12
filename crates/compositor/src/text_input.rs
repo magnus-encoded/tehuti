@@ -40,6 +40,9 @@ struct Instance {
     serial: u32,
     kind: FieldKind,
     pending_kind: Option<FieldKind>,
+    /// The field carries the `multiline` content hint.
+    multiline: bool,
+    pending_multiline: Option<bool>,
     surrounding: Option<(String, usize, usize)>,
     pending_surrounding: SurroundingUpdate,
 }
@@ -57,6 +60,19 @@ impl Instance {
         );
     }
 
+    const fn set_content_type(
+        &mut self,
+        hint: smithay::reexports::wayland_server::WEnum<zwp_text_input_v3::ContentHint>,
+        purpose: smithay::reexports::wayland_server::WEnum<zwp_text_input_v3::ContentPurpose>,
+    ) {
+        self.pending_kind = Some(field_kind(purpose));
+        self.pending_multiline = Some(matches!(
+            hint,
+            smithay::reexports::wayland_server::WEnum::Value(hint)
+                if hint.contains(zwp_text_input_v3::ContentHint::Multiline)
+        ));
+    }
+
     fn commit(&mut self, focused: bool) -> bool {
         self.serial = self.serial.wrapping_add(1);
         let changed = self.pending_enabled == Some(true);
@@ -68,6 +84,9 @@ impl Instance {
         }
         if let Some(kind) = self.pending_kind.take() {
             self.kind = kind;
+        }
+        if let Some(multiline) = self.pending_multiline.take() {
+            self.multiline = multiline;
         }
         if let Some(enabled) = self.pending_enabled.take() {
             self.enabled = enabled && focused;
@@ -110,6 +129,8 @@ impl TextInput {
             instance.pending_enabled = None;
             instance.kind = FieldKind::Normal;
             instance.pending_kind = None;
+            instance.multiline = false;
+            instance.pending_multiline = None;
             instance.surrounding = None;
             instance.pending_surrounding = SurroundingUpdate::Unchanged;
             if let Some(surface) = focus
@@ -208,6 +229,8 @@ impl Dispatch<ZwpTextInputManagerV3, ()> for Compositor {
                 serial: 0,
                 kind: FieldKind::Normal,
                 pending_kind: None,
+                multiline: false,
+                pending_multiline: None,
                 surrounding: None,
                 pending_surrounding: SurroundingUpdate::Unchanged,
             });
@@ -237,6 +260,7 @@ impl Dispatch<ZwpTextInputV3, ()> for Compositor {
                 zwp_text_input_v3::Request::Enable if focused && !another_enabled => {
                     instance.pending_enabled = Some(true);
                     instance.pending_kind = Some(FieldKind::Normal);
+                    instance.pending_multiline = Some(false);
                 }
                 zwp_text_input_v3::Request::Disable => instance.pending_enabled = Some(false),
                 zwp_text_input_v3::Request::Commit => {
@@ -249,13 +273,14 @@ impl Dispatch<ZwpTextInputV3, ()> for Compositor {
                             instance.enabled,
                             changed,
                             instance.kind,
+                            instance.multiline,
                             instance.surrounding.clone(),
                             surrounding_changed,
                         ));
                     }
                 }
-                zwp_text_input_v3::Request::SetContentType { purpose, .. } if focused => {
-                    instance.pending_kind = Some(field_kind(purpose));
+                zwp_text_input_v3::Request::SetContentType { hint, purpose } if focused => {
+                    instance.set_content_type(hint, purpose);
                 }
                 zwp_text_input_v3::Request::SetSurroundingText { text, cursor, anchor } if focused => {
                     instance.set_surrounding(text, cursor, anchor);
@@ -272,11 +297,12 @@ impl Dispatch<ZwpTextInputV3, ()> for Compositor {
                 _ => tracing::warn!("unsupported text-input request"),
             }
         }
-        if let Some((active, changed, kind, surrounding, surrounding_changed)) = field {
+        if let Some((active, changed, kind, multiline, surrounding, surrounding_changed)) = field {
             let _rejection = state.dispatch(tehuti_core::dispatch::Input::TextField {
                 active,
                 changed,
                 kind,
+                multiline,
             });
             if surrounding_changed || !active {
                 state.set_keyboard_surrounding(if active { surrounding } else { None });
@@ -304,6 +330,7 @@ impl Dispatch<ZwpTextInputV3, ()> for Compositor {
                 active: false,
                 changed: false,
                 kind: FieldKind::Normal,
+                multiline: false,
             });
         }
     }
