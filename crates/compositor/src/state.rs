@@ -1958,6 +1958,9 @@ impl Compositor {
             }
         };
         let _rejection = self.dispatch(input);
+        if matches!(event, Event::Tick { .. }) {
+            self.release_due_keys();
+        }
         self.after_event(event);
         self.record_screen();
     }
@@ -3287,14 +3290,10 @@ impl Compositor {
     /// Carries out one action from the core step.
     fn apply(&mut self, action: &Action) {
         match action {
-            Action::Key { key, mods } => {
-                let _sent: bool = self.tap_with_modifiers(*key, mods);
-                let (app_id, title) = self.focused_window_label();
-                tracing::info!(?key, ?app_id, ?title, "key delivered to focused window");
-            }
+            Action::Key { key, mods } => self.apply_key(*key, mods),
             Action::KeyDown { key } => self.press_held_key(*key),
             Action::KeyUp { key } => self.release_held_key(*key),
-            Action::Text { text } => self.deliver_text(text),
+            Action::Text { text } => self.apply_text(text),
             Action::Sequence { steps } => self.queue_sequence(steps),
             Action::SecretRequest { reference } => {
                 if !self.request_secret_delivery(reference.clone()) {
@@ -3324,6 +3323,32 @@ impl Compositor {
         }
     }
 
+    fn apply_key(&mut self, key: KeyName, mods: &[tehuti_protocol::Modifier]) {
+        if self.pending_sequence.is_empty() {
+            let _sent: bool = self.tap_with_modifiers(key, mods);
+            let (app_id, title) = self.focused_window_label();
+            tracing::info!(?key, ?app_id, ?title, "key delivered to focused window");
+        } else {
+            self.queue_steps(core::iter::once(tehuti_protocol::SequenceStep::Key {
+                key,
+                mods: mods.to_vec(),
+            }));
+        }
+    }
+
+    fn apply_text(&mut self, text: &tehuti_protocol::Text) {
+        if self.taps.has_held() {
+            self.release_due_keys();
+        }
+        if self.taps.has_held() || !self.pending_sequence.is_empty() {
+            self.queue_steps(core::iter::once(tehuti_protocol::SequenceStep::Text {
+                text: text.clone(),
+            }));
+        } else {
+            self.deliver_text(text);
+        }
+    }
+
     fn deliver_text(&mut self, text: &tehuti_protocol::Text) {
         let method = if self.text_input.send(text.as_str()) {
             "text-input"
@@ -3342,6 +3367,10 @@ impl Compositor {
     }
 
     fn queue_sequence(&mut self, steps: &tehuti_protocol::SequenceSteps) {
+        self.queue_steps(steps.iter().cloned());
+    }
+
+    fn queue_steps(&mut self, steps: impl ExactSizeIterator<Item = tehuti_protocol::SequenceStep>) {
         if self.pending_sequence.len().saturating_add(steps.len()) > tehuti_protocol::MAX_SEQUENCE_STEPS {
             tracing::warn!(
                 queued = self.pending_sequence.len(),
@@ -3351,7 +3380,7 @@ impl Compositor {
             self.show_notice("KEY SEQUENCE QUEUE FULL");
             return;
         }
-        self.pending_sequence.extend(steps.iter().cloned());
+        self.pending_sequence.extend(steps);
         self.drain_pending_sequence();
     }
 
@@ -3366,6 +3395,8 @@ impl Compositor {
                         self.pending_sequence.clear();
                         break;
                     }
+                    let (app_id, title) = self.focused_window_label();
+                    tracing::info!(?key, ?app_id, ?title, "key delivered to focused window");
                 }
                 tehuti_protocol::SequenceStep::Text { text } => {
                     self.deliver_text(&text);
@@ -5979,6 +6010,43 @@ mod tests {
         assert!(
             !is_down(&compositor, detach),
             "cancelled step must not leak to new focus"
+        );
+    }
+
+    #[test]
+    fn focus_change_cancels_queued_text_and_follow_up_key_after_held_tap() {
+        use tehuti_protocol::{Action, KeyName, Modifier, Text};
+        let (_display, mut compositor) = compositor();
+        let ctrl = compositor.resolve_keysym("Control_L").unwrap().raw();
+        let focus_key = compositor.resolve_keysym("l").unwrap().raw();
+        let confirm = compositor.resolve_keysym("Return").unwrap().raw();
+        compositor.apply(&Action::Key {
+            key: KeyName::L,
+            mods: vec![Modifier::Ctrl],
+        });
+        compositor.apply(&Action::Text {
+            text: Text::new("/tmp/drafts".into()).unwrap(),
+        });
+        compositor.apply(&Action::Key {
+            key: KeyName::Enter,
+            mods: vec![],
+        });
+        assert!(is_down(&compositor, ctrl));
+        assert!(is_down(&compositor, focus_key));
+        assert!(!is_down(&compositor, confirm));
+
+        let seat = compositor.seat.clone();
+        smithay::input::SeatHandler::focus_changed(&mut compositor, &seat, None);
+        compositor.flush_focus_change();
+        compositor.handle(&tehuti_protocol::Event::Tick {
+            elapsed: Duration::from_millis(40),
+        });
+
+        assert!(!is_down(&compositor, ctrl));
+        assert!(!is_down(&compositor, focus_key));
+        assert!(
+            !is_down(&compositor, confirm),
+            "queued actions after a held tap must not leak across focus changes"
         );
     }
 }

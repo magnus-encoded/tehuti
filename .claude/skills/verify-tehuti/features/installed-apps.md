@@ -64,6 +64,6 @@ done
 ## Gotchas
 
 - `env -i` drops host session variables (`DBUS_SESSION_BUS_ADDRESS`, `DISPLAY`, `XDG_SESSION_ID`), which keeps the app from talking to the owner's live desktop or activating a single-instance window on the host. Some toolkits still need `LANG=C.UTF-8` or `XDG_CURRENT_DESKTOP=tehuti`; add only the variable the app logs as missing.
-- The driver clock is manual. Always run `drive "$RUN" clock advance 500` between a key action and the next action; without it, key-tap release timers never fire and text sent right after a focus-changing key can be lost (issue #1035).
+- The driver clock is manual. Advance it (`drive "$RUN" clock advance 500`) after a key action so key-tap holds release and any queued follow-up text or keys drain before checking the result.
 - `scripts/verify-tehuti cleanup` stops the compositor and signals its descendants, so an app started from your shell is not a child of the compositor PID. Most Wayland clients exit when the socket closes, while helper daemons can linger; always run the `/proc/*/environ` check and kill survivors by exact PID only.
 - Never point the app or `--contexts` at the owner's real `$HOME` or `~/.config/tehuti`; synthetic files under `$RUN_DIR` keep captures neutral and leave personal files untouched.
