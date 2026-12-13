@@ -1,5 +1,3 @@
-//! End-to-end tests for dictated text arriving right after a focus-changing context key.
-
 #[cfg(test)]
 pub mod harness;
 
