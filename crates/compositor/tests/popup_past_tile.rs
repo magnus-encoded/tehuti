@@ -343,7 +343,7 @@ pub mod support {
                 model: "Test".into(),
             },
         );
-        let _global = output.create_global::<Compositor>(&display.handle());
+        let _global = tehuti::registry::create_output_global(&output, &display.handle());
         scale::apply(
             &output,
             Mode {
