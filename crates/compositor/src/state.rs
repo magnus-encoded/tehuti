@@ -4289,6 +4289,16 @@ impl Compositor {
         self.update_window_dimming();
     }
 
+    fn popup_shown(&self, surface: &WlSurface) -> Option<bool> {
+        self.popups.find_popup(surface)?;
+        Some(
+            smithay::backend::renderer::utils::with_renderer_surface_state(surface, |state| {
+                state.buffer().is_some()
+            })
+            .unwrap_or(false),
+        )
+    }
+
     fn raise_popup_owners(&mut self) {
         let owners: Vec<LayoutWindow> = self
             .space
@@ -4923,8 +4933,12 @@ impl CompositorHandler for Compositor {
         let previous = self
             .window_for_root(&root)
             .map(|window| (window.client_geometry(), window.mapped()));
+        let popup_was_shown = self.popup_shown(surface);
         on_commit_buffer_handler::<Self>(surface);
         self.popups.commit(surface);
+        if self.popup_shown(surface) != popup_was_shown {
+            self.place_windows(false);
+        }
         if let Some(smithay::desktop::PopupKind::Xdg(popup)) = self.popups.find_popup(surface)
             && !popup.is_initial_configure_sent()
             && let Err(error) = popup.send_configure()
@@ -5280,7 +5294,6 @@ impl XdgShellHandler for Compositor {
         if let Err(error) = self.popups.track_popup(smithay::desktop::PopupKind::Xdg(surface)) {
             tracing::warn!(%error, "popup tracking failed");
         }
-        self.raise_popup_owners();
     }
 
     fn popup_destroyed(&mut self, _surface: PopupSurface) {
