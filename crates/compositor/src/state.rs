@@ -4289,8 +4289,17 @@ impl Compositor {
         self.update_window_dimming();
     }
 
+    fn commit_buffer_and_popups(&mut self, surface: &WlSurface) {
+        let was_shown = self.popup_shown(surface);
+        on_commit_buffer_handler::<Self>(surface);
+        self.popups.commit(surface);
+        if self.popup_shown(surface) != was_shown {
+            self.place_windows(false);
+        }
+    }
+
     fn popup_shown(&self, surface: &WlSurface) -> Option<bool> {
-        self.popups.find_popup(surface)?;
+        let _popup = self.popups.find_popup(surface)?;
         Some(
             smithay::backend::renderer::utils::with_renderer_surface_state(surface, |state| {
                 state.buffer().is_some()
@@ -4933,12 +4942,7 @@ impl CompositorHandler for Compositor {
         let previous = self
             .window_for_root(&root)
             .map(|window| (window.client_geometry(), window.mapped()));
-        let popup_was_shown = self.popup_shown(surface);
-        on_commit_buffer_handler::<Self>(surface);
-        self.popups.commit(surface);
-        if self.popup_shown(surface) != popup_was_shown {
-            self.place_windows(false);
-        }
+        self.commit_buffer_and_popups(surface);
         if let Some(smithay::desktop::PopupKind::Xdg(popup)) = self.popups.find_popup(surface)
             && !popup.is_initial_configure_sent()
             && let Err(error) = popup.send_configure()
