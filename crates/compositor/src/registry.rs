@@ -90,12 +90,13 @@ pub const GLOBALS: &[Global] = &[
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Exclusion {
+pub struct ComplianceExclusion {
     pub interface: &'static str,
     pub reason: &'static str,
 }
 
-pub const EXCLUDED: &[Exclusion] = &[];
+/// Compliance suite: <https://github.com/magnus-encoded/tehuti/issues/1073>
+pub const ADVERTISED_WITHOUT_COMPLIANCE_GUARANTEE: &[ComplianceExclusion] = &[];
 
 pub(crate) struct StartupGlobals {
     pub(crate) seat_state: SeatState<Compositor>,

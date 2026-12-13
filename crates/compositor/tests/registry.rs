@@ -16,7 +16,7 @@ use smithay::{
 };
 use tehuti::{
     decorations::Decorations,
-    registry::{Advertised, GLOBALS, create_output_global},
+    registry::{ADVERTISED_WITHOUT_COMPLIANCE_GUARANTEE, Advertised, GLOBALS, create_output_global},
     state::{ClientState, Compositor},
 };
 use wayland_client::{
@@ -250,4 +250,22 @@ fn a_client_sees_exactly_the_registry_globals() {
         ]),
         "globals with an output, server-side decorations and dmabuf without feedback"
     );
+}
+
+#[test]
+fn every_compliance_exclusion_names_a_registry_global_and_a_reason() {
+    for exclusion in ADVERTISED_WITHOUT_COMPLIANCE_GUARANTEE {
+        assert!(
+            GLOBALS
+                .iter()
+                .any(|global| global.interface == exclusion.interface),
+            "excluded interface is not a registry global: {}",
+            exclusion.interface
+        );
+        assert!(
+            !exclusion.reason.trim().is_empty(),
+            "exclusion gives no reason: {}",
+            exclusion.interface
+        );
+    }
 }
