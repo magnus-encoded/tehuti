@@ -1,8 +1,3 @@
-//! What each request the registry advertises owes the client, one case per request.
-//!
-//! A case is a top-level `obligation_<interface>_<request>` test. A request without one is named in
-//! `gaps.txt`, which may only shrink.
-
 #![cfg(test)]
 
 pub mod session;
@@ -17,14 +12,12 @@ use wayland_client::{
 };
 use wayland_protocols::xdg::shell::client::xdg_popup;
 
-/// The day-one size of `gaps.txt`. Lower it with each case that replaces a gap; never raise it.
 const GAP_CEILING: usize = 133;
 
 #[expect(
     clippy::print_stdout,
     reason = "the suite names each excluded protocol in its output"
 )]
-/// Each `interface.request` reachable from an advertised global, at the highest advertised version.
 fn advertised_requests() -> BTreeSet<String> {
     let mut versions: BTreeMap<&'static str, (&'static Interface, u32)> = BTreeMap::new();
     for global in GLOBALS {
@@ -57,7 +50,6 @@ fn advertised_requests() -> BTreeSet<String> {
         .collect()
 }
 
-/// Objects a request or event creates share the version of the object that created them.
 fn reach(
     interface: &'static Interface,
     version: u32,
@@ -78,7 +70,6 @@ fn reach(
     }
 }
 
-/// The `interface.request` each case in this folder covers, and each case that covers none.
 fn cases(advertised: &BTreeSet<String>) -> (BTreeSet<String>, Vec<String>) {
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/obligations");
     let by_name: BTreeMap<String, &String> = advertised
@@ -156,10 +147,9 @@ fn every_advertised_request_has_an_obligation_case() {
     );
 }
 
-/// <https://wayland.app/protocols/xdg-shell#xdg_popup:request:reposition>: `repositioned` with the
-/// token, then the popup's configure, then the surface configure that ends the sequence.
 #[test]
 fn obligation_xdg_popup_reposition() {
+    // https://wayland.app/protocols/xdg-shell#xdg_popup:request:reposition
     let seen = run(|shell| {
         let (_surface, parent, _toplevel) = shell.toplevel();
         let popup_surface = shell.compositor.create_surface(&shell.handle, ());
@@ -185,11 +175,9 @@ fn obligation_xdg_popup_reposition() {
     );
 }
 
-/// <https://wayland.app/protocols/xdg-shell#xdg_popup:request:grab>: a grab taken before the
-/// popup is mapped is kept or, when denied, answered with `popup_done`; a grab after the popup is
-/// mapped raises `invalid_grab` on the popup.
 #[test]
 fn obligation_xdg_popup_grab() {
+    // https://wayland.app/protocols/xdg-shell#xdg_popup:request:grab
     quietly("obligation_xdg_popup_grab", || {
         let (before_mapping, after_mapping) = run(|shell| {
             let seat: WlSeat = shell.globals.bind(&shell.handle, 1..=9, ()).unwrap();
@@ -217,10 +205,9 @@ fn obligation_xdg_popup_grab() {
     });
 }
 
-/// <https://wayland.app/protocols/xdg-shell#xdg_surface:request:ack_configure>: acking the serial of
-/// a configure the compositor sent is accepted; acking one it never sent is a protocol error.
 #[test]
 fn obligation_xdg_surface_ack_configure() {
+    // https://wayland.app/protocols/xdg-shell#xdg_surface:request:ack_configure
     quietly("obligation_xdg_surface_ack_configure", || {
         let (accepted, never_sent) = run(|shell| {
             shell.app.manual_ack = true;
@@ -249,11 +236,9 @@ fn obligation_xdg_surface_ack_configure() {
     });
 }
 
-/// <https://wayland.app/protocols/wayland#wl_pointer:request:set_cursor>: a serial that does not
-/// match the latest `enter` makes the compositor ignore the request, so the surface takes no
-/// cursor role and stays free for another.
 #[test]
 fn obligation_wl_pointer_set_cursor() {
+    // https://wayland.app/protocols/wayland#wl_pointer:request:set_cursor
     let outcome = run(|shell| {
         let seat: WlSeat = shell.globals.bind(&shell.handle, 1..=9, ()).unwrap();
         let pointer = seat.get_pointer(&shell.handle, ());

@@ -1,5 +1,3 @@
-//! A headless compositor and one plain Wayland client on its own thread.
-
 #![expect(
     clippy::must_use_candidate,
     clippy::missing_panics_doc,
@@ -44,7 +42,6 @@ use wayland_protocols::xdg::shell::client::{
 
 const CLIENT_LIMIT: Duration = Duration::from_secs(10);
 
-/// An event the client received, in the order it arrived.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Seen {
     SurfaceConfigure(u32),
@@ -53,7 +50,6 @@ pub enum Seen {
     PopupDone,
 }
 
-/// The client's state: what it saw, and whether it acks each surface configure itself.
 #[derive(Debug, Default)]
 pub struct App {
     pub seen: Vec<Seen>,
@@ -127,7 +123,6 @@ delegate_noop!(App: ignore WlPointer);
 delegate_noop!(App: ignore XdgToplevel);
 delegate_noop!(App: ignore XdgPositioner);
 
-/// The client's connection with the core and shell globals bound.
 #[derive(Debug)]
 pub struct Shell {
     pub connection: Connection,
@@ -157,7 +152,6 @@ impl Shell {
         }
     }
 
-    /// Waits for the compositor to answer every request sent so far.
     pub fn roundtrip(&mut self) -> Result<(), ProtocolError> {
         self.queue.roundtrip(&mut self.app).map(|_| ()).map_err(|_| {
             self.connection
@@ -166,7 +160,6 @@ impl Shell {
         })
     }
 
-    /// A mapped toplevel: committed, configured and acked.
     pub fn toplevel(&mut self) -> (WlSurface, XdgSurface, XdgToplevel) {
         let surface = self.compositor.create_surface(&self.handle, ());
         let xdg = self.wm_base.get_xdg_surface(&surface, &self.handle, ());
@@ -212,7 +205,6 @@ fn headless() -> (Display<Compositor>, Compositor) {
     (display, compositor)
 }
 
-/// Runs `body` as a client of a fresh headless compositor and returns its result.
 pub fn run<T: Send + 'static>(body: impl FnOnce(&mut Shell) -> T + Send + 'static) -> T {
     let (mut display, mut compositor) = headless();
     let (server, stream) = UnixStream::pair().unwrap();
@@ -242,11 +234,8 @@ pub fn run<T: Send + 'static>(body: impl FnOnce(&mut Shell) -> T + Send + 'stati
 
 const QUIET: &str = "TEHUTI_OBLIGATION_QUIET";
 
-/// Runs `body` in a child test process with stderr discarded.
-///
-/// libwayland's default log handler writes each protocol error to stderr, which splits the `test <case> ... ok` line:
-/// <https://gitlab.freedesktop.org/wayland/wayland/-/blob/main/src/wayland-util.c>
 pub fn quietly(case: &str, body: impl FnOnce()) {
+    // libwayland logs each protocol error to stderr, which splits the `test <case> ... ok` line: https://gitlab.freedesktop.org/wayland/wayland/-/blob/main/src/wayland-util.c
     if std::env::var_os(QUIET).is_some() {
         body();
         return;
