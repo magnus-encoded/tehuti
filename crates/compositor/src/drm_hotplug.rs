@@ -54,7 +54,7 @@ pub fn publish_output(
             model: "DRM".into(),
         },
     );
-    let global = output.create_global::<crate::state::Compositor>(display);
+    let global = crate::registry::create_output_global(&output, display);
     output.change_current_state(Some(mode), Some(Transform::Normal), None, Some((0, 0).into()));
     crate::scale::apply(&output, mode, scale);
     output.set_preferred(mode);

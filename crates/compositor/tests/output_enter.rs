@@ -204,7 +204,7 @@ mod output_enter {
                 model: "Test".into(),
             },
         );
-        let _global = output.create_global::<Compositor>(&display.handle());
+        let _global = tehuti::registry::create_output_global(&output, &display.handle());
         let mode = Mode {
             size: (3840, 2160).into(),
             refresh: 60_000,

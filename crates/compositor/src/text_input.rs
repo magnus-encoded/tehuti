@@ -89,11 +89,6 @@ impl TextInput {
         (focused, another_enabled)
     }
 
-    pub(crate) fn new(display: &DisplayHandle) -> Self {
-        let _global = display.create_global::<Compositor, ZwpTextInputManagerV3, _>(1, ());
-        Self::default()
-    }
-
     fn focused_surface(&self) -> Option<WlSurface> {
         self.focus.as_ref().and_then(|weak| weak.upgrade().ok())
     }
