@@ -1,5 +1,3 @@
-//! A popup placed past its parent's tile is drawn, hit-tested and captured in full.
-
 #[cfg(test)]
 pub mod support {
     use core::time::Duration;
@@ -46,11 +44,8 @@ pub mod support {
     pub const OUTPUT_WIDTH: i32 = 800;
     pub const OUTPUT_HEIGHT: i32 = 600;
     pub const APP_ID: &str = "org.example.Dropdown";
-    /// The toplevel draws this much wider than its tile; the excess must stay hidden.
     pub const EXCESS: i32 = 150;
-    /// Opaque blue in `wl_shm` ARGB8888 byte order.
     const TOPLEVEL_PIXEL: [u8; 4] = [255, 0, 0, 255];
-    /// Opaque green in `wl_shm` ARGB8888 byte order.
     const POPUP_PIXEL: [u8; 4] = [0, 255, 0, 255];
 
     #[derive(Default)]
@@ -191,10 +186,8 @@ pub mod support {
         surface.commit();
     }
 
-    /// What the client reports once its popup is drawn.
     #[derive(Debug, Clone)]
     struct Drawn {
-        /// The popup's configured rectangle, relative to the parent's window geometry.
         popup: (i32, i32, i32, i32),
         popup_surface: wayland_client::backend::ObjectId,
     }
@@ -209,7 +202,6 @@ pub mod support {
         parent_width: i32,
     ) -> XdgPositioner {
         let positioner = wm_base.create_positioner(handle, ());
-        // Wider than what is left right of the anchor, so it slides back to the output edge.
         positioner.set_size(OUTPUT_WIDTH * 3 / 4, 120);
         positioner.set_anchor_rect(parent_width - 40, 10, 40, 20);
         positioner.set_anchor(Anchor::BottomRight);
@@ -325,21 +317,17 @@ pub mod support {
         (display, compositor)
     }
 
-    /// The open popup, in output coordinates, beside its parent's tile.
     #[derive(Debug, Clone, Copy)]
     pub struct Scene {
         pub tile: Rectangle<i32, Logical>,
         pub popup: Rectangle<i32, Logical>,
     }
 
-    /// What the client saw while the popup was open.
     #[derive(Debug)]
     pub struct Seen {
-        /// Whether every pointer press landed on the popup surface.
         pub presses_on_popup: Vec<bool>,
     }
 
-    /// Opens a window with a popup past its tile, runs `act` on the compositor, then closes.
     #[must_use]
     #[expect(
         clippy::missing_panics_doc,
@@ -362,7 +350,6 @@ pub mod support {
             assert!(started.elapsed() < Duration::from_secs(5), "client timed out");
             pump(&mut display, &mut compositor);
         }
-        // Let the opening layout finish moving the window before the popup is placed.
         compositor.handle(&tehuti_protocol::Event::Tick {
             elapsed: Duration::from_secs(5),
         });
@@ -406,7 +393,6 @@ pub mod support {
         }
     }
 
-    /// Geometries of everything the space draws, at scale 1, in output coordinates.
     #[must_use]
     #[expect(
         clippy::missing_panics_doc,
@@ -534,7 +520,6 @@ fn a_screenshot_shows_a_popup_past_its_tile() {
     };
     let tile_right = tile.loc.x + tile.size.w;
     let outside: Vec<i32> = (tile_right.max(popup.loc.x)..popup.loc.x + popup.size.w).collect();
-    // The focus outline is drawn over the tile's border, so the inside check stops short of it.
     let inside: Vec<i32> =
         (popup.loc.x..tile_right.min(popup.loc.x + popup.size.w).saturating_sub(8)).collect();
     assert!(!outside.is_empty(), "part of the popup lies outside the tile");
