@@ -4170,7 +4170,6 @@ else:
         use tehuti_core::dispatch::{Category, Page};
         let mut display: Display<Compositor> = Display::new().unwrap();
         let mut compositor = instant_compositor(&display);
-        // This headless compositor has no detected modes; seed both resolution and refresh rows.
         compositor.configure_display_modes(vec!["1920x1080@60".into(), "1920x1080@120".into()], 0);
         let mut event_loop = smithay::reexports::calloop::EventLoop::<Compositor>::try_new().unwrap();
         let (server_end, client_end) = UnixStream::pair().unwrap();
@@ -4191,7 +4190,6 @@ else:
             &receiver,
         );
         let tap = |target: &mut Compositor, code: u32| host_tap(target, Keycode::new(code + 8));
-        // An editable client keeps ordinary navigation when no menu is open.
         tap(&mut compositor, 108);
         tap(&mut compositor, 28);
         compositor.handle(&Event::Speech {
@@ -4213,7 +4211,6 @@ else:
         tap(&mut compositor, 103);
         assert!(compositor.settings().display_focus.row < lower.row);
         tap(&mut compositor, 28);
-        // Modified navigation remains available to the client.
         compositor.host_key(Keycode::new(29 + 8), true);
         tap(&mut compositor, 106);
         compositor.host_key(Keycode::new(29 + 8), false);
