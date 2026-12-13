@@ -5348,7 +5348,23 @@ impl XdgShellHandler for Compositor {
         self.place_windows(false);
     }
 
-    fn grab(&mut self, _surface: PopupSurface, _seat: WlSeat, _serial: Serial) {}
+    /// A grab after the popup is mapped is an error: <https://wayland.app/protocols/xdg-shell#xdg_popup:enum:error>
+    fn grab(&mut self, surface: PopupSurface, _seat: WlSeat, _serial: Serial) {
+        use smithay::reexports::wayland_server::Resource as _;
+        let mapped = smithay::wayland::compositor::with_states(surface.wl_surface(), |states| {
+            states
+                .data_map
+                .get::<smithay::wayland::shell::xdg::XdgPopupSurfaceData>()
+                .and_then(|data| data.lock().ok().map(|attributes| attributes.committed))
+                .unwrap_or(false)
+        });
+        if mapped {
+            surface.xdg_popup().post_error(
+                smithay::reexports::wayland_protocols::xdg::shell::server::xdg_popup::Error::InvalidGrab,
+                "xdg_popup.grab after the popup was mapped",
+            );
+        }
+    }
 
     /// GTK4 freezes until it gets `repositioned`: <https://wayland.app/protocols/xdg-shell#xdg_popup:request:reposition>
     fn reposition_request(&mut self, surface: PopupSurface, positioner: PositionerState, token: u32) {

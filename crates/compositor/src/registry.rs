@@ -8,9 +8,26 @@ use smithay::{
                 image_capture_source::v1::server::ext_output_image_capture_source_manager_v1::ExtOutputImageCaptureSourceManagerV1,
                 image_copy_capture::v1::server::ext_image_copy_capture_manager_v1::ExtImageCopyCaptureManagerV1,
             },
-            wp::text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3,
+            wp::{
+                fractional_scale::v1::server::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+                linux_dmabuf::zv1::server::zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
+                text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3,
+                viewporter::server::wp_viewporter::WpViewporter,
+            },
+            xdg::{
+                decoration::zv1::server::zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
+                shell::server::xdg_wm_base::XdgWmBase,
+                xdg_output::zv1::server::zxdg_output_manager_v1::ZxdgOutputManagerV1,
+            },
         },
-        wayland_server::{DisplayHandle, backend::GlobalId},
+        wayland_server::{
+            DisplayHandle, Resource,
+            backend::{GlobalId, protocol::Interface},
+            protocol::{
+                wl_compositor::WlCompositor, wl_data_device_manager::WlDataDeviceManager,
+                wl_output::WlOutput, wl_seat::WlSeat, wl_shm::WlShm, wl_subcompositor::WlSubcompositor,
+            },
+        },
     },
     wayland::{
         compositor::CompositorState,
@@ -40,6 +57,32 @@ pub struct Global {
     pub interface: &'static str,
     pub version: u32,
     pub advertised: Advertised,
+}
+
+impl Global {
+    /// Each request with its `since`: <https://docs.rs/wayland-backend/0.3/wayland_backend/protocol/struct.Interface.html>
+    #[must_use]
+    pub fn protocol(&self) -> Option<&'static Interface> {
+        let protocol = match self.interface {
+            "wl_seat" => WlSeat::interface(),
+            "ext_output_image_capture_source_manager_v1" => ExtOutputImageCaptureSourceManagerV1::interface(),
+            "ext_image_copy_capture_manager_v1" => ExtImageCopyCaptureManagerV1::interface(),
+            "wl_compositor" => WlCompositor::interface(),
+            "wl_subcompositor" => WlSubcompositor::interface(),
+            "xdg_wm_base" => XdgWmBase::interface(),
+            "wl_shm" => WlShm::interface(),
+            "wp_viewporter" => WpViewporter::interface(),
+            "wp_fractional_scale_manager_v1" => WpFractionalScaleManagerV1::interface(),
+            "zxdg_output_manager_v1" => ZxdgOutputManagerV1::interface(),
+            "wl_data_device_manager" => WlDataDeviceManager::interface(),
+            "zwp_text_input_manager_v3" => ZwpTextInputManagerV3::interface(),
+            "wl_output" => WlOutput::interface(),
+            "zxdg_decoration_manager_v1" => ZxdgDecorationManagerV1::interface(),
+            "zwp_linux_dmabuf_v1" => ZwpLinuxDmabufV1::interface(),
+            _ => return None,
+        };
+        Some(protocol)
+    }
 }
 
 const fn global(interface: &'static str, version: u32, advertised: Advertised) -> Global {
