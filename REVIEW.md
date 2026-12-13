@@ -30,10 +30,6 @@ Also count as broken behaviour, data loss or a security problem a panic reachabl
 
 Report at most 20 Nits per review.
 
-## Word findings for the PR body
-
-The draft quotes each finding and CI prose-lints it, so write it to the Prose rules of [CODING_STANDARDS.md](CODING_STANDARDS.md), about the code as it stands.
-
 ## Cite a file and line
 
 Back every claim with a `file:line` in the source, not an inference from a name. A finding about a rule names the rule and links its home.
