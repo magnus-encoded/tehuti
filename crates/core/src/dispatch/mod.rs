@@ -1968,6 +1968,7 @@ fn system_menu(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> b
     if state.core.menu().is_some() {
         if let Some(actions) = crate::escape_chord(&mut state.core, event) {
             effects.extend(actions.into_iter().map(Effect::Apply));
+            return true;
         }
         if let Some(command) = crate::menu_input(&mut state.core, event) {
             if command == crate::menu::Command::Settings {

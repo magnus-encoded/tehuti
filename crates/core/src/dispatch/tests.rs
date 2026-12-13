@@ -434,6 +434,27 @@ fn a_start_press_during_the_guide_hold_leaves_a_later_face_button_to_the_step() 
 }
 
 #[test]
+fn a_held_guide_chord_does_not_dismiss_the_menu_before_speech() {
+    let events = vec![
+        press(ButtonName::Guide),
+        release(ButtonName::South),
+        release(ButtonName::Guide),
+        press(ButtonName::East),
+        press(ButtonName::Guide),
+        Event::Tick {
+            elapsed: Duration::from_millis(484),
+        },
+        press(ButtonName::East),
+        Event::Speech {
+            text: Text::new("a".into()).unwrap(),
+        },
+    ];
+    let (applied, expected) = dispatch_and_step(plain_context(), events);
+    assert!(expected.is_empty());
+    assert_eq!(applied, expected);
+}
+
+#[test]
 fn a_failed_speech_command_marks_speech_unavailable() {
     let mut state = State::default();
     let mut world = World::default();
