@@ -13,7 +13,7 @@ use crate::layout_window::LayoutWindow;
 use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
     delegate_compositor, delegate_data_device, delegate_fractional_scale, delegate_output, delegate_seat,
-    delegate_shm, delegate_viewporter, delegate_xdg_decoration, delegate_xdg_shell,
+    delegate_shm, delegate_viewporter, delegate_xdg_decoration,
     desktop::{Space, Window},
     input::{
         Seat, SeatHandler, SeatState,
@@ -24,7 +24,11 @@ use smithay::{
     reexports::{
         wayland_protocols::xdg::{
             decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode,
-            shell::server::xdg_toplevel,
+            shell::server::{
+                xdg_surface::{self, XdgSurface},
+                xdg_toplevel,
+                xdg_wm_base::XdgWmBase,
+            },
         },
         wayland_server::{
             Client, DisplayHandle,
@@ -169,6 +173,9 @@ pub struct Compositor {
     focus_outline_ids: [smithay::backend::renderer::element::Id; 4],
     step_mark_ids: [smithay::backend::renderer::element::Id; 4],
     popups: smithay::desktop::PopupManager,
+    xdg_role_surfaces:
+        std::collections::HashMap<smithay::reexports::wayland_server::backend::ObjectId, WlSurface>,
+    new_role_surface: Option<WlSurface>,
     plugins: Option<crate::plugins::Plugins>,
     quit_requested: bool,
     placements: Option<crate::session_restore::Placements<WlSurface>>,
@@ -368,6 +375,8 @@ impl Compositor {
             focus_outline_ids: core::array::from_fn(|_| smithay::backend::renderer::element::Id::new()),
             step_mark_ids: core::array::from_fn(|_| smithay::backend::renderer::element::Id::new()),
             popups: smithay::desktop::PopupManager::default(),
+            xdg_role_surfaces: std::collections::HashMap::new(),
+            new_role_surface: None,
             plugins: None,
             quit_requested: false,
             placements: None,
@@ -5339,7 +5348,9 @@ impl XdgShellHandler for Compositor {
         &mut self.xdg_shell_state
     }
 
-    fn new_toplevel(&mut self, _surface: ToplevelSurface) {}
+    fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        self.new_role_surface = Some(surface.wl_surface().clone());
+    }
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {
         self.answer_state_request(&surface, None, Some(true));
@@ -5393,6 +5404,7 @@ impl XdgShellHandler for Compositor {
     }
 
     fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
+        self.new_role_surface = Some(surface.wl_surface().clone());
         self.place_popup(&surface, positioner);
         if let Err(error) = self.popups.track_popup(smithay::desktop::PopupKind::Xdg(surface)) {
             tracing::warn!(%error, "popup tracking failed");
@@ -5403,7 +5415,23 @@ impl XdgShellHandler for Compositor {
         self.place_windows(false);
     }
 
-    fn grab(&mut self, _surface: PopupSurface, _seat: WlSeat, _serial: Serial) {}
+    /// The initial commit is the cut-off for `invalid_grab`: <https://wayland.app/protocols/xdg-shell#xdg_popup:enum:error>
+    fn grab(&mut self, surface: PopupSurface, _seat: WlSeat, _serial: Serial) {
+        use smithay::reexports::wayland_server::Resource as _;
+        let committed = smithay::wayland::compositor::with_states(surface.wl_surface(), |states| {
+            states
+                .data_map
+                .get::<smithay::wayland::shell::xdg::XdgPopupSurfaceData>()
+                .and_then(|data| data.lock().ok().map(|attributes| attributes.committed))
+                .unwrap_or(false)
+        });
+        if committed {
+            surface.xdg_popup().post_error(
+                smithay::reexports::wayland_protocols::xdg::shell::server::xdg_popup::Error::InvalidGrab,
+                "xdg_popup.grab after the popup's initial commit",
+            );
+        }
+    }
 
     /// GTK4 freezes until it gets `repositioned`: <https://wayland.app/protocols/xdg-shell#xdg_popup:request:reposition>
     fn reposition_request(&mut self, surface: PopupSurface, positioner: PositionerState, token: u32) {
@@ -5553,7 +5581,91 @@ delegate_compositor!(Compositor);
 delegate_shm!(Compositor);
 delegate_viewporter!(Compositor);
 delegate_fractional_scale!(Compositor);
-delegate_xdg_shell!(Compositor);
+smithay::reexports::wayland_server::delegate_global_dispatch!(Compositor: [XdgWmBase: ()] => XdgShellState);
+smithay::reexports::wayland_server::delegate_dispatch!(Compositor: [XdgWmBase: smithay::wayland::shell::xdg::XdgWmBaseUserData] => XdgShellState);
+smithay::reexports::wayland_server::delegate_dispatch!(Compositor: [smithay::reexports::wayland_protocols::xdg::shell::server::xdg_positioner::XdgPositioner: smithay::wayland::shell::xdg::XdgPositionerUserData] => XdgShellState);
+smithay::reexports::wayland_server::delegate_dispatch!(Compositor: [smithay::reexports::wayland_protocols::xdg::shell::server::xdg_popup::XdgPopup: smithay::wayland::shell::xdg::XdgShellSurfaceUserData] => XdgShellState);
+smithay::reexports::wayland_server::delegate_dispatch!(Compositor: [smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::XdgToplevel: smithay::wayland::shell::xdg::XdgShellSurfaceUserData] => XdgShellState);
+
+/// Smithay posts `xdg_wm_base.invalid_surface_state` for an unknown serial, where xdg-shell requires `xdg_surface.invalid_serial`: <https://wayland.app/protocols/xdg-shell#xdg_surface:request:ack_configure>
+impl
+    smithay::reexports::wayland_server::Dispatch<XdgSurface, smithay::wayland::shell::xdg::XdgSurfaceUserData>
+    for Compositor
+{
+    fn request(
+        state: &mut Self,
+        client: &Client,
+        resource: &XdgSurface,
+        request: xdg_surface::Request,
+        data: &smithay::wayland::shell::xdg::XdgSurfaceUserData,
+        display: &DisplayHandle,
+        data_init: &mut smithay::reexports::wayland_server::DataInit<'_, Self>,
+    ) {
+        use smithay::reexports::wayland_server::Resource as _;
+        let creates_role = matches!(
+            request,
+            xdg_surface::Request::GetToplevel { .. } | xdg_surface::Request::GetPopup { .. }
+        );
+        if let xdg_surface::Request::AckConfigure { serial } = request
+            && let Some(surface) = state.xdg_role_surfaces.get(&resource.id())
+            && !configure_pending(surface, Serial::from(serial))
+        {
+            resource.post_error(
+                xdg_surface::Error::InvalidSerial,
+                format!("xdg_surface.ack_configure of serial {serial}, which was never sent"),
+            );
+            return;
+        }
+        state.new_role_surface = None;
+        XdgShellState::request(state, client, resource, request, data, display, data_init);
+        if creates_role && let Some(surface) = state.new_role_surface.take() {
+            let _previous = state.xdg_role_surfaces.insert(resource.id(), surface);
+        }
+    }
+
+    fn destroyed(
+        state: &mut Self,
+        client: ClientId,
+        resource: &XdgSurface,
+        data: &smithay::wayland::shell::xdg::XdgSurfaceUserData,
+    ) {
+        use smithay::reexports::wayland_server::Resource as _;
+        let _surface = state.xdg_role_surfaces.remove(&resource.id());
+        <XdgShellState as smithay::reexports::wayland_server::Dispatch<
+            XdgSurface,
+            smithay::wayland::shell::xdg::XdgSurfaceUserData,
+            Self,
+        >>::destroyed(state, client, resource, data);
+    }
+}
+
+fn configure_pending(surface: &WlSurface, serial: Serial) -> bool {
+    smithay::wayland::compositor::with_states(surface, |states| {
+        let toplevel = states
+            .data_map
+            .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()
+            .and_then(|data| {
+                data.lock().ok().map(|attributes| {
+                    attributes
+                        .pending_configures()
+                        .iter()
+                        .any(|configure| configure.serial == serial)
+                })
+            });
+        let popup = states
+            .data_map
+            .get::<smithay::wayland::shell::xdg::XdgPopupSurfaceData>()
+            .and_then(|data| {
+                data.lock().ok().map(|attributes| {
+                    attributes
+                        .pending_configures()
+                        .iter()
+                        .any(|configure| configure.serial == serial)
+                })
+            });
+        toplevel.or(popup).unwrap_or(true)
+    })
+}
 delegate_xdg_decoration!(Compositor);
 delegate_seat!(Compositor);
 delegate_data_device!(Compositor);

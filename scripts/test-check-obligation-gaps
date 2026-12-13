@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+git -C "$work" init -q
+git -C "$work" -c user.name=Test -c user.email=test@example.org commit -qm empty --allow-empty
+git -C "$work" update-ref refs/remotes/origin/main HEAD
+path=crates/compositor/tests/obligations/gaps.txt
+mkdir -p "$work/$(dirname "$path")"
+printf 'a.request\nb.request\n' >"$work/$path"
+"$root/scripts/check-obligation-gaps" "$work"
+git -C "$work" add "$path"
+git -C "$work" -c user.name=Test -c user.email=test@example.org commit -qm baseline
+git -C "$work" update-ref refs/remotes/origin/main HEAD
+"$root/scripts/check-obligation-gaps" "$work"
+printf 'a.request\n' >"$work/$path"
+"$root/scripts/check-obligation-gaps" "$work"
+printf 'c.request\n' >>"$work/$path"
+if "$root/scripts/check-obligation-gaps" "$work" >"$work/output" 2>&1; then
+    echo 'test-check-obligation-gaps: added entry passed' >&2
+    exit 1
+fi
+grep -qx 'c.request' "$work/output"
