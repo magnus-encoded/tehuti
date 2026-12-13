@@ -123,6 +123,7 @@ pub enum Input {
         active: bool,
         changed: bool,
         kind: crate::keyboard::FieldKind,
+        lines: crate::keyboard::FieldLines,
     },
     ControllerDisconnected,
     /// The focused window, or the one a focus gap left, is closing.
@@ -369,6 +370,7 @@ pub struct State {
     tool_pad: ToolPad,
     text_field: bool,
     terminal_field: bool,
+    field_lines: crate::keyboard::FieldLines,
     opening_button: Option<ButtonName>,
     passthrough_buttons: Vec<ButtonName>,
     passthrough_ptt: bool,
@@ -416,6 +418,7 @@ impl State {
             tool_pad: ToolPad::default(),
             text_field: false,
             terminal_field: false,
+            field_lines: crate::keyboard::FieldLines::Unknown,
             opening_button: None,
             passthrough_buttons: Vec::new(),
             passthrough_ptt: false,
@@ -746,6 +749,7 @@ fn focus_gap(state: &mut State, input: Input) -> GapStep {
 /// Advances routing by one input. Performs no I/O.
 #[must_use]
 pub fn step(mut state: State, input: Input) -> (State, Vec<Effect>) {
+    sync_dictation_field(&mut state);
     if matches!(
         &input,
         Input::Event {
@@ -765,6 +769,14 @@ pub fn step(mut state: State, input: Input) -> (State, Vec<Effect>) {
     }
     effects.append(&mut gap);
     (state, effects)
+}
+
+fn sync_dictation_field(state: &mut State) {
+    state.core.set_dictation_field(crate::dictation::Field {
+        after_word: state.keyboard.application_after_word(),
+        lines: state.field_lines,
+        terminal: state.terminal_field,
+    });
 }
 
 /// Routes one input as if focus always applied at once.
@@ -1076,7 +1088,13 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
             active,
             changed,
             kind,
+            lines,
         } => {
+            state.field_lines = if *active {
+                *lines
+            } else {
+                crate::keyboard::FieldLines::Unknown
+            };
             if apply_text_field(&mut state, *active, *changed, *kind) {
                 return run_tasks(state, vec![Task::Speech(SpeechInput::Cancel)], effects);
             }

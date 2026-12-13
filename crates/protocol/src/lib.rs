@@ -289,6 +289,8 @@ pub struct KeyboardConfig {
     pub button: Option<ButtonName>,
     /// Marks the application as a terminal, for apps that never report a terminal field.
     pub terminal: Option<bool>,
+    /// Drops a dictated phrase's final punctuation: docs/contexts.md#dictation
+    pub single_line: Option<bool>,
     /// Legacy option, accepted without opening on level changes.
     pub open_on_app_level: Option<bool>,
     /// Left-stick push depth, in thousandths (500 to 1000), from which a held stick keeps picking words (default 800).

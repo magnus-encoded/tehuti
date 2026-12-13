@@ -12,7 +12,7 @@ use smithay::reexports::{
 };
 
 use crate::state::Compositor;
-use tehuti_core::keyboard::FieldKind;
+use tehuti_core::keyboard::{FieldKind, FieldLines};
 
 #[derive(Debug, Default)]
 #[expect(
@@ -38,8 +38,8 @@ struct Instance {
     pending_enabled: Option<bool>,
     enabled: bool,
     serial: u32,
-    kind: FieldKind,
-    pending_kind: Option<FieldKind>,
+    kind: (FieldKind, FieldLines),
+    pending_kind: Option<(FieldKind, FieldLines)>,
     surrounding: Option<(String, usize, usize)>,
     pending_surrounding: SurroundingUpdate,
 }
@@ -103,7 +103,7 @@ impl TextInput {
             }
             instance.enabled = false;
             instance.pending_enabled = None;
-            instance.kind = FieldKind::Normal;
+            instance.kind = (FieldKind::Normal, FieldLines::Unknown);
             instance.pending_kind = None;
             instance.surrounding = None;
             instance.pending_surrounding = SurroundingUpdate::Unchanged;
@@ -201,7 +201,7 @@ impl Dispatch<ZwpTextInputManagerV3, ()> for Compositor {
                 pending_enabled: None,
                 enabled: false,
                 serial: 0,
-                kind: FieldKind::Normal,
+                kind: (FieldKind::Normal, FieldLines::Unknown),
                 pending_kind: None,
                 surrounding: None,
                 pending_surrounding: SurroundingUpdate::Unchanged,
@@ -231,7 +231,7 @@ impl Dispatch<ZwpTextInputV3, ()> for Compositor {
             match request {
                 zwp_text_input_v3::Request::Enable if focused && !another_enabled => {
                     instance.pending_enabled = Some(true);
-                    instance.pending_kind = Some(FieldKind::Normal);
+                    instance.pending_kind = Some((FieldKind::Normal, FieldLines::Unknown));
                 }
                 zwp_text_input_v3::Request::Disable => instance.pending_enabled = Some(false),
                 zwp_text_input_v3::Request::Commit => {
@@ -249,8 +249,8 @@ impl Dispatch<ZwpTextInputV3, ()> for Compositor {
                         ));
                     }
                 }
-                zwp_text_input_v3::Request::SetContentType { purpose, .. } if focused => {
-                    instance.pending_kind = Some(field_kind(purpose));
+                zwp_text_input_v3::Request::SetContentType { hint, purpose } if focused => {
+                    instance.pending_kind = Some((field_kind(purpose), field_lines(hint, purpose)));
                 }
                 zwp_text_input_v3::Request::SetSurroundingText { text, cursor, anchor } if focused => {
                     instance.set_surrounding(text, cursor, anchor);
@@ -267,11 +267,12 @@ impl Dispatch<ZwpTextInputV3, ()> for Compositor {
                 _ => tracing::warn!("unsupported text-input request"),
             }
         }
-        if let Some((active, changed, kind, surrounding, surrounding_changed)) = field {
+        if let Some((active, changed, (kind, lines), surrounding, surrounding_changed)) = field {
             let _rejection = state.dispatch(tehuti_core::dispatch::Input::TextField {
                 active,
                 changed,
                 kind,
+                lines,
             });
             if surrounding_changed || !active {
                 state.set_keyboard_surrounding(if active { surrounding } else { None });
@@ -299,6 +300,7 @@ impl Dispatch<ZwpTextInputV3, ()> for Compositor {
                 active: false,
                 changed: false,
                 kind: FieldKind::Normal,
+                lines: FieldLines::Unknown,
             });
         }
     }
@@ -315,5 +317,35 @@ const fn field_kind(
         WEnum::Value(ContentPurpose::Password) => FieldKind::Password,
         WEnum::Value(ContentPurpose::Terminal) => FieldKind::Terminal,
         WEnum::Value(_) | WEnum::Unknown(_) => FieldKind::Normal,
+    }
+}
+
+/// The `multiline` hint wins over a single-line purpose: docs/contexts.md#dictation
+const fn field_lines(
+    hint: smithay::reexports::wayland_server::WEnum<zwp_text_input_v3::ContentHint>,
+    purpose: smithay::reexports::wayland_server::WEnum<zwp_text_input_v3::ContentPurpose>,
+) -> FieldLines {
+    use smithay::reexports::wayland_server::WEnum;
+    use zwp_text_input_v3::{ContentHint, ContentPurpose};
+    let multiline = match hint {
+        WEnum::Value(hint) => hint.contains(ContentHint::Multiline),
+        WEnum::Unknown(bits) => bits & ContentHint::Multiline.bits() != 0,
+    };
+    if multiline {
+        return FieldLines::Multi;
+    }
+    match purpose {
+        WEnum::Value(
+            ContentPurpose::Url
+            | ContentPurpose::Email
+            | ContentPurpose::Digits
+            | ContentPurpose::Number
+            | ContentPurpose::Phone
+            | ContentPurpose::Pin
+            | ContentPurpose::Date
+            | ContentPurpose::Time
+            | ContentPurpose::Datetime,
+        ) => FieldLines::Single,
+        WEnum::Value(_) | WEnum::Unknown(_) => FieldLines::Unknown,
     }
 }

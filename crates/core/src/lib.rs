@@ -69,6 +69,7 @@ pub struct State {
     dictated: Option<usize>,
     /// The button whose undo press is still held, so it repeats Backspace.
     undo_hold: Option<UndoHold>,
+    dictation_field: dictation::Field,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -381,6 +382,7 @@ impl State {
             sticks: stick_actions::StickActions::default(),
             dictated: None,
             undo_hold: None,
+            dictation_field: dictation::Field::default(),
         };
         state.refresh_ticker();
         state.refresh_labels();
@@ -481,6 +483,21 @@ impl State {
             pick(|config| config.word_min_rate),
             pick(|config| config.word_max_rate),
         )
+    }
+
+    pub const fn set_dictation_field(&mut self, field: dictation::Field) {
+        self.dictation_field = field;
+    }
+
+    fn dictation_target(&self) -> dictation::Target {
+        let keyboard = focused_context(self).map(Context::keyboard);
+        dictation::Target {
+            field: self.dictation_field,
+            terminal: self.terminal_config().0,
+            single_line: keyboard
+                .and_then(|keyboard| keyboard.single_line)
+                .unwrap_or(false),
+        }
     }
 
     /// Whether the focused context marks a terminal, plus its legacy level-opening option.
@@ -948,7 +965,7 @@ pub fn speech_falls_through(state: &State, phrase: &str) -> bool {
     {
         return false;
     }
-    let Some(action) = route_speech(focused, global, phrase) else {
+    let Some(action) = route_speech(focused, global, phrase, None) else {
         return false;
     };
     if let Action::Notice { text } = &action {
@@ -987,7 +1004,12 @@ pub fn unmatched_speech_commands(state: &State, phrase: &str) -> Option<Vec<Stri
 
 /// Exact matches, built-in close, folded matches, plurals, prefix rules and fuzzy matches
 /// precede default layout phrases and unmatched dictation.
-fn route_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &str) -> Option<Action> {
+fn route_speech(
+    focused: Option<&Context>,
+    global: Option<&Context>,
+    phrase: &str,
+    target: Option<dictation::Target>,
+) -> Option<Action> {
     focused
         .and_then(|context| context.mapped_speech_action(phrase))
         .or_else(|| global.and_then(|context| context.mapped_speech_action(phrase)))
@@ -999,13 +1021,29 @@ fn route_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &st
         .or_else(|| prefix_speech_action(focused, global, phrase))
         .or_else(|| fuzzy_speech_match(focused, global, phrase).map(|matched| matched.action))
         .or_else(|| layout_phrases::parse(phrase).map(|action| Action::Layout { action }))
-        .or_else(|| focused.and_then(|context| context.unmatched_speech_action(phrase)))
-        .or_else(|| global.and_then(|context| context.unmatched_speech_action(phrase)))
+        .or_else(|| unmatched_dictation(focused, global, phrase, target))
         .or_else(|| {
             tehuti_protocol::Text::new(NO_MAPPING_NOTICE.into())
                 .ok()
                 .map(|notice| Action::Notice { text: notice })
         })
+}
+
+fn unmatched_dictation(
+    focused: Option<&Context>,
+    global: Option<&Context>,
+    phrase: &str,
+    target: Option<dictation::Target>,
+) -> Option<Action> {
+    let action = focused
+        .and_then(|context| context.unmatched_speech_action(phrase))
+        .or_else(|| global.and_then(|context| context.unmatched_speech_action(phrase)))?;
+    let Some(target) = target else {
+        return Some(action);
+    };
+    tehuti_protocol::Text::new(target.typed(phrase))
+        .ok()
+        .map(|text| Action::Text { text })
 }
 
 /// The `text_after` rule of the focused context, else of the global one.
@@ -1205,7 +1243,7 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
         }
         let focused = focused_context(state);
         let global = global_context(state);
-        return route_speech(focused, global, phrase);
+        return route_speech(focused, global, phrase, Some(state.dictation_target()));
     }
     let Event::Button {
         name,
@@ -1549,6 +1587,7 @@ fn escape_chord(state: &mut State, event: &Event) -> Option<Vec<Action>> {
     }
 }
 
+pub mod dictation;
 pub mod invoke;
 pub mod secret;
 pub mod secret_flow;

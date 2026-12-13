@@ -284,6 +284,15 @@ pub enum FieldKind {
     Terminal,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum FieldLines {
+    Single,
+    Multi,
+    /// GTK 4 never sends the `multiline` hint, so its text areas land here: docs/contexts.md#dictation
+    #[default]
+    Unknown,
+}
+
 const fn tap(key: KeyName) -> Slot {
     slot(Key::Tap(key), 2)
 }
@@ -1303,18 +1312,25 @@ impl Keyboard {
         if text.is_empty() {
             return;
         }
-        let start = self.word.as_ref().map_or(self.caret, |word| word.start);
-        let joined = if self
-            .draft
-            .get(..start)
-            .and_then(|prefix| prefix.chars().next_back())
-            .is_some_and(|previous| !previous.is_whitespace())
-        {
+        let joined = if self.after_word() {
             format!(" {text}")
         } else {
             text.to_owned()
         };
         self.type_text(&joined);
+    }
+
+    fn after_word(&self) -> bool {
+        let start = self.word.as_ref().map_or(self.caret, |word| word.start);
+        self.draft
+            .get(..start)
+            .and_then(|prefix| prefix.chars().next_back())
+            .is_some_and(|previous| !previous.is_whitespace())
+    }
+
+    #[must_use]
+    pub fn application_after_word(&self) -> Option<bool> {
+        self.synced().then(|| self.after_word())
     }
 
     fn type_text(&mut self, text: &str) {

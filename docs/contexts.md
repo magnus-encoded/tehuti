@@ -190,8 +190,8 @@ or singular of a last word of four or more letters matches. A phrase matched by
 fold or plural takes the utterance before spoken keys do, as exact phrases already do.
 The first initialized plugin subscribed to speech whose `app_ids` contain the focused application id replaces these mappings; it need not subscribe to buttons.
 Set top-level `unmatched_speech = "type"` (the only accepted value) before any TOML table to type unmatched
-speech into the focused window, followed by one space. Mapped phrases still win.
-The transcript keeps its original casing and punctuation. Empty or whitespace-only
+speech into the focused window, spaced and punctuated as [Dictation](#dictation) describes. Mapped phrases still win.
+The transcript keeps its original casing. Empty or whitespace-only
 transcripts do nothing. The option applies only to the focused window's context.
 Without the option, unmatched speech shows “No speech mapping” for three
 seconds above the client without changing focus. Record (Share) controls push-to-talk
@@ -338,7 +338,7 @@ its comments stay, and the previous file is kept as `context.toml.bak` (then
 
 `"type" = { text_after = true }` in `[speech]` makes a phrase that starts with
 "type" type the rest of the phrase, with its own case and punctuation and one
-trailing space, as `unmatched_speech = "type"` does. The key itself is never
+trailing space, whatever the field reports. The key itself is never
 typed, and a bare "type" does nothing. A whole-phrase mapping such as
 "type slash" wins over the prefix rule. The rule works in the global context
 and in application contexts; a context's own rule overrides the global one,
@@ -636,7 +636,7 @@ A terminal reports the terminal field purpose or has `terminal = true`.
 Its layout adds Esc, Tab, Ctrl, Alt, arrows, paging keys and shell symbols.
 Strip keys send the draft then tap the key. Ctrl and Alt latch for the next
 key. Menu and send also press Enter and keep the keyboard open. Dictation
-into a terminal drops commas and full stops that end a word.
+into a terminal keeps commas and full stops.
 
 ## Level dimming
 
@@ -762,6 +762,34 @@ Every window receives its layout size in the first configure, before drawing
 its first frame. A client that commits a smaller window geometry is centred
 inside its slot. The focus outline follows that geometry. Tehuti does not
 inspect the surface content for letterboxing.
+
+## Dictation
+
+Read this before you change how `unmatched_speech = "type"` types a phrase.
+
+- **Space between phrases.** A phrase gets no trailing space. When the
+  field's surrounding text shows a non-space character right before the
+  cursor, or before the selection, the phrase gets a leading space. A field
+  that reports no surrounding text gets one trailing space instead, so
+  phrases still stay apart.
+- **Final punctuation.** A phrase loses its final punctuation (`.`, `,`, `!`,
+  `?`, `;`, `:` or `…`) only in a field known to be single-line: content
+  purpose url, email, digits, number, phone, pin, date, time or datetime, or
+  any field of a window whose context sets `single_line = true` in
+  `[keyboard]`. A phrase that is only punctuation keeps it. A field with the
+  `multiline` content hint keeps its punctuation whatever the context says.
+  Every other field keeps it too, because GTK 4 never sends the `multiline`
+  hint, and Firefox goes through GTK: a GTK text area looks like a search box.
+- **Terminals.** A field with the terminal purpose, or a window whose context
+  sets `terminal = true` in `[keyboard]`, takes the phrase as spoken, with
+  its punctuation and one trailing space.
+
+```toml
+app_id = "org.example.Files"
+unmatched_speech = "type"
+[keyboard]
+single_line = true
+```
 
 ## Deleting dictation
 
