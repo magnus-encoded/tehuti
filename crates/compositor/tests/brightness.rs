@@ -217,6 +217,37 @@ mod tests {
     }
 
     #[test]
+    fn requested_connector_without_ddc_is_unavailable_and_never_runs_ddc() {
+        let sysfs = tempfile::tempdir().unwrap();
+        let drm = tempfile::tempdir().unwrap();
+        fs::create_dir_all(drm.path().join("card0-DP-1/ddc/i2c-dev/i2c-4")).unwrap();
+        fs::create_dir_all(drm.path().join("card0-DP-2")).unwrap();
+        let (sent, received) = mpsc::channel();
+        let backend = Backend::with_sysfs_ddc_and_drm(
+            sysfs.path().to_path_buf(),
+            drm.path().to_path_buf(),
+            move |args| {
+                sent.send(args.to_vec()).unwrap();
+                Ok("VCP 10 C 40 100\n".into())
+            },
+        )
+        .unwrap();
+        for connector in ["DP-2", "DP-3"] {
+            for request in [Request::Read, Request::Set(60)] {
+                backend
+                    .request_for_output(request, Some(connector.into()))
+                    .unwrap();
+                let expected = match request {
+                    Request::Read => Reply::Read(Err(Error::MonitorUnresponsive)),
+                    Request::Set(_) => Reply::Set(Err(Error::MonitorUnresponsive)),
+                };
+                assert_eq!(collect_replies(&backend, 1), [expected]);
+                assert!(received.try_recv().is_err(), "DDC must not reach another monitor");
+            }
+        }
+    }
+
+    #[test]
     fn external_monitor_voice_and_pad_share_the_brightness_gauge_and_bar() {
         let sysfs = tempfile::tempdir().unwrap();
         let (sent, received) = mpsc::channel();
