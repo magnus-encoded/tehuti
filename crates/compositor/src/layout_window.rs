@@ -85,12 +85,18 @@ impl LayoutWindow {
         self.size.set(size);
     }
 
+    /// Whether a popup of this window shows something. A popup that is
+    /// created but has no buffer, or was hidden with a null buffer, draws
+    /// nothing and must not keep its window above the others.
     #[must_use]
     pub fn has_popups(&self) -> bool {
         self.window.toplevel().is_some_and(|toplevel| {
-            PopupManager::popups_for_surface(toplevel.wl_surface())
-                .next()
-                .is_some()
+            PopupManager::popups_for_surface(toplevel.wl_surface()).any(|(popup, _)| {
+                smithay::backend::renderer::utils::with_renderer_surface_state(popup.wl_surface(), |state| {
+                    state.buffer().is_some()
+                })
+                .unwrap_or(false)
+            })
         })
     }
 

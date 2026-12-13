@@ -218,6 +218,7 @@ pub mod support {
     )]
     fn client(
         stream: UnixStream,
+        popup_mapped: bool,
         mapped: &mpsc::Sender<()>,
         settled: &mpsc::Receiver<()>,
         drawn: &mpsc::Sender<Drawn>,
@@ -266,7 +267,9 @@ pub mod support {
             let _configured = queue.roundtrip(&mut app).unwrap();
         }
         let placed = app.popup_configure.unwrap();
-        fill(&shm, &popup_surface, &handle, (placed.2, placed.3), POPUP_PIXEL);
+        if popup_mapped {
+            fill(&shm, &popup_surface, &handle, (placed.2, placed.3), POPUP_PIXEL);
+        }
         let _drawn = queue.roundtrip(&mut app).unwrap();
         drawn
             .send(Drawn {
@@ -375,17 +378,23 @@ pub mod support {
 
     #[must_use]
     pub fn with_popup_past_its_tile(act: impl FnOnce(&mut Compositor, Scene)) -> Seen {
-        run(false, act, None)
+        run(false, true, act, None)
     }
 
     #[must_use]
     pub fn with_popup_over_a_later_neighbour(act: impl FnOnce(&mut Compositor, Scene)) -> Seen {
-        run(true, act, None)
+        run(true, true, act, None)
+    }
+
+    /// The popup is created and committed but never given a buffer.
+    #[must_use]
+    pub fn with_unmapped_popup_over_a_later_neighbour(act: impl FnOnce(&mut Compositor, Scene)) -> Seen {
+        run(true, false, act, None)
     }
 
     #[must_use]
     pub fn with_popup_closed_over_a_later_neighbour(after: impl FnOnce(&Compositor) + 'static) -> Seen {
-        run(true, |_, _| {}, Some(Box::new(after)))
+        run(true, true, |_, _| {}, Some(Box::new(after)))
     }
 
     #[must_use]
@@ -415,6 +424,7 @@ pub mod support {
     )]
     fn run(
         with_neighbour: bool,
+        popup_mapped: bool,
         act: impl FnOnce(&mut Compositor, Scene),
         after_close: Option<AfterClose>,
     ) -> Seen {
@@ -433,6 +443,7 @@ pub mod support {
         let thread = thread::spawn(move || {
             client(
                 stream,
+                popup_mapped,
                 &mapped_sender,
                 &settled,
                 &drawn_sender,
@@ -560,6 +571,7 @@ use smithay::utils::Rectangle;
 use support::{
     DROPDOWN_APP_ID, LATER_NEIGHBOUR_APP_ID, OUTPUT_WIDTH, drawn_rectangles, stacked_app_ids,
     with_popup_closed_over_a_later_neighbour, with_popup_over_a_later_neighbour, with_popup_past_its_tile,
+    with_unmapped_popup_over_a_later_neighbour,
 };
 
 #[test]
@@ -718,6 +730,24 @@ fn a_closed_popup_leaves_its_window_in_layout_order() {
                 Some(LATER_NEIGHBOUR_APP_ID.to_owned())
             ],
             "back to front, once the popup is gone"
+        );
+    });
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "named like the acceptance checks beside it"
+)]
+fn an_unmapped_popup_leaves_its_window_in_layout_order() {
+    let _seen = with_unmapped_popup_over_a_later_neighbour(|compositor, _| {
+        assert_eq!(
+            stacked_app_ids(compositor),
+            vec![
+                Some(DROPDOWN_APP_ID.to_owned()),
+                Some(LATER_NEIGHBOUR_APP_ID.to_owned())
+            ],
+            "back to front, while the popup has no buffer"
         );
     });
 }
