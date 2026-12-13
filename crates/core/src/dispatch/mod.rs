@@ -2138,7 +2138,7 @@ fn command_overlay_input(state: &mut State, event: &Event, effects: &mut Vec<Eff
         }
         crate::command_overlay::Response::Run(action) => {
             state.command_overlay = None;
-            run_command_overlay_action(state, action, effects);
+            run_command_overlay_action(state, event, action, effects);
             true
         }
     }
@@ -2146,12 +2146,16 @@ fn command_overlay_input(state: &mut State, event: &Event, effects: &mut Vec<Eff
 
 fn run_command_overlay_action(
     state: &mut State,
+    event: &Event,
     action: crate::command_overlay::EntryAction,
     effects: &mut Vec<Effect>,
 ) {
     use crate::command_overlay::EntryAction;
     match action {
-        EntryAction::Protocol(action) => emit_actions(&mut state.quick_info, vec![action], effects),
+        EntryAction::Protocol(action) => {
+            let actions = state.core.track_dictation(event, vec![action]);
+            emit_actions(&mut state.quick_info, actions, effects);
+        }
         EntryAction::OpenKeyboard => {
             state.keyboard.open();
             state.core.keyboard_feedback("Keyboard");

@@ -587,14 +587,15 @@ fn resolve_mapped_button(
         return Some(ResolvedButton::TickerOnly(talk_entry(trigger)));
     }
     if level == crate::Level::Columns
-        && let Some(action) = column_action(button)
+        && let Some(layout) = crate::columns_level_action(button)
     {
+        let action = Action::Layout { action: layout };
         return Some(ResolvedButton::Command {
             scope: EntryScope::Global,
             entry: CommandEntry {
                 entry: Entry::new(trigger.clone(), &action, None),
                 pad: trigger,
-                voice: None,
+                voice: crate::layout_phrases::voice_name(layout).map(str::to_owned),
                 action: Some(action),
             },
         });
@@ -686,9 +687,8 @@ fn guide_chord_command_entries(pad: PadFamily, level: crate::Level) -> Vec<Comma
     GUIDE_DPAD
         .into_iter()
         .filter_map(|direction| {
-            let action = Action::Layout {
-                action: crate::guide_dpad_action(level, direction)?,
-            };
+            let layout = crate::guide_dpad_action(level, direction)?;
+            let action = Action::Layout { action: layout };
             let trigger = vec![
                 pad.piece(ButtonName::Guide),
                 Piece::Text("+".into()),
@@ -697,19 +697,11 @@ fn guide_chord_command_entries(pad: PadFamily, level: crate::Level) -> Vec<Comma
             Some(CommandEntry {
                 entry: Entry::new(trigger.clone(), &action, None),
                 pad: trigger,
-                voice: None,
+                voice: crate::layout_phrases::voice_name(layout).map(str::to_owned),
                 action: Some(action),
             })
         })
         .collect()
-}
-
-/// What a button does at the columns level, if it has a built-in layout action.
-const fn column_action(button: ButtonName) -> Option<Action> {
-    match crate::columns_level_action(button) {
-        Some(action) => Some(Action::Layout { action }),
-        None => None,
-    }
 }
 
 /// The entry for a button the context labels: display only, it sends nothing.
@@ -812,11 +804,12 @@ pub(crate) fn command_entries_for(
     {
         context_items.extend(context_stick_command_entries(context, pad, modifier));
     }
+    let mut seen_phrases = std::collections::HashSet::new();
     if let Some(context) = active {
-        merge_context_speech_entries(&mut context_items, context);
+        merge_context_speech_entries(&mut context_items, context, &mut seen_phrases);
     }
     if let Some(context) = global {
-        merge_context_speech_entries(&mut global_items, context);
+        merge_context_speech_entries(&mut global_items, context, &mut seen_phrases);
     }
     (context_items, global_items)
 }
@@ -850,8 +843,12 @@ fn context_stick_command_entries(
     items
 }
 
-fn merge_context_speech_entries(items: &mut Vec<CommandEntry>, context: &Context) {
-    for (action, icon, phrases) in collect_speech_groups([Some(context)], TickerSpeech::All) {
+fn merge_context_speech_entries(
+    items: &mut Vec<CommandEntry>,
+    context: &Context,
+    seen: &mut std::collections::HashSet<String>,
+) {
+    for (action, icon, phrases) in collect_speech_groups_with_seen([Some(context)], TickerSpeech::All, seen) {
         let voice = speech_voice_label(&phrases);
         let mut attached = false;
         for item in items.iter_mut() {
@@ -902,10 +899,18 @@ fn collect_speech_groups<'context>(
     contexts: impl IntoIterator<Item = Option<&'context Context>>,
     shown: TickerSpeech,
 ) -> Vec<(Action, Option<String>, Vec<String>)> {
+    let mut seen = std::collections::HashSet::new();
+    collect_speech_groups_with_seen(contexts, shown, &mut seen)
+}
+
+fn collect_speech_groups_with_seen<'context>(
+    contexts: impl IntoIterator<Item = Option<&'context Context>>,
+    shown: TickerSpeech,
+    seen: &mut std::collections::HashSet<String>,
+) -> Vec<(Action, Option<String>, Vec<String>)> {
     if shown == TickerSpeech::None {
         return Vec::new();
     }
-    let mut seen = std::collections::HashSet::new();
     let mut groups: Vec<(Action, Option<String>, Vec<String>)> = Vec::new();
     for context in contexts.into_iter().flatten() {
         for mapping in context.speech_mappings() {

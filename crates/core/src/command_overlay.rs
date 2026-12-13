@@ -310,7 +310,7 @@ pub(crate) fn build_groups(
     let mut global_items: Vec<Item> = global_entries.into_iter().map(from_ticker).collect();
 
     let passthrough_app = level == crate::Level::App && active.is_some_and(Context::passthrough);
-    append_builtin_global(&mut global_items, pad, passthrough_app);
+    append_builtin_global(&mut global_items, pad, level, passthrough_app);
 
     vec![
         Group {
@@ -403,7 +403,57 @@ fn builtin_info_and_settings_items() -> [Item; 5] {
     ]
 }
 
-fn builtin_global_items(pad: PadFamily, passthrough_app: bool) -> Vec<Item> {
+fn builtin_layout_items() -> [Item; 7] {
+    [
+        builtin_item(
+            Vec::new(),
+            Some("full screen"),
+            "Full screen",
+            EntryAction::Protocol(Action::Layout {
+                action: LayoutAction::ToggleFullscreen,
+            }),
+        ),
+        builtin_item(
+            Vec::new(),
+            Some("full width"),
+            "Full width",
+            EntryAction::Protocol(Action::Layout {
+                action: LayoutAction::MaximizeColumn,
+            }),
+        ),
+        builtin_item(
+            Vec::new(),
+            Some("move left"),
+            "Move left",
+            EntryAction::Protocol(Action::Layout {
+                action: LayoutAction::MoveColumnLeft,
+            }),
+        ),
+        builtin_item(
+            Vec::new(),
+            Some("move right"),
+            "Move right",
+            EntryAction::Protocol(Action::Layout {
+                action: LayoutAction::MoveColumnRight,
+            }),
+        ),
+        builtin_item(Vec::new(), Some("workspace <n>"), "Workspace", EntryAction::None),
+        builtin_item(
+            Vec::new(),
+            Some("send to workspace <n>"),
+            "Send to workspace",
+            EntryAction::None,
+        ),
+        builtin_item(
+            Vec::new(),
+            Some("send to workspace <n> and stay"),
+            "Send to workspace and stay",
+            EntryAction::None,
+        ),
+    ]
+}
+
+fn builtin_global_items(pad: PadFamily, level: crate::Level, passthrough_app: bool) -> Vec<Item> {
     let keyboard_pad = if passthrough_app {
         Vec::new()
     } else {
@@ -428,35 +478,28 @@ fn builtin_global_items(pad: PadFamily, passthrough_app: bool) -> Vec<Item> {
             "Close",
             EntryAction::Protocol(Action::Close),
         ),
-        builtin_item(
-            Vec::new(),
-            Some("full screen"),
-            "Full screen",
-            EntryAction::Protocol(Action::Layout {
-                action: LayoutAction::ToggleFullscreen,
-            }),
-        ),
-        builtin_item(
-            Vec::new(),
-            Some("full width"),
-            "Full width",
-            EntryAction::Protocol(Action::Layout {
-                action: LayoutAction::MaximizeColumn,
-            }),
-        ),
     ];
+    if level == crate::Level::App {
+        items.push(builtin_item(
+            Vec::new(),
+            Some("scratch that"),
+            "Undo",
+            EntryAction::Protocol(Action::UndoDictation),
+        ));
+    }
+    items.extend(builtin_layout_items());
     items.extend(builtin_sound_items(pad));
     items.extend(builtin_info_and_settings_items());
     items
 }
 
-fn append_builtin_global(items: &mut Vec<Item>, pad: PadFamily, passthrough_app: bool) {
-    for item in builtin_global_items(pad, passthrough_app) {
+fn append_builtin_global(items: &mut Vec<Item>, pad: PadFamily, level: crate::Level, passthrough_app: bool) {
+    for item in builtin_global_items(pad, level, passthrough_app) {
         let already_present = items.iter().any(|existing| {
             existing.voice.as_deref().is_some_and(|phrase| {
                 item.voice
                     .as_deref()
-                    .is_some_and(|voice| normalize_phrase(phrase) == voice)
+                    .is_some_and(|voice| normalize_phrase(phrase) == normalize_phrase(voice))
             })
         });
         if !already_present {

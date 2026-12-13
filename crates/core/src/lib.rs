@@ -91,7 +91,7 @@ const MAX_REPEATS_PER_TICK: usize = 64;
 
 impl State {
     /// Expands undo into backspaces and remembers what a spoken phrase typed, until anything else is typed.
-    fn track_dictation(&mut self, event: &Event, actions: Vec<Action>) -> Vec<Action> {
+    pub(crate) fn track_dictation(&mut self, event: &Event, actions: Vec<Action>) -> Vec<Action> {
         if matches!(event, Event::Focus { .. }) {
             self.dictated = None;
         }

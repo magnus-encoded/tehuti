@@ -485,4 +485,190 @@ mod command_overlay {
             "stale alpha action A must never run: {effects:?}"
         );
     }
+
+    fn backspace_count(effects: &[Effect]) -> usize {
+        effects
+            .iter()
+            .filter(|effect| {
+                matches!(
+                    effect,
+                    Effect::Apply(Action::Key {
+                        key: KeyName::Backspace,
+                        mods,
+                    }) if mods.is_empty()
+                )
+            })
+            .count()
+    }
+
+    #[test]
+    fn undo_dictation_entry_expands_to_backspaces_and_tracks_dictated_text() {
+        let context = parse_context(concat!(
+            "app_id = 'editor'\n",
+            "[buttons]\n",
+            "west = { undo_dictation = true }\n",
+            "north = { key = 'a' }\n",
+            "[speech]\n",
+            "'hello' = { text = 'hello' }\n",
+        ))
+        .unwrap();
+        let base = focus(
+            State::new(tehuti_core::State::with_contexts(vec![context])),
+            "editor",
+        );
+
+        let (closed, single_effects) = press(say(base.clone(), "what can i say"), ButtonName::South);
+        assert!(closed.command_overlay().is_none());
+        assert_eq!(
+            backspace_count(&single_effects),
+            1,
+            "expected one Backspace, got {single_effects:?}"
+        );
+        assert!(
+            !single_effects.contains(&Effect::Apply(Action::UndoDictation)),
+            "raw UndoDictation must not leak to compositor: {single_effects:?}"
+        );
+
+        let dictated = say(base, "hello");
+        let (_, multi_effects) = press(say(dictated.clone(), "what can i say"), ButtonName::South);
+        assert_eq!(
+            backspace_count(&multi_effects),
+            5,
+            "expected five Backspaces for 'hello', got {multi_effects:?}"
+        );
+
+        let (moved, _) = press(say(dictated, "what can i say"), ButtonName::DpadDown);
+        let (after_key, _) = press(moved, ButtonName::South);
+        let (_, reset_effects) = press(say(after_key, "what can i say"), ButtonName::South);
+        assert_eq!(
+            backspace_count(&reset_effects),
+            1,
+            "running a Key entry from the overlay must clear dictated length: {reset_effects:?}"
+        );
+    }
+
+    #[test]
+    fn columns_level_layout_units_show_their_voice_names_without_duplicates() {
+        let context = parse_context("app_id = 'browser'\n[buttons]\n").unwrap();
+        let state = focus(
+            State::new(tehuti_core::State::with_contexts(vec![context])),
+            "browser",
+        );
+        let (state, _) = press(state, ButtonName::Guide);
+        assert_eq!(state.core().level(), tehuti_core::Level::Columns);
+        let state = say(state, "what can i say");
+        let overlay = state.command_overlay().unwrap();
+        let global_items = &overlay.groups()[1].items;
+
+        for (pad, voice) in [
+            ("LS", "full width"),
+            ("RS", "full screen"),
+            ("Guide + Left", "move left"),
+            ("Guide + Right", "move right"),
+        ] {
+            let matches: Vec<_> = global_items
+                .iter()
+                .filter(|item| item.voice.as_deref() == Some(voice))
+                .collect();
+            assert_eq!(
+                matches.len(),
+                1,
+                "expected exactly one {voice:?} entry in global group: {global_items:?}"
+            );
+            assert_eq!(
+                matches[0].pad_text().as_deref(),
+                Some(pad),
+                "expected {voice:?} to be attached to {pad:?}: {:?}",
+                matches[0]
+            );
+        }
+    }
+
+    #[test]
+    fn global_group_lists_layout_destinations_and_scratch_that() {
+        let context = parse_context("app_id = 'editor'\n[buttons]\n").unwrap();
+        let state = focus(
+            State::new(tehuti_core::State::with_contexts(vec![context])),
+            "editor",
+        );
+        let state = say(state, "what can i say");
+        let overlay = state.command_overlay().unwrap();
+        let global_items = &overlay.groups()[1].items;
+
+        for voice in [
+            "move left",
+            "move right",
+            "workspace <n>",
+            "send to workspace <n>",
+            "send to workspace <n> and stay",
+            "scratch that",
+        ] {
+            assert!(
+                global_items
+                    .iter()
+                    .any(|item| item.voice.as_deref() == Some(voice)),
+                "expected {voice:?} in global group: {global_items:?}"
+            );
+        }
+
+        let state = select_voice_entry(state, "scratch that");
+        let (state, effects) = press(state, ButtonName::South);
+        assert!(state.command_overlay().is_none());
+        assert!(
+            effects.contains(&Effect::Apply(Action::Key {
+                key: KeyName::Backspace,
+                mods: Vec::new(),
+            })),
+            "running 'scratch that' must emit Backspace, got {effects:?}"
+        );
+    }
+
+    #[test]
+    fn shadowed_global_speech_phrase_is_omitted_from_global_group() {
+        let focused = parse_context(concat!(
+            "app_id = 'browser'\n",
+            "[speech]\n",
+            "'reload' = { key = 'r', mods = ['ctrl'] }\n",
+        ))
+        .unwrap();
+        let global = parse_context(concat!(
+            "app_id = '*'\n",
+            "[speech]\n",
+            "'reload' = { key = 'f5' }\n",
+            "'help' = { key = 'f1' }\n",
+        ))
+        .unwrap();
+        let state = focus(
+            State::new(tehuti_core::State::with_contexts(vec![focused, global])),
+            "browser",
+        );
+        let state = say(state, "what can i say");
+        let overlay = state.command_overlay().unwrap();
+        let context_items = &overlay.groups()[0].items;
+        let global_items = &overlay.groups()[1].items;
+
+        assert!(
+            context_items.iter().any(|item| {
+                item.voice.as_deref() == Some("reload")
+                    && item.action
+                        == EntryAction::Protocol(Action::Key {
+                            key: KeyName::R,
+                            mods: vec![Modifier::Ctrl],
+                        })
+            }),
+            "focused context should keep its own 'reload' mapping: {context_items:?}"
+        );
+        assert!(
+            !global_items
+                .iter()
+                .any(|item| item.voice.as_deref() == Some("reload")),
+            "shadowed global 'reload' phrase must not appear in global group: {global_items:?}"
+        );
+        assert!(
+            global_items
+                .iter()
+                .any(|item| item.voice.as_deref() == Some("help")),
+            "unshadowed global 'help' phrase should remain in global group: {global_items:?}"
+        );
+    }
 }
