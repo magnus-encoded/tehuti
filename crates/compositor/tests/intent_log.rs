@@ -199,9 +199,10 @@ mod compositor_takes {
         assert_eq!(
             takes
                 .iter()
-                .filter(|take| take.correction.as_ref().is_some_and(|correction| {
-                    correction.kind == intent::CorrectionKind::Undo
-                }))
+                .filter(|take| take
+                    .correction
+                    .as_ref()
+                    .is_some_and(|correction| { correction.kind == intent::CorrectionKind::Undo }))
                 .count(),
             1
         );
