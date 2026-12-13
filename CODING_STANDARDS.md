@@ -34,6 +34,8 @@ One concrete desired change per issue: the observable behaviour after the change
 
 In a FoundryKit run, the `summary` the agent returns becomes the PR's `## What changed & why` section, so it follows the same one-to-three-sentence rule.
 
+The `long-pr-body` label lifts the word and sentence limits for one PR, such as a FoundryKit draft whose summary ran long. The issue reference and prose-lint still apply.
+
 Every ADR change needs owner signoff. The owner applies the `adr-accepted` label to the PR after deciding; CI checks the label and verifies the owner applied it. ADR-only PRs may omit an issue reference when this signoff is present. PRs that also change other files still need an issue reference.
 
 ## Robustness of the core

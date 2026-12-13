@@ -37,6 +37,16 @@ if scripts/pr-body-check --no-issue "$tmp/body.md" >/dev/null 2>&1; then
 fi
 printf 'A short description.' > "$tmp/body.md"
 scripts/pr-body-check --no-issue < "$tmp/body.md" || fail=1
+printf 'Closes #1.\nOne. Two. Three. Four.' > "$tmp/body.md"
+scripts/pr-body-check --no-length "$tmp/body.md" >/dev/null 2>&1 || { echo "FAIL --no-length lifts the sentence limit"; fail=1; }
+printf 'Closes #1. %s' "$(printf 'word %.0s' {1..130})" > "$tmp/body.md"
+scripts/pr-body-check --no-length "$tmp/body.md" >/dev/null 2>&1 || { echo "FAIL --no-length lifts the word limit"; fail=1; }
+printf 'One. Two. Three. Four.' > "$tmp/body.md"
+if scripts/pr-body-check --no-length "$tmp/body.md" >/dev/null 2>&1; then echo "FAIL --no-length keeps the issue reference"; fail=1; fi
+printf 'Closes #1.\nA sea''mless change.' > "$tmp/body.md"
+if scripts/pr-body-check --no-length "$tmp/body.md" >/dev/null 2>&1; then echo "FAIL --no-length keeps prose-lint"; fail=1; fi
+printf 'Five. Sentences. In. An. ADR.' > "$tmp/body.md"
+scripts/pr-body-check --no-issue --no-length "$tmp/body.md" >/dev/null 2>&1 || { echo "FAIL --no-issue --no-length together"; fail=1; }
 printf 'Closes #1.' > "$tmp/body.md"
 scripts/pr-body "$tmp/body.md" || fail=1
 checker="$PWD/scripts/pr-body-check"
