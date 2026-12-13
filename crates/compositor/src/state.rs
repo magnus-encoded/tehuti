@@ -5287,6 +5287,10 @@ impl XdgShellHandler for Compositor {
         self.raise_popup_owners();
     }
 
+    fn popup_destroyed(&mut self, _surface: PopupSurface) {
+        self.place_windows(false);
+    }
+
     fn grab(&mut self, _surface: PopupSurface, _seat: WlSeat, _serial: Serial) {}
 
     /// GTK4 freezes until it gets `repositioned`: <https://wayland.app/protocols/xdg-shell#xdg_popup:request:reposition>

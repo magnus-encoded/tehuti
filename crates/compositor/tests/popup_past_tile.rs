@@ -221,6 +221,8 @@ pub mod support {
         mapped: &mpsc::Sender<()>,
         settled: &mpsc::Receiver<()>,
         drawn: &mpsc::Sender<Drawn>,
+        close: &mpsc::Receiver<()>,
+        closed: &mpsc::Sender<()>,
         stop: &mpsc::Receiver<()>,
     ) -> App {
         let connection = Connection::from_socket(stream).unwrap();
@@ -258,7 +260,7 @@ pub mod support {
         let positioner = dropdown_positioner(&wm_base, &handle, width);
         let popup_surface = compositor.create_surface(&handle, ());
         let popup_xdg = wm_base.get_xdg_surface(&popup_surface, &handle, ());
-        let _popup = popup_xdg.get_popup(Some(&xdg), &positioner, &handle, ());
+        let popup = popup_xdg.get_popup(Some(&xdg), &positioner, &handle, ());
         popup_surface.commit();
         while app.popup_configure.is_none() {
             let _configured = queue.roundtrip(&mut app).unwrap();
@@ -273,6 +275,13 @@ pub mod support {
             })
             .unwrap();
         while stop.try_recv().is_err() {
+            if close.try_recv().is_ok() {
+                popup.destroy();
+                popup_xdg.destroy();
+                popup_surface.destroy();
+                let _closed = queue.roundtrip(&mut app).unwrap();
+                closed.send(()).unwrap();
+            }
             let _dispatched = queue.roundtrip(&mut app).unwrap();
         }
         app
@@ -351,6 +360,8 @@ pub mod support {
         (display, compositor)
     }
 
+    type AfterClose = Box<dyn FnOnce(&Compositor)>;
+
     #[derive(Debug, Clone, Copy)]
     pub struct Scene {
         pub tile: Rectangle<i32, Logical>,
@@ -364,13 +375,26 @@ pub mod support {
 
     #[must_use]
     pub fn with_popup_past_its_tile(act: impl FnOnce(&mut Compositor, Scene)) -> Seen {
-        run(false, act)
+        run(false, act, None)
     }
 
     #[must_use]
     pub fn with_popup_over_a_later_neighbour(act: impl FnOnce(&mut Compositor, Scene)) -> Seen {
-        run(true, act)
+        run(true, act, None)
     }
+
+    #[must_use]
+    pub fn with_popup_closed_over_a_later_neighbour(after: impl FnOnce(&Compositor) + 'static) -> Seen {
+        run(true, |_, _| {}, Some(Box::new(after)))
+    }
+
+    #[must_use]
+    pub fn stacked_app_ids(compositor: &Compositor) -> Vec<Option<String>> {
+        compositor.space.elements().map(|window| app_id(window)).collect()
+    }
+
+    pub const DROPDOWN_APP_ID: &str = APP_ID;
+    pub const LATER_NEIGHBOUR_APP_ID: &str = NEIGHBOUR_APP_ID;
 
     fn app_id(window: &smithay::desktop::Window) -> Option<String> {
         let toplevel = window.toplevel()?;
@@ -389,7 +413,11 @@ pub mod support {
         clippy::too_many_lines,
         reason = "test helper: one client session from start to stop"
     )]
-    fn run(with_neighbour: bool, act: impl FnOnce(&mut Compositor, Scene)) -> Seen {
+    fn run(
+        with_neighbour: bool,
+        act: impl FnOnce(&mut Compositor, Scene),
+        after_close: Option<AfterClose>,
+    ) -> Seen {
         let (mut display, mut compositor) = headless();
         let (server, stream) = UnixStream::pair().unwrap();
         let _client = display
@@ -399,8 +427,20 @@ pub mod support {
         let (mapped_sender, mapped) = mpsc::channel();
         let (settle, settled) = mpsc::channel();
         let (drawn_sender, drawn) = mpsc::channel();
+        let (close, close_received) = mpsc::channel();
+        let (closed_sender, closed) = mpsc::channel();
         let (stop, stopped) = mpsc::channel();
-        let thread = thread::spawn(move || client(stream, &mapped_sender, &settled, &drawn_sender, &stopped));
+        let thread = thread::spawn(move || {
+            client(
+                stream,
+                &mapped_sender,
+                &settled,
+                &drawn_sender,
+                &close_received,
+                &closed_sender,
+                &stopped,
+            )
+        });
         let started = Instant::now();
         while mapped.try_recv().is_err() {
             assert!(started.elapsed() < Duration::from_secs(5), "client timed out");
@@ -456,6 +496,15 @@ pub mod support {
         for _ in 0..20 {
             pump(&mut display, &mut compositor);
         }
+        if let Some(after_close) = after_close {
+            close.send(()).unwrap();
+            while closed.try_recv().is_err() {
+                assert!(started.elapsed() < Duration::from_secs(10), "client timed out");
+                pump(&mut display, &mut compositor);
+            }
+            pump(&mut display, &mut compositor);
+            after_close(&compositor);
+        }
         stop.send(()).unwrap();
         stop_neighbour.send(()).unwrap_or_default();
         while !thread.is_finished()
@@ -508,7 +557,10 @@ pub mod support {
 }
 
 use smithay::utils::Rectangle;
-use support::{OUTPUT_WIDTH, drawn_rectangles, with_popup_over_a_later_neighbour, with_popup_past_its_tile};
+use support::{
+    DROPDOWN_APP_ID, LATER_NEIGHBOUR_APP_ID, OUTPUT_WIDTH, drawn_rectangles, stacked_app_ids,
+    with_popup_closed_over_a_later_neighbour, with_popup_over_a_later_neighbour, with_popup_past_its_tile,
+};
 
 #[test]
 #[expect(
@@ -650,4 +702,22 @@ fn a_popup_over_a_later_neighbour_is_drawn_and_pressed_on_top() {
         compositor.host_pointer_button(tehuti_core::dispatch::PointerButton::Left, false);
     });
     assert_eq!(seen.presses_on_popup, vec![true], "{seen:?}");
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "named like the acceptance checks beside it"
+)]
+fn a_closed_popup_leaves_its_window_in_layout_order() {
+    let _seen = with_popup_closed_over_a_later_neighbour(|compositor| {
+        assert_eq!(
+            stacked_app_ids(compositor),
+            vec![
+                Some(DROPDOWN_APP_ID.to_owned()),
+                Some(LATER_NEIGHBOUR_APP_ID.to_owned())
+            ],
+            "back to front, once the popup is gone"
+        );
+    });
 }
