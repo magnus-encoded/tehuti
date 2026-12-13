@@ -4237,11 +4237,6 @@ impl Compositor {
         self.place_windows(true);
     }
 
-    /// Places every window and restacks it: a window with a mapped popup is
-    /// raised above the others. With `configure` unset, no configure is sent.
-    ///
-    /// A commit only repositions and restacks: a client that picks its own size must not be
-    /// answered with a fresh configure on every frame.
     fn place_windows(&mut self, configure: bool) {
         let snapshot = self.placement.snapshot();
         self.workspace_feedback.update(&snapshot, self.clock_elapsed());

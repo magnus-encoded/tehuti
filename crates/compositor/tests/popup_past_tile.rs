@@ -214,7 +214,9 @@ pub mod support {
 
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "buffer sizes are small test constants"
+        clippy::too_many_arguments,
+        clippy::too_many_lines,
+        reason = "test helper: one client session driven by channels"
     )]
     fn client(
         stream: UnixStream,
@@ -386,7 +388,6 @@ pub mod support {
         run(true, true, act, None)
     }
 
-    /// The popup is created and committed but never given a buffer.
     #[must_use]
     pub fn with_unmapped_popup_over_a_later_neighbour(act: impl FnOnce(&mut Compositor, Scene)) -> Seen {
         run(true, false, act, None)

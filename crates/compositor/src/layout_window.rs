@@ -85,9 +85,6 @@ impl LayoutWindow {
         self.size.set(size);
     }
 
-    /// Whether a popup of this window shows something. A popup that is
-    /// created but has no buffer, or was hidden with a null buffer, draws
-    /// nothing and must not keep its window above the others.
     #[must_use]
     pub fn has_popups(&self) -> bool {
         self.window.toplevel().is_some_and(|toplevel| {
