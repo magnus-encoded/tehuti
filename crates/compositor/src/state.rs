@@ -5275,7 +5275,7 @@ impl XdgShellHandler for Compositor {
     }
 
     fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
-        surface.with_pending_state(|pending| pending.geometry = positioner.get_geometry());
+        self.place_popup(&surface, positioner);
         if let Err(error) = self.popups.track_popup(smithay::desktop::PopupKind::Xdg(surface)) {
             tracing::warn!(%error, "popup tracking failed");
         }
@@ -5283,7 +5283,50 @@ impl XdgShellHandler for Compositor {
 
     fn grab(&mut self, _surface: PopupSurface, _seat: WlSeat, _serial: Serial) {}
 
-    fn reposition_request(&mut self, _surface: PopupSurface, _positioner: PositionerState, _token: u32) {}
+    /// GTK4 freezes until it gets `repositioned`: <https://wayland.app/protocols/xdg-shell#xdg_popup:request:reposition>
+    fn reposition_request(&mut self, surface: PopupSurface, positioner: PositionerState, token: u32) {
+        self.place_popup(&surface, positioner);
+        if surface.is_initial_configure_sent() {
+            let _serial = surface.send_repositioned(token);
+        }
+    }
+}
+
+impl Compositor {
+    /// Constrained like a new popup: <https://wayland.app/protocols/xdg-shell#xdg_positioner:enum:constraint_adjustment>
+    fn place_popup(&self, surface: &PopupSurface, positioner: PositionerState) {
+        let geometry = self.popup_target(surface).map_or_else(
+            || positioner.get_geometry(),
+            |target| positioner.get_unconstrained_geometry(target),
+        );
+        surface.with_pending_state(|pending| {
+            pending.geometry = geometry;
+            pending.positioner = positioner;
+        });
+    }
+
+    fn popup_target(
+        &self,
+        surface: &PopupSurface,
+    ) -> Option<smithay::utils::Rectangle<i32, smithay::utils::Logical>> {
+        let popup = smithay::desktop::PopupKind::Xdg(surface.clone());
+        let root = smithay::desktop::find_popup_root_surface(&popup).ok()?;
+        let window = self.window_for_root(&root)?;
+        let window_location = self.space.element_location(window)?;
+        let parent = smithay::desktop::get_popup_toplevel_coords(&popup);
+        let mut target = self.space.output_geometry(self.output.as_ref()?)?;
+        target.loc.x = target
+            .loc
+            .x
+            .saturating_sub(window_location.x)
+            .saturating_sub(parent.x);
+        target.loc.y = target
+            .loc
+            .y
+            .saturating_sub(window_location.y)
+            .saturating_sub(parent.y);
+        Some(target)
+    }
 }
 
 impl Compositor {
