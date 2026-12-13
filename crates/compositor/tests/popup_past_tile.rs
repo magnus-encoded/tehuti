@@ -44,9 +44,11 @@ pub mod support {
     pub const OUTPUT_WIDTH: i32 = 800;
     pub const OUTPUT_HEIGHT: i32 = 600;
     pub const APP_ID: &str = "org.example.Dropdown";
+    const NEIGHBOUR_APP_ID: &str = "org.example.Neighbour";
     pub const EXCESS: i32 = 150;
     const TOPLEVEL_PIXEL: [u8; 4] = [255, 0, 0, 255];
     const POPUP_PIXEL: [u8; 4] = [0, 255, 0, 255];
+    const NEIGHBOUR_PIXEL: [u8; 4] = [255, 0, 0, 255];
 
     #[derive(Default)]
     struct App {
@@ -276,6 +278,38 @@ pub mod support {
         app
     }
 
+    fn neighbour(stream: UnixStream, mapped: &mpsc::Sender<()>, stop: &mpsc::Receiver<()>) {
+        let connection = Connection::from_socket(stream).unwrap();
+        let (globals, mut queue) = registry_queue_init::<App>(&connection).unwrap();
+        let handle = queue.handle();
+        let compositor: WlCompositor = globals.bind(&handle, 1..=4, ()).unwrap();
+        let wm_base: XdgWmBase = globals.bind(&handle, 3..=3, ()).unwrap();
+        let shm: WlShm = globals.bind(&handle, 1..=1, ()).unwrap();
+        let mut app = App::default();
+        let surface = compositor.create_surface(&handle, ());
+        let xdg = wm_base.get_xdg_surface(&surface, &handle, ());
+        let toplevel = xdg.get_toplevel(&handle, ());
+        toplevel.set_app_id(NEIGHBOUR_APP_ID.into());
+        surface.commit();
+        while !app.surface_configured {
+            let _configured = queue.roundtrip(&mut app).unwrap();
+        }
+        let mut drawn = None;
+        let mut announced = false;
+        while stop.try_recv().is_err() {
+            let size = app.toplevel_size.unwrap_or((300, 300));
+            if drawn != Some(size) {
+                fill(&shm, &surface, &handle, size, NEIGHBOUR_PIXEL);
+                drawn = Some(size);
+            }
+            let _dispatched = queue.roundtrip(&mut app).unwrap();
+            if !announced {
+                mapped.send(()).unwrap();
+                announced = true;
+            }
+        }
+    }
+
     fn pump(display: &mut Display<Compositor>, compositor: &mut Compositor) {
         let _dispatched = display.dispatch_clients(compositor).unwrap();
         compositor.space.refresh();
@@ -329,11 +363,33 @@ pub mod support {
     }
 
     #[must_use]
-    #[expect(
-        clippy::missing_panics_doc,
-        reason = "test helper: a panic is the failure report"
-    )]
     pub fn with_popup_past_its_tile(act: impl FnOnce(&mut Compositor, Scene)) -> Seen {
+        run(false, act)
+    }
+
+    #[must_use]
+    pub fn with_popup_over_a_later_neighbour(act: impl FnOnce(&mut Compositor, Scene)) -> Seen {
+        run(true, act)
+    }
+
+    fn app_id(window: &smithay::desktop::Window) -> Option<String> {
+        let toplevel = window.toplevel()?;
+        smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
+            states
+                .data_map
+                .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()?
+                .lock()
+                .ok()?
+                .app_id
+                .clone()
+        })
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "test helper: one client session from start to stop"
+    )]
+    fn run(with_neighbour: bool, act: impl FnOnce(&mut Compositor, Scene)) -> Seen {
         let (mut display, mut compositor) = headless();
         let (server, stream) = UnixStream::pair().unwrap();
         let _client = display
@@ -350,6 +406,22 @@ pub mod support {
             assert!(started.elapsed() < Duration::from_secs(5), "client timed out");
             pump(&mut display, &mut compositor);
         }
+        let (stop_neighbour, neighbour_stopped) = mpsc::channel();
+        let neighbour_thread = with_neighbour.then(|| {
+            let (neighbour_server, neighbour_stream) = UnixStream::pair().unwrap();
+            let _neighbour_client = display
+                .handle()
+                .insert_client(neighbour_server, Arc::new(ClientState::default()))
+                .unwrap();
+            let (neighbour_sender, neighbour_mapped) = mpsc::channel();
+            let spawned =
+                thread::spawn(move || neighbour(neighbour_stream, &neighbour_sender, &neighbour_stopped));
+            while neighbour_mapped.try_recv().is_err() {
+                assert!(started.elapsed() < Duration::from_secs(5), "neighbour timed out");
+                pump(&mut display, &mut compositor);
+            }
+            spawned
+        });
         compositor.handle(&tehuti_protocol::Event::Tick {
             elapsed: Duration::from_secs(5),
         });
@@ -362,7 +434,12 @@ pub mod support {
             assert!(started.elapsed() < Duration::from_secs(5), "client timed out");
             pump(&mut display, &mut compositor);
         };
-        let window = compositor.space.elements().next().unwrap().clone();
+        let window = compositor
+            .space
+            .elements()
+            .find(|window| app_id(window).as_deref() == Some(APP_ID))
+            .unwrap()
+            .clone();
         let location = compositor.space.element_location(&window).unwrap();
         let tile = Rectangle::new(location, window.layout_size());
         let (x, y, width, height) = drawn.popup;
@@ -380,8 +457,16 @@ pub mod support {
             pump(&mut display, &mut compositor);
         }
         stop.send(()).unwrap();
-        while !thread.is_finished() {
+        stop_neighbour.send(()).unwrap_or_default();
+        while !thread.is_finished()
+            || neighbour_thread
+                .as_ref()
+                .is_some_and(|other| !other.is_finished())
+        {
             pump(&mut display, &mut compositor);
+        }
+        if let Some(neighbour_thread) = neighbour_thread {
+            neighbour_thread.join().unwrap();
         }
         let app = thread.join().unwrap();
         Seen {
@@ -423,7 +508,7 @@ pub mod support {
 }
 
 use smithay::utils::Rectangle;
-use support::{OUTPUT_WIDTH, drawn_rectangles, with_popup_past_its_tile};
+use support::{OUTPUT_WIDTH, drawn_rectangles, with_popup_over_a_later_neighbour, with_popup_past_its_tile};
 
 #[test]
 #[expect(
@@ -533,4 +618,36 @@ fn a_screenshot_shows_a_popup_past_its_tile() {
         missing.is_empty(),
         "the screenshot shows the popup across its row; missing at x {missing:?}, tile {tile:?}, popup {popup:?}"
     );
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "named like the acceptance checks beside it"
+)]
+fn a_popup_over_a_later_neighbour_is_drawn_and_pressed_on_top() {
+    let seen = with_popup_over_a_later_neighbour(|compositor, scene| {
+        let tile_right = scene.tile.loc.x + scene.tile.size.w;
+        let outside = Rectangle::new(
+            (tile_right.max(scene.popup.loc.x), scene.popup.loc.y).into(),
+            (
+                scene.popup.loc.x + scene.popup.size.w - tile_right.max(scene.popup.loc.x),
+                scene.popup.size.h,
+            )
+                .into(),
+        );
+        let drawn = drawn_rectangles(compositor);
+        let front = drawn.iter().find(|rectangle| rectangle.overlaps(outside));
+        assert_eq!(
+            front,
+            Some(&scene.popup),
+            "the popup is drawn above the neighbour: {scene:?} drew {drawn:?}"
+        );
+        let x = f64::from(outside.loc.x) + f64::from(outside.size.w) / 2.0;
+        let y = f64::from(outside.loc.y) + f64::from(outside.size.h) / 2.0;
+        compositor.host_pointer_absolute(x / f64::from(OUTPUT_WIDTH), y / f64::from(support::OUTPUT_HEIGHT));
+        compositor.host_pointer_button(tehuti_core::dispatch::PointerButton::Left, true);
+        compositor.host_pointer_button(tehuti_core::dispatch::PointerButton::Left, false);
+    });
+    assert_eq!(seen.presses_on_popup, vec![true], "{seen:?}");
 }

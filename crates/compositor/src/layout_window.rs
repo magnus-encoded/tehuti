@@ -85,6 +85,15 @@ impl LayoutWindow {
         self.size.set(size);
     }
 
+    #[must_use]
+    pub fn has_popups(&self) -> bool {
+        self.window.toplevel().is_some_and(|toplevel| {
+            PopupManager::popups_for_surface(toplevel.wl_surface())
+                .next()
+                .is_some()
+        })
+    }
+
     fn tile(&self) -> Rectangle<i32, Logical> {
         Rectangle::new(self.window.geometry().loc, self.size.get())
     }

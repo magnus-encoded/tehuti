@@ -397,10 +397,29 @@ mod level_dim {
                 .unwrap()
         }
     }
+    fn title(window: &smithay::desktop::Window) -> Option<String> {
+        let toplevel = window.toplevel()?;
+        smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
+            states
+                .data_map
+                .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()?
+                .lock()
+                .ok()?
+                .title
+                .clone()
+        })
+    }
+    fn open_order<'space, W>(windows: impl Iterator<Item = &'space W>) -> Vec<&'space W>
+    where
+        W: core::ops::Deref<Target = smithay::desktop::Window> + 'space,
+    {
+        let mut windows = windows.collect::<Vec<_>>();
+        windows.sort_by_cached_key(|window| title(window));
+        windows
+    }
     fn window_points(compositor: &Compositor) -> Vec<(u32, u32)> {
-        compositor
-            .space
-            .elements()
+        open_order(compositor.space.elements())
+            .into_iter()
             .map(|window| {
                 let location = compositor.space.element_location(window).unwrap();
                 (
@@ -452,7 +471,7 @@ mod level_dim {
                 capture.damage = OutputDamageTracker::new((800, 600), f64::from(scale), Transform::Normal);
                 for _ in 0..2 {
                     let image = capture.pixels(compositor, output);
-                    let windows = compositor.space.elements().collect::<Vec<_>>();
+                    let windows = open_order(compositor.space.elements());
                     for (index, window) in windows.iter().enumerate() {
                         let location = compositor.space.element_location(window).unwrap();
                         let bounds = Rectangle::new(location, window.client_geometry().size)
@@ -510,7 +529,7 @@ mod level_dim {
                     ]
                 );
                 let image = capture.pixels(compositor, output);
-                for (index, window) in compositor.space.elements().enumerate() {
+                for (index, window) in open_order(compositor.space.elements()).into_iter().enumerate() {
                     let location = compositor.space.element_location(window).unwrap();
                     let point = (
                         u32::try_from(location.x + 1).unwrap(),

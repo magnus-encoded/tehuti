@@ -4288,8 +4288,21 @@ impl Compositor {
         for (identity, size) in configured {
             self.observe_window_configured(identity, size);
         }
+        self.raise_popup_owners();
         self.sync_window_focus();
         self.update_window_dimming();
+    }
+
+    fn raise_popup_owners(&mut self) {
+        let owners: Vec<LayoutWindow> = self
+            .space
+            .elements()
+            .filter(|window| window.has_popups())
+            .cloned()
+            .collect();
+        for window in &owners {
+            self.space.raise_element(window, false);
+        }
     }
 
     fn size_layout_window(
@@ -5271,6 +5284,7 @@ impl XdgShellHandler for Compositor {
         if let Err(error) = self.popups.track_popup(smithay::desktop::PopupKind::Xdg(surface)) {
             tracing::warn!(%error, "popup tracking failed");
         }
+        self.raise_popup_owners();
     }
 
     fn grab(&mut self, _surface: PopupSurface, _seat: WlSeat, _serial: Serial) {}
