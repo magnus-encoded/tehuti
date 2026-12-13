@@ -68,13 +68,12 @@ WEB=$work/web PATH=$work/bin:$PATH "$repo/scripts/tehuti-update" > "$work/out3" 
 ! grep -q 'pre-release' "$work/out3" || { echo 'unexpected hint' >&2; exit 1; }
 grep -q 'already on v1 (newest on latest)' "$work/out3"
 [ "$(wc -l < "$work/out3")" -eq 1 ]
-# A try-out with the same version number must not pass as the tagged release.
 printf '#!/bin/sh\necho "tehuti 1 (999999999 2026-12-02)"\n' > "$lib/tehuti"
-cp "$lib/tehuti" "$work/tryout"
+cp "$lib/tehuti" "$work/same_version_tryout"
 : > "$work/web/requests"
 WEB=$work/web PATH=$work/bin:$PATH "$repo/scripts/tehuti-update" > "$work/out4" 2>&1
 cmp "$lib/tehuti" "$work/pkg/tehuti"
-cmp "$lib/tehuti.prev" "$work/tryout"
+cmp "$lib/tehuti.prev" "$work/same_version_tryout"
 grep -q '^https://h/tehuti-x86_64-linux.tar.gz$' "$work/web/requests"
 grep -q 'channel latest: installed v1' "$work/out4"
 echo 'tehuti-update tests passed'
