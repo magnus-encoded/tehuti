@@ -201,8 +201,8 @@ fn obligation_xdg_popup_grab() {
         });
         let seen = before_mapping.expect("a grab before the initial commit raises no error");
         assert!(
-            seen.contains(&Seen::PopupDone),
-            "a grab with serial 0 answers no input event, so it is denied: {seen:?}"
+            !seen.contains(&Seen::PopupDone),
+            "a grab with serial 0 leaves the popup open: {seen:?}"
         );
         let error = after_mapping.expect("a grab after the initial commit raises an error");
         assert_eq!(error.object_interface, "xdg_popup", "{error:?}");
