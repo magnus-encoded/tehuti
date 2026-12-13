@@ -21,6 +21,7 @@ mod reserved_speech {
             "Brightness 40",
             "brightness maximum",
             "brightness minimum",
+            "What can I say?",
         ] {
             let (_, actions) = tehuti_core::step(
                 tehuti_core::State::default(),

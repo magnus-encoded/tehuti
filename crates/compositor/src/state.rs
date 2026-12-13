@@ -519,14 +519,58 @@ impl Compositor {
             .iter()
             .map(|segment| segment.text.clone())
             .collect();
+        let command_overlay = self.command_overlay_scene();
         json!({"version": 1, "clock_ms": self.driver_elapsed.as_millis(), "windows": windows, "focus": focused,
             "level": format!("{:?}", self.dispatch.core().level()), "launcher": launcher,
-            "overlays": {"keyboard": self.on_screen_keyboard().is_open(), "settings": self.settings().open, "menu": self.dispatch.core().menu().is_some()},
+            "overlays": {"keyboard": self.on_screen_keyboard().is_open(), "settings": self.settings().open, "menu": self.dispatch.core().menu().is_some(), "command_overlay": self.command_overlay().is_some()},
+            "command_overlay": command_overlay,
             "keyboard": self.on_screen_keyboard().is_open(), "notice": self.visible_notice_text(), "bar": bar,
             "menu_text": self.dispatch.core().menu().map(|menu| menu.clone().with_recording(self.recording_active()).text()),
             "notices": tehuti_core::overlay::STACK.into_iter().filter_map(|layer| self.overlay_notice(layer)).collect::<Vec<_>>(),
             "update_confirmation": self.dispatch.update_confirmation_text(),
             "recording": self.recording_active()})
+    }
+
+    fn command_overlay_scene(&self) -> Option<serde_json::Value> {
+        use serde_json::json;
+        let overlay = self.command_overlay()?;
+        let groups: Vec<_> = overlay
+            .groups()
+            .iter()
+            .map(|group| {
+                let entries: Vec<_> = group
+                    .items
+                    .iter()
+                    .map(|item| {
+                        json!({
+                            "pad": item.pad_text(),
+                            "voice": item.voice,
+                            "result": item.result_text(),
+                            "text": item.display_text(),
+                        })
+                    })
+                    .collect();
+                json!({
+                    "kind": group.kind.as_str(),
+                    "title": group.title,
+                    "entries": entries,
+                })
+            })
+            .collect();
+        let (selected_group, selected_entry) = overlay.selected().map_or(
+            (serde_json::Value::Null, serde_json::Value::Null),
+            |(group, entry)| (json!(group), json!(entry)),
+        );
+        Some(json!({
+            "selected_group": selected_group,
+            "selected_entry": selected_entry,
+            "groups": groups,
+        }))
+    }
+
+    #[must_use]
+    pub const fn command_overlay(&self) -> Option<&tehuti_core::command_overlay::CommandOverlay> {
+        self.dispatch.command_overlay()
     }
 
     /// The system menu config in use.
@@ -1041,6 +1085,7 @@ impl Compositor {
             Overlay::Adjuster
             | Overlay::Cursor
             | Overlay::Settings
+            | Overlay::CommandOverlay
             | Overlay::ChoiceList
             | Overlay::Bar
             | Overlay::Keyboard
