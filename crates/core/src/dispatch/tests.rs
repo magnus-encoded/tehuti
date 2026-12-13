@@ -450,7 +450,7 @@ fn a_held_guide_chord_does_not_dismiss_the_menu_before_speech() {
         },
     ];
     let (applied, expected) = dispatch_and_step(plain_context(), events);
-    assert!(expected.is_empty());
+    assert_eq!(expected, Vec::<Action>::new());
     assert_eq!(applied, expected);
 }
 
