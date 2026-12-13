@@ -3,11 +3,12 @@
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::TestRunner;
-use tehuti_core::unit_verbs::{reaches_contexts, reserved_word};
+use tehuti_core::phrase_reaches_contexts;
+use tehuti_core::unit_verbs::reserved_word;
 
 fn context_phrases_from(phrases: impl Strategy<Value = String>) -> impl Strategy<Value = String> {
-    phrases.prop_filter("the core takes reserved words before any context", |phrase| {
-        reaches_contexts(phrase)
+    phrases.prop_filter("the core takes reserved phrases before any context", |phrase| {
+        phrase_reaches_contexts(phrase)
     })
 }
 
@@ -21,7 +22,15 @@ fn context_phrase() -> impl Strategy<Value = String> {
     reason = "the acceptance check runs it by its exact top-level name"
 )]
 fn context_action_phrases_never_include_a_reserved_word() {
-    for word in ["new", "configure", "konfigurer"] {
+    for word in [
+        "new",
+        "configure",
+        "konfigurer",
+        "mute",
+        "unmute",
+        "speaker",
+        "brightness",
+    ] {
         let mut runner = TestRunner::deterministic();
         assert!(
             context_phrases_from(Just(word.to_owned()))
