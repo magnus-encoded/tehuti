@@ -130,7 +130,7 @@ fn attach_output(display: &Display<Compositor>, compositor: &mut Compositor) {
             model: "Test".into(),
         },
     );
-    let _global = output.create_global::<Compositor>(&display.handle());
+    let _global = crate::registry::create_output_global(&output, &display.handle());
     crate::scale::apply(
         &output,
         Mode {

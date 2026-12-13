@@ -32,6 +32,8 @@ One concrete desired change per issue: the observable behaviour after the change
 
 `Closes #N`, then one to three sentences on how the change answers that issue. CI caps the body at 120 words; run `scripts/pr-body <body-file>` (and `scripts/prose-lint <body-file>`) before opening or editing a PR.
 
+In a FoundryKit run, the `summary` the agent returns becomes the PR's `## What changed & why` section, so it follows the same one-to-three-sentence rule.
+
 Every ADR change needs owner signoff. The owner applies the `adr-accepted` label to the PR after deciding; CI checks the label and verifies the owner applied it. ADR-only PRs may omit an issue reference when this signoff is present. PRs that also change other files still need an issue reference.
 
 ## Robustness of the core

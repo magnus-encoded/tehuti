@@ -129,7 +129,7 @@ pub(crate) struct DmabufSupport {
 impl Default for DmabufSupport {
     fn default() -> Self {
         Self {
-            state: DmabufState::new(),
+            state: crate::registry::dmabuf_state(),
             global: None,
             import: None,
         }
@@ -168,15 +168,18 @@ impl Compositor {
             self.dmabuf.import = Some(Box::new(import));
             return Ok(());
         }
-        let global = if let Some(device) = render_device {
-            let feedback = DmabufFeedbackBuilder::new(device, formats).build()?;
-            self.dmabuf
-                .state
-                .create_global_with_default_feedback::<Self>(display, &feedback)
+        let feedback = if let Some(device) = render_device {
+            Some(DmabufFeedbackBuilder::new(device, formats.clone()).build()?)
         } else {
             tracing::warn!("EGL render node unavailable; advertising dmabuf v3 without device feedback");
-            self.dmabuf.state.create_global::<Self>(display, formats)
+            None
         };
+        let global = crate::registry::create_dmabuf_global(
+            &mut self.dmabuf.state,
+            display,
+            formats,
+            feedback.as_ref(),
+        );
         self.dmabuf.global = Some(global);
         self.dmabuf.import = Some(Box::new(import));
         Ok(())

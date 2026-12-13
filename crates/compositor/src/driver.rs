@@ -298,7 +298,7 @@ pub fn headless_output(
             model: "Test".into(),
         },
     );
-    let _global = output.create_global::<Compositor>(display);
+    let _global = crate::registry::create_output_global(&output, display);
     output.change_current_state(Some(mode), Some(Transform::Normal), None, Some((0, 0).into()));
     output.set_preferred(mode);
     compositor.space.map_output(&output, (0, 0));

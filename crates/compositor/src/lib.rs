@@ -107,6 +107,7 @@ pub mod menu_watch;
 pub mod volume;
 
 pub mod readback;
+pub mod registry;
 
 pub mod recording_encoder;
 pub mod timeline_level;

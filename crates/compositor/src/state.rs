@@ -300,8 +300,17 @@ impl Compositor {
         reason = "one flat list of Wayland globals; splitting hides the setup order"
     )]
     pub fn new(display: &DisplayHandle) -> Result<Self, SetupError> {
-        let mut seat_state = SeatState::new();
-        let mut seat: Seat<Self> = seat_state.new_wl_seat(display, "tehuti");
+        let crate::registry::StartupGlobals {
+            seat_state,
+            mut seat,
+            surfaces,
+            xdg_shell,
+            shm,
+            viewporter,
+            fractional_scale,
+            output_manager,
+            data_device,
+        } = crate::registry::create_startup_globals(display);
         let keymap = default_keymap()?;
         // Clients repeat held keys themselves; a slow client can miss the release and repeat for a long time.
         // TEHUTI_KEY_REPEAT_RATE=0 turns repeat off.
@@ -319,7 +328,6 @@ impl Compositor {
         )?;
         let text_keys = text_keys(&keymap);
         let pointer = seat.add_pointer();
-        crate::image_capture::register(display);
         let mut compositor = Self {
             menu_config: crate::system_menu::Config::default(),
             display_holders: None,
@@ -385,12 +393,12 @@ impl Compositor {
             modality_log: None,
             speech_title: String::new(),
             warned_hotwords: crate::speech_vocabulary::OverCapWarned::default(),
-            surfaces: CompositorState::new_v6::<Self>(display),
-            xdg_shell_state: XdgShellState::new::<Self>(display),
+            surfaces,
+            xdg_shell_state: xdg_shell,
             decoration_state: None,
-            shm_state: ShmState::new::<Self>(display, vec![]),
-            _viewporter_state: ViewporterState::new::<Self>(display),
-            _fractional_scale_state: FractionalScaleManagerState::new::<Self>(display),
+            shm_state: shm,
+            _viewporter_state: viewporter,
+            _fractional_scale_state: fractional_scale,
             dmabuf: crate::rendering::DmabufSupport::default(),
             waiting_buffers: crate::buffer_gate::Waiting::default(),
             recording: None,
@@ -399,16 +407,16 @@ impl Compositor {
             last_kept_sticks: None,
             close_invitation_written: crate::timeline_level::CloseWritten::Not,
             capture_source: crate::screenshot::CaptureSource::default(),
-            _output_manager_state: OutputManagerState::new_with_xdg_output::<Self>(display),
+            _output_manager_state: output_manager,
             seat_state,
-            data_device_state: DataDeviceState::new::<Self>(display),
+            data_device_state: data_device,
             keyboard,
             controller_session: tehuti_core::controller::State::default(),
             seat,
             shortcut_keycodes: Vec::new(),
             text_keys,
             keymap: String::new(),
-            text_input: crate::text_input::TextInput::new(display),
+            text_input: crate::text_input::TextInput::default(),
             capture_sessions: crate::image_capture::Sessions::default(),
             keyboard_reserved: 0,
             focus_change_dispatch: None,
@@ -5358,7 +5366,7 @@ impl Compositor {
     /// so clients drop their title bars; Tehuti draws none. With `Client` no global is advertised.
     pub fn set_decorations(&mut self, decorations: crate::decorations::Decorations) {
         if decorations == crate::decorations::Decorations::None && self.decoration_state.is_none() {
-            self.decoration_state = Some(XdgDecorationState::new::<Self>(&self.display));
+            self.decoration_state = Some(crate::registry::create_decoration_global(&self.display));
         }
     }
 }
