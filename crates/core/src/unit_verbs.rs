@@ -116,6 +116,11 @@ pub fn is_scratch_that(phrase: &str) -> bool {
     tehuti_protocol::normalize_phrase(phrase) == "scratch that"
 }
 
+#[must_use]
+pub fn reaches_contexts(phrase: &str) -> bool {
+    reserved_word(phrase).is_none() && !is_scratch_that(phrase)
+}
+
 /// "new" followed by query words: a creation request that any focused context's own phrase outranks.
 #[must_use]
 pub fn new_request(phrase: &str) -> Option<LauncherRequest> {

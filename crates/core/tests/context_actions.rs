@@ -3,16 +3,16 @@
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::TestRunner;
-use tehuti_core::unit_verbs::reserved_word;
+use tehuti_core::unit_verbs::{reaches_contexts, reserved_word};
 
-fn context_action_phrase_from(words: impl Strategy<Value = String>) -> impl Strategy<Value = String> {
-    words.prop_filter("the core takes reserved words before any context", |phrase| {
-        reserved_word(phrase).is_none()
+fn context_phrases_from(phrases: impl Strategy<Value = String>) -> impl Strategy<Value = String> {
+    phrases.prop_filter("the core takes reserved words before any context", |phrase| {
+        reaches_contexts(phrase)
     })
 }
 
-fn context_action_phrase() -> impl Strategy<Value = String> {
-    context_action_phrase_from("[a-z]{1,20}")
+fn context_phrase() -> impl Strategy<Value = String> {
+    context_phrases_from("[a-z]{1,20}")
 }
 
 #[test]
@@ -24,14 +24,14 @@ fn context_action_phrases_never_include_a_reserved_word() {
     for word in ["new", "configure", "konfigurer"] {
         let mut runner = TestRunner::deterministic();
         assert!(
-            context_action_phrase_from(Just(word.to_owned()))
+            context_phrases_from(Just(word.to_owned()))
                 .new_tree(&mut runner)
                 .is_err(),
             "{word}"
         );
     }
     let mut runner = TestRunner::deterministic();
-    let strategy = context_action_phrase();
+    let strategy = context_phrase();
     for _ in 0..10_000 {
         let phrase = strategy.new_tree(&mut runner).unwrap().current();
         assert_eq!(reserved_word(&phrase), None, "{phrase}");
@@ -47,7 +47,7 @@ mod context_actions {
     proptest! {
         #[test]
         fn phrases_and_buttons_route_application_actions(
-            app_id in "[a-z]{1,20}", phrase in super::context_action_phrase(), value in any::<Text>(),
+            app_id in "[a-z]{1,20}", phrase in super::context_phrase(), value in any::<Text>(),
             kind in 0_u8..3,
             button in prop_oneof![Just(ButtonName::East), Just(ButtonName::West), Just(ButtonName::North)],
         ) {
