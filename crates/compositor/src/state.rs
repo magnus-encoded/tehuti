@@ -5360,9 +5360,8 @@ impl XdgShellHandler for Compositor {
         self.place_windows(false);
     }
 
-    /// Smithay and wlroots both take the initial commit as the cut-off for `invalid_grab`: <https://wayland.app/protocols/xdg-shell#xdg_popup:enum:error>
-    /// A serial Smithay never issued answers no input event, so the grab is denied: <https://wayland.app/protocols/xdg-shell#xdg_popup:request:grab>
-    fn grab(&mut self, surface: PopupSurface, _seat: WlSeat, serial: Serial) {
+    /// The initial commit is the cut-off for `invalid_grab`: <https://wayland.app/protocols/xdg-shell#xdg_popup:enum:error>
+    fn grab(&mut self, surface: PopupSurface, _seat: WlSeat, _serial: Serial) {
         use smithay::reexports::wayland_server::Resource as _;
         let committed = smithay::wayland::compositor::with_states(surface.wl_surface(), |states| {
             states
@@ -5376,8 +5375,6 @@ impl XdgShellHandler for Compositor {
                 smithay::reexports::wayland_protocols::xdg::shell::server::xdg_popup::Error::InvalidGrab,
                 "xdg_popup.grab after the popup's initial commit",
             );
-        } else if u32::from(serial) == 0 || serial.is_no_older_than(&SERIAL_COUNTER.next_serial()) {
-            surface.send_popup_done();
         }
     }
 

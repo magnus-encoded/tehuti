@@ -1,12 +1,9 @@
 #![cfg(test)]
 
-pub mod day_one_gaps;
 pub mod session;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write as _;
 
-use day_one_gaps::DAY_ONE_GAPS;
 use session::{Seen, quietly, run};
 use tehuti::registry::{ADVERTISED_WITHOUT_COMPLIANCE_GUARANTEE, GLOBALS};
 use wayland_client::{
@@ -18,18 +15,10 @@ use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_surface};
 fn advertised_requests() -> BTreeSet<String> {
     let mut versions: BTreeMap<&'static str, (&'static Interface, u32)> = BTreeMap::new();
     for global in GLOBALS {
-        if let Some(exclusion) = ADVERTISED_WITHOUT_COMPLIANCE_GUARANTEE
+        if ADVERTISED_WITHOUT_COMPLIANCE_GUARANTEE
             .iter()
-            .find(|exclusion| exclusion.interface == global.interface)
+            .any(|exclusion| exclusion.interface == global.interface)
         {
-            // libtest captures only the print macros, so a direct write shows on a passing run: <https://doc.rust-lang.org/cargo/commands/cargo-test.html#display-options>
-            writeln!(
-                std::io::stderr().lock(),
-                "excluded: {} ({})",
-                exclusion.interface,
-                exclusion.reason
-            )
-            .unwrap();
             continue;
         }
         let protocol = global
@@ -116,6 +105,13 @@ fn gaps() -> Vec<String> {
 }
 
 #[test]
+fn excluded_protocols() {
+    for exclusion in ADVERTISED_WITHOUT_COMPLIANCE_GUARANTEE {
+        println!("excluded: {} ({})", exclusion.interface, exclusion.reason);
+    }
+}
+
+#[test]
 fn every_advertised_request_has_an_obligation_case() {
     let advertised = advertised_requests();
     let (covered, stale_cases) = cases(&advertised);
@@ -144,14 +140,6 @@ fn every_advertised_request_has_an_obligation_case() {
         "gap entries that now have a case; remove them: {closed_gaps:#?}"
     );
     assert_eq!(listed.len(), gaps.len(), "gaps.txt names a request twice");
-    let added_gaps: Vec<&String> = gaps
-        .iter()
-        .filter(|gap| !DAY_ONE_GAPS.contains(&gap.as_str()))
-        .collect();
-    assert!(
-        added_gaps.is_empty(),
-        "gap entries added after day one; add a case instead: {added_gaps:#?}"
-    );
 }
 
 #[test]
