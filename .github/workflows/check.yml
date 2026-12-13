@@ -111,6 +111,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           OWNER: ${{ github.repository_owner }}
+          LONG_PR_BODY: ${{ contains(github.event.pull_request.labels.*.name, 'long-pr-body') && '1' || '' }}
         run: |
           printf '%s\n' "$BODY" > "$RUNNER_TEMP/pr-body.md"
           files=$(gh api --paginate "repos/$GH_REPO/pulls/$PR_NUMBER/files?per_page=100" --jq '.[].filename')
@@ -132,6 +133,7 @@ jobs:
             }
           fi
 
-          flag=--no-issue
-          if [ "$has_non_adr" = true ] || [ "$has_adr" = false ]; then flag=; fi
-          scripts/pr-body-check $flag "$RUNNER_TEMP/pr-body.md"
+          flags=()
+          if [ "$has_non_adr" = false ] && [ "$has_adr" = true ]; then flags+=(--no-issue); fi
+          if [ -n "$LONG_PR_BODY" ]; then flags+=(--no-length); fi
+          scripts/pr-body-check "${flags[@]}" "$RUNNER_TEMP/pr-body.md"

@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
 # PR body checks, shared by CI and local use: issue reference, word limit, prose-lint.
-# Usage: scripts/pr-body-check [--no-issue] [<file>|-]   (--no-issue: ADR-only PRs)
 set -uo pipefail
 need_issue=true
-if [ "${1:-}" = --no-issue ]; then need_issue=false; shift; fi
-[ "$#" -le 1 ] || { echo "usage: scripts/pr-body-check [--no-issue] [<file>|-]"; exit 2; }
+length=true
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --no-issue) need_issue=false ;;
+        --no-length) length=false ;;
+        *) break ;;
+    esac
+    shift
+done
+[ "$#" -le 1 ] || { echo "usage: scripts/pr-body-check [--no-issue] [--no-length] [<file>|-]"; exit 2; }
 file=${1:--}
 tmp_stdin=
 lead_file=
@@ -29,12 +36,14 @@ if [ "$need_issue" = true ]; then
         echo "pr-body: issue #$n not found"; exit 1; }
     [ "$state" = OPEN ] || { echo "pr-body: issue #$n is $state, not open"; exit 1; }
 fi
-scope_file="$file"
-if tr -d '\r' < "$file" | grep -qE '^FoundryKit-Run:'; then
-    lead_file=$(mktemp)
-    node scripts/pr-body-sentences.mjs --lead "$file" > "$lead_file" || exit $?
-    scope_file="$lead_file"
+if [ "$length" = true ]; then
+    scope_file="$file"
+    if tr -d '\r' < "$file" | grep -qE '^FoundryKit-Run:'; then
+        lead_file=$(mktemp)
+        node scripts/pr-body-sentences.mjs --lead "$file" > "$lead_file" || exit $?
+        scope_file="$lead_file"
+    fi
+    [ "$(wc -w < "$scope_file")" -le 120 ] || { echo "PR body over 120 words (the long-pr-body label lifts this)"; exit 1; }
+    node scripts/pr-body-sentences.mjs "$file" || exit $?
 fi
-[ "$(wc -w < "$scope_file")" -le 120 ] || { echo "PR body over 120 words"; exit 1; }
-node scripts/pr-body-sentences.mjs "$file" || exit $?
 scripts/prose-lint "$file"
