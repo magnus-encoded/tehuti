@@ -1,4 +1,3 @@
-//! Local speech takes and their correction window.
 use super::{Line, Record};
 use core::fmt::Write as _;
 use std::collections::BTreeMap;
@@ -66,7 +65,6 @@ pub struct Take {
     pub confirmed: bool,
 }
 
-/// Completed takes only. A recent window is never counted as success.
 #[must_use]
 pub fn takes(lines: &[Line], since: Option<u64>) -> Vec<Take> {
     let mut takes: BTreeMap<(u64, u64), Take> = BTreeMap::new();
@@ -109,7 +107,6 @@ fn rate(takes: &[&Take]) -> String {
     format!("{good}/{} first_try_ok", takes.len())
 }
 
-/// First-try counts, decode percentiles and the twenty most frequent misses.
 #[must_use]
 pub fn render(takes: &[Take]) -> String {
     let mut text = format!("Overall: {}\n", rate(&takes.iter().collect::<Vec<_>>()));
@@ -204,7 +201,6 @@ fn render_misses(takes: &[Take]) -> String {
     text
 }
 
-/// Completed gold cases retain unknown correction labels as null.
 /// # Errors
 /// A case could not be serialized.
 pub fn export(takes: &[Take]) -> Result<String, serde_json::Error> {
@@ -229,7 +225,6 @@ pub fn export(takes: &[Take]) -> Result<String, serde_json::Error> {
     Ok(text)
 }
 
-/// Runs a local report or export without starting the compositor.
 /// # Errors
 /// Arguments, date, log reads or JSON serialization failed.
 pub fn command(

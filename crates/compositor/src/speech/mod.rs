@@ -10,7 +10,6 @@ use std::{
 use tehuti_core::speech::{SpeechEffect, SpeechFailure, SpeechInput};
 use tehuti_protocol::{MAX_MESSAGE_BYTES, Text};
 
-/// Decode work measured by the sidecar, excluding capture and queue time.
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct Decode {
     pub backend: String,
@@ -76,7 +75,6 @@ impl SpeechProcess {
         self.running.as_ref().and_then(|running| running.device.as_ref())
     }
 
-    /// Consumes metrics for one transcript; stale sessions cannot label another take.
     pub fn take_decode(&mut self, session: u64) -> Option<Decode> {
         let decodes = &mut self.running.as_mut()?.decodes;
         let index = decodes

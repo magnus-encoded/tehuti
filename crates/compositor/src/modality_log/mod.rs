@@ -1,7 +1,5 @@
 //! The modality log: which input kind carried each action, kept on this machine to show where the keyboard is still needed.
 //!
-//! Take records include transcripts except in password fields. Transcripts stay on this machine
-//! only after explicit local opt-in, with configurable retention. Raw audio is never stored.
 
 use core::time::Duration;
 use std::{
@@ -400,7 +398,6 @@ impl<S: Sink> Recorder<S> {
         }
     }
 
-    /// Records one completed speech outcome and watches it for corrections.
     pub fn take(&mut self, take: intent::Take, when: Stamp) {
         self.confirm(when);
         if self
@@ -426,7 +423,6 @@ impl<S: Sink> Recorder<S> {
         self.pending_takes.push((self.take_id, take, when.elapsed));
     }
 
-    /// Persists success only after the correction window has elapsed in this session.
     pub fn confirm(&mut self, when: Stamp) {
         let mut pending = core::mem::take(&mut self.pending_takes);
         pending.retain(|(take_id, _, recorded_at)| {
@@ -440,7 +436,6 @@ impl<S: Sink> Recorder<S> {
         self.pending_takes = pending;
     }
 
-    /// The latest eligible take on this target owns the correction.
     pub fn correct(
         &mut self,
         kind: intent::CorrectionKind,
@@ -449,7 +444,7 @@ impl<S: Sink> Recorder<S> {
         when: Stamp,
     ) {
         self.confirm(when);
-        let candidate = self.pending_takes.iter().rposition(|(_, take, recorded_at)| {
+        let latest_eligible_take = self.pending_takes.iter().rposition(|(_, take, recorded_at)| {
             take.target.as_deref() == target
                 && when
                     .elapsed
@@ -461,7 +456,7 @@ impl<S: Sink> Recorder<S> {
                 ) || take.resolved_by == intent::Resolver::Text)
                 && (kind != intent::CorrectionKind::PadAction || take.chosen.as_deref() != followed)
         });
-        if let Some(index) = candidate {
+        if let Some(index) = latest_eligible_take {
             let (take_id, _, _) = self.pending_takes.remove(index);
             self.write(
                 when,
@@ -636,13 +631,11 @@ pub fn default_path() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "state directory unavailable"))
 }
 
-/// Only an explicit `on` in the local setting enables logging.
 #[must_use]
 pub fn enabled(switch: &crate::display_mode_store::Store) -> bool {
     matches!(switch.read(), Ok(Some(value)) if value == "on")
 }
 
-/// Positive days in `modality-log-retention-days`; absent or invalid means seven days.
 #[must_use]
 pub fn retention_days(switch: &crate::display_mode_store::Store) -> u32 {
     switch
