@@ -1,5 +1,52 @@
 //! Context action routing across generated button and phrase mappings.
 
+use proptest::prelude::*;
+use proptest::strategy::ValueTree;
+use proptest::test_runner::TestRunner;
+use tehuti_core::phrase_reaches_contexts;
+use tehuti_core::unit_verbs::reserved_word;
+
+fn context_phrases_from(phrases: impl Strategy<Value = String>) -> impl Strategy<Value = String> {
+    phrases.prop_filter("the core takes reserved phrases before any context", |phrase| {
+        phrase_reaches_contexts(phrase)
+    })
+}
+
+fn context_phrase() -> impl Strategy<Value = String> {
+    context_phrases_from("[a-z]{1,20}")
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance check runs it by its exact top-level name"
+)]
+fn context_action_phrases_never_include_a_reserved_word() {
+    for word in [
+        "new",
+        "configure",
+        "konfigurer",
+        "mute",
+        "unmute",
+        "speaker",
+        "brightness",
+    ] {
+        let mut runner = TestRunner::deterministic();
+        assert!(
+            context_phrases_from(Just(word.to_owned()))
+                .new_tree(&mut runner)
+                .is_err(),
+            "{word}"
+        );
+    }
+    let mut runner = TestRunner::deterministic();
+    let strategy = context_phrase();
+    for _ in 0..10_000 {
+        let phrase = strategy.new_tree(&mut runner).unwrap().current();
+        assert_eq!(reserved_word(&phrase), None, "{phrase}");
+    }
+}
+
 #[cfg(test)]
 mod context_actions {
     use proptest::prelude::*;
@@ -9,7 +56,7 @@ mod context_actions {
     proptest! {
         #[test]
         fn phrases_and_buttons_route_application_actions(
-            app_id in "[a-z]{1,20}", phrase in "[a-z]{1,20}", value in any::<Text>(),
+            app_id in "[a-z]{1,20}", phrase in super::context_phrase(), value in any::<Text>(),
             kind in 0_u8..3,
             button in prop_oneof![Just(ButtonName::East), Just(ButtonName::West), Just(ButtonName::North)],
         ) {

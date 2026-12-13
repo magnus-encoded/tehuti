@@ -1151,23 +1151,32 @@ fn global_layer(state: &State, event: &Event) -> Option<Action> {
     }
 }
 
+fn taken_before_contexts(phrase: &str) -> bool {
+    unit_verbs::launcher_request(phrase).is_some()
+        || unit_verbs::settings_route(phrase, None).is_some()
+        || update::is_reserved_phrase(phrase)
+        || sound::is_reserved_phrase(phrase)
+        || adjuster::parse_brightness_phrase(phrase).is_some()
+        || matches!(
+            tehuti_protocol::normalize_phrase(phrase).as_str(),
+            "start recording" | "stop recording"
+        )
+}
+
+#[must_use]
+pub fn phrase_reaches_contexts(phrase: &str) -> bool {
+    !taken_before_contexts(phrase) && !unit_verbs::is_scratch_that(phrase)
+}
+
 fn active_context(state: &State, event: &Event) -> Option<Action> {
     if let Event::Speech { text } = event {
         if text.as_str().trim().is_empty() {
             return None;
         }
         let phrase = text.as_str();
-        if unit_verbs::launcher_request(phrase).is_some()
-            || unit_verbs::settings_route(phrase, None).is_some()
-            || update::is_reserved_phrase(phrase)
+        if taken_before_contexts(phrase)
             || (update::parse_phrase(phrase).is_some() && !state.context_maps_speech(phrase))
-            || sound::is_reserved_phrase(phrase)
             || quick_info_default(state, phrase)
-            || adjuster::parse_brightness_phrase(phrase).is_some()
-            || matches!(
-                tehuti_protocol::normalize_phrase(phrase).as_str(),
-                "start recording" | "stop recording"
-            )
         {
             return None;
         }
