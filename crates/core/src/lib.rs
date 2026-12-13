@@ -69,7 +69,6 @@ pub struct State {
     dictated: Option<usize>,
     /// The button whose undo press is still held, so it repeats Backspace.
     undo_hold: Option<UndoHold>,
-    /// How dictated text is shaped for the focused text field.
     dictation: DictationMode,
 }
 
@@ -744,7 +743,6 @@ impl State {
         self.bar.clear_feedback();
     }
 
-    /// Records whether the focused window holds an active single-line text field.
     pub const fn set_single_line_field(&mut self, single_line: bool) {
         self.dictation = if single_line {
             DictationMode::SingleLine
@@ -1007,8 +1005,6 @@ pub fn unmatched_speech_commands(state: &State, phrase: &str) -> Option<Vec<Stri
     (!commands.is_empty()).then_some(commands)
 }
 
-/// Strips surrounding whitespace and sentence-final punctuation from text
-/// dictated into a single-line field such as a search or location bar.
 pub(crate) fn trim_single_line_dictation(text: &str) -> &str {
     text.trim().trim_end_matches(|character: char| {
         character.is_whitespace() || matches!(character, '.' | '!' | '?' | ',' | ';' | ':' | '…')

@@ -1,6 +1,3 @@
-//! Dictation into a single-line text-input field drops trailing space and final punctuation;
-//! multiline and terminal fields keep them.
-
 #[cfg(test)]
 pub mod harness;
 

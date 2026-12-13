@@ -832,7 +832,6 @@ impl Keyboard {
         self.field_kind
     }
 
-    /// Marks whether the focused field is a single-line non-terminal input.
     pub const fn set_single_line_field(&mut self, single_line: bool) {
         self.dictation = if single_line {
             crate::DictationMode::SingleLine
