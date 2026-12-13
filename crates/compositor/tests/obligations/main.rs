@@ -107,6 +107,7 @@ fn gaps() -> Vec<String> {
 #[test]
 fn excluded_protocols() {
     for exclusion in ADVERTISED_WITHOUT_COMPLIANCE_GUARANTEE {
+        #[expect(clippy::print_stdout, reason = "libtest captures the exclusions report")]
         println!("excluded: {} ({})", exclusion.interface, exclusion.reason);
     }
 }
