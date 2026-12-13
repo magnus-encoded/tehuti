@@ -170,6 +170,50 @@ mod compositor_takes {
     use tehuti_protocol::{Event, Text};
 
     #[test]
+    fn one_spoken_undo_marks_only_the_latest_pending_take() -> Result<(), Box<dyn core::error::Error>> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("modality.jsonl");
+        let display = Display::<Compositor>::new()?;
+        let mut compositor = Compositor::new(&display.handle())?;
+        compositor.use_driver_clock();
+        compositor.set_contexts(vec![tehuti_protocol::parse_context(
+            "app_id = 'editor'\n[buttons]\n[speech]\nundo = { undo_dictation = true }",
+        )?]);
+        std::fs::write(root.path().join("switch"), "on")?;
+        compositor.load_modality_log(
+            tehuti::display_mode_store::Store::new(root.path().join("switch")),
+            path.clone(),
+        );
+        compositor.handle(&Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        });
+        compositor.say(Text::new("quiet meadow".into())?);
+        compositor.say(Text::new("bright river".into())?);
+        compositor.say(Text::new("undo".into())?);
+        drop(compositor.end_modality_log());
+        let (lines, skipped) = modality_log::report::parse(&std::fs::read_to_string(path)?);
+        assert_eq!(skipped, 0);
+        let takes = intent::takes(&lines, None);
+        assert_eq!(takes.len(), 3);
+        assert_eq!(
+            takes
+                .iter()
+                .filter(|take| take.correction.as_ref().is_some_and(|correction| {
+                    correction.kind == intent::CorrectionKind::Undo
+                }))
+                .count(),
+            1
+        );
+        assert!(takes[0].correction.is_none());
+        assert_eq!(
+            takes[1].correction.as_ref().map(|correction| correction.kind),
+            Some(intent::CorrectionKind::Undo)
+        );
+        Ok(())
+    }
+
+    #[test]
     fn closing_by_speech_then_reopening_marks_the_closed_take() -> Result<(), Box<dyn core::error::Error>> {
         let root = tempfile::tempdir()?;
         let path = root.path().join("modality.jsonl");
