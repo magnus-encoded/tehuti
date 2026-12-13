@@ -2,12 +2,12 @@
 mod command_overlay {
     use core::time::Duration;
     use tehuti_core::{
-        command_overlay::GroupKind,
-        dispatch::{Effect, Input, State, step},
+        command_overlay::{EntryAction, GroupKind},
+        dispatch::{Effect, Input, Page, State, step},
         pad::PadFamily,
         quick_info::InfoItem,
     };
-    use tehuti_protocol::{ButtonName, ButtonState, Event, Text, parse_context};
+    use tehuti_protocol::{Action, ButtonName, ButtonState, Event, KeyName, Modifier, Text, parse_context};
 
     fn query_reply(effect: &Effect) -> Option<Input> {
         if matches!(effect, Effect::ReadClock) {
@@ -67,6 +67,27 @@ mod command_overlay {
         (state, effects)
     }
 
+    fn focus(state: State, app_id: &str) -> State {
+        send_event(
+            state,
+            Event::Focus {
+                app_id: Some(app_id.into()),
+                title: String::new(),
+            },
+        )
+        .0
+    }
+
+    fn say(state: State, phrase: &str) -> State {
+        send_event(
+            state,
+            Event::Speech {
+                text: Text::new(phrase.into()).unwrap(),
+            },
+        )
+        .0
+    }
+
     #[test]
     fn dpad_left_and_right_step_between_groups_and_a_runs_global_entry() {
         let context =
@@ -98,12 +119,9 @@ mod command_overlay {
         assert_eq!(state.command_overlay().unwrap().selected(), Some((0, 0)));
 
         let (mut state, _) = press(state, ButtonName::DpadRight);
-        while state
-            .command_overlay()
-            .and_then(|open| open.selected_item())
-            .and_then(|item| item.voice.as_deref())
-            != Some("what time is it")
-        {
+        while state.command_overlay().is_some_and(|open| {
+            open.selected_item().and_then(|item| item.voice.as_deref()) != Some("what time is it")
+        }) {
             let (moved, _) = press(state, ButtonName::DpadDown);
             state = moved;
         }
@@ -160,6 +178,311 @@ mod command_overlay {
         assert!(
             !effects.iter().any(|effect| matches!(effect, Effect::Apply(_))),
             "South (Back on Nintendo) must close without running: {effects:?}"
+        );
+    }
+
+    fn select_voice_entry(mut state: State, voice: &str) -> State {
+        let total: usize = state
+            .command_overlay()
+            .unwrap()
+            .groups()
+            .iter()
+            .map(|group| group.items.len())
+            .sum();
+        for _ in 0..=total {
+            if state.command_overlay().is_some_and(|open| {
+                open.selected_item().and_then(|item| item.voice.as_deref()) == Some(voice)
+            }) {
+                return state;
+            }
+            let (moved, _) = press(state, ButtonName::DpadDown);
+            state = moved;
+        }
+        panic!("voice entry {voice:?} not found in command overlay");
+    }
+
+    #[test]
+    fn labelled_mapped_button_runs_its_action_and_attaches_matching_speech() {
+        let context = parse_context(concat!(
+            "app_id = 'browser'\n",
+            "[buttons]\n",
+            "west = { key = 'r', mods = ['ctrl'] }\n",
+            "[ticker.buttons]\n",
+            "west = 'Reload'\n",
+            "[speech]\n",
+            "'reload' = { key = 'r', mods = ['ctrl'] }\n",
+        ))
+        .unwrap();
+        let (state, _) = send_event(
+            State::new(tehuti_core::State::with_contexts(vec![context])),
+            Event::Focus {
+                app_id: Some("browser".into()),
+                title: String::new(),
+            },
+        );
+        let (state, _) = send_event(
+            state,
+            Event::Speech {
+                text: Text::new("what can i say".into()).unwrap(),
+            },
+        );
+        let overlay = state.command_overlay().unwrap();
+        let context_group = &overlay.groups()[0];
+        assert_eq!(context_group.items.len(), 1);
+        let item = &context_group.items[0];
+        assert_eq!(item.pad_text().as_deref(), Some("X"));
+        assert_eq!(item.result_text(), "Reload");
+        assert_eq!(item.voice.as_deref(), Some("reload"));
+
+        let (state, effects) = press(state, ButtonName::South);
+        assert!(state.command_overlay().is_none());
+        assert!(
+            effects.contains(&Effect::Apply(Action::Key {
+                key: KeyName::R,
+                mods: vec![Modifier::Ctrl],
+            })),
+            "expected Ctrl+R in {effects:?}"
+        );
+    }
+
+    #[test]
+    fn passthrough_close_holds_pad_until_release_and_clears_held_button() {
+        let game = parse_context("app_id = 'game'\n[pad]\npassthrough = true\n").unwrap();
+        let editor = parse_context("app_id = 'editor'\n[buttons]\n").unwrap();
+        let state = focus(
+            State::new(tehuti_core::State::with_contexts(vec![game, editor])),
+            "game",
+        );
+        let state = say(state, "what can i say");
+
+        let (state, _) = send_event(
+            state,
+            Event::Button {
+                name: ButtonName::East,
+                state: ButtonState::Pressed,
+            },
+        );
+        assert!(state.command_overlay().is_none());
+        assert!(
+            state.overlay_owns_pad(),
+            "pad must stay owned by overlay until closing button is released"
+        );
+
+        let (state, _) = send_event(
+            state,
+            Event::Button {
+                name: ButtonName::East,
+                state: ButtonState::Released,
+            },
+        );
+        assert!(
+            !state.overlay_owns_pad(),
+            "releasing closing button must return pad to passthrough"
+        );
+
+        let state = say(focus(state, "editor"), "pop the hood");
+        assert!(state.settings().open);
+        let (state, _) = press(state, ButtonName::East);
+        assert!(!state.settings().open);
+    }
+
+    #[test]
+    fn passthrough_overlay_omits_context_and_global_buttons_and_enter() {
+        let game = parse_context(concat!(
+            "app_id = 'game'\n",
+            "[pad]\npassthrough = true\n",
+            "[buttons]\nwest = { key = 'r' }\n",
+            "[ticker.buttons]\nsouth = 'Jump'\n",
+            "[speech]\n'save' = { key = 's', mods = ['ctrl'] }\n",
+        ))
+        .unwrap();
+        let global = parse_context("app_id = '*'\n[buttons]\nnorth = { key = 'f1' }\n").unwrap();
+        let state = say(
+            focus(
+                State::new(tehuti_core::State::with_contexts(vec![game, global])),
+                "game",
+            ),
+            "what can i say",
+        );
+        let overlay = state.command_overlay().unwrap();
+        let context_items = &overlay.groups()[0].items;
+        let global_items = &overlay.groups()[1].items;
+
+        assert!(context_items.iter().any(|item| {
+            item.pad_text().as_deref() == Some("A")
+                && item.result_text() == "Jump"
+                && item.action == EntryAction::None
+        }));
+        assert!(
+            context_items
+                .iter()
+                .any(|item| item.voice.as_deref() == Some("save"))
+        );
+        assert!(
+            !context_items
+                .iter()
+                .any(|item| item.pad_text().as_deref() == Some("X"))
+        );
+        assert!(
+            !global_items
+                .iter()
+                .any(|item| item.pad_text().as_deref() == Some("Y"))
+        );
+        assert!(
+            !global_items
+                .iter()
+                .any(|item| item.pad_text().as_deref() == Some("A"))
+        );
+    }
+
+    #[test]
+    fn columns_level_overlay_replaces_context_shoulders_with_column_actions() {
+        let context = parse_context(concat!(
+            "app_id = 'browser'\n",
+            "[buttons]\n",
+            "west = { key = 'r' }\n",
+            "left_bumper = { key = 'tab', mods = ['ctrl', 'shift'] }\n",
+        ))
+        .unwrap();
+        let (state, _) = send_event(
+            State::new(tehuti_core::State::with_contexts(vec![context])),
+            Event::Focus {
+                app_id: Some("browser".into()),
+                title: String::new(),
+            },
+        );
+        let (state, _) = press(state, ButtonName::Guide);
+        assert_eq!(state.core().level(), tehuti_core::Level::Columns);
+        let (state, _) = send_event(
+            state,
+            Event::Speech {
+                text: Text::new("what can i say".into()).unwrap(),
+            },
+        );
+        let overlay = state.command_overlay().unwrap();
+        let context_items = &overlay.groups()[0].items;
+        let global_items = &overlay.groups()[1].items;
+
+        assert!(
+            context_items
+                .iter()
+                .any(|item| item.pad_text().as_deref() == Some("X")),
+            "non-column context button should remain: {context_items:?}"
+        );
+        assert!(
+            !context_items
+                .iter()
+                .any(|item| item.pad_text().as_deref() == Some("LB")),
+            "Columns level must not list context LB mapping: {context_items:?}"
+        );
+        assert_eq!(
+            global_items
+                .iter()
+                .filter(|item| item.pad_text().as_deref() == Some("LB"))
+                .count(),
+            1,
+            "Columns level must list LB once in global group: {global_items:?}"
+        );
+    }
+
+    #[test]
+    fn mute_and_settings_entries_match_their_voice_destinations() {
+        let context = parse_context("app_id = 'editor'\n[buttons]\n").unwrap();
+        let base = send_event(
+            State::new(tehuti_core::State::with_contexts(vec![context])),
+            Event::Focus {
+                app_id: Some("editor".into()),
+                title: String::new(),
+            },
+        )
+        .0;
+
+        for (phrase, expected) in [
+            ("mute", Effect::SetMute(true)),
+            ("unmute", Effect::SetMute(false)),
+            ("microphone mute", Effect::SetMicrophoneMute(true)),
+            ("microphone on", Effect::SetMicrophoneMute(false)),
+            (
+                "configure",
+                Effect::ConfigureCurrentContext {
+                    app_id: Some("editor".into()),
+                },
+            ),
+        ] {
+            let (state, _) = send_event(
+                base.clone(),
+                Event::Speech {
+                    text: Text::new("what can i say".into()).unwrap(),
+                },
+            );
+            let state = select_voice_entry(state, phrase);
+            let (state, effects) = press(state, ButtonName::South);
+            assert!(state.command_overlay().is_none());
+            assert!(
+                effects.contains(&expected),
+                "phrase {phrase:?} should emit {expected:?}, got {effects:?}"
+            );
+        }
+
+        let (state, _) = send_event(
+            base,
+            Event::Speech {
+                text: Text::new("what can i say".into()).unwrap(),
+            },
+        );
+        let state = select_voice_entry(state, "pop the hood");
+        let (state, _) = press(state, ButtonName::South);
+        assert!(state.command_overlay().is_none());
+        assert!(state.settings().open);
+        assert_eq!(state.settings().page, Page::Categories);
+    }
+
+    #[test]
+    fn overlay_reflects_focus_change_and_context_reload_while_open() {
+        let app_a = parse_context("app_id = 'alpha'\n[buttons]\nwest = { key = 'a' }\n").unwrap();
+        let app_b = parse_context("app_id = 'beta'\n[buttons]\nwest = { key = 'b' }\n").unwrap();
+        let (state, _) = send_event(
+            State::new(tehuti_core::State::with_contexts(vec![app_a, app_b])),
+            Event::Focus {
+                app_id: Some("alpha".into()),
+                title: String::new(),
+            },
+        );
+        let (state, _) = send_event(
+            state,
+            Event::Speech {
+                text: Text::new("what can i say".into()).unwrap(),
+            },
+        );
+        assert_eq!(state.command_overlay().unwrap().groups()[0].title, "alpha");
+
+        let (mut state, _) = send_event(
+            state,
+            Event::Focus {
+                app_id: Some("beta".into()),
+                title: String::new(),
+            },
+        );
+        assert_eq!(state.command_overlay().unwrap().groups()[0].title, "beta");
+
+        let app_b_reloaded = parse_context("app_id = 'beta'\n[buttons]\nwest = { key = 'c' }\n").unwrap();
+        state.core_mut().replace_contexts(vec![app_b_reloaded]);
+
+        let (state, effects) = press(state, ButtonName::South);
+        assert!(state.command_overlay().is_none());
+        assert!(
+            effects.contains(&Effect::Apply(Action::Key {
+                key: KeyName::C,
+                mods: Vec::new(),
+            })),
+            "expected reloaded beta action C in {effects:?}"
+        );
+        assert!(
+            !effects.contains(&Effect::Apply(Action::Key {
+                key: KeyName::A,
+                mods: Vec::new(),
+            })),
+            "stale alpha action A must never run: {effects:?}"
         );
     }
 }

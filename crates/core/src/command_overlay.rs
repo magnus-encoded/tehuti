@@ -1,7 +1,7 @@
 use crate::pad::{PadFamily, Role};
 use crate::quick_info::InfoItem;
-use crate::ticker::{CommandEntry, Piece, columns_command_entries, context_command_entries};
-use tehuti_protocol::{Action, ButtonName, ButtonState, Context, KeyName, LayoutAction, normalize_phrase};
+use crate::ticker::{CommandEntry, Piece, command_entries_for};
+use tehuti_protocol::{Action, ButtonName, ButtonState, Context, LayoutAction, normalize_phrase};
 
 pub const VOICE_PHRASE: &str = "what can i say";
 
@@ -32,8 +32,11 @@ pub enum EntryAction {
     OpenKeyboard,
     ToggleMouseMode,
     ShowInfo(InfoItem),
+    SetMute(bool),
+    SetMicrophoneMute(bool),
     ToggleMute,
     ToggleMicrophoneMute,
+    ConfigureCurrentContext,
     OpenSettings,
     None,
 }
@@ -100,6 +103,12 @@ pub enum Response {
     Closed,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Selection {
+    pub(crate) group: usize,
+    pub(crate) entry: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandOverlay {
     groups: Vec<Group>,
@@ -111,15 +120,37 @@ pub struct CommandOverlay {
 impl CommandOverlay {
     #[must_use]
     pub fn open(groups: Vec<Group>, pad_family: PadFamily) -> Self {
-        let selected_group = groups
-            .iter()
-            .position(|group| !group.items.is_empty())
-            .unwrap_or_default();
+        Self::from_selection(groups, pad_family, Selection::default())
+    }
+
+    #[must_use]
+    pub(crate) fn from_selection(groups: Vec<Group>, pad_family: PadFamily, selection: Selection) -> Self {
+        let (selected_group, selected_entry) = match groups.get(selection.group) {
+            Some(group) if !group.items.is_empty() => (
+                selection.group,
+                selection.entry.min(group.items.len().saturating_sub(1)),
+            ),
+            _ => (
+                groups
+                    .iter()
+                    .position(|group| !group.items.is_empty())
+                    .unwrap_or_default(),
+                0,
+            ),
+        };
         Self {
             groups,
             selected_group,
-            selected_entry: 0,
+            selected_entry,
             pad_family,
+        }
+    }
+
+    #[must_use]
+    pub(crate) const fn selection(&self) -> Selection {
+        Selection {
+            group: self.selected_group,
+            entry: self.selected_entry,
         }
     }
 
@@ -144,10 +175,6 @@ impl CommandOverlay {
     #[must_use]
     pub const fn pad_family(&self) -> PadFamily {
         self.pad_family
-    }
-
-    pub const fn set_pad_family(&mut self, family: PadFamily) {
-        self.pad_family = family;
     }
 
     fn positions(&self) -> Vec<(usize, usize)> {
@@ -278,45 +305,12 @@ pub(crate) fn build_groups(
         .map(|context| context.label().unwrap_or_else(|| context.app_id()).to_owned())
         .or_else(|| focused_app_id.map(str::to_owned))
         .unwrap_or_else(|| "Focused context".into());
-    let context_items = active.map_or_else(Vec::new, |context| {
-        context_command_entries(context, pad, level, modifier)
-            .into_iter()
-            .map(from_ticker)
-            .collect()
-    });
+    let (context_entries, global_entries) = command_entries_for(active, global, pad, level, modifier);
+    let context_items = context_entries.into_iter().map(from_ticker).collect();
+    let mut global_items: Vec<Item> = global_entries.into_iter().map(from_ticker).collect();
 
-    let mut global_items: Vec<Item> = global.map_or_else(Vec::new, |context| {
-        context_command_entries(context, pad, level, modifier)
-            .into_iter()
-            .map(from_ticker)
-            .collect()
-    });
-
-    let confirm_button = pad.button(Role::Confirm);
-    if global
-        .and_then(|context| context.action_for(confirm_button))
-        .is_none()
-    {
-        let enter = Action::Key {
-            key: KeyName::Enter,
-            mods: Vec::new(),
-        };
-        global_items.insert(
-            0,
-            Item {
-                pad: vec![pad.piece(confirm_button)],
-                voice: None,
-                result: crate::ticker::action_pieces(&enter),
-                action: EntryAction::Protocol(enter),
-            },
-        );
-    }
-
-    if level == crate::Level::Columns {
-        global_items.extend(columns_command_entries(pad).into_iter().map(from_ticker));
-    }
-
-    append_builtin_global(&mut global_items, pad);
+    let passthrough_app = level == crate::Level::App && active.is_some_and(Context::passthrough);
+    append_builtin_global(&mut global_items, pad, passthrough_app);
 
     vec![
         Group {
@@ -332,35 +326,111 @@ pub(crate) fn build_groups(
     ]
 }
 
-fn builtin_item(pad: Vec<Piece>, voice: &str, label: &str, action: EntryAction) -> Item {
+fn builtin_item(pad: Vec<Piece>, voice: Option<&str>, label: &str, action: EntryAction) -> Item {
     Item {
         pad,
-        voice: Some(voice.into()),
+        voice: voice.map(str::to_owned),
         result: vec![Piece::Text(label.into())],
         action,
     }
 }
 
-fn builtin_global_items(pad: PadFamily) -> [Item; 11] {
+fn builtin_sound_items(pad: PadFamily) -> [Item; 6] {
     let guide = pad.piece(ButtonName::Guide);
     let chord = |button| vec![guide.clone(), Piece::Text("+".into()), pad.piece(button)];
     [
+        builtin_item(Vec::new(), Some("mute"), "Mute", EntryAction::SetMute(true)),
+        builtin_item(Vec::new(), Some("unmute"), "Unmute", EntryAction::SetMute(false)),
         builtin_item(
-            vec![pad.piece(pad.button(Role::Keyboard))],
-            "keyboard",
+            chord(ButtonName::West),
+            None,
+            "Toggle mute",
+            EntryAction::ToggleMute,
+        ),
+        builtin_item(
+            Vec::new(),
+            Some("microphone mute"),
+            "Microphone mute",
+            EntryAction::SetMicrophoneMute(true),
+        ),
+        builtin_item(
+            Vec::new(),
+            Some("microphone on"),
+            "Microphone on",
+            EntryAction::SetMicrophoneMute(false),
+        ),
+        builtin_item(
+            chord(ButtonName::North),
+            None,
+            "Toggle microphone mute",
+            EntryAction::ToggleMicrophoneMute,
+        ),
+    ]
+}
+
+fn builtin_info_and_settings_items() -> [Item; 5] {
+    [
+        builtin_item(
+            Vec::new(),
+            Some(InfoItem::Time.voice_name()),
+            "Time",
+            EntryAction::ShowInfo(InfoItem::Time),
+        ),
+        builtin_item(
+            Vec::new(),
+            Some(InfoItem::Date.voice_name()),
+            "Date",
+            EntryAction::ShowInfo(InfoItem::Date),
+        ),
+        builtin_item(
+            Vec::new(),
+            Some(InfoItem::Battery.voice_name()),
+            "Battery",
+            EntryAction::ShowInfo(InfoItem::Battery),
+        ),
+        builtin_item(
+            Vec::new(),
+            Some("configure"),
+            "Configure context",
+            EntryAction::ConfigureCurrentContext,
+        ),
+        builtin_item(
+            Vec::new(),
+            Some("pop the hood"),
+            "Settings",
+            EntryAction::OpenSettings,
+        ),
+    ]
+}
+
+fn builtin_global_items(pad: PadFamily, passthrough_app: bool) -> Vec<Item> {
+    let keyboard_pad = if passthrough_app {
+        Vec::new()
+    } else {
+        vec![pad.piece(pad.button(Role::Keyboard))]
+    };
+    let mut items = vec![
+        builtin_item(
+            keyboard_pad,
+            Some("keyboard"),
             "Keyboard",
             EntryAction::OpenKeyboard,
         ),
         builtin_item(
             Vec::new(),
-            "mouse mode",
+            Some("mouse mode"),
             "Mouse mode",
             EntryAction::ToggleMouseMode,
         ),
-        builtin_item(Vec::new(), "close", "Close", EntryAction::Protocol(Action::Close)),
         builtin_item(
             Vec::new(),
-            "full screen",
+            Some("close"),
+            "Close",
+            EntryAction::Protocol(Action::Close),
+        ),
+        builtin_item(
+            Vec::new(),
+            Some("full screen"),
             "Full screen",
             EntryAction::Protocol(Action::Layout {
                 action: LayoutAction::ToggleFullscreen,
@@ -368,43 +438,20 @@ fn builtin_global_items(pad: PadFamily) -> [Item; 11] {
         ),
         builtin_item(
             Vec::new(),
-            "full width",
+            Some("full width"),
             "Full width",
             EntryAction::Protocol(Action::Layout {
                 action: LayoutAction::MaximizeColumn,
             }),
         ),
-        builtin_item(chord(ButtonName::West), "mute", "Mute", EntryAction::ToggleMute),
-        builtin_item(
-            chord(ButtonName::North),
-            "microphone mute",
-            "Microphone mute",
-            EntryAction::ToggleMicrophoneMute,
-        ),
-        builtin_item(
-            Vec::new(),
-            InfoItem::Time.voice_name(),
-            "Time",
-            EntryAction::ShowInfo(InfoItem::Time),
-        ),
-        builtin_item(
-            Vec::new(),
-            InfoItem::Date.voice_name(),
-            "Date",
-            EntryAction::ShowInfo(InfoItem::Date),
-        ),
-        builtin_item(
-            Vec::new(),
-            InfoItem::Battery.voice_name(),
-            "Battery",
-            EntryAction::ShowInfo(InfoItem::Battery),
-        ),
-        builtin_item(Vec::new(), "configure", "Settings", EntryAction::OpenSettings),
-    ]
+    ];
+    items.extend(builtin_sound_items(pad));
+    items.extend(builtin_info_and_settings_items());
+    items
 }
 
-fn append_builtin_global(items: &mut Vec<Item>, pad: PadFamily) {
-    for item in builtin_global_items(pad) {
+fn append_builtin_global(items: &mut Vec<Item>, pad: PadFamily, passthrough_app: bool) {
+    for item in builtin_global_items(pad, passthrough_app) {
         let already_present = items.iter().any(|existing| {
             existing.voice.as_deref().is_some_and(|phrase| {
                 item.voice

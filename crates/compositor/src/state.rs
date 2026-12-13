@@ -569,7 +569,7 @@ impl Compositor {
     }
 
     #[must_use]
-    pub const fn command_overlay(&self) -> Option<&tehuti_core::command_overlay::CommandOverlay> {
+    pub fn command_overlay(&self) -> Option<tehuti_core::command_overlay::CommandOverlay> {
         self.dispatch.command_overlay()
     }
 

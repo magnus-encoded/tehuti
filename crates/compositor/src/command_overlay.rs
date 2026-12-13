@@ -76,10 +76,10 @@ impl Buffer {
         if self
             .cached
             .as_ref()
-            .is_none_or(|previous| previous.overlay != *overlay || previous.size != size)
+            .is_none_or(|previous| previous.overlay != overlay || previous.size != size)
         {
-            self.cached = raster(overlay, size).map(|pixels| Artwork {
-                overlay: overlay.clone(),
+            self.cached = raster(&overlay, size).map(|pixels| Artwork {
+                overlay,
                 size,
                 buffer: MemoryRenderBuffer::from_slice(
                     &pixels,
@@ -113,7 +113,8 @@ impl Buffer {
 }
 
 #[must_use]
-pub fn raster(overlay: &CommandOverlay, size: (i32, i32)) -> Option<Vec<u8>> {
+pub fn raster(overlay: impl core::borrow::Borrow<CommandOverlay>, size: (i32, i32)) -> Option<Vec<u8>> {
+    let overlay = overlay.borrow();
     let mut canvas = Canvas::new(size)?;
     canvas.reference(REFERENCE.0, REFERENCE.1);
     draw_panel(&mut canvas);

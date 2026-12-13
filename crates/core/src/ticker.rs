@@ -492,65 +492,166 @@ fn active_and_global<'contexts>(
     (active, global)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EntryScope {
+    Context,
+    Global,
+}
+
+enum ResolvedButton {
+    TickerOnly(Entry),
+    Command { scope: EntryScope, entry: CommandEntry },
+}
+
+fn passthrough_button_entries(
+    active: Option<&Context>,
+    talk: &[ButtonName],
+    pad: PadFamily,
+) -> Vec<ResolvedButton> {
+    let mut entries = vec![
+        ResolvedButton::TickerOnly(Entry {
+            trigger: vec![Piece::Text("Pad".into())],
+            result: vec![Piece::Text("app".into())],
+        }),
+        ResolvedButton::TickerOnly(talk_entry(chord_pieces(talk, pad))),
+    ];
+    entries.extend(BUTTONS.iter().filter_map(|button| {
+        let entry = label_entry(active, *button, pad)?;
+        Some(ResolvedButton::Command {
+            scope: EntryScope::Context,
+            entry: CommandEntry {
+                pad: entry.trigger.clone(),
+                entry,
+                voice: None,
+                action: None,
+            },
+        })
+    }));
+    entries
+}
+
+fn resolve_button_action<'context>(
+    active: Option<&'context Context>,
+    global: Option<&'context Context>,
+    pad: PadFamily,
+    button: ButtonName,
+    passthrough: bool,
+) -> (EntryScope, Option<&'context Context>, Option<Action>) {
+    if let Some(action) = active.and_then(|ctx| ctx.action_for(button)) {
+        return (EntryScope::Context, active, Some(action));
+    }
+    if !passthrough {
+        if let Some(action) = global.and_then(|ctx| ctx.action_for(button)) {
+            return (EntryScope::Global, global, Some(action));
+        }
+        if button == pad.button(crate::pad::Role::Confirm) {
+            return (
+                EntryScope::Global,
+                None,
+                Some(Action::Key {
+                    key: KeyName::Enter,
+                    mods: Vec::new(),
+                }),
+            );
+        }
+    }
+    (EntryScope::Context, None, None)
+}
+
+fn resolve_mapped_button(
+    active: Option<&Context>,
+    global: Option<&Context>,
+    talk: &[ButtonName],
+    pad: PadFamily,
+    level: crate::Level,
+    button: ButtonName,
+) -> Option<ResolvedButton> {
+    let passthrough = active.is_some_and(Context::passthrough);
+    let trigger = vec![pad.piece(button)];
+    if button == ButtonName::Record
+        && level == crate::Level::App
+        && !passthrough
+        && let Some(action) = active.and_then(Context::record_action)
+    {
+        return Some(ResolvedButton::Command {
+            scope: EntryScope::Context,
+            entry: CommandEntry {
+                entry: Entry::new(trigger.clone(), &action, None),
+                pad: trigger,
+                voice: None,
+                action: Some(action),
+            },
+        });
+    }
+    if talk.contains(&button) {
+        return Some(ResolvedButton::TickerOnly(talk_entry(trigger)));
+    }
+    if level == crate::Level::Columns
+        && let Some(action) = column_action(button)
+    {
+        return Some(ResolvedButton::Command {
+            scope: EntryScope::Global,
+            entry: CommandEntry {
+                entry: Entry::new(trigger.clone(), &action, None),
+                pad: trigger,
+                voice: None,
+                action: Some(action),
+            },
+        });
+    }
+    let (scope, context, action) = resolve_button_action(active, global, pad, button, passthrough);
+    if let Some(entry) = label_entry(active, button, pad) {
+        return Some(ResolvedButton::Command {
+            scope: EntryScope::Context,
+            entry: CommandEntry {
+                pad: entry.trigger.clone(),
+                entry,
+                voice: None,
+                action,
+            },
+        });
+    }
+    let action = action?;
+    Some(ResolvedButton::Command {
+        scope,
+        entry: CommandEntry {
+            entry: mapped_entry(trigger.clone(), context, button, &action),
+            pad: trigger,
+            voice: None,
+            action: Some(action),
+        },
+    })
+}
+
+fn resolve_button_entries(
+    active: Option<&Context>,
+    global: Option<&Context>,
+    pad: PadFamily,
+    level: crate::Level,
+) -> Vec<ResolvedButton> {
+    let talk = active
+        .and_then(Context::own_push_to_talk)
+        .unwrap_or_else(|| global.map_or(&[ButtonName::Record][..], Context::push_to_talk_buttons));
+    if level == crate::Level::App && active.is_some_and(Context::passthrough) {
+        return passthrough_button_entries(active, talk, pad);
+    }
+    BUTTONS
+        .iter()
+        .filter_map(|button| resolve_mapped_button(active, global, talk, pad, level, *button))
+        .collect()
+}
+
 fn button_entries(
     active: Option<&Context>,
     global: Option<&Context>,
     pad: PadFamily,
     level: crate::Level,
 ) -> Vec<Entry> {
-    let talk = active
-        .and_then(Context::own_push_to_talk)
-        .unwrap_or_else(|| global.map_or(&[ButtonName::Record][..], Context::push_to_talk_buttons));
-    if level == crate::Level::App && active.is_some_and(Context::passthrough) {
-        let mut entries = vec![Entry {
-            trigger: vec![Piece::Text("Pad".into())],
-            result: vec![Piece::Text("app".into())],
-        }];
-        entries.push(talk_entry(chord_pieces(talk, pad)));
-        entries.extend(
-            BUTTONS
-                .iter()
-                .filter_map(|button| label_entry(active, *button, pad)),
-        );
-        return entries;
-    }
-    let passthrough = active.is_some_and(Context::passthrough);
-    BUTTONS
-        .iter()
-        .filter_map(|button| {
-            let trigger = vec![pad.piece(*button)];
-            if *button == ButtonName::Record
-                && level == crate::Level::App
-                && !passthrough
-                && let Some(action) = active.and_then(Context::record_action)
-            {
-                return Some(Entry::new(trigger, &action, None));
-            }
-            if talk.contains(button) {
-                return Some(talk_entry(trigger));
-            }
-            if level == crate::Level::Columns
-                && let Some(action) = column_action(*button)
-            {
-                return Some(Entry::new(trigger, &action, None));
-            }
-            if let Some(entry) = label_entry(active, *button, pad) {
-                return Some(entry);
-            }
-            let context = active
-                .filter(|context| context.action_for(*button).is_some())
-                .or(if passthrough { None } else { global });
-            let action = context
-                .and_then(|context| context.action_for(*button))
-                .or_else(|| {
-                    (!passthrough && *button == pad.button(crate::pad::Role::Confirm)).then_some(
-                        Action::Key {
-                            key: KeyName::Enter,
-                            mods: Vec::new(),
-                        },
-                    )
-                })?;
-            Some(mapped_entry(trigger, context, *button, &action))
+    resolve_button_entries(active, global, pad, level)
+        .into_iter()
+        .map(|resolved| match resolved {
+            ResolvedButton::TickerOnly(entry) => entry,
+            ResolvedButton::Command { entry, .. } => entry.entry,
         })
         .collect()
 }
@@ -560,21 +661,9 @@ fn stick_entries(active: Option<&Context>, pad: PadFamily, modifier: Option<Butt
     let Some(context) = active else {
         return Vec::new();
     };
-    [(Stick::Left, "L"), (Stick::Right, "R")]
+    context_stick_command_entries(context, pad, modifier)
         .into_iter()
-        .flat_map(|(stick, side)| {
-            StickDirection::ALL.into_iter().filter_map(move |direction| {
-                let mapping = context.stick_mapping(stick, direction, modifier)?;
-                let mut trigger =
-                    modifier.map_or_else(Vec::new, |held| vec![pad.piece(held), Piece::Text("+".into())]);
-                trigger.push(Piece::Chip(format!("{side}{}", direction.arrow())));
-                let mut entry = Entry::new(trigger, &mapping.action, None);
-                if let Some(name) = key_name(context, &mapping.action) {
-                    entry.result = vec![Piece::Text(name.into())];
-                }
-                Some(entry)
-            })
-        })
+        .map(|command| command.entry)
         .collect()
 }
 
@@ -587,16 +676,30 @@ const GUIDE_DPAD: [ButtonName; 4] = [
 
 /// The built-in Guide + D-pad layout chords for `level`.
 fn guide_chord_entries(pad: PadFamily, level: crate::Level) -> Vec<Entry> {
+    guide_chord_command_entries(pad, level)
+        .into_iter()
+        .map(|command| command.entry)
+        .collect()
+}
+
+fn guide_chord_command_entries(pad: PadFamily, level: crate::Level) -> Vec<CommandEntry> {
     GUIDE_DPAD
         .into_iter()
         .filter_map(|direction| {
-            let action = crate::guide_dpad_action(level, direction)?;
+            let action = Action::Layout {
+                action: crate::guide_dpad_action(level, direction)?,
+            };
             let trigger = vec![
                 pad.piece(ButtonName::Guide),
                 Piece::Text("+".into()),
                 pad.piece(direction),
             ];
-            Some(Entry::new(trigger, &Action::Layout { action }, None))
+            Some(CommandEntry {
+                entry: Entry::new(trigger.clone(), &action, None),
+                pad: trigger,
+                voice: None,
+                action: Some(action),
+            })
         })
         .collect()
 }
@@ -684,65 +787,38 @@ pub struct CommandEntry {
     pub action: Option<Action>,
 }
 
-pub(crate) fn context_command_entries(
-    context: &Context,
+pub(crate) fn command_entries_for(
+    active: Option<&Context>,
+    global: Option<&Context>,
     pad: PadFamily,
     level: crate::Level,
     modifier: Option<ButtonName>,
-) -> Vec<CommandEntry> {
-    let mut items = context_button_command_entries(context, pad, level);
-    if !(level == crate::Level::App && context.passthrough()) {
-        items.extend(context_stick_command_entries(context, pad, modifier));
-    }
-    merge_context_speech_entries(&mut items, context);
-    items
-}
-
-fn context_button_command_entries(
-    context: &Context,
-    pad: PadFamily,
-    level: crate::Level,
-) -> Vec<CommandEntry> {
-    let mut items = Vec::new();
-    let talk = context.own_push_to_talk();
-    let passthrough = context.passthrough();
-    for button in BUTTONS {
-        let trigger = vec![pad.piece(button)];
-        if button == ButtonName::Record
-            && level == crate::Level::App
-            && !passthrough
-            && let Some(action) = context.record_action()
-        {
-            items.push(CommandEntry {
-                entry: Entry::new(trigger.clone(), &action, None),
-                pad: trigger,
-                voice: None,
-                action: Some(action),
-            });
-            continue;
-        }
-        if talk.is_some_and(|buttons| buttons.contains(&button)) {
-            continue;
-        }
-        if let Some(entry) = label_entry(Some(context), button, pad) {
-            items.push(CommandEntry {
-                pad: entry.trigger.clone(),
-                entry,
-                voice: None,
-                action: None,
-            });
-            continue;
-        }
-        if let Some(action) = context.action_for(button) {
-            items.push(CommandEntry {
-                entry: mapped_entry(trigger.clone(), Some(context), button, &action),
-                pad: trigger,
-                voice: None,
-                action: Some(action),
-            });
+) -> (Vec<CommandEntry>, Vec<CommandEntry>) {
+    let mut context_items = Vec::new();
+    let mut global_items = Vec::new();
+    for resolved in resolve_button_entries(active, global, pad, level) {
+        if let ResolvedButton::Command { scope, entry } = resolved {
+            match scope {
+                EntryScope::Context => context_items.push(entry),
+                EntryScope::Global => global_items.push(entry),
+            }
         }
     }
-    items
+    if level == crate::Level::Columns {
+        global_items.extend(guide_chord_command_entries(pad, level));
+    }
+    if !(level == crate::Level::App && active.is_some_and(Context::passthrough))
+        && let Some(context) = active
+    {
+        context_items.extend(context_stick_command_entries(context, pad, modifier));
+    }
+    if let Some(context) = active {
+        merge_context_speech_entries(&mut context_items, context);
+    }
+    if let Some(context) = global {
+        merge_context_speech_entries(&mut global_items, context);
+    }
+    (context_items, global_items)
 }
 
 fn context_stick_command_entries(
@@ -794,38 +870,6 @@ fn merge_context_speech_entries(items: &mut Vec<CommandEntry>, context: &Context
             });
         }
     }
-}
-
-pub(crate) fn columns_command_entries(pad: PadFamily) -> Vec<CommandEntry> {
-    let mut items = Vec::new();
-    for button in BUTTONS {
-        if let Some(action) = column_action(button) {
-            let trigger = vec![pad.piece(button)];
-            items.push(CommandEntry {
-                entry: Entry::new(trigger.clone(), &action, None),
-                pad: trigger,
-                voice: None,
-                action: Some(action),
-            });
-        }
-    }
-    for direction in GUIDE_DPAD {
-        if let Some(action) = crate::guide_dpad_action(crate::Level::Columns, direction) {
-            let trigger = vec![
-                pad.piece(ButtonName::Guide),
-                Piece::Text("+".into()),
-                pad.piece(direction),
-            ];
-            let action = Action::Layout { action };
-            items.push(CommandEntry {
-                entry: Entry::new(trigger.clone(), &action, None),
-                pad: trigger,
-                voice: None,
-                action: Some(action),
-            });
-        }
-    }
-    items
 }
 
 fn speech_voice_label(phrases: &[String]) -> String {

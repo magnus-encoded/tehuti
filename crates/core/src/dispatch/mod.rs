@@ -396,7 +396,7 @@ pub struct State {
     adjuster_stick: i16,
     update: crate::update::UpdateState,
     quick_info: crate::quick_info::QuickInfo,
-    command_overlay: Option<crate::command_overlay::CommandOverlay>,
+    command_overlay: Option<crate::command_overlay::Selection>,
     command_overlay_buttons: Vec<ButtonName>,
 }
 
@@ -470,8 +470,13 @@ impl State {
     }
 
     #[must_use]
-    pub const fn command_overlay(&self) -> Option<&crate::command_overlay::CommandOverlay> {
-        self.command_overlay.as_ref()
+    pub fn command_overlay(&self) -> Option<crate::command_overlay::CommandOverlay> {
+        let selection = self.command_overlay?;
+        Some(crate::command_overlay::CommandOverlay::from_selection(
+            self.core.command_overlay_groups(),
+            self.core.pad_family(),
+            selection,
+        ))
     }
 
     /// The quick info item currently displayed, if any.
@@ -485,6 +490,7 @@ impl State {
         self.update.confirmation().is_some()
             || self.update.chip_focused()
             || self.command_overlay.is_some()
+            || !self.command_overlay_buttons.is_empty()
             || self.adjuster.is_some()
             || self.pending_read.is_pending()
             || self.audio_choice.is_some()
@@ -860,9 +866,6 @@ fn sync_keyboard_config(state: &mut State) {
     state.keyboard.set_pad_family(state.core.pad_family());
     state.settings.pad_family = state.core.pad_family();
     state.mouse.pad_family = state.core.pad_family();
-    if let Some(overlay) = &mut state.command_overlay {
-        overlay.set_pad_family(state.core.pad_family());
-    }
     state.keyboard.set_keep_draft(state.core.keep_keyboard_draft());
     state.keyboard.set_word_repeat(state.core.keyboard_word_repeat());
     state.keyboard.set_repeat(state.core.keyboard_repeat());
@@ -2081,11 +2084,11 @@ fn reserved_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -
 }
 
 fn open_command_overlay(state: &mut State) {
-    let groups = state.core.command_overlay_groups();
-    state.command_overlay = Some(crate::command_overlay::CommandOverlay::open(
-        groups,
+    let overlay = crate::command_overlay::CommandOverlay::open(
+        state.core.command_overlay_groups(),
         state.core.pad_family(),
-    ));
+    );
+    state.command_overlay = Some(overlay.selection());
 }
 
 fn command_overlay_phrase(state: &mut State, event: &Event, dictation: bool) -> bool {
@@ -2114,7 +2117,7 @@ fn command_overlay_phrase(state: &mut State, event: &Event, dictation: bool) -> 
 }
 
 fn command_overlay_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
-    let Some(overlay) = state.command_overlay.as_mut() else {
+    let Some(mut overlay) = state.command_overlay() else {
         return false;
     };
     let Event::Button { name, state: button } = event else {
@@ -2125,7 +2128,10 @@ fn command_overlay_input(state: &mut State, event: &Event, effects: &mut Vec<Eff
     }
     match overlay.button(*name, *button) {
         crate::command_overlay::Response::Ignored => false,
-        crate::command_overlay::Response::Moved => true,
+        crate::command_overlay::Response::Moved => {
+            state.command_overlay = Some(overlay.selection());
+            true
+        }
         crate::command_overlay::Response::Closed => {
             state.command_overlay = None;
             true
@@ -2156,8 +2162,13 @@ fn run_command_overlay_action(
             state.core.keyboard_feedback(shown.voice_name());
             effects.push(Effect::ShowInfo(shown));
         }
+        EntryAction::SetMute(muted) => effects.push(Effect::SetMute(muted)),
+        EntryAction::SetMicrophoneMute(muted) => effects.push(Effect::SetMicrophoneMute(muted)),
         EntryAction::ToggleMute => effects.push(Effect::ToggleMute),
         EntryAction::ToggleMicrophoneMute => effects.push(Effect::ToggleMicrophoneMute),
+        EntryAction::ConfigureCurrentContext => effects.push(Effect::ConfigureCurrentContext {
+            app_id: state.core.focused_app_id.clone(),
+        }),
         EntryAction::OpenSettings => {
             state.settings.open = true;
             state.settings.page = Page::Categories;
