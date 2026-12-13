@@ -1,18 +1,18 @@
 #![cfg(test)]
 
+pub mod day_one_gaps;
 pub mod session;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use day_one_gaps::DAY_ONE_GAPS;
 use session::{Seen, quietly, run};
 use tehuti::registry::{ADVERTISED_WITHOUT_COMPLIANCE_GUARANTEE, GLOBALS};
 use wayland_client::{
     backend::protocol::{Interface, ProtocolError},
     protocol::wl_seat::WlSeat,
 };
-use wayland_protocols::xdg::shell::client::xdg_popup;
-
-const GAP_CEILING: usize = 133;
+use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_surface};
 
 #[expect(
     clippy::print_stdout,
@@ -140,10 +140,13 @@ fn every_advertised_request_has_an_obligation_case() {
         "gap entries that now have a case; remove them: {closed_gaps:#?}"
     );
     assert_eq!(listed.len(), gaps.len(), "gaps.txt names a request twice");
+    let added_gaps: Vec<&String> = gaps
+        .iter()
+        .filter(|gap| !DAY_ONE_GAPS.contains(&gap.as_str()))
+        .collect();
     assert!(
-        gaps.len() <= GAP_CEILING,
-        "gaps.txt grew to {} past {GAP_CEILING}; add a case instead",
-        gaps.len()
+        added_gaps.is_empty(),
+        "gap entries added after day one; add a case instead: {added_gaps:#?}"
     );
 }
 
@@ -192,14 +195,12 @@ fn obligation_xdg_popup_grab() {
             let after = shell.roundtrip().err();
             (before, after)
         });
-        let seen = before_mapping.expect("a grab before mapping raises no error");
-        let configured = seen.contains(&Seen::PopupConfigure)
-            && seen
-                .iter()
-                .any(|event| matches!(event, Seen::SurfaceConfigure(_)));
-        let denied = seen.contains(&Seen::PopupDone);
-        assert!(configured || denied, "{seen:?}");
-        let error = after_mapping.expect("a grab after mapping raises an error");
+        let seen = before_mapping.expect("a grab before the initial commit raises no error");
+        assert!(
+            seen.contains(&Seen::PopupDone),
+            "a grab with serial 0 answers no input event, so it is denied: {seen:?}"
+        );
+        let error = after_mapping.expect("a grab after the initial commit raises an error");
         assert_eq!(error.object_interface, "xdg_popup", "{error:?}");
         assert_eq!(error.code, u32::from(xdg_popup::Error::InvalidGrab), "{error:?}");
     });
@@ -229,9 +230,11 @@ fn obligation_xdg_surface_ack_configure() {
         });
         accepted.expect("acking a sent configure raises no error");
         let error = never_sent.expect("acking a configure that was never sent raises an error");
+        assert_eq!(error.object_interface, "xdg_surface", "{error:?}");
         assert_eq!(
-            error.code, 4,
-            "invalid_serial (xdg_surface) and invalid_surface_state (xdg_wm_base) are both 4: {error:?}"
+            error.code,
+            u32::from(xdg_surface::Error::InvalidSerial),
+            "{error:?}"
         );
     });
 }
