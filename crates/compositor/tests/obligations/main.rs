@@ -4,6 +4,7 @@ pub mod day_one_gaps;
 pub mod session;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
 
 use day_one_gaps::DAY_ONE_GAPS;
 use session::{Seen, quietly, run};
@@ -14,10 +15,6 @@ use wayland_client::{
 };
 use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_surface};
 
-#[expect(
-    clippy::print_stdout,
-    reason = "the suite names each excluded protocol in its output"
-)]
 fn advertised_requests() -> BTreeSet<String> {
     let mut versions: BTreeMap<&'static str, (&'static Interface, u32)> = BTreeMap::new();
     for global in GLOBALS {
@@ -25,7 +22,14 @@ fn advertised_requests() -> BTreeSet<String> {
             .iter()
             .find(|exclusion| exclusion.interface == global.interface)
         {
-            println!("excluded: {} ({})", exclusion.interface, exclusion.reason);
+            // libtest captures only the print macros, so a direct write shows on a passing run: <https://doc.rust-lang.org/cargo/commands/cargo-test.html#display-options>
+            writeln!(
+                std::io::stderr().lock(),
+                "excluded: {} ({})",
+                exclusion.interface,
+                exclusion.reason
+            )
+            .unwrap();
             continue;
         }
         let protocol = global
