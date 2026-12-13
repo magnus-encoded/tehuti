@@ -5,10 +5,18 @@ use std::rc::Rc;
 use smithay::{
     backend::renderer::{
         ImportAll, Renderer,
-        element::{AsRenderElements, utils::CropRenderElement},
+        element::{
+            AsRenderElements, Element, Kind,
+            surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+            utils::CropRenderElement,
+        },
     },
-    desktop::{Window, space::SpaceElement},
+    desktop::{
+        PopupKind, PopupManager, Window, WindowSurfaceType, space::SpaceElement,
+        utils::bbox_from_surface_tree,
+    },
     output::Output,
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{IsAlive, Logical, Physical, Point, Rectangle, Scale, Size},
 };
 
@@ -76,6 +84,71 @@ impl LayoutWindow {
     pub fn set_size(&self, size: Size<i32, Logical>) {
         self.size.set(size);
     }
+
+    #[must_use]
+    pub fn has_popups(&self) -> bool {
+        self.window.toplevel().is_some_and(|toplevel| {
+            PopupManager::popups_for_surface(toplevel.wl_surface()).any(|(popup, _)| {
+                smithay::backend::renderer::utils::with_renderer_surface_state(popup.wl_surface(), |state| {
+                    state.buffer().is_some()
+                })
+                .unwrap_or(false)
+            })
+        })
+    }
+
+    fn tile(&self) -> Rectangle<i32, Logical> {
+        Rectangle::new(self.window.geometry().loc, self.size.get())
+    }
+
+    fn popups_bbox(&self) -> Option<Rectangle<i32, Logical>> {
+        let toplevel = self.window.toplevel()?;
+        PopupManager::popups_for_surface(toplevel.wl_surface())
+            .map(|(popup, offset)| {
+                bbox_from_surface_tree(popup.wl_surface(), self.popup_origin(&popup, offset))
+            })
+            .reduce(Rectangle::merge)
+    }
+
+    fn popup_origin(&self, popup: &PopupKind, offset: Point<i32, Logical>) -> Point<i32, Logical> {
+        let window = self.window.geometry().loc;
+        let popup = popup.geometry().loc;
+        (
+            window.x.saturating_add(offset.x).saturating_sub(popup.x),
+            window.y.saturating_add(offset.y).saturating_sub(popup.y),
+        )
+            .into()
+    }
+
+    fn popup_elements<Render>(
+        &self,
+        renderer: &mut Render,
+        surface: &WlSurface,
+        location: Point<i32, Physical>,
+        scale: Scale<f64>,
+        alpha: f32,
+    ) -> Vec<WaylandSurfaceRenderElement<Render>>
+    where
+        Render: Renderer + ImportAll,
+        Render::TextureId: Clone + 'static,
+    {
+        PopupManager::popups_for_surface(surface)
+            .flat_map(|(popup, offset)| {
+                let origin = self.popup_origin(&popup, offset).to_physical_precise_round(scale);
+                render_elements_from_surface_tree(
+                    renderer,
+                    popup.wl_surface(),
+                    Point::<i32, Physical>::from((
+                        location.x.saturating_add(origin.x),
+                        location.y.saturating_add(origin.y),
+                    )),
+                    scale,
+                    alpha,
+                    Kind::Unspecified,
+                )
+            })
+            .collect()
+    }
 }
 
 impl core::ops::Deref for LayoutWindow {
@@ -110,17 +183,18 @@ impl SpaceElement for LayoutWindow {
     }
 
     fn bbox(&self) -> Rectangle<i32, Logical> {
-        self.window
-            .bbox()
-            .intersection(Rectangle::new(self.window.geometry().loc, self.size.get()))
-            .unwrap_or_default()
+        let surface = self.window.bbox().intersection(self.tile());
+        match (surface, self.popups_bbox()) {
+            (Some(surface), Some(popups)) => surface.merge(popups),
+            (surface, popups) => surface.or(popups).unwrap_or_default(),
+        }
     }
 
     fn is_in_input_region(&self, point: &Point<f64, Logical>) -> bool {
-        Rectangle::new(self.window.geometry().loc, self.size.get())
-            .to_f64()
-            .contains(*point)
-            && self.window.is_in_input_region(point)
+        self.window
+            .surface_under(*point, WindowSurfaceType::POPUP)
+            .is_some()
+            || (self.tile().to_f64().contains(*point) && self.window.is_in_input_region(point))
     }
 
     fn z_index(&self) -> u8 {
@@ -158,20 +232,20 @@ impl SpaceElement for LayoutWindow {
     }
 }
 
-impl<Render: Renderer + ImportAll> AsRenderElements<Render> for LayoutWindow
+impl<Render> AsRenderElements<Render> for LayoutWindow
 where
-    Window: AsRenderElements<Render>,
+    Render: Renderer + ImportAll,
+    Render::TextureId: Clone + 'static,
 {
-    type RenderElement =
-        CropRenderElement<crate::dim::DimElement<<Window as AsRenderElements<Render>>::RenderElement>>;
+    type RenderElement = CropRenderElement<crate::dim::DimElement<WaylandSurfaceRenderElement<Render>>>;
 
-    fn render_elements<Element: From<Self::RenderElement>>(
+    fn render_elements<Out: From<Self::RenderElement>>(
         &self,
         renderer: &mut Render,
         location: Point<i32, Physical>,
         scale: Scale<f64>,
         alpha: f32,
-    ) -> Vec<Element> {
+    ) -> Vec<Out> {
         let offset = self.window.geometry().loc.to_physical_precise_round(scale);
         let tile = Rectangle::new(
             (
@@ -181,21 +255,42 @@ where
                 .into(),
             self.size.get().to_physical_precise_round(scale),
         );
-        self.window
-            .render_elements(renderer, location, scale, alpha)
+        let dim = |surface: WaylandSurfaceRenderElement<Render>| crate::dim::DimElement {
+            surface,
+            brightness: self.brightness.get(),
+            revision: self.dim_revision.get(),
+        };
+        let Some(toplevel) = self.window.toplevel() else {
+            return AsRenderElements::<Render>::render_elements(
+                &self.window,
+                renderer,
+                location,
+                scale,
+                alpha,
+            )
             .into_iter()
-            .filter_map(|surface| {
-                CropRenderElement::from_element(
-                    crate::dim::DimElement {
-                        surface,
-                        brightness: self.brightness.get(),
-                        revision: self.dim_revision.get(),
-                    },
-                    scale,
-                    tile,
-                )
-                .map(Element::from)
-            })
-            .collect()
+            .filter_map(|surface| CropRenderElement::from_element(dim(surface), scale, tile))
+            .map(Out::from)
+            .collect();
+        };
+        let surface = toplevel.wl_surface();
+        let popups = self
+            .popup_elements(renderer, surface, location, scale, alpha)
+            .into_iter()
+            .filter_map(|popup| {
+                let whole = popup.geometry(scale);
+                CropRenderElement::from_element(dim(popup), scale, whole)
+            });
+        let own = render_elements_from_surface_tree::<Render, WaylandSurfaceRenderElement<Render>>(
+            renderer,
+            surface,
+            location,
+            scale,
+            alpha,
+            Kind::Unspecified,
+        )
+        .into_iter()
+        .filter_map(|surface| CropRenderElement::from_element(dim(surface), scale, tile));
+        popups.chain(own).map(Out::from).collect()
     }
 }

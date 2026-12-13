@@ -4245,10 +4245,6 @@ impl Compositor {
         self.place_windows(true);
     }
 
-    /// Places every window; with `configure` unset, only positions change.
-    ///
-    /// A commit only repositions: a client that picks its own size must not be
-    /// answered with a fresh configure on every frame.
     fn place_windows(&mut self, configure: bool) {
         let snapshot = self.placement.snapshot();
         self.workspace_feedback.update(&snapshot, self.clock_elapsed());
@@ -4296,8 +4292,40 @@ impl Compositor {
         for (identity, size) in configured {
             self.observe_window_configured(identity, size);
         }
+        self.raise_popup_owners();
         self.sync_window_focus();
         self.update_window_dimming();
+    }
+
+    fn commit_buffer_and_popups(&mut self, surface: &WlSurface) {
+        let was_shown = self.popup_shown(surface);
+        on_commit_buffer_handler::<Self>(surface);
+        self.popups.commit(surface);
+        if self.popup_shown(surface) != was_shown {
+            self.place_windows(false);
+        }
+    }
+
+    fn popup_shown(&self, surface: &WlSurface) -> Option<bool> {
+        let _popup = self.popups.find_popup(surface)?;
+        Some(
+            smithay::backend::renderer::utils::with_renderer_surface_state(surface, |state| {
+                state.buffer().is_some()
+            })
+            .unwrap_or(false),
+        )
+    }
+
+    fn raise_popup_owners(&mut self) {
+        let owners: Vec<LayoutWindow> = self
+            .space
+            .elements()
+            .filter(|window| window.has_popups())
+            .cloned()
+            .collect();
+        for window in &owners {
+            self.space.raise_element(window, false);
+        }
     }
 
     fn size_layout_window(
@@ -4922,8 +4950,7 @@ impl CompositorHandler for Compositor {
         let previous = self
             .window_for_root(&root)
             .map(|window| (window.client_geometry(), window.mapped()));
-        on_commit_buffer_handler::<Self>(surface);
-        self.popups.commit(surface);
+        self.commit_buffer_and_popups(surface);
         if let Some(smithay::desktop::PopupKind::Xdg(popup)) = self.popups.find_popup(surface)
             && !popup.is_initial_configure_sent()
             && let Err(error) = popup.send_configure()
@@ -5279,6 +5306,10 @@ impl XdgShellHandler for Compositor {
         if let Err(error) = self.popups.track_popup(smithay::desktop::PopupKind::Xdg(surface)) {
             tracing::warn!(%error, "popup tracking failed");
         }
+    }
+
+    fn popup_destroyed(&mut self, _surface: PopupSurface) {
+        self.place_windows(false);
     }
 
     fn grab(&mut self, _surface: PopupSurface, _seat: WlSeat, _serial: Serial) {}
