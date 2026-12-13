@@ -3,6 +3,7 @@ set -euo pipefail
 cd "${1:-$(dirname "$0")/..}"
 path=crates/compositor/tests/obligations/gaps.txt
 base=${2:-origin/main}
+git rev-parse --verify "$base^{commit}" >/dev/null
 if ! git cat-file -e "$base:$path" 2>/dev/null; then
     exit 0
 fi
