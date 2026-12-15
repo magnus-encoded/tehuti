@@ -2165,6 +2165,10 @@ impl Compositor {
         self.dispatch.set_keyboard_surrounding(surrounding);
     }
 
+    pub(crate) const fn set_text_field_lines(&mut self, lines: tehuti_core::dictation::FieldLines) {
+        self.dispatch.set_text_field_lines(lines);
+    }
+
     fn sync_keyboard_edit(&mut self, previous: (usize, usize)) {
         use tehuti_core::keyboard::{Chord, ChordKey, Modifiers};
         let edits = self.dispatch.take_keyboard_edits();
