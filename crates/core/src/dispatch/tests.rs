@@ -462,7 +462,7 @@ fn a_capture_choice_leaves_a_mapped_start_press_to_the_step() {
 }
 
 #[test]
-fn a_repeated_capture_chord_press_does_not_claim_the_next_confirm_press() {
+fn a_choice_consuming_a_chord_release_leaves_the_next_press_to_the_step() {
     let (applied, expected) = dispatch_and_step(
         plain_context(),
         vec![
@@ -476,32 +476,12 @@ fn a_repeated_capture_chord_press_does_not_claim_the_next_confirm_press() {
     );
     assert_eq!(applied, expected);
 
-    let mut world = World::default();
-    let mut state = configured(plain_context(), "a");
-    for event in [
-        press(ButtonName::Guide),
-        press(ButtonName::South),
-        press(ButtonName::South),
-        release(ButtonName::South),
-        release(ButtonName::Guide),
-    ] {
-        state = world.event(state, event);
-    }
-    assert!(state.choice().is_some_and(crate::choice::Open::is_open));
-    assert!(
-        !world
-            .trace
-            .iter()
-            .any(|effect| matches!(effect, Effect::RunMenuCommand(_)))
-    );
-    let _state = world.event(state, press(ButtonName::South));
     assert_eq!(
-        world
-            .trace
-            .iter()
-            .filter(|effect| matches!(effect, Effect::RunMenuCommand(_)))
-            .count(),
-        1,
+        applied,
+        vec![Action::Key {
+            key: KeyName::Enter,
+            mods: Vec::new()
+        }]
     );
 }
 

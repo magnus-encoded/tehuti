@@ -2146,6 +2146,9 @@ fn reserved_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -
             state.adjuster_buttons.retain(|held| held != name);
             state.choice_buttons.retain(|held| held != name);
             state.command_overlay_buttons.retain(|held| held != name);
+            if let Some(actions) = crate::escape_chord(&mut state.core, event) {
+                effects.extend(actions.into_iter().map(Effect::Apply));
+            }
             return true;
         }
     }
