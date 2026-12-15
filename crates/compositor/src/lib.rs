@@ -64,6 +64,7 @@ pub mod ticker_strip;
 mod workspace_feedback;
 
 pub mod frame;
+pub mod key_symbols;
 pub mod osk;
 pub mod overlays;
 pub mod pacing;
