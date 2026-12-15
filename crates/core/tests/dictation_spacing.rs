@@ -1,5 +1,3 @@
-//! How unmatched dictation is spaced and punctuated for the focused text field.
-
 use tehuti_core::{State, dictation::FieldLines, keyboard::FieldKind, step};
 use tehuti_protocol::{Action, Event, Text, parse_context};
 
