@@ -431,9 +431,8 @@ impl Gauge {
             } else if stack.left_stick_engaged || travel < FIRE_DEFLECTION {
                 None
             } else {
-                stack.left_stick_engaged = true;
                 let (_, cardinal) = sector(left.0, left.1);
-                match cardinal {
+                let step = match cardinal {
                     StickDirection::Left => Some(StackStep::Left),
                     StickDirection::Right => Some(StackStep::Right),
                     StickDirection::Up => Some(StackStep::Upward),
@@ -442,7 +441,9 @@ impl Gauge {
                     | StickDirection::DownRight
                     | StickDirection::DownLeft
                     | StickDirection::UpLeft => None,
-                }
+                };
+                stack.left_stick_engaged = step.is_some();
+                step
             }
         };
         let right_step = {
