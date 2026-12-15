@@ -415,6 +415,133 @@ fn plain_context() -> Vec<tehuti_protocol::Context> {
 }
 
 #[test]
+fn speech_after_capture_choice_and_guide_hold_applies_the_steps_notice() {
+    let contexts = vec![tehuti_protocol::parse_context("app_id = 'a'\npush_to_talk = ['record']\n").unwrap()];
+    let events = vec![
+        press(ButtonName::Guide),
+        release(ButtonName::Guide),
+        press(ButtonName::South),
+        press(ButtonName::Start),
+        press(ButtonName::South),
+        press(ButtonName::Guide),
+        Event::Tick {
+            elapsed: Duration::from_millis(484),
+        },
+        Event::Speech {
+            text: Text::new("a".into()).unwrap(),
+        },
+    ];
+    let mut fresh_pick = events.clone();
+    fresh_pick.insert(3, release(ButtonName::South));
+    let (applied, expected) = dispatch_and_step(contexts.clone(), events);
+    assert_eq!(applied, expected);
+    let (fresh_applied, fresh_expected) = dispatch_and_step(contexts, fresh_pick);
+    assert_eq!(
+        fresh_expected,
+        vec![Action::Notice {
+            text: Text::new("NO SPEECH MAPPING".into()).unwrap()
+        }]
+    );
+    assert_eq!(fresh_applied, fresh_expected);
+}
+
+#[test]
+fn a_capture_choice_leaves_a_mapped_start_press_to_the_step() {
+    let contexts =
+        vec![tehuti_protocol::parse_context("app_id = 'a'\n[buttons]\nstart = { key = 'enter' }\n").unwrap()];
+    let (applied, expected) = dispatch_and_step(
+        contexts,
+        vec![
+            press(ButtonName::Guide),
+            release(ButtonName::Guide),
+            press(ButtonName::South),
+            press(ButtonName::Start),
+        ],
+    );
+    assert_eq!(applied, expected);
+}
+
+#[test]
+fn a_choice_consuming_a_chord_release_leaves_the_next_press_to_the_step() {
+    let (applied, expected) = dispatch_and_step(
+        plain_context(),
+        vec![
+            press(ButtonName::Guide),
+            press(ButtonName::South),
+            press(ButtonName::South),
+            release(ButtonName::South),
+            release(ButtonName::Guide),
+            press(ButtonName::South),
+        ],
+    );
+    assert_eq!(applied, expected);
+
+    assert_eq!(
+        applied,
+        vec![Action::Key {
+            key: KeyName::Enter,
+            mods: Vec::new()
+        }]
+    );
+}
+
+#[test]
+fn a_held_guide_chord_cannot_also_close_the_system_menu() {
+    let (applied, expected) = dispatch_and_step(
+        plain_context(),
+        vec![
+            press(ButtonName::Guide),
+            release(ButtonName::East),
+            release(ButtonName::South),
+            press(ButtonName::East),
+            release(ButtonName::Guide),
+            press(ButtonName::Guide),
+            Event::Tick {
+                elapsed: Duration::from_millis(484),
+            },
+            press(ButtonName::East),
+            Event::Speech {
+                text: Text::new("a".into()).unwrap(),
+            },
+        ],
+    );
+    assert_eq!(applied, expected);
+}
+
+#[test]
+fn a_start_held_through_a_choice_prevents_the_guide_menu_until_released() {
+    let mut world = World::default();
+    let mut state = configured(plain_context(), "a");
+    state = world.run(
+        state,
+        Input::Choice(Box::new(crate::choice::Choice::yes_no(
+            "Continue?",
+            crate::choice::Entry::new("Yes"),
+            crate::choice::Entry::new("No"),
+        ))),
+    );
+    state = world.event(state, press(ButtonName::Start));
+    state = world.event(state, press(ButtonName::Guide));
+    state = world.event(
+        state,
+        Event::Tick {
+            elapsed: Duration::from_millis(500),
+        },
+    );
+    assert!(state.core().menu().is_none());
+    state = world.event(state, release(ButtonName::Guide));
+    state = world.event(state, release(ButtonName::Start));
+    state = world.event(state, press(ButtonName::Guide));
+    state = world.event(
+        state,
+        Event::Tick {
+            elapsed: Duration::from_millis(500),
+        },
+    );
+    assert!(state.core().menu().is_some());
+}
+
+#[test]
 fn a_record_press_inside_the_guide_window_leaves_a_later_face_button_to_the_step() {
     let events = vec![
         press(ButtonName::Guide),
