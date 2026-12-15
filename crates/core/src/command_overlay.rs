@@ -306,11 +306,11 @@ pub(crate) fn build_groups(
         .or_else(|| focused_app_id.map(str::to_owned))
         .unwrap_or_else(|| "Focused context".into());
     let (context_entries, global_entries) = command_entries_for(active, global, pad, level, modifier);
-    let context_items = context_entries.into_iter().map(from_ticker).collect();
+    let context_items: Vec<Item> = context_entries.into_iter().map(from_ticker).collect();
     let mut global_items: Vec<Item> = global_entries.into_iter().map(from_ticker).collect();
 
     let passthrough_app = level == crate::Level::App && active.is_some_and(Context::passthrough);
-    append_builtin_global(&mut global_items, pad, level, passthrough_app);
+    append_builtin_global(&mut global_items, &context_items, pad, level, passthrough_app);
 
     vec![
         Group {
@@ -493,9 +493,15 @@ fn builtin_global_items(pad: PadFamily, level: crate::Level, passthrough_app: bo
     items
 }
 
-fn append_builtin_global(items: &mut Vec<Item>, pad: PadFamily, level: crate::Level, passthrough_app: bool) {
+fn append_builtin_global(
+    items: &mut Vec<Item>,
+    context_items: &[Item],
+    pad: PadFamily,
+    level: crate::Level,
+    passthrough_app: bool,
+) {
     for item in builtin_global_items(pad, level, passthrough_app) {
-        let already_present = items.iter().any(|existing| {
+        let already_present = context_items.iter().chain(items.iter()).any(|existing| {
             existing.voice.as_deref().is_some_and(|phrase| {
                 item.voice
                     .as_deref()

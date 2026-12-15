@@ -2151,6 +2151,10 @@ fn run_command_overlay_action(
     effects: &mut Vec<Effect>,
 ) {
     use crate::command_overlay::EntryAction;
+    if state.core.passthrough() && matches!(action, EntryAction::OpenKeyboard | EntryAction::ToggleMouseMode)
+    {
+        state.tool_pad = ToolPad::Held;
+    }
     match action {
         EntryAction::Protocol(action) => {
             let actions = state.core.track_dictation(event, vec![action]);
