@@ -3393,16 +3393,12 @@ impl Compositor {
         }
     }
 
-    pub(crate) fn focused_window_area(
-        &self,
-    ) -> Option<smithay::utils::Rectangle<i32, smithay::utils::Logical>> {
-        let placed = self.placement.placed(|_| 0.0);
-        let window = placed.iter().find(|placed| placed.focused)?.window;
-        let location = self.space.element_location(window)?;
-        Some(smithay::utils::Rectangle::new(
-            location,
-            window.client_geometry().size,
-        ))
+    pub(crate) fn focused_window(&self) -> Option<&LayoutWindow> {
+        self.placement
+            .placed(|_| 0.0)
+            .into_iter()
+            .find(|placed| placed.focused)
+            .map(|placed| placed.window)
     }
 
     /// App id and title of the window holding keyboard focus, for delivery logs.

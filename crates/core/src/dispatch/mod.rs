@@ -1804,13 +1804,20 @@ fn adjuster_tick(state: &mut State, event: &Event, effects: &mut Vec<Effect>) ->
     true
 }
 
-fn capture_event(event: &Event, effects: &mut Vec<Effect>) -> bool {
+fn capture_event(state: &State, event: &Event, effects: &mut Vec<Effect>) -> bool {
     let Event::Speech { text } = event else {
         return false;
     };
     let Some(command) = crate::menu::capture_command(text.as_str()) else {
         return false;
     };
+    let picture = matches!(
+        command,
+        crate::menu::Command::Screenshot | crate::menu::Command::ScreenshotWindow
+    );
+    if picture && state.keyboard.is_open() {
+        return false;
+    }
     effects.push(Effect::RunMenuCommand(command));
     true
 }
@@ -2628,7 +2635,7 @@ fn passthrough_view_talk(state: &mut State) {
 
 fn system_voice_request(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
     !password_suppresses(state, event)
-        && (capture_event(event, effects)
+        && (capture_event(state, event, effects)
             || (!state.keyboard.is_open() && update_phrase(state, event, effects)))
 }
 

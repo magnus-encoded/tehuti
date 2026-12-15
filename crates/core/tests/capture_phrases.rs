@@ -30,7 +30,27 @@ fn capture_phrases_reach_no_context() {
     );
 }
 
-fn spoken_effects(mut state: State, phrase: &str) -> Vec<Effect> {
+#[test]
+fn dictating_screenshot_types_it_rather_than_capturing() {
+    let (state, _) = spoken(State::default(), "keyboard");
+    assert!(state.keyboard().is_open());
+    for phrase in ["Screenshot.", "screenshot window"] {
+        let (dictated, effects) = spoken(state.clone(), phrase);
+        assert!(
+            !effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::RunMenuCommand(_))),
+            "{phrase}: {effects:?}"
+        );
+        assert!(dictated.keyboard().draft().contains("creenshot"), "{phrase}");
+    }
+}
+
+fn spoken_effects(state: State, phrase: &str) -> Vec<Effect> {
+    spoken(state, phrase).1
+}
+
+fn spoken(mut state: State, phrase: &str) -> (State, Vec<Effect>) {
     let mut input = Input::Event {
         event: Event::Speech {
             text: Text::new(phrase.into()).unwrap(),
@@ -60,5 +80,5 @@ fn spoken_effects(mut state: State, phrase: &str) -> Vec<Effect> {
             break;
         }
     }
-    effects
+    (state, effects)
 }

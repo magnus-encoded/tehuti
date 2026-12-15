@@ -8,7 +8,7 @@ type CaptureFrame = dyn Fn(&Compositor, &str) -> Result<image::RgbaImage, Box<dy
 
 #[derive(Default)]
 #[expect(clippy::redundant_pub_crate, reason = "stored in compositor state")]
-pub(crate) struct CaptureSource(pub Option<Box<CaptureFrame>>);
+pub(crate) struct CaptureSource(pub Option<Box<CaptureFrame>>, pub core::cell::Cell<bool>);
 
 impl core::fmt::Debug for CaptureSource {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -52,23 +52,15 @@ pub(crate) fn save(compositor: &Compositor) -> Result<PathBuf, Box<dyn Error>> {
     reason = "capture adapters remain private to the compositor"
 )]
 pub(crate) fn save_window(compositor: &Compositor) -> Result<PathBuf, Box<dyn Error>> {
-    let area = compositor.focused_window_area().ok_or("no focused window")?;
-    let (path, clock) = destination()?;
-    let frame = crate::driver_shot::frame(compositor, &clock)?;
-    let scale = compositor
-        .output
-        .as_ref()
-        .map_or(1, |output| output.current_scale().integer_scale());
-    let scaled = |value: i32| u32::try_from(value.max(0).saturating_mul(scale)).unwrap_or(0);
-    let (x, y) = (scaled(area.loc.x), scaled(area.loc.y));
-    let width = scaled(area.size.w).min(frame.width().saturating_sub(x));
-    let height = scaled(area.size.h).min(frame.height().saturating_sub(y));
-    if width == 0 || height == 0 {
-        return Err("the focused window is off screen".into());
+    if compositor.focused_window().is_none() {
+        return Err("no focused window".into());
     }
-    image::imageops::crop_imm(&frame, x, y, width, height)
-        .to_image()
-        .save_with_format(&path, image::ImageFormat::Png)?;
+    let (path, clock) = destination()?;
+    let window_only = &compositor.capture_source.1;
+    window_only.set(true);
+    let frame = crate::driver_shot::frame(compositor, &clock);
+    window_only.set(false);
+    frame?.save_with_format(&path, image::ImageFormat::Png)?;
     Ok(path)
 }
 

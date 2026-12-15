@@ -124,6 +124,26 @@ fn saying_screenshot_window_captures_only_the_focused_window() {
 }
 
 #[test]
+fn screenshot_window_keeps_a_window_past_the_screen_edge_whole() {
+    let Some(pictures) = clean_home("screenshot_window_keeps_a_window_past_the_screen_edge_whole") else {
+        return;
+    };
+    with_window(|compositor| {
+        let window = compositor.space.elements().next().unwrap().clone();
+        compositor.space.map_element(window, (1200, 600), true);
+        say(compositor, "screenshot window");
+        let shots = pictures_in(&pictures);
+        assert_eq!(shots.len(), 1);
+        assert_eq!(shots[0].dimensions(), (320, 240));
+        assert!(
+            shots[0]
+                .pixels()
+                .all(|pixel| *pixel == image::Rgba([255, 255, 255, 255]))
+        );
+    });
+}
+
+#[test]
 fn saying_start_and_stop_recording_toggles_recording() {
     if clean_home("saying_start_and_stop_recording_toggles_recording").is_none() {
         return;
