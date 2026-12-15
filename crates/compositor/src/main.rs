@@ -608,16 +608,11 @@ fn start_session(
 
 fn restore_session(compositor: &mut tehuti::state::Compositor, event_loop: &EventLoop<LoopData>) {
     use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-    let take = |store: std::io::Result<tehuti::session_restore::Store>| {
-        store
-            .map_err(|error| error.to_string())
-            .and_then(|store| store.take().map_err(|error| error.to_string()))
-    };
-    let taken = match take(tehuti::session_restore::Store::for_restart_from_env()) {
-        Ok(None) if tehuti::session_restore::enabled() => take(tehuti::session_restore::Store::from_env()),
-        Ok(None) => return,
-        restarted => restarted,
-    };
+    let taken = tehuti::session_restore::take_for_start(
+        tehuti::session_restore::Store::for_restart_from_env(),
+        tehuti::session_restore::Store::from_env(),
+        tehuti::session_restore::enabled(),
+    );
     match taken {
         Ok(Some(saved)) => {
             compositor.begin_session_restore(&saved);

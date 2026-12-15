@@ -415,7 +415,7 @@ impl Canvas {
                     .saturating_add(down.saturating_mul(down))
                     <= reach
                 {
-                    self.pixel(column, row, colour(Tone::Live));
+                    self.pixel(column, row, [56, 184, 255, 255]);
                 }
             }
         }

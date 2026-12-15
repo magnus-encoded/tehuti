@@ -35,7 +35,6 @@ pub struct Config {
     pub lib_dir: PathBuf,
     /// State directory holding `start-attempts` and `rollback-offer`.
     pub state_dir: PathBuf,
-    /// Optional explicit release channel (`latest` or `prerelease`); `None` inherits `TEHUTI_CHANNEL`.
     pub channel: Option<String>,
     /// Delay between background checks.
     pub check_interval: Duration,
@@ -68,6 +67,7 @@ struct RunningCheck {
 #[derive(Debug)]
 pub struct Manager {
     config: Config,
+    channel: tehuti_core::update::Channel,
     check: Option<RunningCheck>,
     action_rx: Option<Receiver<ActionResult>>,
     healthy_marked: bool,
@@ -90,14 +90,6 @@ impl Manager {
             .ok()
             .map(|value| value.trim().to_owned())
             .filter(|value| !value.is_empty());
-        if let Some(value) = channel.as_deref()
-            && tehuti_core::update::Channel::parse(value).is_none()
-        {
-            tracing::warn!(
-                value,
-                "TEHUTI_CHANNEL is neither latest nor prerelease; tehuti-update refuses it"
-            );
-        }
         Some(Self::new(Config {
             script,
             lib_dir,
@@ -109,9 +101,20 @@ impl Manager {
 
     /// Builds a manager with explicit paths and script location.
     #[must_use]
-    pub const fn new(config: Config) -> Self {
+    pub fn new(mut config: Config) -> Self {
+        let channel = config
+            .channel
+            .as_deref()
+            .map_or_else(tehuti_core::update::Channel::default, |value| {
+                tehuti_core::update::Channel::parse(value).unwrap_or_else(|| {
+                    tracing::warn!(value, "unknown release channel; using latest");
+                    tehuti_core::update::Channel::default()
+                })
+            });
+        config.channel = Some(channel.name().to_owned());
         Self {
             config,
+            channel,
             check: None,
             action_rx: None,
             healthy_marked: false,
@@ -150,17 +153,16 @@ impl Manager {
 
     #[must_use]
     pub fn channel(&self) -> Option<tehuti_core::update::Channel> {
-        self.config
-            .channel
-            .as_deref()
-            .and_then(tehuti_core::update::Channel::parse)
+        Some(self.channel)
     }
 
     pub fn switch_channel(&mut self, channel: tehuti_core::update::Channel) -> bool {
-        if self.config.channel.as_deref() == Some(channel.name()) {
+        if self.channel == channel {
             return false;
         }
+        self.channel = channel;
         self.config.channel = Some(channel.name().to_owned());
+        self.check = None;
         self.start_check();
         true
     }

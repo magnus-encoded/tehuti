@@ -7164,6 +7164,10 @@ fn update_marker_appears_for_newer_release_and_clears_after_update() {
         world.trace.contains(&Effect::ApplyUpdate),
         "a fresh Confirm applies the update"
     );
+    assert!(
+        !world.trace.contains(&enter()),
+        "confirming an update never sends Enter to the focused app"
+    );
     let state = world.run(
         state,
         Input::UpdateFinished(Outcome::Updated {
@@ -7206,6 +7210,11 @@ fn back_cancels_update_confirmation() {
     assert!(
         !world.trace.contains(&Effect::ApplyUpdate),
         "cancelling never applies an update"
+    );
+    let state = tap_button(&mut world, state, ButtonName::South);
+    assert!(
+        state.update_confirmation_text().is_some(),
+        "the first A after cancel opens Install again"
     );
 }
 

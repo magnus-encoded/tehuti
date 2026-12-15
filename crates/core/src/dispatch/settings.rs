@@ -98,9 +98,6 @@ impl Settings {
             format!("{confirm}: KEEP THIS MODE")
         } else {
             match self.page {
-                Page::Updates if self.updates.pending == Some(super::UpdatesRow::Restart) => {
-                    format!("{confirm}: CONFIRM RESTART   {back}: CANCEL")
-                }
                 Page::Updates if self.updates.pending == Some(super::UpdatesRow::PreviousVersion) => {
                     format!("{confirm}: CONFIRM PREVIOUS VERSION   {back}: CANCEL")
                 }
@@ -354,6 +351,11 @@ impl Settings {
         }
         self.button(name, effects);
         true
+    }
+
+    pub(super) fn release_buttons(&mut self) {
+        self.held.clear();
+        self.confirm = None;
     }
 
     fn track_button(&mut self, name: ButtonName, state: ButtonState) -> (bool, bool) {

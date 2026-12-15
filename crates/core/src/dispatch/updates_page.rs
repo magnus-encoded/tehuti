@@ -30,6 +30,7 @@ pub struct UpdatesPage {
     pub restart_ready: bool,
     pub pending: Option<UpdatesRow>,
     pub(super) install_requested: bool,
+    pub(super) restart_requested: bool,
 }
 
 impl UpdatesPage {
@@ -100,12 +101,7 @@ impl UpdatesPage {
         match self.row {
             UpdatesRow::Install => self.install_requested = true,
             UpdatesRow::Restart if self.restart_ready => {
-                if self.pending == Some(UpdatesRow::Restart) {
-                    self.pending = None;
-                    effects.push(Effect::RestartIntoUpdate);
-                    return true;
-                }
-                self.pending = Some(UpdatesRow::Restart);
+                self.restart_requested = true;
             }
             UpdatesRow::PreviousVersion if self.previous.is_some() => {
                 if self.pending == Some(UpdatesRow::PreviousVersion) {

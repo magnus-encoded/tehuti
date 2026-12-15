@@ -380,6 +380,11 @@ impl Recording {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SettingsChoice {
+    Restart,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct State {
     core: crate::State,
@@ -405,6 +410,7 @@ pub struct State {
     choice: Option<crate::choice::Open>,
     audio_choice: Option<sound::OutputChoice>,
     capture_choice: Option<[crate::menu::Command; 3]>,
+    settings_choice: Option<SettingsChoice>,
     recording: Recording,
     /// The right stick's last vertical sample; ticks scroll an open choice list with it.
     choice_stick: i16,
@@ -477,6 +483,7 @@ impl State {
             choice: None,
             audio_choice: None,
             capture_choice: None,
+            settings_choice: None,
             recording: Recording::Idle,
             choice_stick: 0,
             choice_buttons: Vec::new(),
@@ -1067,6 +1074,7 @@ fn open_launcher(mut state: State, launcher: crate::launcher::Launcher) -> (Stat
 fn open_choice(mut state: State, choice: crate::choice::Choice) -> (State, Vec<Effect>) {
     state.audio_choice = None;
     state.capture_choice = None;
+    state.settings_choice = None;
     state.choice_buttons.clear();
     state.choice = Some(crate::choice::Open::new(choice));
     let mut effects = Vec::new();
@@ -1411,12 +1419,12 @@ fn release_layer(state: &mut State, layer: Overlay, handoff: Handoff, effects: &
                 state.keyboard.close();
             }
         }
+        Overlay::Settings => state.settings.release_buttons(),
         Overlay::Mouse => release_pointer(state, handoff, effects),
         Overlay::Application => release_held_keys(state, effects),
         Overlay::Cursor
         | Overlay::Bar
         | Overlay::UpdateConfirmation
-        | Overlay::Settings
         | Overlay::ChoiceList
         | Overlay::SystemMenu
         | Overlay::CommandOverlay
@@ -2041,6 +2049,20 @@ fn settings_event(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -
         update_request_notice(state.update.request_update(true), "NO UPDATE AVAILABLE", effects);
         state.sync_bar_update();
     }
+    if core::mem::take(&mut state.settings.updates.restart_requested) {
+        let choice = crate::choice::Choice::yes_no(
+            "RESTART INTO UPDATE?",
+            crate::choice::Entry::new("RESTART"),
+            crate::choice::Entry::new("CANCEL"),
+        );
+        let (next, opened) = open_choice(core::mem::take(state), choice);
+        *state = next;
+        state.settings_choice = Some(SettingsChoice::Restart);
+        state
+            .choice_buttons
+            .push(state.core.pad_family().button(crate::pad::Role::Confirm));
+        effects.extend(opened);
+    }
     if effects
         .get(start..)
         .is_some_and(|added| added.contains(&Effect::ApplyRollback))
@@ -2552,6 +2574,18 @@ fn choice_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> 
                     choice.press(*name, family);
                     sound::output_answer(state, before, effects);
                     capture_answer(state, effects);
+                    if state.settings_choice == Some(SettingsChoice::Restart)
+                        && let Some(choice) = state.choice.as_ref()
+                        && choice.outcome() != crate::choice::Outcome::Pending
+                    {
+                        state.settings_choice = None;
+                        if choice.outcome() == crate::choice::Outcome::Picked(0)
+                            && state.settings.updates.restart_ready
+                        {
+                            state.settings.close(effects);
+                            effects.push(Effect::RestartIntoUpdate);
+                        }
+                    }
                 }
             }
             true

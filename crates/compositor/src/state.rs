@@ -1041,9 +1041,7 @@ impl Compositor {
             );
         }
         let mut ordered = hotwords;
-        if self.dispatch.update().available().is_some() {
-            ordered.push(tehuti_core::update::UPDATE_PHRASE.into());
-        }
+        ordered.push(tehuti_core::update::UPDATE_PHRASE.into());
         if self.dispatch.update().previous().is_some() {
             ordered.push(tehuti_core::update::PREVIOUS_VERSION_PHRASE.into());
         }

@@ -122,6 +122,35 @@ mod tests {
         assert!(store.take().expect("bad file removed").is_none());
     }
 
+    #[test]
+    fn restart_session_is_consumed_with_restore_off_and_bad_restart_falls_back() {
+        let directory = tempfile::tempdir().expect("dir");
+        let restart_path = directory.path().join("restart-session.json");
+        let regular_path = directory.path().join("session.json");
+        let restart = Store::new(restart_path.clone());
+        let regular = Store::new(regular_path.clone());
+        let (layout, names) = layout_with(&[(1, "org.example.Alpha")], &[]);
+        let saved = capture(&layout, &names, &["org.example.Alpha"]);
+        restart.save(&saved).expect("save restart");
+        regular.save(&saved).expect("save regular");
+        let take = |enabled| {
+            tehuti::session_restore::take_for_start(
+                Ok(Store::new(restart_path.clone())),
+                Ok(Store::new(regular_path.clone())),
+                enabled,
+            )
+        };
+        assert_eq!(take(false).expect("restore restart"), Some(saved.clone()));
+        assert!(!restart_path.exists());
+        assert!(regular_path.exists());
+        assert_eq!(take(false).expect("consumed"), None);
+        std::fs::write(&restart_path, "invalid").expect("bad restart");
+        assert_eq!(take(true).expect("regular fallback"), Some(saved));
+        assert!(!restart_path.exists());
+        assert!(!regular_path.exists());
+        assert_eq!(take(true).expect("consumed both"), None);
+    }
+
     fn two_of_one_and_one_other() -> Saved {
         let (layout, names) = layout_with(
             &[

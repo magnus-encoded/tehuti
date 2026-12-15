@@ -88,7 +88,7 @@ fn tap(compositor: &mut Compositor, name: ButtonName) {
 
 fn poll_until(
     compositor: &mut Compositor,
-    condition: impl Fn(&Compositor) -> bool,
+    mut condition: impl FnMut(&Compositor) -> bool,
 ) -> Result<(), Box<dyn core::error::Error>> {
     for _ in 0..200 {
         compositor.handle(&Event::Tick {
@@ -321,8 +321,15 @@ fn updates_install_row_needs_a_fresh_confirm_press() -> Result<(), Box<dyn core:
     assert!(
         !fs::read_to_string(&fixture.log_path)?
             .lines()
-            .any(|line| line.trim_end() == "default"),
+            .any(|line| line.trim_end() == "latest"),
         "the press that opened confirmation never runs the update"
+    );
+    tap(&mut compositor, ButtonName::East);
+    tap(&mut compositor, ButtonName::South);
+    assert_eq!(
+        compositor.visible_notice().map(|notice| notice.0),
+        Some(Overlay::UpdateConfirmation),
+        "Install acts on the first A after cancelling"
     );
     tap(&mut compositor, ButtonName::South);
     poll_until(&mut compositor, |state| {
@@ -331,6 +338,11 @@ fn updates_install_row_needs_a_fresh_confirm_press() -> Result<(), Box<dyn core:
     assert_eq!(
         fs::read_to_string(fixture.lib_dir.join("tehuti.version"))?.trim(),
         "v0.149.0"
+    );
+    assert!(
+        compositor
+            .visible_notice_text()
+            .is_some_and(|notice| notice.contains("UPDATED TO V0.149.0"))
     );
     Ok(())
 }
@@ -377,9 +389,9 @@ fn updates_restart_confirm_exits_with_the_restart_status() -> Result<(), Box<dyn
     assert!(compositor.settings().updates.restart_ready);
     tap(&mut compositor, ButtonName::South);
     assert_eq!(
-        compositor.settings().updates.pending,
-        Some(UpdatesRow::Restart),
-        "the first press asks for confirmation"
+        compositor.choice().map(|choice| choice.choice().kind()),
+        Some(tehuti_core::choice::Kind::Confirm),
+        "Restart opens a Confirmation Choice"
     );
     assert!(!compositor.quit_requested());
     tap(&mut compositor, ButtonName::South);
@@ -564,35 +576,153 @@ mod tests {
     }
 }
 
-#[test]
-#[expect(
-    clippy::tests_outside_test_module,
-    reason = "matches the acceptance tests beside it"
-)]
-fn switching_channel_drops_the_old_release_and_keeps_one_check_running()
--> Result<(), Box<dyn core::error::Error>> {
-    let fixture = ReleaseFixture::new(false)?;
-    let display = Display::<Compositor>::new()?;
-    let mut compositor = new_compositor(&display)?;
-    compositor.set_update_manager(fixture.manager());
-    compositor.check_for_updates();
-    poll_until(&mut compositor, |state| state.voice_bar().update_marker())?;
-    open_updates_page(&mut compositor)?;
-    tap(&mut compositor, ButtonName::DpadRight);
-    assert_eq!(compositor.settings().updates.available, None);
-    assert!(
-        !compositor.voice_bar().update_marker(),
-        "the old channel's release is not offered on the new one"
-    );
-    tap(&mut compositor, ButtonName::DpadLeft);
-    tap(&mut compositor, ButtonName::DpadRight);
-    poll_until(&mut compositor, |state| state.voice_bar().update_marker())?;
-    let log = fs::read_to_string(&fixture.log_path)?;
-    let checks: Vec<&str> = log.lines().filter(|line| line.ends_with("--check")).collect();
-    assert_eq!(
-        checks,
-        ["default --check", "prerelease --check"],
-        "toggling while a check runs waits for it, then checks the channel left chosen"
-    );
-    Ok(())
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+
+    #[test]
+    fn switching_channel_supersedes_a_blocked_check() -> Result<(), Box<dyn core::error::Error>> {
+        let fixture = ReleaseFixture::new(false)?;
+        let gate = fixture._dir.path().join("release-old");
+        let started = fixture._dir.path().join("old-started");
+        write_executable(
+            &fixture.script,
+            &format!(
+                "#!/bin/sh\nif [ \"$TEHUTI_CHANNEL\" = latest ]; then\n touch '{}'\n while [ ! -f '{}' ]; do sleep 0.01; done\n newest=v9.0.0\nelse\n newest=v0.150.0\nfi\necho \"installed v0.148.2, fallback unknown, newest $newest\"\n",
+                started.display(),
+                gate.display()
+            ),
+        )?;
+        let mut manager = fixture.manager();
+        manager.start_check();
+        let display = Display::<Compositor>::new()?;
+        let mut compositor = new_compositor(&display)?;
+        let started_result = poll_until(&mut compositor, |_| started.exists());
+        if started_result.is_err() {
+            fs::write(&gate, "")?;
+        }
+        started_result?;
+        assert!(manager.switch_channel(Channel::Prerelease));
+        let mut result = None;
+        let checked = poll_until(&mut compositor, |_| {
+            result = manager.poll_check();
+            result.is_some()
+        });
+        fs::write(&gate, "")?;
+        checked?;
+        assert_eq!(result.and_then(|info| info.available), Some("v0.150.0".into()));
+        for _ in 0..20 {
+            std::thread::sleep(Duration::from_millis(10));
+            assert_eq!(
+                manager.poll_check(),
+                None,
+                "the old result cannot replace the new one"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn unknown_channel_uses_latest_on_page_and_in_checks() -> Result<(), Box<dyn core::error::Error>> {
+        let fixture = ReleaseFixture::new(false)?;
+        let manager = Manager::new(Config {
+            channel: Some("unknown-channel".into()),
+            script: Some(fixture.script.clone()),
+            lib_dir: fixture.lib_dir.clone(),
+            state_dir: fixture.state_dir.clone(),
+            check_interval: DEFAULT_CHECK_INTERVAL,
+        });
+        assert_eq!(manager.channel(), Some(Channel::Latest));
+        let display = Display::<Compositor>::new()?;
+        let mut compositor = new_compositor(&display)?;
+        compositor.set_update_manager(manager);
+        assert_eq!(compositor.settings().updates.channel, Channel::Latest);
+        compositor.check_for_updates();
+        poll_until(&mut compositor, |state| state.voice_bar().update_marker())?;
+        assert!(fs::read_to_string(&fixture.log_path)?.contains("latest --check"));
+        Ok(())
+    }
+
+    fn amber_count(pixels: &[u8]) -> usize {
+        pixels
+            .chunks_exact(4)
+            .filter(|pixel| *pixel == [56, 184, 255, 255])
+            .count()
+    }
+
+    fn save_artwork(name: &str, width: u32, pixels: &[u8]) -> Result<(), Box<dyn core::error::Error>> {
+        if let Some(directory) = std::env::var_os("SHOT_DIR") {
+            fs::create_dir_all(&directory)?;
+            let mut rgba = pixels.to_vec();
+            for pixel in rgba.chunks_exact_mut(4) {
+                pixel.swap(0, 2);
+            }
+            image::save_buffer(
+                PathBuf::from(directory).join(name),
+                &rgba,
+                width,
+                u32::try_from(pixels.len())? / (width * 4),
+                image::ColorType::Rgba8,
+            )?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn update_markers_render_in_amber_on_clock_settings_and_updates()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let display = Display::<Compositor>::new()?;
+        let mut compositor = new_compositor(&display)?;
+        let output = test_output();
+        let mut bar = tehuti::bar::Buffer::default();
+        let plain_bar = bar_pixels(&mut bar, &output, &compositor)?;
+        compositor.set_release_info(fixture_release());
+        let marked_bar = bar_pixels(&mut bar, &output, &compositor)?;
+        assert!(amber_count(&marked_bar) > amber_count(&plain_bar));
+        save_artwork("pr1109-powerline.png", 1280, &marked_bar)?;
+        open_menu(&mut compositor);
+        let text = compositor.visible_notice_text().ok_or("menu missing")?;
+        let marker = compositor.visible_notice_marker().ok_or("menu marker missing")?;
+        assert!(
+            text.lines()
+                .nth(marker)
+                .is_some_and(|line| line.contains("SETTINGS"))
+        );
+        let mut notice = tehuti::notice::marked_notice_buffer(&text, Some(marker));
+        let mut pixels = Vec::new();
+        notice.render().draw(|data| {
+            pixels = data.to_vec();
+            Ok::<_, std::io::Error>(Vec::new())
+        })?;
+        assert!(amber_count(&pixels) > 20);
+        let width = text.lines().map(|line| line.chars().count()).max().unwrap_or(0) * 12 + 32;
+        save_artwork("pr1109-menu.png", u32::try_from(width)?, &pixels)?;
+        tap(&mut compositor, ButtonName::East);
+        say(&mut compositor, "Pop the hood.")?;
+        let marked_settings = settings_pixels(&compositor)?;
+        compositor.set_release_info(ReleaseInfo {
+            available: None,
+            ..fixture_release()
+        });
+        let plain_settings = settings_pixels(&compositor)?;
+        assert!(amber_count(&marked_settings) > amber_count(&plain_settings));
+        save_artwork("pr1109-categories.png", 1280, &marked_settings)?;
+        compositor.set_release_info(fixture_release());
+        for _ in 0..3 {
+            tap(&mut compositor, ButtonName::DpadDown);
+        }
+        tap(&mut compositor, ButtonName::South);
+        save_artwork("pr1109-updates.png", 1280, &settings_pixels(&compositor)?)?;
+        Ok(())
+    }
+
+    #[test]
+    fn saying_update_without_an_offer_opens_updates() -> Result<(), Box<dyn core::error::Error>> {
+        let display = Display::<Compositor>::new()?;
+        let mut compositor = new_compositor(&display)?;
+        say(&mut compositor, "update")?;
+        assert!(compositor.settings().open);
+        assert_eq!(compositor.settings().page, Page::Updates);
+        Ok(())
+    }
 }

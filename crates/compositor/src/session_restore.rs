@@ -396,6 +396,30 @@ impl Store {
     }
 }
 
+/// # Errors
+/// The regular session could not be opened or parsed.
+pub fn take_for_start(
+    restart: io::Result<Store>,
+    regular: io::Result<Store>,
+    enabled: bool,
+) -> Result<Option<Saved>, String> {
+    match restart
+        .map_err(|error| error.to_string())
+        .and_then(|store| store.take().map_err(|error| error.to_string()))
+    {
+        Ok(Some(saved)) => return Ok(Some(saved)),
+        Ok(None) => {}
+        Err(error) => tracing::warn!(%error, "restart session skipped"),
+    }
+    if enabled {
+        regular
+            .map_err(|error| error.to_string())
+            .and_then(|store| store.take().map_err(|error| error.to_string()))
+    } else {
+        Ok(None)
+    }
+}
+
 /// Where each launched application's windows still have to go. A window that opens claims
 /// the entry whose launch token it carries; entries nobody claims expire. `K` names an
 /// opened window.
