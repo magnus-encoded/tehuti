@@ -193,7 +193,7 @@ fn capture_chord_opens_the_capture_choice_and_a_confirms() {
                 .iter()
                 .map(|entry| entry.label.as_str())
                 .collect();
-            assert_eq!(labels, ["SCREENSHOT", "SCREENSHOT WINDOW"]);
+            assert_eq!(labels, ["SCREENSHOT", "SCREENSHOT WINDOW", "START RECORDING"]);
             assert_eq!(open.selected(), Some(0));
         };
         chord(compositor);
@@ -232,10 +232,14 @@ fn capture_choice_cancels_after_duplicate_guide_east_presses() {
     button(&mut compositor, ButtonName::East, ButtonState::Pressed);
     button(&mut compositor, ButtonName::East, ButtonState::Pressed);
     press(&mut compositor, ButtonName::South);
-    assert!(compositor.choice().is_some_and(|open| open.is_open()));
+    assert!(
+        compositor
+            .choice()
+            .is_some_and(tehuti_core::choice::Open::is_open)
+    );
     press(&mut compositor, ButtonName::East);
     assert!(compositor.choice().is_none_or(|open| !open.is_open()));
-    assert!(pictures_in(&pictures).is_empty());
+    assert_eq!(pictures_in(&pictures).len(), 0);
 }
 
 #[test]
