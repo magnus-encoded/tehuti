@@ -220,6 +220,65 @@ fn capture_chord_opens_the_capture_choice_and_a_confirms() {
     });
 }
 
+#[test]
+fn capture_choice_cancels_after_duplicate_guide_east_presses() {
+    let Some(pictures) = clean_home("capture_choice_cancels_after_duplicate_guide_east_presses") else {
+        return;
+    };
+    let display = Display::<Compositor>::new().unwrap();
+    let mut compositor = Compositor::new(&display.handle()).unwrap();
+    tehuti::driver::headless_output(&display.handle(), &mut compositor).unwrap();
+    button(&mut compositor, ButtonName::Guide, ButtonState::Pressed);
+    button(&mut compositor, ButtonName::East, ButtonState::Pressed);
+    button(&mut compositor, ButtonName::East, ButtonState::Pressed);
+    press(&mut compositor, ButtonName::South);
+    assert!(compositor.choice().is_some_and(|open| open.is_open()));
+    press(&mut compositor, ButtonName::East);
+    assert!(compositor.choice().is_none_or(|open| !open.is_open()));
+    assert!(pictures_in(&pictures).is_empty());
+}
+
+#[test]
+fn capture_choice_starts_and_stops_recording_with_its_spoken_label() {
+    if clean_home("capture_choice_starts_and_stops_recording_with_its_spoken_label").is_none() {
+        return;
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let display = Display::<Compositor>::new().unwrap();
+    let mut compositor = Compositor::new(&display.handle()).unwrap();
+    tehuti::driver::headless_output(&display.handle(), &mut compositor).unwrap();
+    let colour = Rc::new(core::cell::RefCell::new(()));
+    compositor.set_capture_source(&colour, |(), _, _| {
+        Ok(image::RgbaImage::from_pixel(64, 64, image::Rgba([0, 0, 0, 255])))
+    });
+    compositor.set_recording_runtime(Rc::new(FakeEncoder));
+    let mut driver = Driver::bind(directory.path(), tehuti::backend::Backend::Nested).unwrap();
+    for (label, recording) in [("START RECORDING", true), ("STOP RECORDING", false)] {
+        button(&mut compositor, ButtonName::Guide, ButtonState::Pressed);
+        press(&mut compositor, ButtonName::South);
+        button(&mut compositor, ButtonName::Guide, ButtonState::Released);
+        let open = compositor.choice().filter(|open| open.is_open()).unwrap();
+        assert_eq!(open.choice().entries().len(), 3);
+        assert_eq!(open.choice().entries()[2].label, label);
+        press(&mut compositor, ButtonName::DpadDown);
+        press(&mut compositor, ButtonName::DpadDown);
+        assert_eq!(compositor.choice().unwrap().selected(), Some(2));
+        press(&mut compositor, ButtonName::South);
+        assert_eq!(
+            driver.execute(&mut compositor, Request::Scene).unwrap()["recording"],
+            recording
+        );
+        assert_eq!(
+            compositor
+                .voice_bar()
+                .segments()
+                .iter()
+                .any(|segment| segment.text == "RECORDING"),
+            recording
+        );
+    }
+}
+
 #[derive(Debug)]
 struct FakeEncoder;
 
