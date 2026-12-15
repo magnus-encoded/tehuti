@@ -57,7 +57,8 @@ with four rows:
   Restore is on.
 - Previous version: A asks for confirmation; a second A rolls back.
 
-While a newer release waits, an amber marker marks the clock Chip of the Powerline, the system menu's SETTINGS row and the Updates tab. The Powerline
+While a newer release waits, an amber marker shows on the clock Chip of the
+Powerline, the system menu's SETTINGS row and the Updates tab. The Powerline
 marker cannot be focused. All three clear once that version is installed or
 skipped.
 
