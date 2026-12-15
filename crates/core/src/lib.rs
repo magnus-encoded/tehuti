@@ -813,8 +813,8 @@ pub fn step_with_plugin(mut state: State, event: &Event, plugin_active: bool) ->
         actions.insert(0, release);
     }
     let undone = actions.contains(&Action::UndoDictation);
-    actions = next.track_dictation(event, actions);
     actions.extend(next.repeat_undo(event, undone));
+    actions = next.track_dictation(event, actions);
     if matches!(event, Event::Focus { .. }) {
         next.bar.event(event);
     }
