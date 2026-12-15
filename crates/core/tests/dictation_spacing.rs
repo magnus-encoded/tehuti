@@ -199,8 +199,8 @@ fn dictation_after_a_key_before_a_surrounding_update_keeps_the_trailing_space() 
 fn dictation_after_held_undo_backspaces_keeps_the_trailing_space() {
     let mut state = undoable().unwrap();
     state.set_dictation_surrounding(Some(("Hi", 2, 2)));
-    let (state, actions) = step(state, &speech("hello").unwrap());
-    assert!(matches!(actions.as_slice(), [Action::Text { text }] if text.as_str() == " hello"));
+    let (state, dictated) = step(state, &speech("hello").unwrap());
+    assert!(matches!(dictated.as_slice(), [Action::Text { text }] if text.as_str() == " hello"));
     let press = Event::Button {
         name: tehuti_protocol::ButtonName::West,
         state: tehuti_protocol::ButtonState::Pressed,
