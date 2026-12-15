@@ -623,8 +623,8 @@ pub const fn save_due(loop_ok: bool, quit_requested: bool, enabled: bool) -> boo
 }
 
 #[must_use]
-pub const fn restart_save_due(loop_ok: bool, quit_requested: bool, restart_requested: bool) -> bool {
-    loop_ok && quit_requested && restart_requested
+pub const fn restart_save_due(loop_ok: bool, quit_requested: bool, update_restart_requested: bool) -> bool {
+    loop_ok && quit_requested && update_restart_requested
 }
 
 /// Reads `restore_session = true | false` from the text of `session.toml`.

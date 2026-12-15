@@ -587,7 +587,7 @@ fn start_session(
         if tehuti::session_restore::restart_save_due(
             result.is_ok(),
             quit_requested,
-            data.compositor.restart_requested(),
+            data.compositor.update_restart_requested(),
         ) {
             save_session(
                 &data.compositor,
@@ -1484,6 +1484,14 @@ restart = { restart = true }",
         ]);
         compositor.say(Text::new("restart".into()).unwrap());
         assert!(compositor.quit_requested());
+        assert!(
+            !tehuti::session_restore::restart_save_due(
+                true,
+                compositor.quit_requested(),
+                compositor.update_restart_requested()
+            ),
+            "only the Updates page's restart saves the restart session"
+        );
         assert_eq!(
             exit_code(false, compositor.quit_requested(), compositor.restart_requested()),
             std::process::ExitCode::from(75)

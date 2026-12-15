@@ -404,6 +404,7 @@ for line in sys.stdin:
             | Effect::SpeechRouted { .. }
             | Effect::ApplyUpdate
             | Effect::ApplyRollback
+            | Effect::RestartIntoUpdate
             | Effect::UpdateNotice(_)
             | Effect::PasswordSpeechIgnored => {}
         }

@@ -1,6 +1,6 @@
 use super::Effect;
 use crate::update::{Channel, UpdateState};
-use tehuti_protocol::{Action, ButtonName};
+use tehuti_protocol::ButtonName;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum UpdatesRow {
@@ -102,7 +102,7 @@ impl UpdatesPage {
             UpdatesRow::Restart if self.restart_ready => {
                 if self.pending == Some(UpdatesRow::Restart) {
                     self.pending = None;
-                    effects.push(Effect::Apply(Action::Restart));
+                    effects.push(Effect::RestartIntoUpdate);
                     return true;
                 }
                 self.pending = Some(UpdatesRow::Restart);

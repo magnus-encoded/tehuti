@@ -148,6 +148,7 @@ impl World {
                     | Effect::SpeechRouted { .. }
                     | Effect::ApplyUpdate
                     | Effect::ApplyRollback
+                    | Effect::RestartIntoUpdate
                     | Effect::UpdateNotice(_) => {}
                 }
             }

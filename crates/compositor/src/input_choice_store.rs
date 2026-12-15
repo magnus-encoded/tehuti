@@ -54,10 +54,14 @@ impl Store {
     /// # Errors
     /// Returns file read errors other than a missing file.
     pub fn update_channel(&self) -> io::Result<Option<tehuti_core::update::Channel>> {
-        Ok(self
-            .line("update-channel")?
-            .as_deref()
-            .and_then(tehuti_core::update::Channel::parse))
+        let Some(line) = self.line("update-channel")? else {
+            return Ok(None);
+        };
+        let channel = tehuti_core::update::Channel::parse(&line);
+        if channel.is_none() {
+            tracing::warn!(value = %line, "saved update channel is neither latest nor prerelease; ignoring it");
+        }
+        Ok(channel)
     }
 
     /// # Errors

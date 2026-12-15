@@ -88,7 +88,16 @@ impl Manager {
         let script = discover_script(&home);
         let channel = std::env::var("TEHUTI_CHANNEL")
             .ok()
-            .filter(|value| !value.trim().is_empty());
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
+        if let Some(value) = channel.as_deref()
+            && tehuti_core::update::Channel::parse(value).is_none()
+        {
+            tracing::warn!(
+                value,
+                "TEHUTI_CHANNEL is neither latest nor prerelease; tehuti-update refuses it"
+            );
+        }
         Some(Self::new(Config {
             script,
             lib_dir,

@@ -383,12 +383,16 @@ fn updates_restart_confirm_exits_with_the_restart_status() -> Result<(), Box<dyn
     );
     assert!(!compositor.quit_requested());
     tap(&mut compositor, ButtonName::South);
-    assert!(compositor.quit_requested() && compositor.restart_requested());
+    assert!(
+        compositor.quit_requested()
+            && compositor.restart_requested()
+            && compositor.update_restart_requested()
+    );
     assert!(
         tehuti::session_restore::restart_save_due(
             true,
             compositor.quit_requested(),
-            compositor.restart_requested()
+            compositor.update_restart_requested()
         ),
         "the restart saves the session even with Session Restore off"
     );

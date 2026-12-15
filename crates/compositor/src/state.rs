@@ -134,6 +134,13 @@ impl core::fmt::Debug for InjectedClock {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Restart {
+    None,
+    Session,
+    IntoUpdate,
+}
+
 #[derive(Debug)]
 pub struct Compositor {
     pub start_time: Instant,
@@ -182,7 +189,7 @@ pub struct Compositor {
     quit_requested: bool,
     placements: Option<crate::session_restore::Placements<WlSurface>>,
     session_exit_status: Option<u8>,
-    restart_requested: bool,
+    restart: Restart,
     speech_process: Option<crate::speech::SpeechProcess>,
     confirmation: crate::secret_confirmation::SecretConfirmation<WlSurface>,
     notice_until: Option<Instant>,
@@ -384,7 +391,7 @@ impl Compositor {
             quit_requested: false,
             placements: None,
             session_exit_status: None,
-            restart_requested: false,
+            restart: Restart::None,
             speech_process: None,
             confirmation: crate::secret_confirmation::SecretConfirmation::new(),
             window_focus: None,
@@ -2832,6 +2839,7 @@ impl Compositor {
             | DispatchEffect::SpeechRouted { .. }
             | DispatchEffect::ApplyUpdate
             | DispatchEffect::ApplyRollback
+            | DispatchEffect::RestartIntoUpdate
             | DispatchEffect::UpdateNotice(_)) => {
                 self.carry_out(effect);
                 None
@@ -3222,6 +3230,10 @@ impl Compositor {
             }
             DispatchEffect::ApplyUpdate => self.apply_update(),
             DispatchEffect::ApplyRollback => self.apply_rollback(),
+            DispatchEffect::RestartIntoUpdate => {
+                self.apply(&Action::Restart);
+                self.restart = Restart::IntoUpdate;
+            }
             DispatchEffect::UpdateNotice(text) => self.show_notice(&text),
             DispatchEffect::ConfirmPressed(pressed) => self.confirmation.confirm_pressed(pressed),
             DispatchEffect::ResetSecretFocus => {
@@ -3303,7 +3315,12 @@ impl Compositor {
 
     #[must_use]
     pub const fn restart_requested(&self) -> bool {
-        self.restart_requested
+        !matches!(self.restart, Restart::None)
+    }
+
+    #[must_use]
+    pub const fn update_restart_requested(&self) -> bool {
+        matches!(self.restart, Restart::IntoUpdate)
     }
 
     /// Requests a one-use controller confirmation for the focused surface.
@@ -3413,7 +3430,11 @@ impl Compositor {
                 }
             }
             Action::Quit | Action::Restart => {
-                self.restart_requested = *action == Action::Restart;
+                self.restart = if *action == Action::Restart {
+                    Restart::Session
+                } else {
+                    Restart::None
+                };
                 self.speech_input(tehuti_core::speech::SpeechInput::Cancel);
                 self.dispatch.close_keyboard();
                 self.finish_control_keyboard();

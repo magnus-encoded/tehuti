@@ -80,6 +80,7 @@ mod quick_info {
             | Effect::SelectAudioOutput(_)
             | Effect::ApplyUpdate
             | Effect::ApplyRollback
+            | Effect::RestartIntoUpdate
             | Effect::UpdateNotice(_)
             | Effect::SpeechRouted { .. } => None,
         }

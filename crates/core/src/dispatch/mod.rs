@@ -312,6 +312,7 @@ pub enum Effect {
     ApplyUpdate,
     /// Runs `tehuti-update --rollback` after confirmation.
     ApplyRollback,
+    RestartIntoUpdate,
     /// Shows a short notice for an unavailable or already-running update action.
     UpdateNotice(String),
 }
