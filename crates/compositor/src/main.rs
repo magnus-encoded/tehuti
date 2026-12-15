@@ -571,6 +571,7 @@ fn start_session(
         },
         context_watch: insert_context_watch(&event_loop, std::path::Path::new(context_directory)),
     };
+    data.key_release.configure(&mut data.compositor);
     sync_controller_names(&mut data);
     data.compositor.advance_time();
     let result = run(&mut event_loop, &mut data, child);

@@ -435,6 +435,28 @@ pub mod held_tap_text {
         });
     }
 
+    pub fn nested_session_driver_request_keeps_wall_clock_key_release() {
+        let directory = tempfile::tempdir().unwrap();
+        let display = Display::<Compositor>::new().unwrap();
+        let mut compositor = Compositor::new(&display.handle()).unwrap();
+        let mut driver = Driver::bind(directory.path(), tehuti::backend::Backend::Nested).unwrap();
+        KeyRelease::for_session(false).configure(&mut compositor);
+        let _scene = driver.execute(&mut compositor, Request::Scene).unwrap();
+        compositor.set_contexts(vec![tehuti_protocol::parse_context(CONTEXT).unwrap()]);
+        compositor.handle(&Event::Focus {
+            app_id: Some("files".into()),
+            title: "Files".into(),
+        });
+        let mut event_loop: EventLoop<'static, Compositor> = EventLoop::try_new().unwrap();
+        let handle = event_loop.handle();
+        say(&mut compositor, "finished");
+        assert!(compositor.holds_tapped_keys(), "Escape went down");
+        crate::harness::pump_until(&mut event_loop, &mut compositor, |compositor| {
+            KeyRelease::for_session(false).arm(compositor, &handle, itself);
+            !compositor.holds_tapped_keys()
+        });
+    }
+
     const fn itself(compositor: &mut Compositor) -> &mut Compositor {
         compositor
     }
@@ -483,4 +505,13 @@ fn driver_key_tap_releases_on_clock_advance() {
 )]
 fn nested_session_without_test_driver_releases_key_taps_on_wall_clock() {
     held_tap_text::nested_session_without_test_driver_releases_key_taps_on_wall_clock();
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the module's scenarios run as top-level tests"
+)]
+fn nested_session_driver_request_keeps_wall_clock_key_release() {
+    held_tap_text::nested_session_driver_request_keeps_wall_clock_key_release();
 }

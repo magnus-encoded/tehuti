@@ -21,6 +21,12 @@ impl KeyRelease {
         }
     }
 
+    pub const fn configure(self, compositor: &mut Compositor) {
+        if matches!(self, Self::WallClock) {
+            compositor.time_taps_on_wall_clock();
+        }
+    }
+
     pub fn arm<D: 'static>(
         self,
         compositor: &mut Compositor,

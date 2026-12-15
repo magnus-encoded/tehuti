@@ -293,7 +293,7 @@ key tap such as Ctrl+L is still down waits until its key and modifiers come up,
 then reaches the newly focused field through text input, or as plain key presses
 when the field has no text input. Keys that follow the waiting text wait behind
 it. When focus moves to another window first, Tehuti drops the waiting text and
-keys.
+keys, and undoing dictation then has no phrase to delete.
 
 ## Shared sections
 

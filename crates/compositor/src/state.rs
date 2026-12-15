@@ -195,6 +195,7 @@ pub struct Compositor {
     notice_until: Option<Instant>,
     taps: tehuti_core::tap_hold::TapHold<Keycode>,
     pending_sequence: std::collections::VecDeque<tehuti_protocol::SequenceStep>,
+    taps_on_wall_clock: bool,
     notice_text: Option<String>,
     info_notice: InfoNotice,
     quick_info: crate::quick_info::Source,
@@ -399,6 +400,7 @@ impl Compositor {
             notice_until: None,
             taps: tehuti_core::tap_hold::TapHold::default(),
             pending_sequence: std::collections::VecDeque::new(),
+            taps_on_wall_clock: false,
             notice_text: None,
             info_notice: InfoNotice::Idle,
             quick_info: crate::quick_info::Source::system(),
@@ -487,6 +489,18 @@ impl Compositor {
 
     fn clock_elapsed(&self) -> core::time::Duration {
         self.clock_now().saturating_duration_since(self.start_time)
+    }
+
+    fn tap_elapsed(&self) -> core::time::Duration {
+        if self.taps_on_wall_clock && self.injected_clock.is_none() {
+            Instant::now().saturating_duration_since(self.start_time)
+        } else {
+            self.clock_elapsed()
+        }
+    }
+
+    pub const fn time_taps_on_wall_clock(&mut self) {
+        self.taps_on_wall_clock = true;
     }
 
     pub(crate) const fn set_driver_input(&mut self, active: bool) {
@@ -3496,11 +3510,29 @@ impl Compositor {
                 incoming = steps.len(),
                 "key sequence queue full; dropping sequence"
             );
-            self.show_notice("KEY SEQUENCE QUEUE FULL");
+            if steps
+                .iter()
+                .any(|step| matches!(step, tehuti_protocol::SequenceStep::Text { .. }))
+            {
+                self.dispatch.core_mut().forget_dictation();
+                self.show_notice("KEY SEQUENCE QUEUE FULL; TEXT DROPPED");
+            } else {
+                self.show_notice("KEY SEQUENCE QUEUE FULL");
+            }
             return;
         }
         self.pending_sequence.extend(steps.iter().cloned());
         self.drain_pending_sequence();
+    }
+
+    fn drop_pending_sequence(&mut self) {
+        let dropped_text = self
+            .pending_sequence
+            .drain(..)
+            .any(|step| matches!(step, tehuti_protocol::SequenceStep::Text { .. }));
+        if dropped_text {
+            self.dispatch.core_mut().forget_dictation();
+        }
     }
 
     fn queue_step(&mut self, step: tehuti_protocol::SequenceStep) {
@@ -3741,39 +3773,39 @@ impl Compositor {
     fn tap_held(&mut self, keycode: Keycode, modifiers: &[Keycode]) {
         let hold = self.key_hold();
         self.taps.set_hold(hold);
-        let events = self.taps.tap(self.clock_elapsed(), keycode, modifiers);
+        let events = self.taps.tap(self.tap_elapsed(), keycode, modifiers);
         self.apply_tap_events(events);
     }
 
     pub fn release_due_keys(&mut self) {
-        let events = self.taps.tick(self.clock_elapsed());
+        let events = self.taps.tick(self.tap_elapsed());
         self.apply_tap_events(events);
         self.drain_pending_sequence();
     }
 
     pub fn release_all_held(&mut self) {
-        self.pending_sequence.clear();
+        self.drop_pending_sequence();
         let events = self.taps.release_all();
         self.apply_tap_events(events);
     }
 
     pub fn release_timer_failed(&mut self) {
-        self.pending_sequence.clear();
+        self.drop_pending_sequence();
         let events = self.taps.timer_failed();
         self.apply_tap_events(events);
     }
 
     pub fn take_release_request(&mut self) -> Option<core::time::Duration> {
-        self.taps.take_release_request(self.clock_elapsed())
+        self.taps.take_release_request(self.tap_elapsed())
     }
 
     pub fn release_timer_fired(&mut self) -> Option<core::time::Duration> {
-        let (events, delay) = self.taps.timer_fired(self.clock_elapsed());
+        let (events, delay) = self.taps.timer_fired(self.tap_elapsed());
         self.apply_tap_events(events);
         self.drain_pending_sequence();
         delay.or_else(|| {
             self.taps
-                .take_release_request(self.clock_elapsed())
+                .take_release_request(self.tap_elapsed())
                 .map(|wait| wait.max(core::time::Duration::from_millis(1)))
         })
     }
@@ -5711,7 +5743,7 @@ impl SeatHandler for Compositor {
         );
         self.text_input.focus(focused);
         self.taps.focus_changed();
-        self.pending_sequence.clear();
+        self.drop_pending_sequence();
         // smithay holds the keyboard lock here; a dispatch can relayout and call
         // `set_focus` again, which deadlocks. Defer it until the lock is released.
         self.focus_change_dispatch = Some(DispatchInput::TextField {
