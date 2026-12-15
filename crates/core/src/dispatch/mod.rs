@@ -2574,24 +2574,26 @@ fn choice_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> 
                     choice.press(*name, family);
                     sound::output_answer(state, before, effects);
                     capture_answer(state, effects);
-                    if state.settings_choice == Some(SettingsChoice::Restart)
-                        && let Some(choice) = state.choice.as_ref()
-                        && choice.outcome() != crate::choice::Outcome::Pending
-                    {
-                        state.settings_choice = None;
-                        if choice.outcome() == crate::choice::Outcome::Picked(0)
-                            && state.settings.updates.restart_ready
-                        {
-                            state.settings.close(effects);
-                            effects.push(Effect::RestartIntoUpdate);
-                        }
-                    }
+                    settings_answer(state, effects);
                 }
             }
             true
         }
         Event::Speech { .. } => true,
         Event::Focus { .. } | Event::Tick { .. } => false,
+    }
+}
+
+fn settings_answer(state: &mut State, effects: &mut Vec<Effect>) {
+    if state.settings_choice == Some(SettingsChoice::Restart)
+        && let Some(choice) = state.choice.as_ref()
+        && choice.outcome() != crate::choice::Outcome::Pending
+    {
+        state.settings_choice = None;
+        if choice.outcome() == crate::choice::Outcome::Picked(0) && state.settings.updates.restart_ready {
+            state.settings.close(effects);
+            effects.push(Effect::RestartIntoUpdate);
+        }
     }
 }
 

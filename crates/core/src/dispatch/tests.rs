@@ -7164,10 +7164,6 @@ fn update_marker_appears_for_newer_release_and_clears_after_update() {
         world.trace.contains(&Effect::ApplyUpdate),
         "a fresh Confirm applies the update"
     );
-    assert!(
-        !world.trace.contains(&enter()),
-        "confirming an update never sends Enter to the focused app"
-    );
     let state = world.run(
         state,
         Input::UpdateFinished(Outcome::Updated {
@@ -7181,6 +7177,26 @@ fn update_marker_appears_for_newer_release_and_clears_after_update() {
         state.settings().updates.restart_ready,
         "the new binary waits for a restart"
     );
+}
+
+#[test]
+fn confirming_update_never_sends_enter_to_the_focused_app() {
+    let mut world = World::default();
+    let state = configured(Vec::new(), "app");
+    let state = world.run(
+        state,
+        Input::ReleaseInfo(crate::update::ReleaseInfo {
+            installed: Some("v0.148.2".into()),
+            previous: None,
+            available: Some("v0.149.0".into()),
+        }),
+    );
+    let state = world.run(state, speech_event("update"));
+    let state = tap_button(&mut world, state, ButtonName::South);
+    world.trace.clear();
+    let _state = tap_button(&mut world, state, ButtonName::South);
+    assert!(world.trace.contains(&Effect::ApplyUpdate));
+    assert!(!world.trace.contains(&enter()));
 }
 
 #[test]
