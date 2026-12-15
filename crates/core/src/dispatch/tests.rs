@@ -5698,6 +5698,70 @@ fn stack_dpad_steps_and_closes_on_confirm_or_back() {
 }
 
 #[test]
+fn stack_diagonal_flicks_rearm_after_centring() {
+    use crate::adjuster::StackStep;
+    for (left, right, expected) in [
+        ((800, -700), (0, 0), StackStep::Right),
+        ((-800, 700), (0, 0), StackStep::Left),
+        ((700, -800), (0, 0), StackStep::Upward),
+        ((-700, 800), (0, 0), StackStep::Downward),
+        ((0, 0), (800, -700), StackStep::PullFromLeft),
+        ((0, 0), (-800, 700), StackStep::PullFromRight),
+    ] {
+        let mut world = World::default();
+        let mut state = world.run(State::default(), speech_event("stack"));
+        state = world.run(state, Input::Sticks(Sticks { left, right }));
+        assert_eq!(stack_steps(&world), vec![expected]);
+        state = world.run(state, Input::Sticks(Sticks { left, right }));
+        assert_eq!(stack_steps(&world), vec![expected]);
+        state = world.run(state, Input::Sticks(Sticks::default()));
+        let cardinal = if left != (0, 0) {
+            Sticks {
+                left: (800, 0),
+                right: (0, 0),
+            }
+        } else {
+            Sticks {
+                left: (0, 0),
+                right: (800, 0),
+            }
+        };
+        state = world.run(state, Input::Sticks(cardinal));
+        let _state = world.run(state, Input::Sticks(cardinal));
+        let next = if left != (0, 0) {
+            StackStep::Right
+        } else {
+            StackStep::PullFromLeft
+        };
+        assert_eq!(stack_steps(&world), vec![expected, next]);
+    }
+}
+
+#[test]
+fn stack_right_vertical_flick_does_not_latch() {
+    use crate::adjuster::StackStep;
+    for vertical in [(0, -900), (0, 900), (700, -800), (-700, 800)] {
+        let mut world = World::default();
+        let mut state = world.run(State::default(), speech_event("stack"));
+        state = world.run(
+            state,
+            Input::Sticks(Sticks {
+                left: (0, 0),
+                right: vertical,
+            }),
+        );
+        assert!(stack_steps(&world).is_empty());
+        let horizontal = Sticks {
+            left: (0, 0),
+            right: (-900, 0),
+        };
+        state = world.run(state, Input::Sticks(horizontal));
+        let _state = world.run(state, Input::Sticks(horizontal));
+        assert_eq!(stack_steps(&world), vec![StackStep::PullFromRight]);
+    }
+}
+
+#[test]
 fn stack_left_and_right_sticks_set_column_precedence() {
     use crate::adjuster::StackStep;
     let mut world = World::default();
