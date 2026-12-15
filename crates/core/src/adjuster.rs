@@ -4,7 +4,7 @@ use core::ops::{Div, Mul};
 use core::time::Duration;
 use tehuti_protocol::{ButtonName, StickDirection};
 
-/// Spoken names and launcher labels for built-in sessions (https://github.com/magnus-encoded/tehuti/issues/1103).
+/// Spoken names and launcher labels for built-in sessions (<https://github.com/magnus-encoded/tehuti/issues/1103>).
 pub const BUILT_IN_ASPECTS: &[(&str, &str)] = &[
     ("stack", "Stack"),
     ("width", "Width"),
@@ -223,7 +223,7 @@ struct SizeStepper {
     changed: bool,
 }
 
-/// One window move or neighbour pull in stack mode (https://github.com/magnus-encoded/tehuti/issues/1103).
+/// One window move or neighbour pull in stack mode (<https://github.com/magnus-encoded/tehuti/issues/1103>).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StackStep {
     Left,
@@ -362,7 +362,7 @@ impl Gauge {
         matches!(self.kind, Kind::Brightness)
     }
 
-    /// True when this gauge controls window stacking (https://github.com/magnus-encoded/tehuti/issues/1103).
+    /// True when this gauge controls window stacking (<https://github.com/magnus-encoded/tehuti/issues/1103>).
     #[must_use]
     pub const fn is_stack(&self) -> bool {
         matches!(self.kind, Kind::Stack(_))
