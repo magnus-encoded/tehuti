@@ -152,7 +152,7 @@ impl Manager {
     }
 
     #[must_use]
-    pub fn channel(&self) -> Option<tehuti_core::update::Channel> {
+    pub const fn channel(&self) -> Option<tehuti_core::update::Channel> {
         Some(self.channel)
     }
 

@@ -2050,6 +2050,8 @@ fn settings_event(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -
         state.sync_bar_update();
     }
     if core::mem::take(&mut state.settings.updates.restart_requested) {
+        state.settings.close(effects);
+        state.settings.release_buttons();
         let choice = crate::choice::Choice::yes_no(
             "RESTART INTO UPDATE?",
             crate::choice::Entry::new("RESTART"),
@@ -2591,8 +2593,9 @@ fn settings_answer(state: &mut State, effects: &mut Vec<Effect>) {
     {
         state.settings_choice = None;
         if choice.outcome() == crate::choice::Outcome::Picked(0) && state.settings.updates.restart_ready {
-            state.settings.close(effects);
             effects.push(Effect::RestartIntoUpdate);
+        } else {
+            state.settings.open_updates(UpdatesRow::Restart, effects);
         }
     }
 }

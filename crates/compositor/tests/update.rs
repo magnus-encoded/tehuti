@@ -643,6 +643,46 @@ mod review_tests {
         Ok(())
     }
 
+    #[test]
+    fn restart_choice_requires_release_and_cancel_returns_to_updates()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let display = Display::<Compositor>::new()?;
+        let mut compositor = new_compositor(&display)?;
+        compositor.set_release_info(fixture_release());
+        compositor.set_release_info(ReleaseInfo {
+            installed: Some("v0.149.0".into()),
+            previous: Some("v0.148.2".into()),
+            available: None,
+        });
+        open_updates_page(&mut compositor)?;
+        focus_row(&mut compositor, UpdatesRow::Restart);
+        let press = Event::Button {
+            name: ButtonName::South,
+            state: ButtonState::Pressed,
+        };
+        compositor.handle(&press);
+        compositor.handle(&press);
+        assert!(!compositor.quit_requested());
+        compositor.handle(&Event::Button {
+            name: ButtonName::South,
+            state: ButtonState::Released,
+        });
+        tap(&mut compositor, ButtonName::East);
+        assert!(!compositor.quit_requested());
+        assert!(compositor.settings().open);
+        assert_eq!(compositor.settings().page, Page::Updates);
+        assert_eq!(compositor.settings().updates.row, UpdatesRow::Restart);
+        tap(&mut compositor, ButtonName::South);
+        assert!(
+            compositor
+                .choice()
+                .is_some_and(tehuti_core::choice::Open::is_open)
+        );
+        tap(&mut compositor, ButtonName::South);
+        assert!(compositor.update_restart_requested());
+        Ok(())
+    }
+
     fn amber_count(pixels: &[u8]) -> usize {
         pixels
             .chunks_exact(4)
