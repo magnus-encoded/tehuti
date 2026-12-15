@@ -206,6 +206,8 @@ pub struct Compositor {
     speech_context: Option<String>,
     speech_resolver: Option<crate::speech::resolver_worker::Link>,
     modality_log: Option<crate::modality_log::SessionRecorder>,
+    speech_log_store: Option<(crate::display_mode_store::Store, std::path::PathBuf)>,
+    speech_log: Option<crate::speech_log::SessionTakeLog>,
     speech_title: String,
     warned_hotwords: crate::speech_vocabulary::OverCapWarned,
     launch_socket: Option<std::ffi::OsString>,
@@ -411,6 +413,8 @@ impl Compositor {
             speech_context: None,
             speech_resolver: None,
             modality_log: None,
+            speech_log_store: None,
+            speech_log: None,
             speech_title: String::new(),
             warned_hotwords: crate::speech_vocabulary::OverCapWarned::default(),
             surfaces,
@@ -1147,6 +1151,9 @@ impl Compositor {
                 log.speech(outcome, self.speech_context.as_deref(), stamp);
             }
         }
+        if let tehuti_core::speech::SpeechInput::Transcript { text, .. } = &input {
+            self.record_speech_take(text.as_str());
+        }
         self.recording_modality(crate::modality_log::Modality::Voice, |compositor| {
             let _rejection = compositor.dispatch(DispatchInput::Speech(input));
         });
@@ -1160,6 +1167,102 @@ impl Compositor {
             SpeechOutcome::Unmatched
         } else {
             SpeechOutcome::Matched
+        }
+    }
+
+    fn record_speech_take(&mut self, text: &str) {
+        use crate::speech_log::{Context, Outcome, Said};
+        use tehuti_core::unit_verbs::is_scratch_that;
+        if self.speech_log.is_none() {
+            return;
+        }
+        let secret_field = self.dispatch.keyboard().password_field_active();
+        let outcome = if secret_field {
+            Outcome::Dropped
+        } else {
+            match self.speech_outcome(text) {
+                crate::modality_log::SpeechOutcome::Dictated => Outcome::Typed,
+                crate::modality_log::SpeechOutcome::Unmatched => Outcome::Failed,
+                crate::modality_log::SpeechOutcome::Matched => Outcome::Verb {
+                    verb: crate::speech_log::normalized(text),
+                },
+            }
+        };
+        let undoes = !secret_field && is_scratch_that(text);
+        let context = Context {
+            app_id: self.speech_context.clone(),
+            ..Context::default()
+        };
+        let stamp = self.modality_stamp();
+        if let Some(log) = self.speech_log.as_mut() {
+            let _take = log.take(
+                context,
+                outcome,
+                Said {
+                    transcript: text,
+                    secret_field,
+                },
+                undoes,
+                stamp,
+            );
+        }
+    }
+
+    pub(crate) fn correct_speech_take_by_osk(&mut self, character_edits: u64, word_edits: u64) {
+        use crate::speech_log::Correction;
+        let stamp = self.modality_stamp();
+        let target = self.speech_context.clone();
+        let Some(log) = self.speech_log.as_mut() else {
+            return;
+        };
+        if word_edits > 0 {
+            let _take = log.correct(
+                target.as_deref(),
+                Correction::OskWordEdit { edits: word_edits },
+                stamp,
+            );
+        }
+        if character_edits > 0 {
+            let _take = log.correct(
+                target.as_deref(),
+                Correction::OskCharacterEdit {
+                    edits: character_edits,
+                },
+                stamp,
+            );
+        }
+    }
+
+    pub fn load_speech_log(
+        &mut self,
+        switch: crate::display_mode_store::Store,
+        path: std::path::PathBuf,
+        retention_days: u32,
+    ) {
+        let first_take =
+            match crate::speech_log::prune(&path, retention_days, crate::modality_log::unix_ms_now()) {
+                Ok(next) => next,
+                Err(error) => {
+                    tracing::warn!(%error, "speech take log not pruned");
+                    1
+                }
+            };
+        let enabled = crate::speech_log::enabled(&switch);
+        self.speech_log_store = Some((switch, path));
+        self.apply_speech_log(enabled, first_take);
+    }
+
+    fn apply_speech_log(&mut self, enabled: bool, first_take: u64) {
+        let open = self.speech_log.take().map(crate::speech_log::TakeLog::into_sink);
+        drop(open);
+        if enabled && let Some((_, path)) = &self.speech_log_store {
+            match crate::modality_log::FileSink::open(
+                path.clone(),
+                crate::modality_log::FileSink::DEFAULT_CAP_BYTES,
+            ) {
+                Ok(sink) => self.speech_log = Some(crate::speech_log::TakeLog::new(sink, first_take)),
+                Err(error) => tracing::warn!(%error, "speech take log not started"),
+            }
         }
     }
 
@@ -1177,7 +1280,19 @@ impl Compositor {
             .ok_or_else(|| std::io::Error::other("modality log settings unavailable"))
             .and_then(|(store, _)| store.write(if enabled { "on" } else { "off" }));
         match result {
-            Ok(()) => self.apply_modality_log(enabled),
+            Ok(()) => {
+                self.apply_modality_log(enabled);
+                if self.speech_log_store.is_some() {
+                    let first_take = self
+                        .speech_log_store
+                        .as_ref()
+                        .and_then(|(_, path)| {
+                            crate::speech_log::prune(path, u32::MAX, crate::modality_log::unix_ms_now()).ok()
+                        })
+                        .unwrap_or(1);
+                    self.apply_speech_log(enabled, first_take);
+                }
+            }
             Err(error) => {
                 tracing::warn!(%error, "modality log choice was not saved");
                 self.show_notice("LOCAL ACTIVITY LOG WAS NOT SAVED");
