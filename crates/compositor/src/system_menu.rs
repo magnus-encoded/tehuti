@@ -111,6 +111,7 @@ impl Config {
             | Command::StopRecording
             | Command::ToggleRecording
             | Command::Screenshot
+            | Command::ScreenshotWindow
             | Command::Settings
             | Command::WhatCanISay
             | Command::CloseHolder
@@ -153,6 +154,7 @@ impl Config {
             | Command::StopRecording
             | Command::ToggleRecording
             | Command::Screenshot
+            | Command::ScreenshotWindow
             | Command::CloseHolder
             | Command::Settings
             | Command::WhatCanISay => command.label().into(),
@@ -172,6 +174,7 @@ impl Config {
             | Command::StopRecording
             | Command::ToggleRecording
             | Command::Screenshot
+            | Command::ScreenshotWindow
             | Command::CloseHolder
             | Command::Settings
             | Command::WhatCanISay => self.commands.get(command.key()),

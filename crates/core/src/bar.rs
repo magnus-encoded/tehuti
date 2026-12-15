@@ -6,6 +6,7 @@ use tehuti_protocol::{Action, Event};
 use crate::speech::{SpeechEffect, SpeechFailure, SpeechInput};
 
 pub const HEIGHT: i32 = 32;
+pub const RECORDING_LABEL: &str = "RECORDING";
 pub const RESULT_LIFETIME: Duration = Duration::from_secs(3);
 /// How long "Transcribing…" or "Resolving…" may wait for its turn before the bar drops it.
 pub const WAIT_LIFETIME: Duration = Duration::from_secs(10);
@@ -280,7 +281,7 @@ impl Bar {
         }
         if self.recording {
             segments.push(Segment {
-                text: "REC".into(),
+                text: RECORDING_LABEL.into(),
                 tone: Tone::Error,
             });
         }

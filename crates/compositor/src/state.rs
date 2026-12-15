@@ -2129,6 +2129,7 @@ impl Compositor {
                 .keyboard()
                 .application_anchor()
                 .map(|anchor| (self.dispatch.keyboard().caret(), anchor));
+            self.dispatch.set_recording(self.recording_active());
             let (next, effects) = tehuti_core::dispatch::step(core::mem::take(&mut self.dispatch), input);
             self.dispatch = next;
             self.finish_control_keyboard();
@@ -2829,8 +2830,8 @@ impl Compositor {
             self.stop_recording();
             return;
         }
-        if command == tehuti_core::menu::Command::Screenshot {
-            match crate::screenshot::save(self) {
+        if let Some(saved) = crate::screenshot::save_capture(self, command) {
+            match saved {
                 Ok(path) => self.show_notice(&format!("SCREENSHOT SAVED: {}", path.display())),
                 Err(error) => self.show_notice(&format!("SCREENSHOT FAILED: {error}")),
             }
@@ -3436,6 +3437,14 @@ impl Compositor {
                 }
             }
         }
+    }
+
+    pub(crate) fn focused_window(&self) -> Option<&LayoutWindow> {
+        self.placement
+            .placed(|_| 0.0)
+            .into_iter()
+            .find(|placed| placed.focused)
+            .map(|placed| placed.window)
     }
 
     /// App id and title of the window holding keyboard focus, for delivery logs.

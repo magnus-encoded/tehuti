@@ -15,6 +15,7 @@ pub enum Command {
     WhatCanISay,
     CloseHolder,
     Screenshot,
+    ScreenshotWindow,
     StartRecording,
     StopRecording,
     ToggleRecording,
@@ -44,6 +45,7 @@ impl Command {
             Self::WhatCanISay => ("what_can_i_say", "WHAT CAN I SAY"),
             Self::CloseHolder => ("close_holder", "CLOSE DISPLAY HOLDER"),
             Self::Screenshot => ("screenshot", "SCREENSHOT"),
+            Self::ScreenshotWindow => ("screenshot_window", "SCREENSHOT WINDOW"),
             Self::StartRecording => ("start_recording", "START RECORDING"),
             Self::ToggleRecording => ("toggle_recording", "START RECORDING"),
             Self::StopRecording => ("stop_recording", "STOP RECORDING"),
@@ -65,6 +67,23 @@ pub const ITEMS: [Command; 11] = [
     Command::WhatCanISay,
     Command::ToggleRecording,
 ];
+
+pub const CAPTURE_CHOICES: [Command; 3] = [
+    Command::Screenshot,
+    Command::ScreenshotWindow,
+    Command::ToggleRecording,
+];
+
+#[must_use]
+pub fn capture_command(phrase: &str) -> Option<Command> {
+    match tehuti_protocol::normalize_phrase(phrase).as_str() {
+        "screenshot" => Some(Command::Screenshot),
+        "screenshot window" => Some(Command::ScreenshotWindow),
+        "start recording" => Some(Command::StartRecording),
+        "stop recording" => Some(Command::StopRecording),
+        _ => None,
+    }
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Menu {
@@ -168,6 +187,7 @@ impl Menu {
                     | Command::Settings
                     | Command::WhatCanISay
                     | Command::Screenshot
+                    | Command::ScreenshotWindow
                     | Command::StartRecording
                     | Command::StopRecording
                     | Command::ToggleRecording

@@ -52,11 +52,13 @@ pub(super) fn sound_phrase(
     true
 }
 
-/// Handles a Guide sound chord press or release (`Guide + West/North/East`).
 pub(super) fn sound_chord(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
     let Event::Button { name, state: button } = event else {
         return false;
     };
+    if state.choice_list_open() && *button == ButtonState::Pressed {
+        return false;
+    }
     let mut view = state.core.ownership_view(false);
     view.passthrough = super::pad_passed_through(state);
     view.held_buttons.clone_from(&state.passthrough_buttons);
@@ -67,7 +69,9 @@ pub(super) fn sound_chord(state: &mut State, event: &Event, effects: &mut Vec<Ef
     if let Some(actions) = crate::escape_chord(&mut state.core, event) {
         effects.extend(actions.into_iter().map(Effect::Apply));
     }
-    if fresh && let Some(step) = SoundStep::from_chord_button(*name) {
+    if fresh && crate::guide_preview::is_capture_button(*name) {
+        super::open_capture_choice(state, effects);
+    } else if fresh && let Some(step) = SoundStep::from_chord_button(*name) {
         effects.push(match step {
             SoundStep::ToggleMute => Effect::ToggleMute,
             SoundStep::ToggleMicrophoneMute => Effect::ToggleMicrophoneMute,

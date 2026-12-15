@@ -359,6 +359,22 @@ enum Takeback {
     Fired,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Recording {
+    #[default]
+    Idle,
+    Active,
+}
+
+impl Recording {
+    const fn command(self) -> crate::menu::Command {
+        match self {
+            Self::Idle => crate::menu::Command::StartRecording,
+            Self::Active => crate::menu::Command::StopRecording,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct State {
     core: crate::State,
@@ -383,6 +399,8 @@ pub struct State {
     choice_list: Option<crate::choice_list::List>,
     choice: Option<crate::choice::Open>,
     audio_choice: Option<sound::OutputChoice>,
+    capture_choice: Option<[crate::menu::Command; 3]>,
+    recording: Recording,
     /// The right stick's last vertical sample; ticks scroll an open choice list with it.
     choice_stick: i16,
     choice_buttons: Vec<ButtonName>,
@@ -453,6 +471,8 @@ impl State {
             choice_list: None,
             choice: None,
             audio_choice: None,
+            capture_choice: None,
+            recording: Recording::Idle,
             choice_stick: 0,
             choice_buttons: Vec::new(),
             overlay_stack: Vec::new(),
@@ -495,6 +515,14 @@ impl State {
             || self.pending_read.is_pending()
             || self.audio_choice.is_some()
             || (self.tool_pad == ToolPad::Held && (self.keyboard.is_open() || self.mouse.active()))
+    }
+
+    pub const fn set_recording(&mut self, recording: bool) {
+        self.recording = if recording {
+            Recording::Active
+        } else {
+            Recording::Idle
+        };
     }
 
     /// Release badge, bar chip focus and update confirmation state.
@@ -1028,6 +1056,8 @@ fn open_launcher(mut state: State, launcher: crate::launcher::Launcher) -> (Stat
 
 fn open_choice(mut state: State, choice: crate::choice::Choice) -> (State, Vec<Effect>) {
     state.audio_choice = None;
+    state.capture_choice = None;
+    state.choice_buttons.clear();
     state.choice = Some(crate::choice::Open::new(choice));
     let mut effects = Vec::new();
     release_pad(&mut state, Handoff::Open(Overlay::ChoiceList), &mut effects);
@@ -1820,17 +1850,59 @@ fn adjuster_tick(state: &mut State, event: &Event, effects: &mut Vec<Effect>) ->
     true
 }
 
-fn recording_event(event: &Event, effects: &mut Vec<Effect>) -> bool {
+fn capture_event(state: &State, event: &Event, effects: &mut Vec<Effect>) -> bool {
     let Event::Speech { text } = event else {
         return false;
     };
-    let command = match tehuti_protocol::normalize_phrase(text.as_str()).as_str() {
-        "start recording" => crate::menu::Command::StartRecording,
-        "stop recording" => crate::menu::Command::StopRecording,
-        _ => return false,
+    let Some(command) = crate::menu::capture_command(text.as_str()) else {
+        return false;
     };
+    let picture = matches!(
+        command,
+        crate::menu::Command::Screenshot | crate::menu::Command::ScreenshotWindow
+    );
+    if picture && state.keyboard.is_open() {
+        return false;
+    }
     effects.push(Effect::RunMenuCommand(command));
     true
+}
+
+fn open_capture_choice(state: &mut State, effects: &mut Vec<Effect>) {
+    let commands = crate::menu::CAPTURE_CHOICES.map(|command| {
+        if command == crate::menu::Command::ToggleRecording {
+            state.recording.command()
+        } else {
+            command
+        }
+    });
+    let entries = commands
+        .iter()
+        .map(|command| crate::choice::Entry::new(command.label()))
+        .collect();
+    let choice = crate::choice::Choice::new("CAPTURE", entries).named();
+    let (next, opened) = open_choice(core::mem::take(state), choice);
+    *state = next;
+    state.capture_choice = Some(commands);
+    effects.extend(opened);
+}
+
+fn capture_answer(state: &mut State, effects: &mut Vec<Effect>) {
+    let Some(commands) = state.capture_choice else {
+        return;
+    };
+    match state.choice.as_ref().map(crate::choice::Open::outcome) {
+        Some(crate::choice::Outcome::Picked(index)) => {
+            state.capture_choice = None;
+            if let Some(command) = commands.get(index) {
+                effects.push(Effect::RunMenuCommand(*command));
+            }
+        }
+        Some(crate::choice::Outcome::Cancelled | crate::choice::Outcome::Expired) | None => {
+            state.capture_choice = None;
+        }
+        Some(crate::choice::Outcome::Pending) => {}
+    }
 }
 
 #[expect(
@@ -2477,6 +2549,7 @@ fn choice_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> 
                     let before = state.audio_choice.as_ref().map(|_| choice.clone());
                     choice.press(*name, family);
                     sound::output_answer(state, before, effects);
+                    capture_answer(state, effects);
                 }
             }
             true
@@ -2725,7 +2798,7 @@ fn passthrough_view_talk(state: &mut State) {
 
 fn system_voice_request(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
     !password_suppresses(state, event)
-        && (recording_event(event, effects)
+        && (capture_event(state, event, effects)
             || (!state.keyboard.is_open() && update_phrase(state, event, effects)))
 }
 

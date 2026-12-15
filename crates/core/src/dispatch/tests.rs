@@ -353,7 +353,12 @@ fn dispatch_and_step(
         }
         // Dispatch opens the launcher for an unmapped "new <words>" phrase and never steps core.
         let consumed = matches!(&event, Event::Speech { text }
-            if crate::unit_verbs::new_request(text.as_str()).is_some() && !reference.context_maps_speech(text.as_str()));
+            if crate::unit_verbs::new_request(text.as_str()).is_some() && !reference.context_maps_speech(text.as_str()))
+            || (!matches!(event, Event::Tick { .. } | Event::Focus { .. })
+                && !event_is(&event, ButtonName::Guide)
+                && !event_is(&event, ButtonName::Start)
+                && !matches!(&event, Event::Button { name, state: ButtonState::Released } if reference.in_chord(*name))
+                && state.choice().is_some_and(crate::choice::Open::is_open));
         if !record && !consumed {
             let (next, mut actions) = crate::step(reference, &event);
             reference = next;
@@ -1222,6 +1227,11 @@ proptest! {
         if state.core().menu().is_some() {
             state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Pressed));
             state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Released));
+        }
+        if state.choice().is_some_and(crate::choice::Open::is_open) {
+            state = world.run(state, Input::Tick { elapsed: crate::guide_preview::GUIDE_PREVIEW_WINDOW });
+            state = world.run(state, pad_button(ButtonName::East, ButtonState::Released));
+            state = tap_button(&mut world, state, ButtonName::East);
         }
         let state = world.run(state, speech_event("keyboard"));
         prop_assert!(state.keyboard().is_open());
@@ -2479,7 +2489,7 @@ fn settings_button_hints_name_a_and_b_through_navigation_and_confirmation() {
 proptest! {
     #[test]
     fn settings_keeps_speech_commands_and_transcript_mapping(plugin_active in prop::bool::ANY) {
-        let context = tehuti_protocol::parse_context("app_id = 'voice-test'\n[buttons]\n[speech.screenshot]\nnotify = 'capture'").unwrap();
+        let context = tehuti_protocol::parse_context("app_id = 'voice-test'\n[buttons]\n[speech.snapshot]\nnotify = 'capture'").unwrap();
         let mut world = World { plugin_active, ..World::default() };
         let state = configured(vec![context], "voice-test");
         let state = settings_event(&mut world, state, Event::Speech { text: Text::new("pop the hood".into()).unwrap() });
@@ -2488,7 +2498,7 @@ proptest! {
         let state = world.run(state, pad_button(ButtonName::Record, ButtonState::Released));
         prop_assert!(world.trace.contains(&Effect::SpeechCommand(SpeechEffect::Stop { session: 0, transcribe: true })), "record transcribes while settings is open");
         world.trace.clear();
-        let text = Text::new("Screenshot.".into()).unwrap();
+        let text = Text::new("Snapshot.".into()).unwrap();
         let state = world.run(state, Input::Speech(SpeechInput::Transcript { session: 0, text: text.clone() }));
         let expected = Action::Notice { text: Text::new("capture".into()).unwrap() };
         prop_assert!(state.settings().open);
@@ -2665,7 +2675,7 @@ fn south_held_before_opening_cannot_enter_display_until_released() {
 fn open_settings_takes_only_its_voice_phrase_from_contexts_and_plugins() {
     for plugin_active in [false, true] {
         let context = tehuti_protocol::parse_context(
-            "app_id = 'example-app'\n[buttons]\n[speech.screenshot]\nnotify = 'capture'",
+            "app_id = 'example-app'\n[buttons]\n[speech.snapshot]\nnotify = 'capture'",
         )
         .unwrap();
         let mut world = World {
@@ -2688,7 +2698,7 @@ fn open_settings_takes_only_its_voice_phrase_from_contexts_and_plugins() {
                 .any(|effect| matches!(effect, Effect::SpeechRouted { .. }))
         );
         world.trace.clear();
-        let text = Text::new("Screenshot.".into()).unwrap();
+        let text = Text::new("Snapshot.".into()).unwrap();
         let state = settings_event(&mut world, state, Event::Speech { text: text.clone() });
         let expected = Action::Notice {
             text: Text::new("capture".into()).unwrap(),
