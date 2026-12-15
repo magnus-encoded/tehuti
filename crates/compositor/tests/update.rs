@@ -385,8 +385,12 @@ fn updates_restart_confirm_exits_with_the_restart_status() -> Result<(), Box<dyn
     tap(&mut compositor, ButtonName::South);
     assert!(compositor.quit_requested() && compositor.restart_requested());
     assert!(
-        tehuti::session_restore::save_due(true, compositor.quit_requested(), true),
-        "the restart saves the session"
+        tehuti::session_restore::restart_save_due(
+            true,
+            compositor.quit_requested(),
+            compositor.restart_requested()
+        ),
+        "the restart saves the session even with Session Restore off"
     );
     assert_eq!(
         tehuti::shutdown::session_exit_status(
@@ -554,4 +558,37 @@ mod tests {
         );
         Ok(())
     }
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "matches the acceptance tests beside it"
+)]
+fn switching_channel_drops_the_old_release_and_keeps_one_check_running()
+-> Result<(), Box<dyn core::error::Error>> {
+    let fixture = ReleaseFixture::new(false)?;
+    let display = Display::<Compositor>::new()?;
+    let mut compositor = new_compositor(&display)?;
+    compositor.set_update_manager(fixture.manager());
+    compositor.check_for_updates();
+    poll_until(&mut compositor, |state| state.voice_bar().update_marker())?;
+    open_updates_page(&mut compositor)?;
+    tap(&mut compositor, ButtonName::DpadRight);
+    assert_eq!(compositor.settings().updates.available, None);
+    assert!(
+        !compositor.voice_bar().update_marker(),
+        "the old channel's release is not offered on the new one"
+    );
+    tap(&mut compositor, ButtonName::DpadLeft);
+    tap(&mut compositor, ButtonName::DpadRight);
+    poll_until(&mut compositor, |state| state.voice_bar().update_marker())?;
+    let log = fs::read_to_string(&fixture.log_path)?;
+    let checks: Vec<&str> = log.lines().filter(|line| line.ends_with("--check")).collect();
+    assert_eq!(
+        checks,
+        ["default --check", "prerelease --check"],
+        "toggling while a check runs waits for it, then checks the channel left chosen"
+    );
+    Ok(())
 }

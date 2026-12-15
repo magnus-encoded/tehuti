@@ -46,12 +46,15 @@ with four rows:
 - Channel: left and right on the D-pad choose `latest` or `prerelease`. The
   choice is saved with the input choices in `~/.config/tehuti/update-channel`,
   overrides `TEHUTI_CHANNEL`, and starts a check on the new channel at once.
+  The page drops the old channel's newer release until that check answers.
 - Install: A opens confirmation, and a fresh A press runs `tehuti-update` on the
   chosen channel. B cancels.
 - Restart: active only when the installed binary's version differs from the
-  running one. A asks for confirmation. A second A saves the session when
-  Session Restore is on, then exits with status 75, which `dist/tehuti-session`
-  treats as "start again".
+  running one and no update or rollback is running. A asks for confirmation. A
+  second A saves the open windows to `restart-session.json` in the state
+  directory, then exits with status 75, which `dist/tehuti-session` treats as
+  "start again". The next start restores those windows, whether or not Session
+  Restore is on.
 - Previous version: A asks for confirmation; a second A rolls back.
 
 While a newer release waits, a dot marks the start of the bar's status segment

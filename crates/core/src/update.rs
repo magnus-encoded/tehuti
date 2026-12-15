@@ -124,9 +124,16 @@ pub enum Outcome {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+enum RunningVersion {
+    #[default]
+    Unread,
+    Read(Option<String>),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UpdateState {
     info: ReleaseInfo,
-    running_version: Option<String>,
+    running_version: RunningVersion,
     confirmation: Option<PendingConfirmation>,
     running: bool,
     confirm_held: bool,
@@ -156,14 +163,17 @@ impl UpdateState {
 
     #[must_use]
     pub fn running_version(&self) -> Option<&str> {
-        self.running_version.as_deref()
+        match &self.running_version {
+            RunningVersion::Read(version) => version.as_deref(),
+            RunningVersion::Unread => None,
+        }
     }
 
     #[must_use]
     pub fn restart_ready(&self) -> bool {
-        self.running_version.is_some()
+        !self.running
             && self.info.installed.is_some()
-            && self.info.installed != self.running_version
+            && matches!(&self.running_version, RunningVersion::Read(running) if *running != self.info.installed)
     }
 
     /// The pending confirmation prompt, if one is open.
@@ -181,8 +191,8 @@ impl UpdateState {
     /// Replaces release metadata from a local read or background check.
     pub fn set_info(&mut self, info: ReleaseInfo) {
         self.info = info;
-        if self.running_version.is_none() {
-            self.running_version.clone_from(&self.info.installed);
+        if self.running_version == RunningVersion::Unread {
+            self.running_version = RunningVersion::Read(self.info.installed.clone());
         }
         if self.info.available.is_none()
             && matches!(self.confirmation, Some(PendingConfirmation::Update { .. }))

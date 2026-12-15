@@ -582,14 +582,24 @@ fn start_session(
     {
         data.compositor.mark_session_healthy();
     }
-    if data.driver.is_none()
-        && tehuti::session_restore::save_due(
+    if data.driver.is_none() {
+        let quit_requested = data.compositor.quit_requested();
+        if tehuti::session_restore::restart_save_due(
             result.is_ok(),
-            data.compositor.quit_requested(),
+            quit_requested,
+            data.compositor.restart_requested(),
+        ) {
+            save_session(
+                &data.compositor,
+                tehuti::session_restore::Store::for_restart_from_env(),
+            );
+        } else if tehuti::session_restore::save_due(
+            result.is_ok(),
+            quit_requested,
             tehuti::session_restore::enabled(),
-        )
-    {
-        save_session(&data.compositor);
+        ) {
+            save_session(&data.compositor, tehuti::session_restore::Store::from_env());
+        }
     }
     shut_down(event_loop, data);
     result?;
@@ -598,12 +608,16 @@ fn start_session(
 
 fn restore_session(compositor: &mut tehuti::state::Compositor, event_loop: &EventLoop<LoopData>) {
     use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-    if !tehuti::session_restore::enabled() {
-        return;
-    }
-    let taken = tehuti::session_restore::Store::from_env()
-        .map_err(|error| error.to_string())
-        .and_then(|store| store.take().map_err(|error| error.to_string()));
+    let take = |store: std::io::Result<tehuti::session_restore::Store>| {
+        store
+            .map_err(|error| error.to_string())
+            .and_then(|store| store.take().map_err(|error| error.to_string()))
+    };
+    let taken = match take(tehuti::session_restore::Store::for_restart_from_env()) {
+        Ok(None) if tehuti::session_restore::enabled() => take(tehuti::session_restore::Store::from_env()),
+        Ok(None) => return,
+        restarted => restarted,
+    };
     match taken {
         Ok(Some(saved)) => {
             compositor.begin_session_restore(&saved);
@@ -621,9 +635,12 @@ fn restore_session(compositor: &mut tehuti::state::Compositor, event_loop: &Even
     }
 }
 
-fn save_session(compositor: &tehuti::state::Compositor) {
+fn save_session(
+    compositor: &tehuti::state::Compositor,
+    store: std::io::Result<tehuti::session_restore::Store>,
+) {
     let saved = compositor.session_to_save();
-    let result = tehuti::session_restore::Store::from_env().and_then(|store| store.save(&saved));
+    let result = store.and_then(|store| store.save(&saved));
     if let Err(error) = result {
         warn!(%error, "session not saved");
     }

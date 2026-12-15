@@ -619,7 +619,7 @@ impl Compositor {
     pub fn set_update_manager(&mut self, mut manager: crate::update::Manager) {
         let (info, offer_rollback) = manager.initial_state(crate::update::unix_now_secs());
         if let Some(channel) = self.saved_update_channel {
-            manager.switch_channel(channel);
+            let _changed = manager.switch_channel(channel);
         } else if let Some(channel) = manager.channel() {
             let _channel_rejection = self.dispatch(DispatchInput::UpdateChannel(channel));
         }
@@ -634,8 +634,17 @@ impl Compositor {
     fn switch_update_channel(&mut self, channel: tehuti_core::update::Channel) {
         self.saved_update_channel = Some(channel);
         self.save_input_choice(|store| store.set_update_channel(channel));
-        if let Some(manager) = self.update_manager.as_mut() {
-            manager.switch_channel(channel);
+        let changed = self
+            .update_manager
+            .as_mut()
+            .is_some_and(|manager| manager.switch_channel(channel));
+        if changed && self.update_state().info().available.is_some() {
+            let info = tehuti_core::update::ReleaseInfo {
+                available: None,
+                ..self.update_state().info().clone()
+            };
+            let _rejection = self.dispatch(DispatchInput::ReleaseInfo(info));
+            self.refresh_speech_vocabulary();
         }
     }
 
@@ -2475,7 +2484,7 @@ impl Compositor {
                 self.saved_update_channel = Some(channel);
                 let _channel_rejection = self.dispatch(DispatchInput::UpdateChannel(channel));
                 if let Some(manager) = self.update_manager.as_mut() {
-                    manager.switch_channel(channel);
+                    let _changed = manager.switch_channel(channel);
                 }
             }
             Ok(None) => {}

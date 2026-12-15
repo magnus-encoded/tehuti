@@ -58,11 +58,17 @@ pub enum ActionResult {
     Failed { action: &'static str, reason: String },
 }
 
+#[derive(Debug)]
+struct RunningCheck {
+    channel: Option<String>,
+    receiver: Receiver<ReleaseInfo>,
+}
+
 /// Manages release checks, update/rollback execution and failed-start markers off the compositor loop.
 #[derive(Debug)]
 pub struct Manager {
     config: Config,
-    check_rx: Option<Receiver<ReleaseInfo>>,
+    check: Option<RunningCheck>,
     action_rx: Option<Receiver<ActionResult>>,
     healthy_marked: bool,
 }
@@ -97,7 +103,7 @@ impl Manager {
     pub const fn new(config: Config) -> Self {
         Self {
             config,
-            check_rx: None,
+            check: None,
             action_rx: None,
             healthy_marked: false,
         }
@@ -141,15 +147,18 @@ impl Manager {
             .and_then(tehuti_core::update::Channel::parse)
     }
 
-    pub fn switch_channel(&mut self, channel: tehuti_core::update::Channel) {
+    pub fn switch_channel(&mut self, channel: tehuti_core::update::Channel) -> bool {
+        if self.config.channel.as_deref() == Some(channel.name()) {
+            return false;
+        }
         self.config.channel = Some(channel.name().to_owned());
-        self.check_rx = None;
         self.start_check();
+        true
     }
 
     /// Launches `tehuti-update --check` in the background when no check is already running.
     pub fn start_check(&mut self) {
-        if self.check_rx.is_some() {
+        if self.check.is_some() {
             return;
         }
         let Some(script) = self.config.script.clone() else {
@@ -158,7 +167,10 @@ impl Manager {
         let lib_dir = self.config.lib_dir.clone();
         let channel = self.config.channel.clone();
         let (sender, receiver) = mpsc::channel();
-        self.check_rx = Some(receiver);
+        self.check = Some(RunningCheck {
+            channel: channel.clone(),
+            receiver,
+        });
         let _worker = std::thread::spawn(move || {
             let mut command = Command::new(&script);
             let _arg = command.arg("--check");
@@ -224,17 +236,19 @@ impl Manager {
 
     /// Returns a completed background release check, if one arrived.
     pub fn poll_check(&mut self) -> Option<ReleaseInfo> {
-        let receiver = self.check_rx.as_ref()?;
-        match receiver.try_recv() {
-            Ok(info) => {
-                self.check_rx = None;
-                Some(info)
-            }
-            Err(mpsc::TryRecvError::Disconnected) => {
-                self.check_rx = None;
-                None
-            }
-            Err(mpsc::TryRecvError::Empty) => None,
+        let check = self.check.as_ref()?;
+        let received = match check.receiver.try_recv() {
+            Ok(info) => Some(info),
+            Err(mpsc::TryRecvError::Disconnected) => None,
+            Err(mpsc::TryRecvError::Empty) => return None,
+        };
+        let for_current_channel = check.channel == self.config.channel;
+        self.check = None;
+        if for_current_channel {
+            received
+        } else {
+            self.start_check();
+            None
         }
     }
 

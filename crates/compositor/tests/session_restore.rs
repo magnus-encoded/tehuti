@@ -7,7 +7,7 @@ mod tests {
 
     use tehuti::session_restore::{
         Claim, MAX_ENVIRON_BYTES, MAX_FILE_BYTES, MAX_WINDOWS, Placements, Saved, Store, TOKEN_VARIABLE,
-        parse_enabled, save_due, token_from_environment, token_from_reader,
+        parse_enabled, restart_save_due, save_due, token_from_environment, token_from_reader,
     };
     use tehuti_core::layout::{
         Command, Layout, LayoutConfig, OpenAt, OutputGeometry, OutputId, Rect, WindowId, WindowRules,
@@ -292,6 +292,14 @@ mod tests {
         assert!(!save_due(false, true, true));
         assert!(!save_due(true, false, true));
         assert!(!save_due(true, true, false));
+    }
+
+    #[test]
+    fn a_clean_restart_saves_whatever_the_setting() {
+        assert!(restart_save_due(true, true, true));
+        assert!(!restart_save_due(false, true, true));
+        assert!(!restart_save_due(true, true, false));
+        assert!(!restart_save_due(true, false, false));
     }
 
     #[test]
