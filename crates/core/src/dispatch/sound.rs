@@ -56,7 +56,7 @@ pub(super) fn sound_chord(state: &mut State, event: &Event, effects: &mut Vec<Ef
     let Event::Button { name, state: button } = event else {
         return false;
     };
-    if state.choice_list_open() && *button == ButtonState::Pressed {
+    if state.choice_list_open() && *button == ButtonState::Pressed && !state.core.in_chord(*name) {
         return false;
     }
     let mut view = state.core.ownership_view(false);

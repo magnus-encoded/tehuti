@@ -2069,6 +2069,7 @@ fn system_menu(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> b
     if state.core.menu().is_some() {
         if let Some(actions) = crate::escape_chord(&mut state.core, event) {
             effects.extend(actions.into_iter().map(Effect::Apply));
+            return true;
         }
         if let Some(command) = crate::menu_input(&mut state.core, event) {
             if command == crate::menu::Command::Settings {
@@ -2550,7 +2551,7 @@ fn choice_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> 
     };
     match event {
         Event::Button { name, state: button } => {
-            if state.core.push_to_talk(*name) {
+            if *name == ButtonName::Start || state.core.push_to_talk(*name) {
                 return false;
             }
             if *button == ButtonState::Pressed && !state.choice_buttons.contains(name) {
