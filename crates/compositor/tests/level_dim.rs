@@ -1038,4 +1038,56 @@ mod level_dim {
             capture.expect(compositor, output, points[0], [160, 80, 40, 255]);
         });
     }
+
+    #[test]
+    fn stack_mode_moves_focused_window_into_left_stack_with_stick_or_dpad() {
+        use tehuti_core::dispatch::Sticks;
+        scene(2, |compositor, _| {
+            let columns = |shown: &Compositor| shown.layout_snapshot().outputs[0].workspaces[0].columns.len();
+            assert_eq!(columns(compositor), 2, "two windows start in two columns");
+            compositor.say(tehuti_protocol::Text::new("stack".into()).expect("valid phrase"));
+            assert!(
+                compositor
+                    .adjuster()
+                    .is_some_and(tehuti_core::adjuster::Gauge::is_stack),
+                "saying stack enters stack mode"
+            );
+            compositor.sample_sticks(Sticks {
+                left: (-800, 0),
+                right: (0, 0),
+            });
+            assert_eq!(
+                columns(compositor),
+                1,
+                "left stick left merges into the left column"
+            );
+            assert_eq!(
+                compositor.layout_snapshot().outputs[0].workspaces[0].columns[0]
+                    .tiles
+                    .len(),
+                2,
+                "both windows now share one column"
+            );
+            compositor.sample_sticks(Sticks::default());
+            compositor.handle(&Event::Button {
+                name: ButtonName::DpadLeft,
+                state: ButtonState::Pressed,
+            });
+            assert_eq!(columns(compositor), 2, "dpad left expels a stacked window");
+            compositor.sample_sticks(Sticks {
+                left: (0, 0),
+                right: (-800, 0),
+            });
+            assert_eq!(
+                columns(compositor),
+                1,
+                "right stick left pulls the right neighbour into the focused column"
+            );
+            compositor.handle(&Event::Button {
+                name: ButtonName::South,
+                state: ButtonState::Pressed,
+            });
+            assert!(compositor.adjuster().is_none(), "confirm exits stack mode");
+        });
+    }
 }

@@ -30,6 +30,7 @@ mod quick_info {
             | Effect::ReadVolume
             | Effect::ReadWindowSize(_)
             | Effect::SetWindowSize { .. }
+            | Effect::LayoutCommand(_)
             | Effect::SetVolume(_)
             | Effect::PasswordSpeechIgnored
             | Effect::ShowInfo(_)

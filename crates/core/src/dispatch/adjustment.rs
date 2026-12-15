@@ -35,6 +35,14 @@ fn brightness_phrase(state: &mut State, text: &str, effects: &mut Vec<Effect>) -
 }
 
 fn open_named_adjuster(state: &mut State, phrase: &str, effects: &mut Vec<Effect>) -> bool {
+    if phrase == "stack" {
+        if state.adjuster.is_none() && !state.pending_read.is_pending() {
+            state.core.clear_bar_waiting();
+            state.adjuster = Some(Gauge::stack());
+            seed_stick(state);
+        }
+        return true;
+    }
     if phrase == "volume" {
         if state.adjuster.is_none() && !state.pending_read.is_pending() {
             state.pending_read = PendingRead::Volume;
@@ -129,6 +137,14 @@ pub(super) fn adjuster_input(state: &mut State, event: &Event, effects: &mut Vec
     if let Event::Button { name, state: button } = event {
         if *button == ButtonState::Pressed {
             state.adjuster_buttons.push(*name);
+            if gauge.is_stack() {
+                if let Some(command) = gauge.stack_button(*name) {
+                    effects.push(Effect::LayoutCommand(command));
+                } else if *name == back || *name == confirm {
+                    state.adjuster = None;
+                }
+                return true;
+            }
             let delta = if matches!(name, ButtonName::DpadRight | ButtonName::DpadUp) {
                 1
             } else if matches!(name, ButtonName::DpadLeft | ButtonName::DpadDown) {
@@ -197,7 +213,8 @@ pub(super) fn is_adjuster_phrase(state: &State, text: &str) -> bool {
         return true;
     }
     let phrase = tehuti_protocol::normalize_phrase(text);
-    phrase == "volume"
+    phrase == "stack"
+        || phrase == "volume"
         || phrase == SizeAxis::Width.phrase()
         || phrase == SizeAxis::Height.phrase()
         || state.adjusters.iter().any(|(_, spec)| spec.name() == phrase)
@@ -210,13 +227,23 @@ pub(super) fn seed_stick(state: &mut State) {
     }
 }
 
-pub(super) fn adjuster_sticks(state: &mut State, sticks: Sticks) {
+pub(super) fn adjuster_sticks(state: &mut State, sticks: Sticks, effects: &mut Vec<Effect>) {
     state.adjuster_stick = sticks.left.1;
     if state.pending_read.is_pending() {
         return;
     }
     if let Some(gauge) = &mut state.adjuster {
-        gauge.sticks(sticks.left.1);
+        if gauge.is_stack() {
+            for step in gauge
+                .stack_sticks(sticks.left, sticks.right)
+                .into_iter()
+                .flatten()
+            {
+                effects.push(Effect::LayoutCommand(step));
+            }
+        } else {
+            gauge.sticks(sticks.left.1);
+        }
     } else {
         update_sticks(state, sticks);
     }

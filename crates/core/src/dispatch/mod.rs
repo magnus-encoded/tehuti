@@ -180,6 +180,7 @@ pub enum Effect {
         axis: crate::adjuster::SizeAxis,
         millionths: u32,
     },
+    LayoutCommand(crate::adjuster::StackStep),
     SetVolume(u8),
     /// Sets default audio sink mute state ("mute" / "unmute").
     SetMute(bool),
@@ -1157,7 +1158,7 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
                 state.core.guide_preview = None;
             }
             state.choice_stick = sticks.right.1;
-            adjuster_sticks(&mut state, *sticks);
+            adjuster_sticks(&mut state, *sticks, &mut effects);
         }
         Input::TextField {
             active,
