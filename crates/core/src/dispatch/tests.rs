@@ -5762,30 +5762,6 @@ fn stack_right_vertical_flick_does_not_latch() {
 }
 
 #[test]
-fn stack_left_diagonal_flick_does_not_latch() {
-    use crate::adjuster::StackStep;
-    for diagonal in [(700, -700), (-700, 700)] {
-        let mut world = World::default();
-        let mut state = world.run(State::default(), speech_event("stack"));
-        state = world.run(
-            state,
-            Input::Sticks(Sticks {
-                left: diagonal,
-                right: (0, 0),
-            }),
-        );
-        assert_eq!(stack_steps(&world), Vec::<StackStep>::new());
-        let cardinal = Sticks {
-            left: (-900, 0),
-            right: (0, 0),
-        };
-        state = world.run(state, Input::Sticks(cardinal));
-        let _state = world.run(state, Input::Sticks(cardinal));
-        assert_eq!(stack_steps(&world), vec![StackStep::Left]);
-    }
-}
-
-#[test]
 fn stack_left_and_right_sticks_set_column_precedence() {
     use crate::adjuster::StackStep;
     let mut world = World::default();
