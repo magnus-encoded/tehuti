@@ -384,7 +384,7 @@ pub struct State {
     choice: Option<crate::choice::Open>,
     audio_choice: Option<sound::OutputChoice>,
     capture_choice: Option<[crate::menu::Command; 3]>,
-    recording: bool,
+    recording_command: crate::menu::Command,
     /// The right stick's last vertical sample; ticks scroll an open choice list with it.
     choice_stick: i16,
     choice_buttons: Vec<ButtonName>,
@@ -454,7 +454,7 @@ impl State {
             choice: None,
             audio_choice: None,
             capture_choice: None,
-            recording: false,
+            recording_command: crate::menu::Command::StartRecording,
             choice_stick: 0,
             choice_buttons: Vec::new(),
             overlay_stack: Vec::new(),
@@ -486,7 +486,11 @@ impl State {
     }
 
     pub const fn set_recording(&mut self, recording: bool) {
-        self.recording = recording;
+        self.recording_command = if recording {
+            crate::menu::Command::StopRecording
+        } else {
+            crate::menu::Command::StartRecording
+        };
     }
 
     /// Release badge, bar chip focus and update confirmation state.
@@ -1830,12 +1834,13 @@ fn capture_event(state: &State, event: &Event, effects: &mut Vec<Effect>) -> boo
 }
 
 fn open_capture_choice(state: &mut State, effects: &mut Vec<Effect>) {
-    let mut commands = crate::menu::CAPTURE_CHOICES;
-    commands[2] = if state.recording {
-        crate::menu::Command::StopRecording
-    } else {
-        crate::menu::Command::StartRecording
-    };
+    let commands = crate::menu::CAPTURE_CHOICES.map(|command| {
+        if command == crate::menu::Command::ToggleRecording {
+            state.recording_command
+        } else {
+            command
+        }
+    });
     let entries = commands
         .iter()
         .map(|command| crate::choice::Entry::new(command.label()))
