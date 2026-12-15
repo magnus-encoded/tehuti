@@ -110,6 +110,8 @@ impl TextInput {
             instance.pending_enabled = None;
             instance.kind = FieldKind::Normal;
             instance.pending_kind = None;
+            instance.lines = FieldLines::Unknown;
+            instance.pending_lines = None;
             instance.surrounding = None;
             instance.pending_surrounding = SurroundingUpdate::Unchanged;
             if let Some(surface) = focus

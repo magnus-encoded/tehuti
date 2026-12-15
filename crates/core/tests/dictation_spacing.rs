@@ -121,3 +121,17 @@ fn dictation_into_a_plain_text_field_keeps_final_punctuation() {
         );
     }
 }
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the phrase test sits beside the acceptance tests"
+)]
+fn dictation_of_two_phrases_before_a_surrounding_update_spaces_them() {
+    let state = field(focused(""), FieldKind::Normal, FieldLines::Unknown, Some(("", 0)));
+    let hello = Event::Speech {
+        text: Text::new("hello".into()).unwrap(),
+    };
+    let state = state.map(|state| step(state, &hello).0);
+    assert_eq!(typed(state, "world").as_deref(), Some(" world"));
+}

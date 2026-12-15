@@ -109,6 +109,13 @@ impl State {
                 Action::Text { ref text } => {
                     self.dictated =
                         matches!(event, Event::Speech { .. }).then(|| text.as_str().chars().count());
+                    if self.dictation_field.after_word.is_some() {
+                        self.dictation_field.after_word = text
+                            .as_str()
+                            .chars()
+                            .next_back()
+                            .map(|last| !last.is_whitespace());
+                    }
                     tracked.push(action);
                 }
                 Action::Key { .. }
