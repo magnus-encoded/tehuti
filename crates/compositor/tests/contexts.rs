@@ -73,3 +73,76 @@ mod contexts {
         assert_eq!(loaded[0].app_id(), "test");
     }
 }
+
+#[derive(Clone, Default)]
+struct Logs(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Logs {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .map_err(|_| std::io::Error::other("log lock poisoned"))?
+            .extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance check runs it by its exact top-level name"
+)]
+fn loading_a_context_warns_for_every_phrase_the_core_takes_first() {
+    let taken_first = [
+        "start recording",
+        "mute",
+        "brightness maximum",
+        "previous version",
+    ];
+    let directory = std::env::temp_dir().join(format!("tehuti-context-taken-first-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let speech = taken_first
+        .iter()
+        .chain(&["save file"])
+        .map(|phrase| format!("'{phrase}' = {{ key = 'a' }}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(
+        directory.join("context.toml"),
+        format!("app_id = 'editor'\n[buttons]\n[speech]\n{speech}"),
+    )
+    .unwrap();
+    let logs = Logs::default();
+    let writer = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_max_level(tracing::Level::WARN)
+        .with_writer(move || writer.clone())
+        .finish();
+    let loaded = tracing::subscriber::with_default(subscriber, || tehuti::contexts::load(&directory));
+    std::fs::remove_dir_all(&directory).unwrap();
+    assert_eq!(loaded.len(), 1);
+    let text = String::from_utf8_lossy(&logs.0.lock().unwrap()).into_owned();
+    let warnings: Vec<_> = text
+        .lines()
+        .filter(|line| line.contains("never reaches a context"))
+        .collect();
+    assert_eq!(warnings.len(), taken_first.len(), "{text}");
+    for phrase in taken_first {
+        assert_eq!(
+            warnings
+                .iter()
+                .filter(|line| line.contains(&format!("phrase=\"{phrase}\"")))
+                .count(),
+            1,
+            "{phrase}: {text}"
+        );
+    }
+    assert!(
+        warnings.iter().all(|line| line.contains("before any context")),
+        "{text}"
+    );
+}

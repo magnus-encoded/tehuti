@@ -250,12 +250,12 @@ fn load_one(path: &Path, directory: &Path) -> Result<Option<Context>, LoadError>
                 tracing::warn!(path = %path.display(), %warning, "context speech phrase");
             }
             for mapping in context.speech_mappings() {
-                if let Some(word) = tehuti_core::unit_verbs::reserved_word(mapping.phrase) {
+                if let Some(reason) = unreachable_phrase(mapping.phrase) {
                     tracing::warn!(
                         path = %path.display(),
                         phrase = mapping.phrase,
-                        word,
-                        "context speech phrase starts with a reserved launcher word and never fires"
+                        %reason,
+                        "context speech phrase never reaches a context"
                     );
                 }
             }
@@ -264,6 +264,36 @@ fn load_one(path: &Path, directory: &Path) -> Result<Option<Context>, LoadError>
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(failed(error.to_string())),
     }
+}
+
+#[must_use]
+pub fn unreachable_phrase(phrase: &str) -> Option<String> {
+    use tehuti_core::{adjuster, sound, unit_verbs, update};
+
+    if tehuti_core::phrase_reaches_contexts(phrase) {
+        return None;
+    }
+    if let Some(word) = unit_verbs::reserved_word(phrase) {
+        return Some(format!("core owns this reserved unit verb {word:?}"));
+    }
+    if unit_verbs::is_scratch_that(phrase) {
+        return Some("core owns this reserved unit verb \"scratch that\"".to_owned());
+    }
+    let kind = if sound::is_reserved_phrase(phrase) {
+        "sound "
+    } else if adjuster::parse_brightness_phrase(phrase).is_some() {
+        "brightness "
+    } else if update::is_reserved_phrase(phrase) {
+        "rollback "
+    } else if matches!(
+        tehuti_protocol::normalize_phrase(phrase).as_str(),
+        "start recording" | "stop recording"
+    ) {
+        "recording "
+    } else {
+        ""
+    };
+    Some(format!("core takes this {kind}phrase before any context"))
 }
 
 /// Trailing debounce: a burst of changes yields one reload once it goes quiet.
