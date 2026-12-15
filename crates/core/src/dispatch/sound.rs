@@ -53,12 +53,12 @@ pub(super) fn sound_phrase(
 }
 
 pub(super) fn sound_chord(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
-    if state.choice_list_open() {
-        return false;
-    }
     let Event::Button { name, state: button } = event else {
         return false;
     };
+    if state.choice_list_open() && *button == ButtonState::Pressed {
+        return false;
+    }
     let mut view = state.core.ownership_view(false);
     view.passthrough = super::pad_passed_through(state);
     view.held_buttons.clone_from(&state.passthrough_buttons);
