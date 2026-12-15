@@ -39,6 +39,8 @@ const COLUMN_GAP: usize = 24;
 const GROUP_TITLE_HEIGHT: usize = 44;
 const ROW_HEIGHT: usize = 46;
 const ROW_RADIUS: usize = 8;
+const TITLE: &str = "WHAT CAN I SAY";
+const EMPTY_GROUP: &str = "No context mappings";
 
 #[derive(Debug, Default)]
 pub struct Buffer {
@@ -172,15 +174,13 @@ fn draw_panel(canvas: &mut Canvas) {
             PANEL_WIDTH.saturating_sub(PADDING.saturating_mul(2)),
             40,
         ),
-        &[("WHAT CAN I SAY", WHITE)],
+        &[(TITLE, WHITE)],
         30,
     );
 }
 
 fn draw_footer(canvas: &mut Canvas, family: tehuti_core::pad::PadFamily) {
-    let confirm = family.label(family.button(Role::Confirm));
-    let back = family.label(family.button(Role::Back));
-    let footer = format!("D-PAD MOVE   {confirm} RUN   {back} CLOSE");
+    let footer = footer(family);
     canvas.ellipsized_line(
         (
             PANEL_LEFT.saturating_add(PADDING),
@@ -226,7 +226,7 @@ fn draw_group(
                 width.saturating_sub(inset.saturating_mul(2)),
                 32,
             ),
-            &[("No context mappings", DIM)],
+            &[(EMPTY_GROUP, DIM)],
             20,
         );
         return;
@@ -284,24 +284,65 @@ fn draw_rows(
 }
 
 fn draw_item(canvas: &mut Canvas, item: &Item, bounds: (usize, usize, usize, usize)) {
-    let pad = item.pad_text();
+    let runs = item_runs(item);
+    let borrowed: Vec<(&str, [u8; 4])> = runs
+        .iter()
+        .map(|(text, colour)| (text.as_str(), *colour))
+        .collect();
+    canvas.ellipsized_line(bounds, &borrowed, 21);
+}
+
+fn item_runs(item: &Item) -> Vec<(String, [u8; 4])> {
     let voice = item.voice.as_deref().map(|phrase| format!("\"{phrase}\""));
     let result = item.result_text();
-    let mut runs: Vec<(&str, [u8; 4])> = Vec::new();
-    if let Some(pad) = pad.as_deref() {
+    let mut runs: Vec<(String, [u8; 4])> = Vec::new();
+    if let Some(pad) = item.pad_text() {
         runs.push((pad, GOLD));
+        if voice.is_some() {
+            runs.push(("  ".into(), DIM));
+        }
     }
-    if pad.is_some() && voice.is_some() {
-        runs.push(("  ", DIM));
-    }
-    if let Some(voice) = voice.as_deref() {
+    if let Some(voice) = voice {
         runs.push((voice, WHITE));
     }
     if !result.is_empty() {
         if !runs.is_empty() {
-            runs.push(("   ", DIM));
+            runs.push(("   ".into(), DIM));
         }
-        runs.push((&result, DIM));
+        runs.push((result, DIM));
     }
-    canvas.ellipsized_line(bounds, &runs, 21);
+    runs
+}
+
+fn footer(family: tehuti_core::pad::PadFamily) -> String {
+    let confirm = family.label(family.button(Role::Confirm));
+    let back = family.label(family.button(Role::Back));
+    format!("D-PAD MOVE   {confirm} RUN   {back} CLOSE")
+}
+
+#[must_use]
+pub fn labels(overlay: &CommandOverlay) -> Vec<String> {
+    let mut labels = vec![TITLE.to_owned()];
+    for group in overlay.groups() {
+        labels.push(group.title.clone());
+        if group.items.is_empty() {
+            labels.push(EMPTY_GROUP.to_owned());
+        }
+        labels.extend(group.items.iter().map(|item| {
+            item_runs(item)
+                .into_iter()
+                .map(|(text, _)| text)
+                .collect::<String>()
+        }));
+    }
+    labels.push(footer(overlay.pad_family()));
+    labels
+}
+
+#[must_use]
+pub fn missing_glyphs(label: &str) -> Vec<char> {
+    label
+        .chars()
+        .filter(|character| !Canvas::covers(*character))
+        .collect()
 }

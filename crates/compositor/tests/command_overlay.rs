@@ -253,3 +253,50 @@ fn command_overlay_b_closes_without_running() {
     assert_eq!(after["overlays"]["command_overlay"], false);
     assert_eq!(compositor.visible_notice_text(), None);
 }
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance check runs it by its exact top-level name"
+)]
+fn overlay_labels_render_without_a_missing_glyph() {
+    let seeded = [
+        include_str!("../../../dist/contexts/firefox/context.toml"),
+        include_str!("../../../dist/contexts/kitty/context.toml"),
+    ];
+    let contexts: Vec<_> = seeded.iter().map(|toml| parse_context(toml).unwrap()).collect();
+    let mut focuses: Vec<Option<String>> = vec![None];
+    focuses.extend(contexts.iter().map(|context| Some(context.app_id().to_owned())));
+    let mut shown = Vec::new();
+    for family in [
+        PadFamily::Letters,
+        PadFamily::Symbols,
+        PadFamily::Nintendo,
+        PadFamily::Remote,
+        PadFamily::RemotePaired,
+    ] {
+        for focus in &focuses {
+            let display = Display::<Compositor>::new().unwrap();
+            let mut compositor = Compositor::new(&display.handle()).unwrap();
+            compositor.set_contexts(contexts.clone());
+            compositor.set_pad_family(family);
+            if let Some(app_id) = focus {
+                focus_app(&mut compositor, app_id);
+            }
+            say(&mut compositor, "what can I say").unwrap();
+            let overlay = compositor.command_overlay().unwrap();
+            for label in tehuti::command_overlay::labels(&overlay) {
+                let missing = tehuti::command_overlay::missing_glyphs(&label);
+                assert!(
+                    missing.is_empty(),
+                    "{family:?} overlay focused on {focus:?} draws {missing:?} as a missing glyph in {label:?}"
+                );
+                shown.push(label);
+            }
+        }
+    }
+    assert!(
+        shown.iter().any(|label| label.contains('\u{23ce}')),
+        "the built-in Global entries should show the Enter symbol: {shown:?}"
+    );
+}

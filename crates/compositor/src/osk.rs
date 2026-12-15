@@ -140,53 +140,7 @@ fn glyph(character: char) -> Option<[u8; 8]> {
     font8x8::BASIC_FONTS
         .get(character)
         .or_else(|| font8x8::LATIN_FONTS.get(character))
-        .or_else(|| symbol(character).map(bits))
-}
-
-/// Key symbols missing from font8x8, drawn on the same 8x8 grid.
-const fn symbol(character: char) -> Option<[&'static str; 8]> {
-    Some(match character {
-        '←' => [
-            "........", "...#....", "..##....", ".######.", "..##....", "...#....", "........", "........",
-        ],
-        '→' => [
-            "........", "....#...", "....##..", ".######.", "....##..", "....#...", "........", "........",
-        ],
-        '↑' => [
-            "...##...", "..####..", ".######.", "...##...", "...##...", "...##...", "...##...", "........",
-        ],
-        '↓' => [
-            "...##...", "...##...", "...##...", "...##...", ".######.", "..####..", "...##...", "........",
-        ],
-        '⇧' => [
-            "...##...", "..#..#..", ".#....#.", "###..###", "..#..#..", "..#..#..", "..####..", "........",
-        ],
-        '⇪' => [
-            "...##...", "..#..#..", ".#....#.", "###..###", "..#..#..", "..####..", "........", "..####..",
-        ],
-        '⌫' => [
-            "........", "...#####", "..#....#", ".#.#.#.#", "#...#..#", ".#.#.#.#", "..#....#", "...#####",
-        ],
-        '⇥' => [
-            "........", "....#..#", "....##.#", "########", "....##.#", "....#..#", "........", "........",
-        ],
-        '⏎' => [
-            "........", ".......#", "..#....#", ".##....#", "########", ".##.....", "..#.....", "........",
-        ],
-        _ => return None,
-    })
-}
-
-/// Packs `#` cells into font8x8 rows, where bit zero is the leftmost column.
-fn bits(rows: [&str; 8]) -> [u8; 8] {
-    rows.map(|row| {
-        row.bytes()
-            .enumerate()
-            .filter(|(_, cell)| *cell == b'#')
-            .fold(0u8, |bits, (column, _)| {
-                bits | 1u8.checked_shl(u32::try_from(column).unwrap_or(8)).unwrap_or(0)
-            })
-    })
+        .or_else(|| crate::key_symbols::glyph(character))
 }
 
 /// Left and right pixel edges of each key, inside a side margin of eight logical pixels.
