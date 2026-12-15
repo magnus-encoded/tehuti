@@ -359,6 +359,22 @@ enum Takeback {
     Fired,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Recording {
+    #[default]
+    Idle,
+    Active,
+}
+
+impl Recording {
+    const fn command(self) -> crate::menu::Command {
+        match self {
+            Self::Idle => crate::menu::Command::StartRecording,
+            Self::Active => crate::menu::Command::StopRecording,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct State {
     core: crate::State,
@@ -384,7 +400,7 @@ pub struct State {
     choice: Option<crate::choice::Open>,
     audio_choice: Option<sound::OutputChoice>,
     capture_choice: Option<[crate::menu::Command; 3]>,
-    recording_command: crate::menu::Command,
+    recording: Recording,
     /// The right stick's last vertical sample; ticks scroll an open choice list with it.
     choice_stick: i16,
     choice_buttons: Vec<ButtonName>,
@@ -454,7 +470,7 @@ impl State {
             choice: None,
             audio_choice: None,
             capture_choice: None,
-            recording_command: crate::menu::Command::StartRecording,
+            recording: Recording::Idle,
             choice_stick: 0,
             choice_buttons: Vec::new(),
             overlay_stack: Vec::new(),
@@ -486,10 +502,10 @@ impl State {
     }
 
     pub const fn set_recording(&mut self, recording: bool) {
-        self.recording_command = if recording {
-            crate::menu::Command::StopRecording
+        self.recording = if recording {
+            Recording::Active
         } else {
-            crate::menu::Command::StartRecording
+            Recording::Idle
         };
     }
 
@@ -1836,7 +1852,7 @@ fn capture_event(state: &State, event: &Event, effects: &mut Vec<Effect>) -> boo
 fn open_capture_choice(state: &mut State, effects: &mut Vec<Effect>) {
     let commands = crate::menu::CAPTURE_CHOICES.map(|command| {
         if command == crate::menu::Command::ToggleRecording {
-            state.recording_command
+            state.recording.command()
         } else {
             command
         }
