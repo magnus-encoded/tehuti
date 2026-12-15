@@ -22,7 +22,7 @@ use tehuti_core::{
 use tehuti_protocol::{ButtonName, ButtonState, Event, Text};
 
 struct ReleaseFixture {
-    _dir: tempfile::TempDir,
+    directory: tempfile::TempDir,
     lib_dir: PathBuf,
     state_dir: PathBuf,
     log_path: PathBuf,
@@ -45,7 +45,7 @@ impl ReleaseFixture {
         let log_path = dir.path().join("calls.log");
         let script = stub_update_script(dir.path(), &log_path)?;
         Ok(Self {
-            _dir: dir,
+            directory: dir,
             lib_dir,
             state_dir,
             log_path,
@@ -583,8 +583,8 @@ mod review_tests {
     #[test]
     fn switching_channel_supersedes_a_blocked_check() -> Result<(), Box<dyn core::error::Error>> {
         let fixture = ReleaseFixture::new(false)?;
-        let gate = fixture._dir.path().join("release-old");
-        let started = fixture._dir.path().join("old-started");
+        let gate = fixture.directory.path().join("release-old");
+        let started = fixture.directory.path().join("old-started");
         write_executable(
             &fixture.script,
             &format!(
@@ -685,8 +685,10 @@ mod review_tests {
 
     fn amber_count(pixels: &[u8]) -> usize {
         pixels
-            .chunks_exact(4)
-            .filter(|pixel| *pixel == [56, 184, 255, 255])
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|pixel| **pixel == [56, 184, 255, 255])
             .count()
     }
 
@@ -694,14 +696,16 @@ mod review_tests {
         if let Some(directory) = std::env::var_os("SHOT_DIR") {
             fs::create_dir_all(&directory)?;
             let mut rgba = pixels.to_vec();
-            for pixel in rgba.chunks_exact_mut(4) {
+            for pixel in rgba.as_chunks_mut::<4>().0 {
                 pixel.swap(0, 2);
             }
             image::save_buffer(
                 PathBuf::from(directory).join(name),
                 &rgba,
                 width,
-                u32::try_from(pixels.len())? / (width * 4),
+                u32::try_from(pixels.len())?
+                    .checked_div(width.saturating_mul(4))
+                    .ok_or("invalid artwork width")?,
                 image::ColorType::Rgba8,
             )?;
         }

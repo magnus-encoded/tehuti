@@ -212,14 +212,18 @@ for line in sys.stdin:
         let mut compositor = Compositor::new(&display.handle()).unwrap();
         compositor.set_speech(child(&source));
         let deadline = Instant::now().checked_add(Duration::from_secs(3)).unwrap();
-        while !marker.exists() {
+        let words = loop {
+            if let Ok(text) = std::fs::read_to_string(&marker)
+                && let Ok(received) = serde_json::from_str::<Vec<String>>(&text)
+            {
+                break received;
+            }
             compositor.handle(&Event::Tick {
                 elapsed: Duration::from_millis(10),
             });
             assert!(Instant::now() < deadline, "sidecar did not receive vocabulary");
             std::thread::sleep(Duration::from_millis(5));
-        }
-        let words: Vec<String> = serde_json::from_str(&std::fs::read_to_string(marker).unwrap()).unwrap();
+        };
         assert!(words.iter().any(|word| word == "update"));
     }
 
