@@ -201,6 +201,64 @@ mod command_overlay {
         panic!("voice entry {voice:?} not found in command overlay");
     }
 
+    fn passthrough_tool_survives_confirm_release(phrase: &str) -> State {
+        let context = parse_context("app_id = 'editor'\n[pad]\npassthrough = true\n").unwrap();
+        let state = focus(
+            State::new(tehuti_core::State::with_contexts(vec![context])),
+            "editor",
+        );
+        let state = say(state, "what can i say");
+        let (state, _) = press(state, ButtonName::DpadRight);
+        let state = select_voice_entry(state, phrase);
+        let (state, _) = press(state, ButtonName::South);
+        assert!(state.command_overlay().is_none());
+        state
+    }
+
+    #[test]
+    fn passthrough_overlay_keyboard_stays_open_after_a_release() {
+        let state = passthrough_tool_survives_confirm_release("keyboard");
+        assert!(state.keyboard().is_open());
+        assert!(state.overlay_owns_pad());
+    }
+
+    #[test]
+    fn passthrough_overlay_mouse_mode_stays_on_after_a_release() {
+        let state = passthrough_tool_survives_confirm_release("mouse mode");
+        assert!(state.overlay_owns_pad());
+    }
+
+    #[test]
+    fn focused_close_phrase_shadows_builtin_and_a_runs_context_action() {
+        let context =
+            parse_context("app_id = 'editor'\n[speech]\nclose = { key = 'r', mods = ['ctrl'] }\n").unwrap();
+        let state = focus(
+            State::new(tehuti_core::State::with_contexts(vec![context])),
+            "editor",
+        );
+        let state = say(state, "what can i say");
+        let overlay = state.command_overlay().unwrap();
+        let closes: Vec<_> = overlay
+            .groups()
+            .iter()
+            .flat_map(|group| &group.items)
+            .filter(|item| item.voice.as_deref() == Some("close"))
+            .collect();
+        assert_eq!(closes.len(), 1);
+        assert!(
+            overlay.groups()[0]
+                .items
+                .iter()
+                .any(|item| item.voice.as_deref() == Some("close"))
+        );
+        let state = select_voice_entry(state, "close");
+        let (_, effects) = press(state, ButtonName::South);
+        assert!(effects.contains(&Effect::Apply(Action::Key {
+            key: KeyName::R,
+            mods: vec![Modifier::Ctrl]
+        })));
+    }
+
     #[test]
     fn labelled_mapped_button_runs_its_action_and_attaches_matching_speech() {
         let context = parse_context(concat!(
