@@ -415,6 +415,27 @@ fn plain_context() -> Vec<tehuti_protocol::Context> {
 }
 
 #[test]
+fn speech_after_capture_choice_and_guide_hold_applies_the_steps_notice() {
+    let contexts = vec![
+        tehuti_protocol::parse_context("app_id = 'a'\npush_to_talk = ['Record']\n").unwrap(),
+    ];
+    let events = vec![
+        press(ButtonName::Guide),
+        release(ButtonName::Guide),
+        press(ButtonName::South),
+        press(ButtonName::Start),
+        press(ButtonName::South),
+        press(ButtonName::Guide),
+        Event::Tick {
+            elapsed: Duration::from_millis(484),
+        },
+        speech_event("a"),
+    ];
+    let (applied, expected) = dispatch_and_step(contexts, events);
+    assert_eq!(applied, expected);
+}
+
+#[test]
 fn a_record_press_inside_the_guide_window_leaves_a_later_face_button_to_the_step() {
     let events = vec![
         press(ButtonName::Guide),
