@@ -286,10 +286,12 @@ pub fn unreachable_phrase(phrase: &str) -> Option<String> {
     } else if update::is_reserved_phrase(phrase) {
         "rollback "
     } else if matches!(
-        tehuti_protocol::normalize_phrase(phrase).as_str(),
-        "start recording" | "stop recording"
+        tehuti_core::menu::capture_command(phrase),
+        Some(tehuti_core::menu::Command::StartRecording | tehuti_core::menu::Command::StopRecording)
     ) {
         "recording "
+    } else if tehuti_core::menu::capture_command(phrase).is_some() {
+        "screenshot "
     } else {
         ""
     };

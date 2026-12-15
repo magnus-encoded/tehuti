@@ -177,6 +177,11 @@ fn guide_svg(chords: tehuti_core::guide_preview::ChordSet) -> Option<String> {
         write!(source,
             r##"<g transform="translate({x} {y})"><circle r="61" fill="#182326" stroke="{colour}" stroke-width="3"/><g fill="none" stroke="{colour}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">"##,
         ).ok()?;
+        if slot.symbol == ChordSymbol::Camera {
+            source.push_str(r#"<path d="M-34 -18h17l7 -11h20l7 11h17v44h-68z"/><circle cy="4" r="14"/>"#);
+            source.push_str("</g></g>");
+            continue;
+        }
         if mic {
             source.push_str(r#"<rect x="-11" y="-30" width="22" height="40" rx="11"/><path d="M-22 -5v5a22 22 0 0 0 44 0v-5M0 22v14m-14 0h28"/>"#);
         } else {

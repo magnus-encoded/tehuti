@@ -251,7 +251,7 @@ mod recording {
                     .voice_bar()
                     .segments()
                     .iter()
-                    .any(|segment| segment.text == "REC")
+                    .any(|segment| segment.text == "RECORDING")
             );
             // Repeated starts leave one encoder and one recording folder.
             compositor.say(Text::new("start recording".into()).unwrap());
@@ -309,7 +309,7 @@ mod recording {
                     .voice_bar()
                     .segments()
                     .iter()
-                    .any(|segment| segment.text == "REC")
+                    .any(|segment| segment.text == "RECORDING")
             );
             *colour.borrow_mut() = image::Rgba([240, 20, 60, 255]);
         }
@@ -322,7 +322,7 @@ mod recording {
                     .voice_bar()
                     .segments()
                     .iter()
-                    .any(|segment| segment.text == "REC"),
+                    .any(|segment| segment.text == "RECORDING"),
                 "timeline pressure must leave recording active"
             );
         }
@@ -335,7 +335,7 @@ mod recording {
                         .voice_bar()
                         .segments()
                         .iter()
-                        .any(|segment| segment.text == "REC"),
+                        .any(|segment| segment.text == "RECORDING"),
                     "a mid-recording encoder stall must leave recording active"
                 );
                 std::thread::sleep(Duration::from_millis(100));
@@ -361,7 +361,7 @@ mod recording {
                     .voice_bar()
                     .segments()
                     .iter()
-                    .any(|segment| segment.text == "REC"),
+                    .any(|segment| segment.text == "RECORDING"),
                 "recording must still be active when video is checked"
             );
             assert_top_left_marker(&folder);
@@ -393,7 +393,7 @@ mod recording {
                 .voice_bar()
                 .segments()
                 .iter()
-                .any(|segment| segment.text == "REC")
+                .any(|segment| segment.text == "RECORDING")
         );
         if mode == "streaming" {
             assert!(

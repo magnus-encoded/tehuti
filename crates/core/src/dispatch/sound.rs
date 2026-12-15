@@ -67,7 +67,9 @@ pub(super) fn sound_chord(state: &mut State, event: &Event, effects: &mut Vec<Ef
     if let Some(actions) = crate::escape_chord(&mut state.core, event) {
         effects.extend(actions.into_iter().map(Effect::Apply));
     }
-    if fresh && let Some(step) = SoundStep::from_chord_button(*name) {
+    if fresh && crate::guide_preview::is_capture_button(*name) {
+        super::open_capture_choice(state, effects);
+    } else if fresh && let Some(step) = SoundStep::from_chord_button(*name) {
         effects.push(match step {
             SoundStep::ToggleMute => Effect::ToggleMute,
             SoundStep::ToggleMicrophoneMute => Effect::ToggleMicrophoneMute,

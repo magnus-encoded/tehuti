@@ -1157,10 +1157,7 @@ fn taken_before_contexts(phrase: &str) -> bool {
         || update::is_reserved_phrase(phrase)
         || sound::is_reserved_phrase(phrase)
         || adjuster::parse_brightness_phrase(phrase).is_some()
-        || matches!(
-            tehuti_protocol::normalize_phrase(phrase).as_str(),
-            "start recording" | "stop recording"
-        )
+        || menu::capture_command(phrase).is_some()
 }
 
 #[must_use]

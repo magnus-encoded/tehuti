@@ -2784,8 +2784,8 @@ impl Compositor {
             self.stop_recording();
             return;
         }
-        if command == tehuti_core::menu::Command::Screenshot {
-            match crate::screenshot::save(self) {
+        if let Some(saved) = crate::screenshot::save_capture(self, command) {
+            match saved {
                 Ok(path) => self.show_notice(&format!("SCREENSHOT SAVED: {}", path.display())),
                 Err(error) => self.show_notice(&format!("SCREENSHOT FAILED: {error}")),
             }
@@ -3391,6 +3391,18 @@ impl Compositor {
                 }
             }
         }
+    }
+
+    pub(crate) fn focused_window_area(
+        &self,
+    ) -> Option<smithay::utils::Rectangle<i32, smithay::utils::Logical>> {
+        let placed = self.placement.placed(|_| 0.0);
+        let window = placed.iter().find(|placed| placed.focused)?.window;
+        let location = self.space.element_location(window)?;
+        Some(smithay::utils::Rectangle::new(
+            location,
+            window.client_geometry().size,
+        ))
     }
 
     /// App id and title of the window holding keyboard focus, for delivery logs.

@@ -268,7 +268,7 @@ mod tests {
         let pixel = |x: usize, y: usize| &live[(y * 1920 + x) * 4..(y * 1920 + x) * 4 + 4];
         assert_eq!(pixel(960, 490), [0, 0, 0, 0], "no title above the cross");
         assert_ne!(pixel(960, 740)[3], 0, "segments meet at the centre");
-        assert_eq!(pixel(960, 870), [28, 24, 22, 255], "A has an empty dim segment");
+        assert_ne!(pixel(960, 870), [28, 24, 22, 255], "A holds the capture segment");
         assert!(count(&live, [220, 200, 80, 255]) > 100, "colourful mic icon");
         assert!(count(&live, [110, 190, 245, 255]) > 100, "colourful speaker icon");
         assert_ne!(live, muted, "mute state changes the icons visually");

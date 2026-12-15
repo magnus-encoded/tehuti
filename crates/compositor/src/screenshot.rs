@@ -42,12 +42,59 @@ impl Compositor {
     reason = "capture adapters remain private to the compositor"
 )]
 pub(crate) fn save(compositor: &Compositor) -> Result<PathBuf, Box<dyn Error>> {
+    let (path, clock) = destination()?;
+    crate::driver_shot::save_with_clock(compositor, &path, &clock)?;
+    Ok(path)
+}
+
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "capture adapters remain private to the compositor"
+)]
+pub(crate) fn save_window(compositor: &Compositor) -> Result<PathBuf, Box<dyn Error>> {
+    let area = compositor.focused_window_area().ok_or("no focused window")?;
+    let (path, clock) = destination()?;
+    let frame = crate::driver_shot::frame(compositor, &clock)?;
+    let scale = compositor
+        .output
+        .as_ref()
+        .map_or(1, |output| output.current_scale().integer_scale());
+    let scaled = |value: i32| u32::try_from(value.max(0).saturating_mul(scale)).unwrap_or(0);
+    let (x, y) = (scaled(area.loc.x), scaled(area.loc.y));
+    let width = scaled(area.size.w).min(frame.width().saturating_sub(x));
+    let height = scaled(area.size.h).min(frame.height().saturating_sub(y));
+    if width == 0 || height == 0 {
+        return Err("the focused window is off screen".into());
+    }
+    image::imageops::crop_imm(&frame, x, y, width, height)
+        .to_image()
+        .save_with_format(&path, image::ImageFormat::Png)?;
+    Ok(path)
+}
+
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "capture adapters remain private to the compositor"
+)]
+pub(crate) fn save_capture(
+    compositor: &Compositor,
+    command: tehuti_core::menu::Command,
+) -> Option<Result<PathBuf, Box<dyn Error>>> {
+    if command == tehuti_core::menu::Command::Screenshot {
+        Some(save(compositor))
+    } else if command == tehuti_core::menu::Command::ScreenshotWindow {
+        Some(save_window(compositor))
+    } else {
+        None
+    }
+}
+
+fn destination() -> Result<(PathBuf, String), Box<dyn Error>> {
     let directory = pictures_directory()?.join("Screenshots");
     std::fs::create_dir_all(&directory)?;
     let now = chrono::Local::now();
     let path = directory.join(format!("Screenshot-{}.png", now.format("%Y-%m-%d_%H-%M-%S-%f")));
-    crate::driver_shot::save_with_clock(compositor, &path, &now.format("%H:%M").to_string())?;
-    Ok(path)
+    Ok((path, now.format("%H:%M").to_string()))
 }
 
 fn pictures_directory() -> Result<PathBuf, Box<dyn Error>> {
