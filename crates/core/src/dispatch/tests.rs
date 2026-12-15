@@ -416,9 +416,7 @@ fn plain_context() -> Vec<tehuti_protocol::Context> {
 
 #[test]
 fn speech_after_capture_choice_and_guide_hold_applies_the_steps_notice() {
-    let contexts = vec![
-        tehuti_protocol::parse_context("app_id = 'a'\npush_to_talk = ['Record']\n").unwrap(),
-    ];
+    let contexts = vec![tehuti_protocol::parse_context("app_id = 'a'\npush_to_talk = ['Record']\n").unwrap()];
     let events = vec![
         press(ButtonName::Guide),
         release(ButtonName::Guide),
@@ -429,7 +427,9 @@ fn speech_after_capture_choice_and_guide_hold_applies_the_steps_notice() {
         Event::Tick {
             elapsed: Duration::from_millis(484),
         },
-        speech_event("a"),
+        Event::Speech {
+            text: Text::new("a".into()).unwrap(),
+        },
     ];
     let (applied, expected) = dispatch_and_step(contexts, events);
     assert_eq!(applied, expected);
