@@ -3422,6 +3422,12 @@ impl Compositor {
     /// Carries out one action from the core step.
     fn apply(&mut self, action: &Action) {
         match action {
+            Action::Key { key, mods } if !self.pending_sequence.is_empty() => {
+                self.queue_step(tehuti_protocol::SequenceStep::Key {
+                    key: *key,
+                    mods: mods.clone(),
+                });
+            }
             Action::Key { key, mods } => {
                 let _sent: bool = self.tap_with_modifiers(*key, mods);
                 let (app_id, title) = self.focused_window_label();
@@ -3429,6 +3435,9 @@ impl Compositor {
             }
             Action::KeyDown { key } => self.press_held_key(*key),
             Action::KeyUp { key } => self.release_held_key(*key),
+            Action::Text { text } if self.taps.has_held() || !self.pending_sequence.is_empty() => {
+                self.queue_step(tehuti_protocol::SequenceStep::Text { text: text.clone() });
+            }
             Action::Text { text } => self.deliver_text(text),
             Action::Sequence { steps } => self.queue_sequence(steps),
             Action::SecretRequest { reference } => {
@@ -3492,6 +3501,13 @@ impl Compositor {
         }
         self.pending_sequence.extend(steps.iter().cloned());
         self.drain_pending_sequence();
+    }
+
+    fn queue_step(&mut self, step: tehuti_protocol::SequenceStep) {
+        match tehuti_protocol::SequenceSteps::try_from(vec![step]) {
+            Ok(steps) => self.queue_sequence(&steps),
+            Err(error) => tracing::warn!(%error, "step not queued"),
+        }
     }
 
     fn drain_pending_sequence(&mut self) {
@@ -3679,6 +3695,11 @@ impl Compositor {
             tracing::warn!(?names, "modifier unavailable in active keymap");
         }
         held
+    }
+
+    #[must_use]
+    pub const fn holds_tapped_keys(&self) -> bool {
+        self.taps.has_held()
     }
 
     pub const fn instant_taps(&mut self) {

@@ -288,10 +288,12 @@ app_id = "org.example.Files"
 "Go to drafts" = { sequence = [{ key = "l", mods = ["ctrl"] }, { text = "/home/example/drafts" }, { key = "enter" }] }
 ```
 
-When a separate key action changes focus inside a window, text sent in the same
-instant can be lost before the client enables text input for the new field
-(issue #1035). Putting the focus-changing key, the text and the confirming key
-into one `sequence` is the current workaround.
+A separate key action works the same way. Dictated text that arrives while a
+key tap such as Ctrl+L is still down waits until its key and modifiers come up,
+then reaches the newly focused field through text input, or as plain key presses
+when the field has no text input. Keys that follow the waiting text wait behind
+it. When focus moves to another window first, Tehuti drops the waiting text and
+keys.
 
 ## Shared sections
 

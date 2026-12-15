@@ -52,6 +52,7 @@ pub(crate) struct LoopData {
     applications_watch: Option<tehuti::applications_watch::ApplicationsWatch>,
     menu_watch: Option<tehuti::menu_watch::MenuWatch>,
     driver: Option<tehuti::driver::Driver>,
+    key_release: tehuti::key_release::KeyRelease,
     control: Option<tehuti::ctl::Server>,
     control_directory: PathBuf,
     control_mode: tehuti::output_mode::Temporary<smithay::output::Mode>,
@@ -562,6 +563,7 @@ fn start_session(
         control_directory: PathBuf::from(context_directory),
         control_mode: tehuti::output_mode::Temporary::default(),
         driver,
+        key_release: tehuti::key_release::KeyRelease::for_session(headless),
         frames: if headless {
             Frames::Headless
         } else {
@@ -797,7 +799,8 @@ fn run(
             }
         }
         sync_pad_grab(data);
-        arm_key_release(data, &handle);
+        data.key_release
+            .arm(&mut data.compositor, &handle, loop_compositor);
         if work_due || input_arrived {
             redraw(data);
         }
@@ -817,22 +820,8 @@ fn run(
     Ok(())
 }
 
-/// Arms a one-shot timer that releases tapped keys after their hold time.
-fn arm_key_release(data: &mut LoopData, handle: &calloop::LoopHandle<'_, LoopData>) {
-    let Some(delay) = data.compositor.take_release_request() else {
-        return;
-    };
-    let timer = calloop::timer::Timer::from_duration(delay);
-    let armed = handle.insert_source(timer, |_, (), loop_data| {
-        loop_data.compositor.release_timer_fired().map_or(
-            calloop::timer::TimeoutAction::Drop,
-            calloop::timer::TimeoutAction::ToDuration,
-        )
-    });
-    if armed.is_err() {
-        warn!("key release timer failed; releasing now");
-        data.compositor.release_timer_failed();
-    }
+const fn loop_compositor(data: &mut LoopData) -> &mut tehuti::state::Compositor {
+    &mut data.compositor
 }
 
 /// Runs the backend's redraw, if it has one.
