@@ -12,6 +12,7 @@ pub enum Command {
     ShutDown,
     TaskMonitor,
     Settings,
+    WhatCanISay,
     CloseHolder,
     Screenshot,
     StartRecording,
@@ -40,6 +41,7 @@ impl Command {
             Self::ShutDown => ("shut_down", "SHUT DOWN"),
             Self::TaskMonitor => ("task_monitor", "TASK MONITOR"),
             Self::Settings => ("settings", "SETTINGS"),
+            Self::WhatCanISay => ("what_can_i_say", "WHAT CAN I SAY"),
             Self::CloseHolder => ("close_holder", "CLOSE DISPLAY HOLDER"),
             Self::Screenshot => ("screenshot", "SCREENSHOT"),
             Self::StartRecording => ("start_recording", "START RECORDING"),
@@ -50,7 +52,7 @@ impl Command {
     }
 }
 
-pub const ITEMS: [Command; 10] = [
+pub const ITEMS: [Command; 11] = [
     Command::LogOut,
     Command::Restart,
     Command::Plasma,
@@ -60,6 +62,7 @@ pub const ITEMS: [Command; 10] = [
     Command::Settings,
     Command::CloseHolder,
     Command::Screenshot,
+    Command::WhatCanISay,
     Command::ToggleRecording,
 ];
 
@@ -163,6 +166,7 @@ impl Menu {
                 command,
                 Command::TaskMonitor
                     | Command::Settings
+                    | Command::WhatCanISay
                     | Command::Screenshot
                     | Command::StartRecording
                     | Command::StopRecording

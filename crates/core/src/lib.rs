@@ -91,7 +91,7 @@ const MAX_REPEATS_PER_TICK: usize = 64;
 
 impl State {
     /// Expands undo into backspaces and remembers what a spoken phrase typed, until anything else is typed.
-    fn track_dictation(&mut self, event: &Event, actions: Vec<Action>) -> Vec<Action> {
+    pub(crate) fn track_dictation(&mut self, event: &Event, actions: Vec<Action>) -> Vec<Action> {
         if matches!(event, Event::Focus { .. }) {
             self.dictated = None;
         }
@@ -636,6 +636,20 @@ impl State {
         self.bar.set_ticker(entries);
     }
 
+    #[must_use]
+    pub fn command_overlay_groups(&self) -> Vec<command_overlay::Group> {
+        let focused = focused_context(self);
+        let global = global_context(self);
+        command_overlay::build_groups(
+            focused,
+            global,
+            self.focused_app_id.as_deref(),
+            self.pad_family,
+            self.level,
+            self.sticks.active_modifier(),
+        )
+    }
+
     /// Whether the focused context's `[sticks]` maps `stick`, which then leaves mouse mode.
     #[must_use]
     pub fn maps_stick(&self, stick: tehuti_protocol::Stick) -> bool {
@@ -934,6 +948,7 @@ pub fn speech_falls_through(state: &State, phrase: &str) -> bool {
         || unit_verbs::settings_route(phrase, None).is_some()
         || update::is_reserved_phrase(phrase)
         || sound::is_reserved_phrase(phrase)
+        || command_overlay::is_open_phrase(phrase)
         || quick_info_default(state, phrase)
         || (update::parse_phrase(phrase).is_some() && !state.context_maps_speech(phrase))
     {
@@ -1156,6 +1171,7 @@ fn taken_before_contexts(phrase: &str) -> bool {
         || unit_verbs::settings_route(phrase, None).is_some()
         || update::is_reserved_phrase(phrase)
         || sound::is_reserved_phrase(phrase)
+        || command_overlay::is_open_phrase(phrase)
         || adjuster::parse_brightness_phrase(phrase).is_some()
         || matches!(
             tehuti_protocol::normalize_phrase(phrase).as_str(),
@@ -1591,6 +1607,7 @@ pub mod menu;
 
 pub mod choice;
 pub mod choice_list;
+pub mod command_overlay;
 
 mod spoken_keys;
 

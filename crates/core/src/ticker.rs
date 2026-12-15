@@ -492,65 +492,167 @@ fn active_and_global<'contexts>(
     (active, global)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EntryScope {
+    Context,
+    Global,
+}
+
+enum ResolvedButton {
+    TickerOnly(Entry),
+    Command { scope: EntryScope, entry: CommandEntry },
+}
+
+fn passthrough_button_entries(
+    active: Option<&Context>,
+    talk: &[ButtonName],
+    pad: PadFamily,
+) -> Vec<ResolvedButton> {
+    let mut entries = vec![
+        ResolvedButton::TickerOnly(Entry {
+            trigger: vec![Piece::Text("Pad".into())],
+            result: vec![Piece::Text("app".into())],
+        }),
+        ResolvedButton::TickerOnly(talk_entry(chord_pieces(talk, pad))),
+    ];
+    entries.extend(BUTTONS.iter().filter_map(|button| {
+        let entry = label_entry(active, *button, pad)?;
+        Some(ResolvedButton::Command {
+            scope: EntryScope::Context,
+            entry: CommandEntry {
+                pad: entry.trigger.clone(),
+                entry,
+                voice: None,
+                action: None,
+            },
+        })
+    }));
+    entries
+}
+
+fn resolve_button_action<'context>(
+    active: Option<&'context Context>,
+    global: Option<&'context Context>,
+    pad: PadFamily,
+    button: ButtonName,
+    passthrough: bool,
+) -> (EntryScope, Option<&'context Context>, Option<Action>) {
+    if let Some(action) = active.and_then(|ctx| ctx.action_for(button)) {
+        return (EntryScope::Context, active, Some(action));
+    }
+    if !passthrough {
+        if let Some(action) = global.and_then(|ctx| ctx.action_for(button)) {
+            return (EntryScope::Global, global, Some(action));
+        }
+        if button == pad.button(crate::pad::Role::Confirm) {
+            return (
+                EntryScope::Global,
+                None,
+                Some(Action::Key {
+                    key: KeyName::Enter,
+                    mods: Vec::new(),
+                }),
+            );
+        }
+    }
+    (EntryScope::Context, None, None)
+}
+
+fn resolve_mapped_button(
+    active: Option<&Context>,
+    global: Option<&Context>,
+    talk: &[ButtonName],
+    pad: PadFamily,
+    level: crate::Level,
+    button: ButtonName,
+) -> Option<ResolvedButton> {
+    let passthrough = active.is_some_and(Context::passthrough);
+    let trigger = vec![pad.piece(button)];
+    if button == ButtonName::Record
+        && level == crate::Level::App
+        && !passthrough
+        && let Some(action) = active.and_then(Context::record_action)
+    {
+        return Some(ResolvedButton::Command {
+            scope: EntryScope::Context,
+            entry: CommandEntry {
+                entry: Entry::new(trigger.clone(), &action, None),
+                pad: trigger,
+                voice: None,
+                action: Some(action),
+            },
+        });
+    }
+    if talk.contains(&button) {
+        return Some(ResolvedButton::TickerOnly(talk_entry(trigger)));
+    }
+    if level == crate::Level::Columns
+        && let Some(layout) = crate::columns_level_action(button)
+    {
+        let action = Action::Layout { action: layout };
+        return Some(ResolvedButton::Command {
+            scope: EntryScope::Global,
+            entry: CommandEntry {
+                entry: Entry::new(trigger.clone(), &action, None),
+                pad: trigger,
+                voice: crate::layout_phrases::voice_name(layout).map(str::to_owned),
+                action: Some(action),
+            },
+        });
+    }
+    let (scope, context, action) = resolve_button_action(active, global, pad, button, passthrough);
+    if let Some(entry) = label_entry(active, button, pad) {
+        return Some(ResolvedButton::Command {
+            scope: EntryScope::Context,
+            entry: CommandEntry {
+                pad: entry.trigger.clone(),
+                entry,
+                voice: None,
+                action,
+            },
+        });
+    }
+    let action = action?;
+    Some(ResolvedButton::Command {
+        scope,
+        entry: CommandEntry {
+            entry: mapped_entry(trigger.clone(), context, button, &action),
+            pad: trigger,
+            voice: None,
+            action: Some(action),
+        },
+    })
+}
+
+fn resolve_button_entries(
+    active: Option<&Context>,
+    global: Option<&Context>,
+    pad: PadFamily,
+    level: crate::Level,
+) -> Vec<ResolvedButton> {
+    let talk = active
+        .and_then(Context::own_push_to_talk)
+        .unwrap_or_else(|| global.map_or(&[ButtonName::Record][..], Context::push_to_talk_buttons));
+    if level == crate::Level::App && active.is_some_and(Context::passthrough) {
+        return passthrough_button_entries(active, talk, pad);
+    }
+    BUTTONS
+        .iter()
+        .filter_map(|button| resolve_mapped_button(active, global, talk, pad, level, *button))
+        .collect()
+}
+
 fn button_entries(
     active: Option<&Context>,
     global: Option<&Context>,
     pad: PadFamily,
     level: crate::Level,
 ) -> Vec<Entry> {
-    let talk = active
-        .and_then(Context::own_push_to_talk)
-        .unwrap_or_else(|| global.map_or(&[ButtonName::Record][..], Context::push_to_talk_buttons));
-    if level == crate::Level::App && active.is_some_and(Context::passthrough) {
-        let mut entries = vec![Entry {
-            trigger: vec![Piece::Text("Pad".into())],
-            result: vec![Piece::Text("app".into())],
-        }];
-        entries.push(talk_entry(chord_pieces(talk, pad)));
-        entries.extend(
-            BUTTONS
-                .iter()
-                .filter_map(|button| label_entry(active, *button, pad)),
-        );
-        return entries;
-    }
-    let passthrough = active.is_some_and(Context::passthrough);
-    BUTTONS
-        .iter()
-        .filter_map(|button| {
-            let trigger = vec![pad.piece(*button)];
-            if *button == ButtonName::Record
-                && level == crate::Level::App
-                && !passthrough
-                && let Some(action) = active.and_then(Context::record_action)
-            {
-                return Some(Entry::new(trigger, &action, None));
-            }
-            if talk.contains(button) {
-                return Some(talk_entry(trigger));
-            }
-            if level == crate::Level::Columns
-                && let Some(action) = column_action(*button)
-            {
-                return Some(Entry::new(trigger, &action, None));
-            }
-            if let Some(entry) = label_entry(active, *button, pad) {
-                return Some(entry);
-            }
-            let context = active
-                .filter(|context| context.action_for(*button).is_some())
-                .or(if passthrough { None } else { global });
-            let action = context
-                .and_then(|context| context.action_for(*button))
-                .or_else(|| {
-                    (!passthrough && *button == pad.button(crate::pad::Role::Confirm)).then_some(
-                        Action::Key {
-                            key: KeyName::Enter,
-                            mods: Vec::new(),
-                        },
-                    )
-                })?;
-            Some(mapped_entry(trigger, context, *button, &action))
+    resolve_button_entries(active, global, pad, level)
+        .into_iter()
+        .map(|resolved| match resolved {
+            ResolvedButton::TickerOnly(entry) => entry,
+            ResolvedButton::Command { entry, .. } => entry.entry,
         })
         .collect()
 }
@@ -560,21 +662,9 @@ fn stick_entries(active: Option<&Context>, pad: PadFamily, modifier: Option<Butt
     let Some(context) = active else {
         return Vec::new();
     };
-    [(Stick::Left, "L"), (Stick::Right, "R")]
+    context_stick_command_entries(context, pad, modifier)
         .into_iter()
-        .flat_map(|(stick, side)| {
-            StickDirection::ALL.into_iter().filter_map(move |direction| {
-                let mapping = context.stick_mapping(stick, direction, modifier)?;
-                let mut trigger =
-                    modifier.map_or_else(Vec::new, |held| vec![pad.piece(held), Piece::Text("+".into())]);
-                trigger.push(Piece::Chip(format!("{side}{}", direction.arrow())));
-                let mut entry = Entry::new(trigger, &mapping.action, None);
-                if let Some(name) = key_name(context, &mapping.action) {
-                    entry.result = vec![Piece::Text(name.into())];
-                }
-                Some(entry)
-            })
-        })
+        .map(|command| command.entry)
         .collect()
 }
 
@@ -587,26 +677,31 @@ const GUIDE_DPAD: [ButtonName; 4] = [
 
 /// The built-in Guide + D-pad layout chords for `level`.
 fn guide_chord_entries(pad: PadFamily, level: crate::Level) -> Vec<Entry> {
+    guide_chord_command_entries(pad, level)
+        .into_iter()
+        .map(|command| command.entry)
+        .collect()
+}
+
+fn guide_chord_command_entries(pad: PadFamily, level: crate::Level) -> Vec<CommandEntry> {
     GUIDE_DPAD
         .into_iter()
         .filter_map(|direction| {
-            let action = crate::guide_dpad_action(level, direction)?;
+            let layout = crate::guide_dpad_action(level, direction)?;
+            let action = Action::Layout { action: layout };
             let trigger = vec![
                 pad.piece(ButtonName::Guide),
                 Piece::Text("+".into()),
                 pad.piece(direction),
             ];
-            Some(Entry::new(trigger, &Action::Layout { action }, None))
+            Some(CommandEntry {
+                entry: Entry::new(trigger.clone(), &action, None),
+                pad: trigger,
+                voice: crate::layout_phrases::voice_name(layout).map(str::to_owned),
+                action: Some(action),
+            })
         })
         .collect()
-}
-
-/// What a button does at the columns level, if it has a built-in layout action.
-const fn column_action(button: ButtonName) -> Option<Action> {
-    match crate::columns_level_action(button) {
-        Some(action) => Some(Action::Layout { action }),
-        None => None,
-    }
 }
 
 /// The entry for a button the context labels: display only, it sends nothing.
@@ -676,17 +771,147 @@ fn chord_pieces(chord: &[ButtonName], pad: PadFamily) -> Vec<Piece> {
     pieces
 }
 
-fn speech_entries(active: Option<&Context>, global: Option<&Context>, shown: TickerSpeech) -> Vec<Entry> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandEntry {
+    pub entry: Entry,
+    pub pad: Vec<Piece>,
+    pub voice: Option<String>,
+    pub action: Option<Action>,
+}
+
+pub(crate) fn command_entries_for(
+    active: Option<&Context>,
+    global: Option<&Context>,
+    pad: PadFamily,
+    level: crate::Level,
+    modifier: Option<ButtonName>,
+) -> (Vec<CommandEntry>, Vec<CommandEntry>) {
+    let mut context_items = Vec::new();
+    let mut global_items = Vec::new();
+    for resolved in resolve_button_entries(active, global, pad, level) {
+        if let ResolvedButton::Command { scope, entry } = resolved {
+            match scope {
+                EntryScope::Context => context_items.push(entry),
+                EntryScope::Global => global_items.push(entry),
+            }
+        }
+    }
+    if level == crate::Level::Columns {
+        global_items.extend(guide_chord_command_entries(pad, level));
+    }
+    if !(level == crate::Level::App && active.is_some_and(Context::passthrough))
+        && let Some(context) = active
+    {
+        context_items.extend(context_stick_command_entries(context, pad, modifier));
+    }
+    let mut seen_phrases = std::collections::HashSet::new();
+    if let Some(context) = active {
+        merge_context_speech_entries(&mut context_items, context, &mut seen_phrases);
+    }
+    if let Some(context) = global {
+        merge_context_speech_entries(&mut global_items, context, &mut seen_phrases);
+    }
+    (context_items, global_items)
+}
+
+fn context_stick_command_entries(
+    context: &Context,
+    pad: PadFamily,
+    modifier: Option<ButtonName>,
+) -> Vec<CommandEntry> {
+    let mut items = Vec::new();
+    for (stick, side) in [(Stick::Left, "L"), (Stick::Right, "R")] {
+        for direction in StickDirection::ALL {
+            let Some(mapping) = context.stick_mapping(stick, direction, modifier) else {
+                continue;
+            };
+            let mut trigger =
+                modifier.map_or_else(Vec::new, |held| vec![pad.piece(held), Piece::Text("+".into())]);
+            trigger.push(Piece::Chip(format!("{side}{}", direction.arrow())));
+            let mut entry = Entry::new(trigger.clone(), &mapping.action, None);
+            if let Some(name) = key_name(context, &mapping.action) {
+                entry.result = vec![Piece::Text(name.into())];
+            }
+            items.push(CommandEntry {
+                entry,
+                pad: trigger,
+                voice: None,
+                action: Some(mapping.action.clone()),
+            });
+        }
+    }
+    items
+}
+
+fn merge_context_speech_entries(
+    items: &mut Vec<CommandEntry>,
+    context: &Context,
+    seen: &mut std::collections::HashSet<String>,
+) {
+    for (action, icon, phrases) in collect_speech_groups_with_seen([Some(context)], TickerSpeech::All, seen) {
+        let voice = speech_voice_label(&phrases);
+        let mut attached = false;
+        for item in items.iter_mut() {
+            if item.action.as_ref() == Some(&action) && item.voice.is_none() {
+                item.voice = Some(voice.clone());
+                attached = true;
+            }
+        }
+        if !attached {
+            let trigger = speech_trigger_text(&phrases);
+            items.push(CommandEntry {
+                entry: Entry::new(vec![Piece::Text(trigger)], &action, icon.as_deref()),
+                pad: Vec::new(),
+                voice: Some(voice),
+                action: Some(action),
+            });
+        }
+    }
+}
+
+fn speech_voice_label(phrases: &[String]) -> String {
+    let mut label = phrases
+        .iter()
+        .take(PHRASES_SHOWN)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(" / ");
+    if phrases.len() > PHRASES_SHOWN {
+        label.push_str(" /\u{2026}");
+    }
+    label
+}
+
+fn speech_trigger_text(phrases: &[String]) -> String {
+    let mut trigger = phrases
+        .iter()
+        .take(PHRASES_SHOWN)
+        .map(|phrase| format!("\"{phrase}\""))
+        .collect::<Vec<_>>()
+        .join(" / ");
+    if phrases.len() > PHRASES_SHOWN {
+        trigger.push_str(" /\u{2026}");
+    }
+    trigger
+}
+
+fn collect_speech_groups<'context>(
+    contexts: impl IntoIterator<Item = Option<&'context Context>>,
+    shown: TickerSpeech,
+) -> Vec<(Action, Option<String>, Vec<String>)> {
+    let mut seen = std::collections::HashSet::new();
+    collect_speech_groups_with_seen(contexts, shown, &mut seen)
+}
+
+fn collect_speech_groups_with_seen<'context>(
+    contexts: impl IntoIterator<Item = Option<&'context Context>>,
+    shown: TickerSpeech,
+    seen: &mut std::collections::HashSet<String>,
+) -> Vec<(Action, Option<String>, Vec<String>)> {
     if shown == TickerSpeech::None {
         return Vec::new();
     }
-    let mut seen = std::collections::HashSet::new();
     let mut groups: Vec<(Action, Option<String>, Vec<String>)> = Vec::new();
-    let contexts = if shown == TickerSpeech::Own {
-        vec![active.or(global)]
-    } else {
-        vec![active, global]
-    };
     for context in contexts.into_iter().flatten() {
         for mapping in context.speech_mappings() {
             if !seen.insert(normalize_phrase(mapping.phrase)) {
@@ -722,17 +947,18 @@ fn speech_entries(active: Option<&Context>, global: Option<&Context>, shown: Tic
             .then_with(|| left.cmp(right))
     });
     groups
+}
+
+fn speech_entries(active: Option<&Context>, global: Option<&Context>, shown: TickerSpeech) -> Vec<Entry> {
+    let contexts = if shown == TickerSpeech::Own {
+        vec![active.or(global)]
+    } else {
+        vec![active, global]
+    };
+    collect_speech_groups(contexts, shown)
         .into_iter()
         .map(|(action, icon, phrases)| {
-            let mut trigger = phrases
-                .iter()
-                .take(PHRASES_SHOWN)
-                .map(|phrase| format!("\"{phrase}\""))
-                .collect::<Vec<_>>()
-                .join(" / ");
-            if phrases.len() > PHRASES_SHOWN {
-                trigger.push_str(" /\u{2026}");
-            }
+            let trigger = speech_trigger_text(&phrases);
             Entry::new(vec![Piece::Text(trigger)], &action, icon.as_deref())
         })
         .collect()

@@ -396,6 +396,8 @@ pub struct State {
     adjuster_stick: i16,
     update: crate::update::UpdateState,
     quick_info: crate::quick_info::QuickInfo,
+    command_overlay: Option<crate::command_overlay::Selection>,
+    command_overlay_buttons: Vec<ButtonName>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -462,7 +464,19 @@ impl State {
             adjuster_stick: 0,
             update: crate::update::UpdateState::default(),
             quick_info: crate::quick_info::QuickInfo::default(),
+            command_overlay: None,
+            command_overlay_buttons: Vec::new(),
         }
+    }
+
+    #[must_use]
+    pub fn command_overlay(&self) -> Option<crate::command_overlay::CommandOverlay> {
+        let selection = self.command_overlay?;
+        Some(crate::command_overlay::CommandOverlay::from_selection(
+            self.core.command_overlay_groups(),
+            self.core.pad_family(),
+            selection,
+        ))
     }
 
     /// The quick info item currently displayed, if any.
@@ -475,6 +489,8 @@ impl State {
     pub fn overlay_owns_pad(&self) -> bool {
         self.update.confirmation().is_some()
             || self.update.chip_focused()
+            || self.command_overlay.is_some()
+            || !self.command_overlay_buttons.is_empty()
             || self.adjuster.is_some()
             || self.pending_read.is_pending()
             || self.audio_choice.is_some()
@@ -1264,6 +1280,7 @@ fn disconnect_controller(state: &mut State, effects: &mut Vec<Effect>) {
     release_pad(state, Handoff::Disconnect, effects);
     state.opening_button = None;
     state.choice_buttons.clear();
+    state.command_overlay_buttons.clear();
     state.update.controller_disconnected();
     state.sync_bar_update();
     state.quick_info.clear_buttons();
@@ -1361,6 +1378,7 @@ fn release_layer(state: &mut State, layer: Overlay, handoff: Handoff, effects: &
         | Overlay::Settings
         | Overlay::ChoiceList
         | Overlay::SystemMenu
+        | Overlay::CommandOverlay
         | Overlay::Secret
         | Overlay::SecretUnavailable
         | Overlay::Notice
@@ -1415,6 +1433,7 @@ fn open_overlays(state: &State) -> Vec<Overlay> {
             Overlay::Settings => state.settings.open,
             Overlay::ChoiceList => state.choice_list_open(),
             Overlay::SystemMenu => state.core.menu().is_some(),
+            Overlay::CommandOverlay => state.command_overlay.is_some(),
             Overlay::Secret => state.secret_prompt == SecretPrompt::Visible,
             Overlay::Bar => state.update.chip_focused(),
             Overlay::Keyboard => state.keyboard.is_open(),
@@ -1973,6 +1992,8 @@ fn system_menu(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> b
             if command == crate::menu::Command::Settings {
                 state.settings.open = true;
                 state.settings.page = Page::Categories;
+            } else if command == crate::menu::Command::WhatCanISay {
+                open_command_overlay(state);
             } else {
                 effects.push(Effect::RunMenuCommand(command));
             }
@@ -2008,6 +2029,7 @@ fn guide_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) {
         }
     ) {
         state.settings.close(effects);
+        state.command_overlay = None;
         state.update.cancel();
         state.sync_bar_update();
     }
@@ -2029,7 +2051,9 @@ fn reserved_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -
     } = event
     {
         let quick_info = state.quick_info.release_button(*name);
-        let is_held = state.choice_buttons.contains(name) || state.adjuster_buttons.contains(name);
+        let is_held = state.choice_buttons.contains(name)
+            || state.adjuster_buttons.contains(name)
+            || state.command_overlay_buttons.contains(name);
         if is_held || quick_info {
             if state.adjuster_buttons.contains(name)
                 && let Some(gauge) = &mut state.adjuster
@@ -2038,6 +2062,7 @@ fn reserved_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -
             }
             state.adjuster_buttons.retain(|held| held != name);
             state.choice_buttons.retain(|held| held != name);
+            state.command_overlay_buttons.retain(|held| held != name);
             return true;
         }
     }
@@ -2045,6 +2070,7 @@ fn reserved_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -
     let dictation = state.keyboard.is_open() && matches!(event, Event::Speech { .. });
     if adjuster_phrase(state, event, dictation, effects)
         || sound_phrase(state, event, dictation, effects)
+        || command_overlay_phrase(state, event, dictation)
         || quick_info_phrase(state, event, dictation, effects)
         || settings_phrase(state, event, dictation, effects)
         || crate::menu_button_release(&mut state.core, event)
@@ -2055,6 +2081,108 @@ fn reserved_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -
     STACK
         .into_iter()
         .any(|layer| overlay_input(state, layer, event, dictation, effects))
+}
+
+fn open_command_overlay(state: &mut State) {
+    let overlay = crate::command_overlay::CommandOverlay::open(
+        state.core.command_overlay_groups(),
+        state.core.pad_family(),
+    );
+    state.command_overlay = Some(overlay.selection());
+}
+
+fn command_overlay_phrase(state: &mut State, event: &Event, dictation: bool) -> bool {
+    let blocking_list = state.choice_list_open()
+        && !state
+            .launcher
+            .as_ref()
+            .is_some_and(crate::launcher::Launcher::is_invitation);
+    if dictation
+        || state.keyboard.password_field_active()
+        || state.settings.open
+        || blocking_list
+        || state.core.menu().is_some()
+    {
+        return false;
+    }
+    let Event::Speech { text } = event else {
+        return false;
+    };
+    if !crate::command_overlay::is_open_phrase(text.as_str()) {
+        return false;
+    }
+    open_command_overlay(state);
+    state.core.keyboard_feedback(crate::command_overlay::VOICE_PHRASE);
+    true
+}
+
+fn command_overlay_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
+    let Some(mut overlay) = state.command_overlay() else {
+        return false;
+    };
+    let Event::Button { name, state: button } = event else {
+        return false;
+    };
+    if *button == ButtonState::Pressed && !state.command_overlay_buttons.contains(name) {
+        state.command_overlay_buttons.push(*name);
+    }
+    match overlay.button(*name, *button) {
+        crate::command_overlay::Response::Ignored => false,
+        crate::command_overlay::Response::Moved => {
+            state.command_overlay = Some(overlay.selection());
+            true
+        }
+        crate::command_overlay::Response::Closed => {
+            state.command_overlay = None;
+            true
+        }
+        crate::command_overlay::Response::Run(action) => {
+            state.command_overlay = None;
+            run_command_overlay_action(state, event, action, effects);
+            true
+        }
+    }
+}
+
+fn run_command_overlay_action(
+    state: &mut State,
+    event: &Event,
+    action: crate::command_overlay::EntryAction,
+    effects: &mut Vec<Effect>,
+) {
+    use crate::command_overlay::EntryAction;
+    if state.core.passthrough() && matches!(action, EntryAction::OpenKeyboard | EntryAction::ToggleMouseMode)
+    {
+        state.tool_pad = ToolPad::Held;
+    }
+    match action {
+        EntryAction::Protocol(action) => {
+            let actions = state.core.track_dictation(event, vec![action]);
+            emit_actions(&mut state.quick_info, actions, effects);
+        }
+        EntryAction::OpenKeyboard => {
+            state.keyboard.open();
+            state.core.keyboard_feedback("Keyboard");
+        }
+        EntryAction::ToggleMouseMode => state.mouse.toggle(effects),
+        EntryAction::ShowInfo(item) => {
+            let shown = state.quick_info.show(item);
+            state.core.keyboard_feedback(shown.voice_name());
+            effects.push(Effect::ShowInfo(shown));
+        }
+        EntryAction::SetMute(muted) => effects.push(Effect::SetMute(muted)),
+        EntryAction::SetMicrophoneMute(muted) => effects.push(Effect::SetMicrophoneMute(muted)),
+        EntryAction::ToggleMute => effects.push(Effect::ToggleMute),
+        EntryAction::ToggleMicrophoneMute => effects.push(Effect::ToggleMicrophoneMute),
+        EntryAction::ConfigureCurrentContext => effects.push(Effect::ConfigureCurrentContext {
+            app_id: state.core.focused_app_id.clone(),
+        }),
+        EntryAction::OpenSettings => {
+            state.settings.open = true;
+            state.settings.page = Page::Categories;
+        }
+        EntryAction::None => {}
+    }
 }
 
 fn quick_info_phrase(state: &mut State, event: &Event, dictation: bool, effects: &mut Vec<Effect>) -> bool {
@@ -2171,6 +2299,7 @@ fn overlay_input(
         Overlay::Adjuster => adjuster_input(state, event, effects),
         Overlay::Settings => settings_input_layer(state, event, dictation, effects),
         Overlay::SystemMenu => !dictation && system_menu(state, event, effects),
+        Overlay::CommandOverlay => command_overlay_input(state, event, effects),
         Overlay::Secret => secret_input(state, event),
         Overlay::Bar => bar_update_input(state, event, dictation),
         Overlay::Notice => quick_info_input(state, event, effects),
@@ -2664,6 +2793,7 @@ fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>)
         let dictation = state.keyboard.is_open() && matches!(event, Event::Speech { .. });
         if adjuster_phrase(state, &event, dictation, effects)
             || sound_phrase(state, &event, dictation, effects)
+            || command_overlay_phrase(state, &event, dictation)
             || quick_info_phrase(state, &event, false, effects)
         {
             return;
