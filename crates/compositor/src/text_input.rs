@@ -12,7 +12,7 @@ use smithay::reexports::{
 };
 
 use crate::state::Compositor;
-use tehuti_core::keyboard::FieldKind;
+use tehuti_core::{dictation::FieldLines, keyboard::FieldKind};
 
 #[derive(Debug, Default)]
 #[expect(
@@ -40,6 +40,8 @@ struct Instance {
     serial: u32,
     kind: FieldKind,
     pending_kind: Option<FieldKind>,
+    lines: FieldLines,
+    pending_lines: Option<FieldLines>,
     surrounding: Option<(String, usize, usize)>,
     pending_surrounding: SurroundingUpdate,
 }
@@ -68,6 +70,9 @@ impl Instance {
         }
         if let Some(kind) = self.pending_kind.take() {
             self.kind = kind;
+        }
+        if let Some(lines) = self.pending_lines.take() {
+            self.lines = lines;
         }
         if let Some(enabled) = self.pending_enabled.take() {
             self.enabled = enabled && focused;
@@ -203,6 +208,8 @@ impl Dispatch<ZwpTextInputManagerV3, ()> for Compositor {
                 serial: 0,
                 kind: FieldKind::Normal,
                 pending_kind: None,
+                lines: FieldLines::Unknown,
+                pending_lines: None,
                 surrounding: None,
                 pending_surrounding: SurroundingUpdate::Unchanged,
             });
@@ -232,6 +239,7 @@ impl Dispatch<ZwpTextInputV3, ()> for Compositor {
                 zwp_text_input_v3::Request::Enable if focused && !another_enabled => {
                     instance.pending_enabled = Some(true);
                     instance.pending_kind = Some(FieldKind::Normal);
+                    instance.pending_lines = Some(FieldLines::Unknown);
                 }
                 zwp_text_input_v3::Request::Disable => instance.pending_enabled = Some(false),
                 zwp_text_input_v3::Request::Commit => {
@@ -240,16 +248,18 @@ impl Dispatch<ZwpTextInputV3, ()> for Compositor {
                             || instance.pending_enabled == Some(true);
                     let changed = instance.commit(focused);
                     if focused && !another_enabled {
-                        field = Some((
-                            instance.enabled,
+                        field = Some(CommittedField {
+                            active: instance.enabled,
                             changed,
-                            instance.kind,
-                            instance.surrounding.clone(),
+                            kind: instance.kind,
+                            lines: instance.lines,
+                            surrounding: instance.surrounding.clone(),
                             surrounding_changed,
-                        ));
+                        });
                     }
                 }
-                zwp_text_input_v3::Request::SetContentType { purpose, .. } if focused => {
+                zwp_text_input_v3::Request::SetContentType { hint, purpose } if focused => {
+                    instance.pending_lines = Some(field_lines(hint, purpose));
                     instance.pending_kind = Some(field_kind(purpose));
                 }
                 zwp_text_input_v3::Request::SetSurroundingText { text, cursor, anchor } if focused => {
@@ -267,15 +277,8 @@ impl Dispatch<ZwpTextInputV3, ()> for Compositor {
                 _ => tracing::warn!("unsupported text-input request"),
             }
         }
-        if let Some((active, changed, kind, surrounding, surrounding_changed)) = field {
-            let _rejection = state.dispatch(tehuti_core::dispatch::Input::TextField {
-                active,
-                changed,
-                kind,
-            });
-            if surrounding_changed || !active {
-                state.set_keyboard_surrounding(if active { surrounding } else { None });
-            }
+        if let Some(field) = field {
+            apply_field(state, field);
         }
     }
 
@@ -315,5 +318,61 @@ const fn field_kind(
         WEnum::Value(ContentPurpose::Password) => FieldKind::Password,
         WEnum::Value(ContentPurpose::Terminal) => FieldKind::Terminal,
         WEnum::Value(_) | WEnum::Unknown(_) => FieldKind::Normal,
+    }
+}
+
+const fn field_lines(
+    hint: smithay::reexports::wayland_server::WEnum<zwp_text_input_v3::ContentHint>,
+    purpose: smithay::reexports::wayland_server::WEnum<zwp_text_input_v3::ContentPurpose>,
+) -> FieldLines {
+    use smithay::reexports::wayland_server::WEnum;
+    use zwp_text_input_v3::{ContentHint, ContentPurpose};
+    let hint_bits = match hint {
+        WEnum::Value(hint) => hint.bits(),
+        WEnum::Unknown(bits) => bits,
+    };
+    if hint_bits & ContentHint::Multiline.bits() != 0 {
+        return FieldLines::Multiple;
+    }
+    match purpose {
+        WEnum::Value(
+            ContentPurpose::Digits
+            | ContentPurpose::Number
+            | ContentPurpose::Phone
+            | ContentPurpose::Pin
+            | ContentPurpose::Date
+            | ContentPurpose::Time
+            | ContentPurpose::Datetime,
+        ) => FieldLines::Single,
+        WEnum::Value(_) | WEnum::Unknown(_) => FieldLines::Unknown,
+    }
+}
+
+struct CommittedField {
+    active: bool,
+    changed: bool,
+    kind: FieldKind,
+    lines: FieldLines,
+    surrounding: Option<(String, usize, usize)>,
+    surrounding_changed: bool,
+}
+
+fn apply_field(state: &mut Compositor, field: CommittedField) {
+    let CommittedField {
+        active,
+        changed,
+        kind,
+        lines,
+        surrounding,
+        surrounding_changed,
+    } = field;
+    let _rejection = state.dispatch(tehuti_core::dispatch::Input::TextField {
+        active,
+        changed,
+        kind,
+    });
+    state.set_text_field_lines(if active { lines } else { FieldLines::Unknown });
+    if surrounding_changed || !active {
+        state.set_keyboard_surrounding(if active { surrounding } else { None });
     }
 }

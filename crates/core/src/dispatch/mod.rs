@@ -553,7 +553,16 @@ impl State {
 
     /// Applies the application's committed surrounding text to the keyboard.
     pub fn set_keyboard_surrounding(&mut self, surrounding: Option<(String, usize, usize)>) {
+        self.core.set_dictation_surrounding(
+            surrounding
+                .as_ref()
+                .map(|(text, cursor, anchor)| (text.as_str(), *cursor, *anchor)),
+        );
         self.keyboard.set_surrounding(surrounding);
+    }
+
+    pub const fn set_text_field_lines(&mut self, lines: crate::dictation::FieldLines) {
+        self.core.set_dictation_lines(lines);
     }
 
     #[must_use]
@@ -1284,6 +1293,7 @@ fn apply_text_field(
     kind: crate::keyboard::FieldKind,
 ) -> bool {
     update_text_field(state, active, changed, kind);
+    state.core.set_dictation_field(active, kind);
     if !active {
         state.keyboard.set_surrounding(None);
     }

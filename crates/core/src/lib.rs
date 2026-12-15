@@ -69,6 +69,7 @@ pub struct State {
     dictated: Option<usize>,
     /// The button whose undo press is still held, so it repeats Backspace.
     undo_hold: Option<UndoHold>,
+    dictation_field: dictation::DictationField,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -381,10 +382,28 @@ impl State {
             sticks: stick_actions::StickActions::default(),
             dictated: None,
             undo_hold: None,
+            dictation_field: dictation::DictationField::default(),
         };
         state.refresh_ticker();
         state.refresh_labels();
         state
+    }
+
+    pub const fn set_dictation_field(&mut self, active: bool, kind: keyboard::FieldKind) {
+        self.dictation_field.kind = if active { kind } else { keyboard::FieldKind::Normal };
+        if !active {
+            self.dictation_field.lines = dictation::FieldLines::Unknown;
+            self.dictation_field.after_word = None;
+        }
+    }
+
+    pub const fn set_dictation_lines(&mut self, lines: dictation::FieldLines) {
+        self.dictation_field.lines = lines;
+    }
+
+    pub fn set_dictation_surrounding(&mut self, surrounding: Option<(&str, usize, usize)>) {
+        self.dictation_field.after_word =
+            surrounding.and_then(|(text, cursor, anchor)| dictation::after_word(text, cursor, anchor));
     }
 
     /// Supplies nearest-first launcher application ids for one focused window.
@@ -988,6 +1007,39 @@ pub fn unmatched_speech_commands(state: &State, phrase: &str) -> Option<Vec<Stri
 /// Exact matches, built-in close, folded matches, plurals, prefix rules and fuzzy matches
 /// precede default layout phrases and unmatched dictation.
 fn route_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &str) -> Option<Action> {
+    mapped_speech(focused, global, phrase)
+        .or_else(|| focused.and_then(|context| context.unmatched_speech_action(phrase)))
+        .or_else(|| global.and_then(|context| context.unmatched_speech_action(phrase)))
+        .or_else(no_mapping_notice)
+}
+
+fn route_dictated_speech(
+    focused: Option<&Context>,
+    global: Option<&Context>,
+    phrase: &str,
+    field: dictation::DictationField,
+) -> Option<Action> {
+    let marks = dictation::ContextMarks {
+        terminal: focused
+            .and_then(|context| context.keyboard().terminal)
+            .unwrap_or(false),
+        single_line: focused
+            .and_then(|context| context.keyboard().single_line)
+            .unwrap_or(false),
+    };
+    let dictate = |context: &Context| {
+        let _today = context.unmatched_speech_action(phrase)?;
+        tehuti_protocol::Text::new(dictation::typed(phrase, field, marks))
+            .ok()
+            .map(|text| Action::Text { text })
+    };
+    mapped_speech(focused, global, phrase)
+        .or_else(|| focused.and_then(dictate))
+        .or_else(|| global.and_then(dictate))
+        .or_else(no_mapping_notice)
+}
+
+fn mapped_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &str) -> Option<Action> {
     focused
         .and_then(|context| context.mapped_speech_action(phrase))
         .or_else(|| global.and_then(|context| context.mapped_speech_action(phrase)))
@@ -999,13 +1051,12 @@ fn route_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &st
         .or_else(|| prefix_speech_action(focused, global, phrase))
         .or_else(|| fuzzy_speech_match(focused, global, phrase).map(|matched| matched.action))
         .or_else(|| layout_phrases::parse(phrase).map(|action| Action::Layout { action }))
-        .or_else(|| focused.and_then(|context| context.unmatched_speech_action(phrase)))
-        .or_else(|| global.and_then(|context| context.unmatched_speech_action(phrase)))
-        .or_else(|| {
-            tehuti_protocol::Text::new(NO_MAPPING_NOTICE.into())
-                .ok()
-                .map(|notice| Action::Notice { text: notice })
-        })
+}
+
+fn no_mapping_notice() -> Option<Action> {
+    tehuti_protocol::Text::new(NO_MAPPING_NOTICE.into())
+        .ok()
+        .map(|notice| Action::Notice { text: notice })
 }
 
 /// The `text_after` rule of the focused context, else of the global one.
@@ -1205,7 +1256,7 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
         }
         let focused = focused_context(state);
         let global = global_context(state);
-        return route_speech(focused, global, phrase);
+        return route_dictated_speech(focused, global, phrase, state.dictation_field);
     }
     let Event::Button {
         name,
@@ -1549,6 +1600,7 @@ fn escape_chord(state: &mut State, event: &Event) -> Option<Vec<Action>> {
     }
 }
 
+pub mod dictation;
 pub mod invoke;
 pub mod secret;
 pub mod secret_flow;

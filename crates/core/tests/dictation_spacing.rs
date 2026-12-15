@@ -1,0 +1,125 @@
+//! How unmatched dictation is spaced and punctuated for the focused text field.
+
+use tehuti_core::{State, dictation::FieldLines, keyboard::FieldKind, step};
+use tehuti_protocol::{Action, Event, Text, parse_context};
+
+fn focused(keyboard: &str) -> Option<State> {
+    let context = parse_context(&format!(
+        "app_id = 'app'\nunmatched_speech = 'type'\n[buttons]\n[keyboard]\n{keyboard}\n"
+    ))
+    .ok()?;
+    let focus = Event::Focus {
+        app_id: Some("app".into()),
+        title: String::new(),
+    };
+    Some(step(State::with_contexts(vec![context]), &focus).0)
+}
+
+fn field(
+    state: Option<State>,
+    kind: FieldKind,
+    lines: FieldLines,
+    surrounding: Option<(&str, usize)>,
+) -> Option<State> {
+    let mut state = state?;
+    state.set_dictation_field(true, kind);
+    state.set_dictation_lines(lines);
+    state.set_dictation_surrounding(surrounding.map(|(text, cursor)| (text, cursor, cursor)));
+    Some(state)
+}
+
+fn typed(state: Option<State>, words: &str) -> Option<String> {
+    let speech = Event::Speech {
+        text: Text::new(words.into()).ok()?,
+    };
+    match step(state?, &speech).1.as_slice() {
+        [Action::Text { text }] => Some(text.as_str().to_owned()),
+        _ => None,
+    }
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance check runs it by its exact top-level name"
+)]
+fn dictation_into_an_empty_field_types_no_trailing_space() {
+    let state = field(focused(""), FieldKind::Normal, FieldLines::Unknown, Some(("", 0)));
+    assert_eq!(typed(state, "photos").as_deref(), Some("photos"));
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance check runs it by its exact top-level name"
+)]
+fn dictation_after_a_word_types_a_leading_space() {
+    let before = "Hello there.";
+    let state = field(
+        focused(""),
+        FieldKind::Normal,
+        FieldLines::Unknown,
+        Some((before, before.len())),
+    );
+    assert_eq!(typed(state, "How are you?").as_deref(), Some(" How are you?"));
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance check runs it by its exact top-level name"
+)]
+fn dictation_without_surrounding_text_keeps_the_trailing_space() {
+    for (keyboard, kind, surrounding) in [
+        ("", FieldKind::Normal, None),
+        ("", FieldKind::Terminal, Some(("$ ", 2))),
+        ("terminal = true", FieldKind::Normal, Some(("$ ", 2))),
+    ] {
+        let state = field(focused(keyboard), kind, FieldLines::Unknown, surrounding);
+        assert_eq!(
+            typed(state, "echo hello").as_deref(),
+            Some("echo hello "),
+            "{keyboard:?} {kind:?} {surrounding:?}"
+        );
+    }
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance check runs it by its exact top-level name"
+)]
+fn dictation_into_a_known_single_line_field_drops_final_punctuation() {
+    for (keyboard, kind, lines) in [
+        ("", FieldKind::Url, FieldLines::Unknown),
+        ("", FieldKind::Email, FieldLines::Unknown),
+        ("", FieldKind::Normal, FieldLines::Single),
+        ("single_line = true", FieldKind::Normal, FieldLines::Unknown),
+    ] {
+        let state = field(focused(keyboard), kind, lines, Some(("", 0)));
+        assert_eq!(
+            typed(state, "photos.").as_deref(),
+            Some("photos"),
+            "{keyboard:?} {kind:?} {lines:?}"
+        );
+    }
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance check runs it by its exact top-level name"
+)]
+fn dictation_into_a_plain_text_field_keeps_final_punctuation() {
+    for (keyboard, lines) in [
+        ("", FieldLines::Unknown),
+        ("single_line = true", FieldLines::Multiple),
+    ] {
+        let state = field(focused(keyboard), FieldKind::Normal, lines, Some(("", 0)));
+        assert_eq!(
+            typed(state, "Hello there.").as_deref(),
+            Some("Hello there."),
+            "{keyboard:?} {lines:?}"
+        );
+    }
+}

@@ -190,8 +190,18 @@ or singular of a last word of four or more letters matches. A phrase matched by
 fold or plural takes the utterance before spoken keys do, as exact phrases already do.
 The first initialized plugin subscribed to speech whose `app_ids` contain the focused application id replaces these mappings; it need not subscribe to buttons.
 Set top-level `unmatched_speech = "type"` (the only accepted value) before any TOML table to type unmatched
-speech into the focused window, followed by one space. Mapped phrases still win.
-The transcript keeps its original casing and punctuation. Empty or whitespace-only
+speech into the focused window. Mapped phrases still win.
+A field that reports its surrounding text gets no trailing space, and a leading
+space when the cursor sits right after a non-space character. A field that
+reports no surrounding text gets one trailing space.
+The transcript keeps its original casing and punctuation, except that a field
+known to be single-line drops the phrase's final punctuation. A field is
+single-line when its content purpose is url, email, digits, number, phone, pin,
+date, time or datetime, or when the context sets `single_line = true` in
+`[keyboard]`. A field with the `multiline` content hint keeps its punctuation
+whatever the context says. A terminal field, or a context with
+`terminal = true` in `[keyboard]`, takes the transcript with its punctuation and
+one trailing space. Empty or whitespace-only
 transcripts do nothing. The option applies only to the focused window's context.
 Without the option, unmatched speech shows “No speech mapping” for three
 seconds above the client without changing focus. Record (Share) controls push-to-talk
