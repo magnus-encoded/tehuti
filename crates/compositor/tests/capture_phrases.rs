@@ -206,7 +206,7 @@ fn capture_chord_opens_the_capture_choice_and_a_confirms() {
             right: (0, 1000),
         });
         compositor.handle(&Event::Tick {
-            elapsed: Duration::from_millis(100),
+            elapsed: Duration::from_millis(25),
         });
         compositor.sample_sticks(tehuti_core::dispatch::Sticks::default());
         assert_eq!(
