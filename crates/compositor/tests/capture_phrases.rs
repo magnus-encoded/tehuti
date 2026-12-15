@@ -251,10 +251,6 @@ fn capture_choice_starts_and_stops_recording_with_its_spoken_label() {
     let display = Display::<Compositor>::new().unwrap();
     let mut compositor = Compositor::new(&display.handle()).unwrap();
     tehuti::driver::headless_output(&display.handle(), &mut compositor).unwrap();
-    let colour = Rc::new(core::cell::RefCell::new(()));
-    compositor.set_capture_source(&colour, |(), _, _| {
-        Ok(image::RgbaImage::from_pixel(64, 64, image::Rgba([0, 0, 0, 255])))
-    });
     compositor.set_recording_runtime(Rc::new(FakeEncoder));
     let mut driver = Driver::bind(directory.path(), tehuti::backend::Backend::Nested).unwrap();
     for (label, recording) in [("START RECORDING", true), ("STOP RECORDING", false)] {
