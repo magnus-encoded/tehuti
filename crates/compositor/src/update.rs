@@ -35,7 +35,6 @@ pub struct Config {
     pub lib_dir: PathBuf,
     /// State directory holding `start-attempts` and `rollback-offer`.
     pub state_dir: PathBuf,
-    /// Release channel (`latest` or `prerelease`); `None` or an unknown name means `latest`.
     pub channel: Option<String>,
     /// Delay between background checks.
     pub check_interval: Duration,
