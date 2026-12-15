@@ -357,6 +357,7 @@ fn dispatch_and_step(
             || (!matches!(event, Event::Tick { .. } | Event::Focus { .. })
                 && !event_is(&event, ButtonName::Guide)
                 && !event_is(&event, ButtonName::Start)
+                && !matches!(&event, Event::Button { name, state: ButtonState::Released } if reference.in_chord(*name))
                 && state.choice().is_some_and(crate::choice::Open::is_open));
         if !record && !consumed {
             let (next, mut actions) = crate::step(reference, &event);

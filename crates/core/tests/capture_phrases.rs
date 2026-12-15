@@ -1,4 +1,3 @@
-//! The core takes the capture phrases before any context.
 #![cfg(test)]
 
 use core::time::Duration;
@@ -31,7 +30,6 @@ fn capture_phrases_reach_no_context() {
     );
 }
 
-/// Steps `state` through `phrase`, answering each worker effect, and returns every effect.
 fn spoken_effects(mut state: State, phrase: &str) -> Vec<Effect> {
     let mut input = Input::Event {
         event: Event::Speech {

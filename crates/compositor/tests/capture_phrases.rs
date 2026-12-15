@@ -1,4 +1,3 @@
-//! Spoken capture phrases and the capture chord run the system menu's capture commands.
 #![cfg(test)]
 
 use core::time::Duration;
@@ -42,8 +41,6 @@ use wayland_protocols::xdg::shell::client::{
 
 const WINDOW: (i32, i32) = (320, 240);
 
-/// Runs `test` again in a child whose home and pictures folder are empty; the child gets the
-/// pictures folder, the parent `None` once the child passed.
 fn clean_home(test: &str) -> Option<PathBuf> {
     if let Some(pictures) = std::env::var_os("CAPTURE_PICTURES") {
         return Some(PathBuf::from(pictures));
@@ -203,7 +200,6 @@ fn capture_chord_opens_the_capture_choice_and_a_confirms() {
     });
 }
 
-/// An encoder that keeps nothing, so recording runs without ffmpeg.
 #[derive(Debug)]
 struct FakeEncoder;
 
@@ -319,7 +315,6 @@ fn draw(shm: &WlShm, surface: &WlSurface, handle: &QueueHandle<App>) {
     surface.commit();
 }
 
-/// A fixed-size toplevel that stays mapped until `stop` arrives.
 fn client(stream: UnixStream, ready: &mpsc::Sender<()>, stop: &mpsc::Receiver<()>) {
     let connection = Connection::from_socket(stream).unwrap();
     let (globals, mut queue) = registry_queue_init::<App>(&connection).unwrap();
@@ -353,7 +348,6 @@ fn pump(display: &mut Display<Compositor>, compositor: &mut Compositor) {
     thread::sleep(Duration::from_millis(1));
 }
 
-/// Runs `body` with one focused fixed-size window on a 1920x1080 output.
 fn with_window(body: impl FnOnce(&mut Compositor)) {
     let mut display = Display::<Compositor>::new().unwrap();
     let mut compositor = Compositor::new(&display.handle()).unwrap();
@@ -396,7 +390,6 @@ fn with_window(body: impl FnOnce(&mut Compositor)) {
     thread.join().unwrap();
 }
 
-/// Steps `state` through `phrase`, answering each worker effect, and returns every effect.
 fn spoken_effects(mut state: State, phrase: &str) -> Vec<Effect> {
     let mut input = Input::Event {
         event: Event::Speech {
