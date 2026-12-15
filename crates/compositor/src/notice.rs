@@ -12,6 +12,11 @@ pub fn speech_notice_buffer() -> MemoryRenderBuffer {
 
 #[must_use]
 pub fn notice_buffer(text: &str) -> MemoryRenderBuffer {
+    marked_notice_buffer(text, None)
+}
+
+#[must_use]
+pub fn marked_notice_buffer(text: &str, marked_line: Option<usize>) -> MemoryRenderBuffer {
     if text == "🖱" {
         return mouse_notice_buffer();
     }
@@ -21,13 +26,42 @@ pub fn notice_buffer(text: &str) -> MemoryRenderBuffer {
         .map(|line| line.chars().count())
         .max()
         .unwrap_or(0);
-    let width = columns.saturating_mul(12).saturating_add(16).max(64);
+    let dot_room = if marked_line.is_some() { 16 } else { 0 };
+    let width = columns
+        .saturating_mul(12)
+        .saturating_add(16)
+        .max(64)
+        .saturating_add(dot_room);
     let lines = visible_lines.len().max(1);
     let height = lines.saturating_mul(32);
     let mut pixels = vec![0u8; width.saturating_mul(height).saturating_mul(4)];
     for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.copy_from_slice(&[32, 32, 32, 255]);
     }
+    draw_lines(&mut pixels, width, &visible_lines);
+    if let Some(line) = marked_line
+        && let Some(line_text) = visible_lines.get(line)
+    {
+        let centre = (
+            16usize.saturating_add(line_text.chars().count().saturating_mul(12)),
+            14usize.saturating_add(line.saturating_mul(30)),
+        );
+        draw_dot(&mut pixels, width, centre);
+    }
+    MemoryRenderBuffer::from_slice(
+        &pixels,
+        Fourcc::Argb8888,
+        (
+            i32::try_from(width).unwrap_or(512),
+            i32::try_from(height).unwrap_or(32),
+        ),
+        1,
+        Transform::Normal,
+        None,
+    )
+}
+
+fn draw_lines(pixels: &mut [u8], width: usize, visible_lines: &[String]) {
     for (line, line_text) in visible_lines.iter().enumerate() {
         for (letter, character) in line_text.chars().enumerate() {
             let glyph = glyph(character.to_ascii_uppercase());
@@ -61,17 +95,27 @@ pub fn notice_buffer(text: &str) -> MemoryRenderBuffer {
             }
         }
     }
-    MemoryRenderBuffer::from_slice(
-        &pixels,
-        Fourcc::Argb8888,
-        (
-            i32::try_from(width).unwrap_or(512),
-            i32::try_from(height).unwrap_or(32),
-        ),
-        1,
-        Transform::Normal,
-        None,
-    )
+}
+
+fn draw_dot(pixels: &mut [u8], width: usize, centre: (usize, usize)) {
+    for ypos in centre.1.saturating_sub(5)..=centre.1.saturating_add(5) {
+        for xpos in centre.0.saturating_sub(5)..=centre.0.saturating_add(5) {
+            let across = xpos.abs_diff(centre.0);
+            let down = ypos.abs_diff(centre.1);
+            if xpos >= width
+                || across
+                    .saturating_mul(across)
+                    .saturating_add(down.saturating_mul(down))
+                    > 25
+            {
+                continue;
+            }
+            let offset = ypos.saturating_mul(width).saturating_add(xpos).saturating_mul(4);
+            if let Some(pixel) = pixels.get_mut(offset..offset.saturating_add(4)) {
+                pixel.copy_from_slice(&[56, 184, 255, 255]);
+            }
+        }
+    }
 }
 
 fn mouse_notice_buffer() -> MemoryRenderBuffer {

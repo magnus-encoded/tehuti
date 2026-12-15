@@ -129,15 +129,11 @@ impl LoopData {
 }
 
 fn exit_code(log_out: bool, quit_requested: bool, restart_requested: bool) -> ExitCode {
-    ExitCode::from(if restart_requested {
-        75
-    } else if log_out {
-        21
-    } else if quit_requested {
-        20
-    } else {
-        0
-    })
+    ExitCode::from(tehuti::shutdown::session_exit_status(
+        log_out,
+        quit_requested,
+        restart_requested,
+    ))
 }
 
 fn initialize_tracing() {

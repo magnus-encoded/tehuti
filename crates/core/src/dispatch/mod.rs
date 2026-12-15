@@ -21,6 +21,8 @@ pub use input_settings::{
 
 mod settings;
 pub use settings::{Category, Page, Settings};
+mod updates_page;
+pub use updates_page::{UpdatesPage, UpdatesRow};
 
 mod adjustment;
 use adjustment::{adjuster_effect, adjuster_input, adjuster_phrase, adjuster_sticks, remember_adjuster};
@@ -65,6 +67,7 @@ pub enum Input {
     WallpaperSaved(usize),
     DisplayScale(core::num::NonZeroU32),
     BarFont(crate::bar::Font),
+    UpdateChannel(crate::update::Channel),
     ModalityLog(bool),
     Wallpapers {
         names: Vec<String>,
@@ -204,6 +207,7 @@ pub enum Effect {
     PersistMode(usize),
     SettingsScale(core::num::NonZeroU32),
     SettingsBarFont(crate::bar::Font),
+    SetUpdateChannel(crate::update::Channel),
     SettingsModalityLog(bool),
     WallpaperPreview(usize),
     WallpaperSave(usize),
@@ -508,7 +512,6 @@ impl State {
     #[must_use]
     pub fn overlay_owns_pad(&self) -> bool {
         self.update.confirmation().is_some()
-            || self.update.chip_focused()
             || self.command_overlay.is_some()
             || !self.command_overlay_buttons.is_empty()
             || self.adjuster.is_some()
@@ -525,7 +528,6 @@ impl State {
         };
     }
 
-    /// Release badge, bar chip focus and update confirmation state.
     #[must_use]
     pub const fn update(&self) -> &crate::update::UpdateState {
         &self.update
@@ -538,8 +540,9 @@ impl State {
     }
 
     fn sync_bar_update(&mut self) {
-        self.core
-            .set_bar_update(self.update.available().is_some(), self.update.chip_focused());
+        let marked = self.update.available().is_some();
+        self.core.set_bar_update_marker(marked);
+        self.settings.updates.sync(&self.update);
     }
 
     #[must_use]
@@ -994,7 +997,6 @@ fn step_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
             (state, Vec::new())
         }
         Input::ReleaseInfo(info) => {
-            state.settings.configure_previous_version(info.previous.clone());
             state.update.set_info(info);
             state.sync_bar_update();
             (state, Vec::new())
@@ -1006,15 +1008,13 @@ fn step_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         }
         Input::UpdateFinished(outcome) => {
             state.update.finish(outcome);
-            state
-                .settings
-                .configure_previous_version(state.update.previous().map(str::to_owned));
             state.sync_bar_update();
             (state, Vec::new())
         }
         Input::Choice(choice) => open_choice(state, *choice),
         input @ (Input::DisplayModes { .. }
         | Input::BarFont(_)
+        | Input::UpdateChannel(_)
         | Input::ModalityLog(_)
         | Input::DisplayScale(_)
         | Input::Wallpapers { .. }
@@ -1101,6 +1101,7 @@ fn frame_input(state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::Wallpapers { .. }
         | Input::WallpaperSaved(_)
         | Input::BarFont(_)
+        | Input::UpdateChannel(_)
         | Input::ModalityLog(_)
         | Input::DisplayScale(_)
         | Input::ModeApplied(_)
@@ -1177,6 +1178,7 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
         | Input::Wallpapers { .. }
         | Input::WallpaperSaved(_)
         | Input::BarFont(_)
+        | Input::UpdateChannel(_)
         | Input::ModalityLog(_)
         | Input::DisplayScale(_)
         | Input::ModeApplied(_)
@@ -1228,6 +1230,7 @@ fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
     match input {
         Input::DisplayModes { modes, current } => state.settings.configure(modes, current),
         Input::BarFont(font) => state.settings.bar_font = font,
+        Input::UpdateChannel(channel) => state.settings.updates.channel = channel,
         Input::ModalityLog(enabled) => state.settings.modality_log = enabled,
         Input::DisplayScale(scale) => state.settings.scale = scale,
         Input::Wallpapers {
@@ -1409,11 +1412,8 @@ fn release_layer(state: &mut State, layer: Overlay, handoff: Handoff, effects: &
         }
         Overlay::Mouse => release_pointer(state, handoff, effects),
         Overlay::Application => release_held_keys(state, effects),
-        Overlay::Bar => {
-            state.update.blur_chip();
-            state.sync_bar_update();
-        }
         Overlay::Cursor
+        | Overlay::Bar
         | Overlay::UpdateConfirmation
         | Overlay::Settings
         | Overlay::ChoiceList
@@ -1475,10 +1475,10 @@ fn open_overlays(state: &State) -> Vec<Overlay> {
             Overlay::SystemMenu => state.core.menu().is_some(),
             Overlay::CommandOverlay => state.command_overlay.is_some(),
             Overlay::Secret => state.secret_prompt == SecretPrompt::Visible,
-            Overlay::Bar => state.update.chip_focused(),
             Overlay::Keyboard => state.keyboard.is_open(),
             Overlay::Mouse => state.mouse.active(),
-            Overlay::Cursor
+            Overlay::Bar
+            | Overlay::Cursor
             | Overlay::SecretUnavailable
             | Overlay::Notice
             | Overlay::MouseNotice
@@ -2036,6 +2036,10 @@ fn stick_tick(
 fn settings_event(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
     let start = effects.len();
     let handled = state.settings.event(event, effects);
+    if core::mem::take(&mut state.settings.updates.install_requested) {
+        update_request_notice(state.update.request_update(true), "NO UPDATE AVAILABLE", effects);
+        state.sync_bar_update();
+    }
     if effects
         .get(start..)
         .is_some_and(|added| added.contains(&Effect::ApplyRollback))
@@ -2387,16 +2391,19 @@ fn overlay_input(
         Overlay::SystemMenu => !dictation && system_menu(state, event, effects),
         Overlay::CommandOverlay => command_overlay_input(state, event, effects),
         Overlay::Secret => secret_input(state, event),
-        Overlay::Bar => bar_update_input(state, event, dictation),
         Overlay::Notice => quick_info_input(state, event, effects),
         Overlay::Keyboard => keyboard(state, event, effects),
         Overlay::Mouse => mouse_event(state, event, effects),
-        Overlay::Application | Overlay::Cursor | Overlay::SecretUnavailable | Overlay::MouseNotice => false,
+        Overlay::Application
+        | Overlay::Bar
+        | Overlay::Cursor
+        | Overlay::SecretUnavailable
+        | Overlay::MouseNotice => false,
     }
 }
 
 fn update_phrase(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
-    use crate::update::{Phrase, RequestOutcome, parse_phrase};
+    use crate::update::{Phrase, parse_phrase};
     let Event::Speech { text } = event else {
         return false;
     };
@@ -2406,24 +2413,26 @@ fn update_phrase(state: &mut State, event: &Event, effects: &mut Vec<Effect>) ->
     if phrase == Phrase::Update && state.core.context_maps_speech(text.as_str()) {
         return false;
     }
-    let outcome = match phrase {
-        Phrase::Update => state.update.request_update(false),
-        Phrase::PreviousVersion => state.update.request_rollback(false),
+    let row = match phrase {
+        Phrase::Update => UpdatesRow::Install,
+        Phrase::PreviousVersion => UpdatesRow::PreviousVersion,
     };
-    match (phrase, outcome) {
-        (_, RequestOutcome::Prompted) => {}
-        (Phrase::Update, RequestOutcome::Unavailable) => {
-            effects.push(Effect::UpdateNotice("NO UPDATE AVAILABLE".into()));
-        }
-        (Phrase::PreviousVersion, RequestOutcome::Unavailable) => {
-            effects.push(Effect::UpdateNotice("NO PREVIOUS VERSION AVAILABLE".into()));
-        }
-        (_, RequestOutcome::AlreadyRunning) => {
-            effects.push(Effect::UpdateNotice("UPDATE ALREADY RUNNING".into()));
-        }
-    }
+    state.settings.open_updates(row, effects);
     state.sync_bar_update();
     true
+}
+
+fn update_request_notice(
+    outcome: crate::update::RequestOutcome,
+    unavailable: &str,
+    effects: &mut Vec<Effect>,
+) {
+    use crate::update::RequestOutcome;
+    match outcome {
+        RequestOutcome::Prompted => {}
+        RequestOutcome::Unavailable => effects.push(Effect::UpdateNotice(unavailable.into())),
+        RequestOutcome::AlreadyRunning => effects.push(Effect::UpdateNotice("UPDATE ALREADY RUNNING".into())),
+    }
 }
 
 fn update_confirmation_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
@@ -2446,28 +2455,6 @@ fn update_confirmation_input(state: &mut State, event: &Event, effects: &mut Vec
         }
         Event::Speech { .. } => true,
         Event::Focus { .. } | Event::Tick { .. } => false,
-    }
-}
-
-fn bar_update_input(state: &mut State, event: &Event, dictation: bool) -> bool {
-    if dictation || (!state.update.chip_focused() && (state.keyboard.is_open() || state.mouse.active())) {
-        return false;
-    }
-    let Event::Button { name, state: button } = event else {
-        return false;
-    };
-    if state.core.push_to_talk(*name) {
-        return false;
-    }
-    let action = state
-        .update
-        .bar_button(state.core.pad_family(), state.core.level(), *name, *button);
-    state.sync_bar_update();
-    if action == crate::update::BarAction::Consumed {
-        state.core.hide_guide_preview_on(event);
-        true
-    } else {
-        false
     }
 }
 

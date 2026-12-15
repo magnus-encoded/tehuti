@@ -39,6 +39,7 @@ mod quick_info {
             | Effect::PersistMode(_)
             | Effect::SettingsScale(_)
             | Effect::SettingsBarFont(_)
+            | Effect::SetUpdateChannel(_)
             | Effect::SettingsModalityLog(_)
             | Effect::WallpaperPreview(_)
             | Effect::WallpaperSave(_)

@@ -1,9 +1,6 @@
 //! Release update badge, voice requests, and controller confirmation state.
 
-use crate::{
-    Level,
-    pad::{PadFamily, Role},
-};
+use crate::pad::{PadFamily, Role};
 use tehuti_protocol::{ButtonName, ButtonState};
 
 /// Voice phrase that asks to apply an available update.
@@ -12,8 +9,31 @@ pub const UPDATE_PHRASE: &str = "update";
 /// Voice phrase that asks to roll back to the previous release.
 pub const PREVIOUS_VERSION_PHRASE: &str = "previous version";
 
-/// The bar chip text shown when a newer release exists; matches [`UPDATE_PHRASE`].
-pub const BAR_CHIP_LABEL: &str = "Update";
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Channel {
+    #[default]
+    Latest,
+    Prerelease,
+}
+
+impl Channel {
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Latest => "latest",
+            Self::Prerelease => "prerelease",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim() {
+            "latest" => Some(Self::Latest),
+            "prerelease" => Some(Self::Prerelease),
+            _ => None,
+        }
+    }
+}
 
 /// Spoken update or rollback unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,15 +106,6 @@ pub enum ConfirmationAction {
     ApplyRollback,
 }
 
-/// Result of a button event offered to the bar's `Update` chip.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BarAction {
-    /// Not handled by the bar chip.
-    Ignored,
-    /// Consumed by focusing, unfocusing or opening confirmation on the bar chip.
-    Consumed,
-}
-
 /// Result reported by the compositor after `tehuti-update` finishes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -112,11 +123,10 @@ pub enum Outcome {
     Failed(String),
 }
 
-/// Pure core state for the update badge, bar chip focus and confirmation prompts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UpdateState {
     info: ReleaseInfo,
-    chip_focused: bool,
+    running_version: Option<String>,
     confirmation: Option<PendingConfirmation>,
     running: bool,
     confirm_held: bool,
@@ -144,10 +154,16 @@ impl UpdateState {
         self.info.previous.as_deref()
     }
 
-    /// True while D-pad focus rests on the bar's `Update` chip.
     #[must_use]
-    pub fn chip_focused(&self) -> bool {
-        self.chip_focused && self.available().is_some()
+    pub fn running_version(&self) -> Option<&str> {
+        self.running_version.as_deref()
+    }
+
+    #[must_use]
+    pub fn restart_ready(&self) -> bool {
+        self.running_version.is_some()
+            && self.info.installed.is_some()
+            && self.info.installed != self.running_version
     }
 
     /// The pending confirmation prompt, if one is open.
@@ -165,11 +181,13 @@ impl UpdateState {
     /// Replaces release metadata from a local read or background check.
     pub fn set_info(&mut self, info: ReleaseInfo) {
         self.info = info;
-        if self.info.available.is_none() {
-            self.chip_focused = false;
-            if matches!(self.confirmation, Some(PendingConfirmation::Update { .. })) {
-                self.confirmation = None;
-            }
+        if self.running_version.is_none() {
+            self.running_version.clone_from(&self.info.installed);
+        }
+        if self.info.available.is_none()
+            && matches!(self.confirmation, Some(PendingConfirmation::Update { .. }))
+        {
+            self.confirmation = None;
         }
         if self.info.previous.is_none()
             && matches!(self.confirmation, Some(PendingConfirmation::Rollback { .. }))
@@ -184,7 +202,6 @@ impl UpdateState {
             return;
         }
         if let Some(version) = self.info.previous.clone() {
-            self.chip_focused = false;
             self.confirm_held = false;
             self.confirmation = Some(PendingConfirmation::Rollback {
                 version,
@@ -230,26 +247,17 @@ impl UpdateState {
             return false;
         }
         self.running = true;
-        self.chip_focused = false;
         self.confirmation = None;
         true
     }
 
-    /// Cancels bar chip focus and any open confirmation prompt.
     pub fn cancel(&mut self) {
-        self.chip_focused = false;
         self.confirmation = None;
         self.confirm_held = false;
     }
 
-    /// Drops only the bar chip focus (e.g. when a higher overlay opens).
-    pub const fn blur_chip(&mut self) {
-        self.chip_focused = false;
-    }
-
     /// Handles a controller disconnect without discarding an automatic recovery prompt.
     pub fn controller_disconnected(&mut self) {
-        self.chip_focused = false;
         self.confirm_held = false;
         self.held_buttons.clear();
         if !matches!(
@@ -266,7 +274,6 @@ impl UpdateState {
     /// Records completion of an update or rollback script.
     pub fn finish(&mut self, outcome: Outcome) {
         self.running = false;
-        self.chip_focused = false;
         self.confirmation = None;
         self.confirm_held = false;
         match outcome {
@@ -283,9 +290,8 @@ impl UpdateState {
         }
     }
 
-    /// Consumes the release of a button that was pressed while the bar chip or confirmation owned the pad.
     pub fn consume_held_release(&mut self, name: ButtonName, state: ButtonState) -> bool {
-        if self.confirmation.is_none() && !self.chip_focused && self.held_buttons.contains(&name) {
+        if self.confirmation.is_none() && self.held_buttons.contains(&name) {
             if state == ButtonState::Released {
                 self.held_buttons.retain(|held| *held != name);
             }
@@ -332,7 +338,6 @@ impl UpdateState {
         }
         if name == family.button(Role::Confirm) {
             let pending = self.confirmation.take();
-            self.chip_focused = false;
             self.running = true;
             return match pending {
                 Some(PendingConfirmation::Update { .. }) => ConfirmationAction::ApplyUpdate,
@@ -341,44 +346,6 @@ impl UpdateState {
             };
         }
         ConfirmationAction::Consumed
-    }
-
-    /// Handles D-pad focus, Confirm and Back on the bar's `Update` chip.
-    pub fn bar_button(
-        &mut self,
-        family: PadFamily,
-        level: Level,
-        name: ButtonName,
-        state: ButtonState,
-    ) -> BarAction {
-        if self.available().is_none() {
-            self.chip_focused = false;
-            return BarAction::Ignored;
-        }
-        if !self.chip_focused {
-            if level == Level::Columns
-                && state == ButtonState::Pressed
-                && matches!(
-                    name,
-                    ButtonName::DpadDown | ButtonName::DpadLeft | ButtonName::DpadRight
-                )
-            {
-                self.chip_focused = true;
-                self.track_button(name, state);
-                return BarAction::Consumed;
-            }
-            return BarAction::Ignored;
-        }
-        self.track_button(name, state);
-        if state == ButtonState::Released {
-            return BarAction::Consumed;
-        }
-        if name == family.button(Role::Back) || name == ButtonName::DpadUp {
-            self.chip_focused = false;
-        } else if name == family.button(Role::Confirm) {
-            let _outcome = self.request_update(true);
-        }
-        BarAction::Consumed
     }
 
     /// Overlay text for the active confirmation prompt, using the connected pad's labels.

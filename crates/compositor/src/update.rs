@@ -133,6 +133,20 @@ impl Manager {
         }
     }
 
+    #[must_use]
+    pub fn channel(&self) -> Option<tehuti_core::update::Channel> {
+        self.config
+            .channel
+            .as_deref()
+            .and_then(tehuti_core::update::Channel::parse)
+    }
+
+    pub fn switch_channel(&mut self, channel: tehuti_core::update::Channel) {
+        self.config.channel = Some(channel.name().to_owned());
+        self.check_rx = None;
+        self.start_check();
+    }
+
     /// Launches `tehuti-update --check` in the background when no check is already running.
     pub fn start_check(&mut self) {
         if self.check_rx.is_some() {

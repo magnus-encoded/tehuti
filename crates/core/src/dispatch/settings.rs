@@ -29,6 +29,7 @@ pub enum Page {
     Display,
     Input,
     Wallpaper,
+    Updates,
 }
 
 /// A top-level entry of the settings view.
@@ -38,28 +39,14 @@ pub enum Category {
     Display,
     Input,
     Wallpaper,
-    PreviousVersion,
+    Updates,
 }
 
 impl Category {
-    pub const ALL: [Self; 3] = [Self::Display, Self::Input, Self::Wallpaper];
-
-    /// Categories shown on the top page; Previous version appears only when a fallback build exists.
-    #[must_use]
-    pub const fn visible(has_previous_version: bool) -> &'static [Self] {
-        if has_previous_version {
-            &[Self::Display, Self::Input, Self::Wallpaper, Self::PreviousVersion]
-        } else {
-            &Self::ALL
-        }
-    }
+    pub const ALL: [Self; 4] = [Self::Display, Self::Input, Self::Wallpaper, Self::Updates];
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "page visibility, logging, preview cancellation and rollback confirmation are independent"
-)]
 pub struct Settings {
     pub(super) pad_family: PadFamily,
     pub open: bool,
@@ -80,10 +67,7 @@ pub struct Settings {
     pub wallpaper_current: usize,
     pub bar_font: crate::bar::Font,
     pub scale: core::num::NonZeroU32,
-    /// Fallback release tag (`tehuti.prev`) offered in the Previous version row, when installed.
-    pub previous_version: Option<String>,
-    /// True after a first Confirm press on Previous version, waiting for a second Confirm press.
-    pub pending_rollback: bool,
+    pub updates: super::UpdatesPage,
     pub remaining: Option<Duration>,
     previous: Option<usize>,
     status: Status,
@@ -114,12 +98,16 @@ impl Settings {
             format!("{confirm}: KEEP THIS MODE")
         } else {
             match self.page {
-                Page::Categories if self.pending_rollback => {
+                Page::Updates if self.updates.pending == Some(super::UpdatesRow::Restart) => {
+                    format!("{confirm}: CONFIRM RESTART   {back}: CANCEL")
+                }
+                Page::Updates if self.updates.pending == Some(super::UpdatesRow::PreviousVersion) => {
                     format!("{confirm}: CONFIRM PREVIOUS VERSION   {back}: CANCEL")
                 }
-                Page::Categories if self.category == Category::PreviousVersion => {
-                    format!("D-PAD: MOVE   {confirm}: ROLL BACK   {back}: CLOSE")
+                Page::Updates if self.updates.row == super::UpdatesRow::Channel => {
+                    format!("D-PAD: MOVE / CHOOSE   {back}: BACK")
                 }
+                Page::Updates => format!("D-PAD: MOVE   {confirm}: SELECT   {back}: BACK"),
                 Page::Categories => format!("D-PAD: MOVE   {confirm}: OPEN   {back}: CLOSE"),
                 Page::Input if self.input.pending_disable.is_some() => {
                     format!("{confirm}: DISABLE THE PAD IN USE   {back}: KEEP IT")
@@ -296,20 +284,18 @@ impl Settings {
         }
     }
 
-    pub(super) fn configure_previous_version(&mut self, previous: Option<String>) {
-        self.previous_version = previous;
-        if self.previous_version.is_none() {
-            self.pending_rollback = false;
-            if self.category == Category::PreviousVersion {
-                self.category = Category::Wallpaper;
-            }
-        }
+    pub(super) fn open_updates(&mut self, row: super::UpdatesRow, effects: &mut Vec<Effect>) {
+        self.close(effects);
+        self.open = true;
+        self.page = Page::Updates;
+        self.category = Category::Updates;
+        self.updates.focus(row);
     }
 
     pub(super) fn close(&mut self, effects: &mut Vec<Effect>) {
         self.end_preview(effects);
         self.open = false;
-        self.pending_rollback = false;
+        self.updates.pending = None;
         if self.page == Page::Wallpaper && self.wallpaper_selected != self.wallpaper_current {
             self.wallpaper_selected = self.wallpaper_current;
             effects.push(Effect::WallpaperPreview(self.wallpaper_current));
@@ -402,29 +388,35 @@ impl Settings {
             Page::Display => self.display_button(name, effects),
             Page::Input => self.input_button(name, effects),
             Page::Wallpaper => self.wallpaper_button(name, effects),
+            Page::Updates => self.updates_button(name, effects),
+        }
+    }
+
+    fn updates_button(&mut self, name: ButtonName, effects: &mut Vec<Effect>) {
+        if name == self.pad_family.button(Role::Back) {
+            if !self.updates.cancel_pending() {
+                self.back(effects);
+            }
+        } else if self
+            .updates
+            .button(name, self.pad_family.button(Role::Confirm), effects)
+        {
+            self.close(effects);
         }
     }
 
     fn categories_button(&mut self, name: ButtonName, effects: &mut Vec<Effect>) {
-        let categories = Category::visible(self.previous_version.is_some());
+        let categories = &Category::ALL;
         match name {
-            name if name == self.pad_family.button(Role::Back) => {
-                if self.pending_rollback {
-                    self.pending_rollback = false;
-                } else {
-                    self.close(effects);
-                }
-            }
+            name if name == self.pad_family.button(Role::Back) => self.close(effects),
             ButtonName::DpadUp | ButtonName::DpadLeft => {
-                self.pending_rollback = false;
                 self.category = categories
                     .get(self.category_index(categories).saturating_sub(1))
                     .copied()
                     .unwrap_or(Category::Display);
             }
             ButtonName::DpadDown | ButtonName::DpadRight => {
-                self.pending_rollback = false;
-                let last = categories.last().copied().unwrap_or(Category::Wallpaper);
+                let last = categories.last().copied().unwrap_or(Category::Updates);
                 self.category = categories
                     .get(self.category_index(categories).saturating_add(1))
                     .copied()
@@ -470,16 +462,9 @@ impl Settings {
                 self.page = Page::Wallpaper;
                 self.wallpaper_selected = self.wallpaper_current;
             }
-            Category::PreviousVersion => {
-                if self.previous_version.is_some() {
-                    if self.pending_rollback {
-                        self.pending_rollback = false;
-                        self.close(effects);
-                        effects.push(Effect::ApplyRollback);
-                    } else {
-                        self.pending_rollback = true;
-                    }
-                }
+            Category::Updates => {
+                self.page = Page::Updates;
+                self.updates.focus(super::UpdatesRow::Channel);
             }
         }
     }
@@ -916,8 +901,7 @@ impl Default for Settings {
             wallpaper_current: 0,
             bar_font: crate::bar::Font::default(),
             scale: core::num::NonZeroU32::MIN,
-            previous_version: None,
-            pending_rollback: false,
+            updates: super::UpdatesPage::default(),
             remaining: None,
             previous: None,
             status: Status::Ready,

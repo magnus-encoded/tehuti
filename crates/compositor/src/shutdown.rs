@@ -4,6 +4,19 @@ use core::{sync::atomic::AtomicBool, time::Duration};
 
 use std::{process::Child, sync::Arc, time::Instant};
 
+#[must_use]
+pub const fn session_exit_status(log_out: bool, quit_requested: bool, restart_requested: bool) -> u8 {
+    if restart_requested {
+        75
+    } else if log_out {
+        21
+    } else if quit_requested {
+        20
+    } else {
+        0
+    }
+}
+
 #[derive(Debug)]
 pub struct Termination {
     flag: Arc<AtomicBool>,

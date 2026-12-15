@@ -48,6 +48,10 @@ pub struct Segment {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "recording, speaker mute, microphone mute and the update marker are independent indicators"
+)]
 pub struct Bar {
     pub font: Font,
     context: Option<String>,
@@ -60,7 +64,7 @@ pub struct Bar {
     feedback: Option<Segment>,
     status: Option<String>,
     recording: bool,
-    update_focus: Option<bool>,
+    update_marker: bool,
     muted: bool,
     mic_muted: bool,
     adjuster: Option<Segment>,
@@ -149,7 +153,7 @@ impl Bar {
             feedback: None,
             status: None,
             recording: false,
-            update_focus: None,
+            update_marker: false,
             muted: false,
             mic_muted: false,
             adjuster: None,
@@ -285,12 +289,6 @@ impl Bar {
                 tone: Tone::Error,
             });
         }
-        if self.update_focus.is_some() {
-            segments.push(Segment {
-                text: crate::update::BAR_CHIP_LABEL.into(),
-                tone: Tone::Live,
-            });
-        }
         if self.muted {
             segments.push(Segment {
                 text: crate::sound::SoundCommand::mute_signpost(true).into(),
@@ -309,47 +307,19 @@ impl Bar {
         segments
     }
 
-    /// Shows or hides the bar's `Update` chip and its D-pad focus highlight.
-    pub const fn set_update(&mut self, available: bool, focused: bool) {
-        self.update_focus = if available { Some(focused) } else { None };
+    pub const fn set_update_marker(&mut self, marked: bool) {
+        self.update_marker = marked;
     }
 
-    /// Returns a copy with the `Update` chip visibility and focus highlight applied.
     #[must_use]
-    pub const fn with_update(mut self, available: bool, focused: bool) -> Self {
-        self.set_update(available, focused);
+    pub const fn with_update_marker(mut self, marked: bool) -> Self {
+        self.update_marker = marked;
         self
     }
 
-    /// True while the bar's `Update` chip is visible and focused by the D-pad.
     #[must_use]
-    pub const fn update_focused(&self) -> bool {
-        matches!(self.update_focus, Some(true))
-    }
-
-    /// The segment index of the `Update` chip, when it is visible.
-    #[must_use]
-    pub fn update_segment(&self) -> Option<usize> {
-        let _focused = self.update_focus?;
-        let mut index = if self.level == crate::Level::Columns && !self.windows.is_empty() {
-            self.windows.len()
-        } else {
-            1
-        };
-        if self.level == crate::Level::App
-            && let Some((_, title)) = &self.focus
-            && !title.is_empty()
-            && self.context.as_deref() != Some(title.as_str())
-        {
-            index = index.saturating_add(1);
-        }
-        if self.level == crate::Level::App && self.status.is_some() {
-            index = index.saturating_add(1);
-        }
-        if self.recording {
-            index = index.saturating_add(1);
-        }
-        Some(index)
+    pub const fn update_marker(&self) -> bool {
+        self.update_marker
     }
 
     /// Keeps the recording indicator visible at every navigation level.
