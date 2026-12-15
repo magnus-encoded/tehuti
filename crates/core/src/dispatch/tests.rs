@@ -5715,23 +5715,23 @@ fn stack_diagonal_flicks_rearm_after_centring() {
         state = world.run(state, Input::Sticks(Sticks { left, right }));
         assert_eq!(stack_steps(&world), vec![expected]);
         state = world.run(state, Input::Sticks(Sticks::default()));
-        let cardinal = if left != (0, 0) {
-            Sticks {
-                left: (800, 0),
-                right: (0, 0),
-            }
-        } else {
+        let cardinal = if left == (0, 0) {
             Sticks {
                 left: (0, 0),
                 right: (800, 0),
             }
+        } else {
+            Sticks {
+                left: (800, 0),
+                right: (0, 0),
+            }
         };
         state = world.run(state, Input::Sticks(cardinal));
         let _state = world.run(state, Input::Sticks(cardinal));
-        let next = if left != (0, 0) {
-            StackStep::Right
-        } else {
+        let next = if left == (0, 0) {
             StackStep::PullFromLeft
+        } else {
+            StackStep::Right
         };
         assert_eq!(stack_steps(&world), vec![expected, next]);
     }
@@ -5750,7 +5750,7 @@ fn stack_right_vertical_flick_does_not_latch() {
                 right: vertical,
             }),
         );
-        assert!(stack_steps(&world).is_empty());
+        assert_eq!(stack_steps(&world), Vec::<StackStep>::new());
         let horizontal = Sticks {
             left: (0, 0),
             right: (-900, 0),
