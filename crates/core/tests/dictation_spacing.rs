@@ -190,3 +190,35 @@ fn dictation_after_a_key_before_a_surrounding_update_keeps_the_trailing_space() 
     let state = after(after(undoable().unwrap(), &hello), &confirm);
     assert_eq!(typed(Some(state), "world").as_deref(), Some("world "));
 }
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the phrase test sits beside the acceptance tests"
+)]
+fn dictation_after_held_undo_backspaces_keeps_the_trailing_space() {
+    let mut state = undoable().unwrap();
+    state.set_dictation_surrounding(Some(("Hi", 2, 2)));
+    let (state, actions) = step(state, &speech("hello").unwrap());
+    assert!(matches!(actions.as_slice(), [Action::Text { text }] if text.as_str() == " hello"));
+    let press = Event::Button {
+        name: tehuti_protocol::ButtonName::West,
+        state: tehuti_protocol::ButtonState::Pressed,
+    };
+    let state = after(state, &press);
+    let (state, actions) = step(
+        state,
+        &Event::Tick {
+            elapsed: core::time::Duration::from_secs(2),
+        },
+    );
+    assert!(actions.len() > 1);
+    assert!(actions.iter().all(|action| matches!(
+        action,
+        Action::Key {
+            key: tehuti_protocol::KeyName::Backspace,
+            mods,
+        } if mods.is_empty()
+    )));
+    assert_eq!(typed(Some(state), "world").as_deref(), Some("world "));
+}
