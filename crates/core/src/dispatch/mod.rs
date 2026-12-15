@@ -2595,6 +2595,7 @@ fn settings_answer(state: &mut State, effects: &mut Vec<Effect>) {
         if choice.outcome() == crate::choice::Outcome::Picked(0) && state.settings.updates.restart_ready {
             effects.push(Effect::RestartIntoUpdate);
         } else {
+            state.settings.release_buttons();
             state.settings.open_updates(UpdatesRow::Restart, effects);
         }
     }
