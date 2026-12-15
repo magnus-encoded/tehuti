@@ -383,7 +383,8 @@ pub struct State {
     choice_list: Option<crate::choice_list::List>,
     choice: Option<crate::choice::Open>,
     audio_choice: Option<sound::OutputChoice>,
-    capture_choice: Option<[crate::menu::Command; 2]>,
+    capture_choice: Option<[crate::menu::Command; 3]>,
+    recording: bool,
     /// The right stick's last vertical sample; ticks scroll an open choice list with it.
     choice_stick: i16,
     choice_buttons: Vec<ButtonName>,
@@ -453,6 +454,7 @@ impl State {
             choice: None,
             audio_choice: None,
             capture_choice: None,
+            recording: false,
             choice_stick: 0,
             choice_buttons: Vec::new(),
             overlay_stack: Vec::new(),
@@ -481,6 +483,10 @@ impl State {
             || self.pending_read.is_pending()
             || self.audio_choice.is_some()
             || (self.tool_pad == ToolPad::Held && (self.keyboard.is_open() || self.mouse.active()))
+    }
+
+    pub const fn set_recording(&mut self, recording: bool) {
+        self.recording = recording;
     }
 
     /// Release badge, bar chip focus and update confirmation state.
@@ -1015,6 +1021,7 @@ fn open_launcher(mut state: State, launcher: crate::launcher::Launcher) -> (Stat
 fn open_choice(mut state: State, choice: crate::choice::Choice) -> (State, Vec<Effect>) {
     state.audio_choice = None;
     state.capture_choice = None;
+    state.choice_buttons.clear();
     state.choice = Some(crate::choice::Open::new(choice));
     let mut effects = Vec::new();
     release_pad(&mut state, Handoff::Open(Overlay::ChoiceList), &mut effects);
@@ -1823,14 +1830,20 @@ fn capture_event(state: &State, event: &Event, effects: &mut Vec<Effect>) -> boo
 }
 
 fn open_capture_choice(state: &mut State, effects: &mut Vec<Effect>) {
-    let entries = crate::menu::CAPTURE_CHOICES
+    let mut commands = crate::menu::CAPTURE_CHOICES;
+    commands[2] = if state.recording {
+        crate::menu::Command::StopRecording
+    } else {
+        crate::menu::Command::StartRecording
+    };
+    let entries = commands
         .iter()
         .map(|command| crate::choice::Entry::new(command.label()))
         .collect();
     let choice = crate::choice::Choice::new("CAPTURE", entries).named();
     let (next, opened) = open_choice(core::mem::take(state), choice);
     *state = next;
-    state.capture_choice = Some(crate::menu::CAPTURE_CHOICES);
+    state.capture_choice = Some(commands);
     effects.extend(opened);
 }
 

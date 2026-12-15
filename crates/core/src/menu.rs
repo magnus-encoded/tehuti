@@ -65,7 +65,11 @@ pub const ITEMS: [Command; 10] = [
     Command::ToggleRecording,
 ];
 
-pub const CAPTURE_CHOICES: [Command; 2] = [Command::Screenshot, Command::ScreenshotWindow];
+pub const CAPTURE_CHOICES: [Command; 3] = [
+    Command::Screenshot,
+    Command::ScreenshotWindow,
+    Command::ToggleRecording,
+];
 
 #[must_use]
 pub fn capture_command(phrase: &str) -> Option<Command> {

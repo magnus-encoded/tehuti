@@ -2084,6 +2084,7 @@ impl Compositor {
                 .keyboard()
                 .application_anchor()
                 .map(|anchor| (self.dispatch.keyboard().caret(), anchor));
+            self.dispatch.set_recording(self.recording_active());
             let (next, effects) = tehuti_core::dispatch::step(core::mem::take(&mut self.dispatch), input);
             self.dispatch = next;
             self.finish_control_keyboard();

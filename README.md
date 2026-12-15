@@ -58,9 +58,11 @@ paste it.
   chords; stick clicks have no sound chord.
 - **Capture.** Say "screenshot", "screenshot window", "start recording" or
   "stop recording" to run the system menu's capture commands; no context can map
-  these phrases. Guide+South opens a choice of screen or window: the right stick
-  or d-pad steps, A captures and B cancels. The bar shows RECORDING while a
-  recording runs.
+  these phrases. During keyboard dictation, the screenshot phrases type text.
+  Guide+South opens a choice of screen, window or recording: the right stick
+  or d-pad steps, A confirms and B cancels. The recording entry says
+  "Start recording" when idle and "Stop recording" while recording. The bar
+  shows RECORDING while a recording runs.
 - **Contexts.** A `context.toml` per application maps buttons and spoken
   phrases to keys, text and commands. Contexts reload when you save them.
 - **Plugins.** Programs in any language speak JSON-RPC over stdio. See

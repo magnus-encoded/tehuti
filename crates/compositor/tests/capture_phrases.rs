@@ -267,6 +267,10 @@ fn capture_choice_starts_and_stops_recording_with_its_spoken_label() {
         press(&mut compositor, ButtonName::DpadDown);
         press(&mut compositor, ButtonName::DpadDown);
         assert_eq!(compositor.choice().unwrap().selected(), Some(2));
+        if let Some(shots) = std::env::var_os("SHOT_DIR") {
+            let path = PathBuf::from(shots).join(format!("pr1101-{recording}.png"));
+            driver.execute(&mut compositor, Request::Shot { path }).unwrap();
+        }
         press(&mut compositor, ButtonName::South);
         assert_eq!(
             driver.execute(&mut compositor, Request::Scene).unwrap()["recording"],

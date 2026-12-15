@@ -52,8 +52,10 @@ pub(super) fn sound_phrase(
     true
 }
 
-/// Handles a Guide sound chord press or release (`Guide + West/North/East`).
 pub(super) fn sound_chord(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
+    if state.choice_list_open() {
+        return false;
+    }
     let Event::Button { name, state: button } = event else {
         return false;
     };
