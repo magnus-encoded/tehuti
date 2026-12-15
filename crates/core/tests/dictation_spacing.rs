@@ -135,3 +135,58 @@ fn dictation_of_two_phrases_before_a_surrounding_update_spaces_them() {
     let state = state.map(|state| step(state, &hello).0);
     assert_eq!(typed(state, "world").as_deref(), Some(" world"));
 }
+
+fn undoable() -> Option<State> {
+    let context = parse_context(
+        "app_id = 'app'\nunmatched_speech = 'type'\n[buttons]\nwest = { undo_dictation = true }\n\
+         [speech]\nconfirm = { key = 'enter' }\n",
+    )
+    .ok()?;
+    let focus = Event::Focus {
+        app_id: Some("app".into()),
+        title: String::new(),
+    };
+    field(
+        Some(step(State::with_contexts(vec![context]), &focus).0),
+        FieldKind::Normal,
+        FieldLines::Unknown,
+        Some(("", 0)),
+    )
+}
+
+fn after(state: State, event: &Event) -> State {
+    step(state, event).0
+}
+
+fn speech(words: &str) -> Option<Event> {
+    Some(Event::Speech {
+        text: Text::new(words.into()).ok()?,
+    })
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the phrase test sits beside the acceptance tests"
+)]
+fn dictation_after_an_undone_phrase_spaces_as_before_it() {
+    let hello = speech("hello").unwrap();
+    let press = Event::Button {
+        name: tehuti_protocol::ButtonName::West,
+        state: tehuti_protocol::ButtonState::Pressed,
+    };
+    let state = after(after(undoable().unwrap(), &hello), &press);
+    assert_eq!(typed(Some(state), "world").as_deref(), Some("world"));
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the phrase test sits beside the acceptance tests"
+)]
+fn dictation_after_a_key_before_a_surrounding_update_keeps_the_trailing_space() {
+    let hello = speech("hello").unwrap();
+    let confirm = speech("confirm").unwrap();
+    let state = after(after(undoable().unwrap(), &hello), &confirm);
+    assert_eq!(typed(Some(state), "world").as_deref(), Some("world "));
+}

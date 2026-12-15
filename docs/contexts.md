@@ -193,7 +193,9 @@ Set top-level `unmatched_speech = "type"` (the only accepted value) before any T
 speech into the focused window. Mapped phrases still win.
 A field that reports its surrounding text gets no trailing space, and a leading
 space when the cursor sits right after a non-space character. A field that
-reports no surrounding text gets one trailing space.
+reports no surrounding text gets one trailing space. After a key Tehuti types,
+such as Enter or a Backspace, the field counts as reporting no surrounding text
+until it reports again; undoing a phrase restores the spacing from before it.
 The transcript keeps its original casing and punctuation, except that a field
 known to be single-line drops the phrase's final punctuation. A field is
 single-line when its content purpose is url, email, digits, number, phone, pin,

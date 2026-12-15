@@ -66,7 +66,7 @@ pub struct State {
     plugin_invoke_words: Vec<(usize, Vec<String>)>,
     sticks: stick_actions::StickActions,
     /// Characters of the last dictated phrase, while nothing else was typed after it.
-    dictated: Option<usize>,
+    dictated: Option<(usize, Option<bool>)>,
     /// The button whose undo press is still held, so it repeats Backspace.
     undo_hold: Option<UndoHold>,
     dictation_field: dictation::DictationField,
@@ -100,15 +100,17 @@ impl State {
         for action in actions {
             match action {
                 Action::UndoDictation => {
-                    let count = self.dictated.take().unwrap_or(1);
+                    let (count, after_word) = self.dictated.take().unwrap_or((1, None));
+                    self.dictation_field.after_word = after_word;
                     tracked.extend((0..count).map(|_| Action::Key {
                         key: KeyName::Backspace,
                         mods: Vec::new(),
                     }));
                 }
                 Action::Text { ref text } => {
-                    self.dictated =
-                        matches!(event, Event::Speech { .. }).then(|| text.as_str().chars().count());
+                    let before = self.dictation_field.after_word;
+                    self.dictated = matches!(event, Event::Speech { .. })
+                        .then(|| (text.as_str().chars().count(), before));
                     if self.dictation_field.after_word.is_some() {
                         self.dictation_field.after_word = text
                             .as_str()
@@ -123,6 +125,7 @@ impl State {
                 | Action::Sequence { .. }
                 | Action::SecretRequest { .. } => {
                     self.dictated = None;
+                    self.dictation_field.after_word = None;
                     tracked.push(action);
                 }
                 Action::Launch { .. }
