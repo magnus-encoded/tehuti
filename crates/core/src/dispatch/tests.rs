@@ -98,6 +98,7 @@ impl World {
                     | Effect::ReadBrightness
                     | Effect::ReadWindowSize(_)
                     | Effect::SetWindowSize { .. }
+                    | Effect::LayoutCommand(_)
                     | Effect::SetVolume(_)
                     | Effect::SetMute(_)
                     | Effect::ToggleMute
@@ -5648,6 +5649,99 @@ fn east_restores_the_exact_original_window_size() {
     assert_eq!(
         last_window_size(&world),
         Some((crate::adjuster::SizeAxis::Width, 400_000))
+    );
+}
+
+fn stack_steps(world: &World) -> Vec<crate::adjuster::StackStep> {
+    world
+        .trace
+        .iter()
+        .filter_map(|effect| {
+            if let Effect::LayoutCommand(step) = effect {
+                Some(*step)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn stack_dpad_steps_and_closes_on_confirm_or_back() {
+    use crate::adjuster::StackStep;
+    let mut world = World::default();
+    let state = world.run(State::default(), speech_event("stack"));
+    assert!(
+        state.adjuster().is_some_and(crate::adjuster::Gauge::is_stack),
+        "saying stack opens stack mode"
+    );
+    let state = tap_button(&mut world, state, ButtonName::DpadLeft);
+    let state = tap_button(&mut world, state, ButtonName::DpadRight);
+    let state = tap_button(&mut world, state, ButtonName::DpadUp);
+    let state = tap_button(&mut world, state, ButtonName::DpadDown);
+    assert_eq!(
+        stack_steps(&world),
+        vec![
+            StackStep::Left,
+            StackStep::Right,
+            StackStep::Upward,
+            StackStep::Downward,
+        ],
+        "D-pad drives stack commands"
+    );
+    let state = tap_button(&mut world, state, ButtonName::South);
+    assert!(state.adjuster().is_none(), "confirm closes stack mode");
+    let state = world.run(state, speech_event("stack"));
+    assert!(state.adjuster().is_some_and(crate::adjuster::Gauge::is_stack));
+    let state = tap_button(&mut world, state, ButtonName::East);
+    assert!(state.adjuster().is_none(), "back closes stack mode");
+}
+
+#[test]
+fn stack_left_and_right_sticks_set_column_precedence() {
+    use crate::adjuster::StackStep;
+    let mut world = World::default();
+    let mut state = world.run(State::default(), speech_event("stack"));
+    for sample in [
+        Sticks {
+            left: (-800, 0),
+            right: (0, 0),
+        },
+        Sticks {
+            left: (-900, 0),
+            right: (0, 0),
+        },
+        Sticks::default(),
+        Sticks {
+            left: (800, 0),
+            right: (0, 0),
+        },
+        Sticks::default(),
+        Sticks {
+            left: (0, 0),
+            right: (-800, 0),
+        },
+        Sticks {
+            left: (0, 0),
+            right: (-900, 0),
+        },
+        Sticks::default(),
+        Sticks {
+            left: (0, 0),
+            right: (800, 0),
+        },
+    ] {
+        state = world.run(state, Input::Sticks(sample));
+    }
+    assert_eq!(
+        stack_steps(&world),
+        vec![
+            StackStep::Left,
+            StackStep::Right,
+            StackStep::PullFromRight,
+            StackStep::PullFromLeft,
+        ],
+        "left stick moves focused window into neighbour; right stick pulls neighbour into focused column"
     );
 }
 

@@ -69,7 +69,8 @@ impl Compositor {
                                 | crate::destinations::Target::Window(_)
                                 | crate::destinations::Target::Application(_)
                                 | crate::destinations::Target::Menu(_)
-                                | crate::destinations::Target::Workspace(_) => None,
+                                | crate::destinations::Target::Workspace(_)
+                                | crate::destinations::Target::Aspect(_) => None,
                             })
                     })
                     .ok_or("unknown desktop application; raw commands require --command")?;

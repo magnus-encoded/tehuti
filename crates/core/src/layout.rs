@@ -210,6 +210,7 @@ pub enum Command {
     ConsumeOrExpelWindowLeft,
     ConsumeOrExpelWindowRight,
     ConsumeWindowIntoColumn,
+    ConsumeWindowFromLeftIntoColumn,
     ExpelWindowFromColumn,
     ToggleColumnTabbedDisplay,
     SwitchPresetColumnWidth,
@@ -1773,6 +1774,31 @@ impl Workspace {
                             {
                                 self.columns[index.saturating_add(1)].focused =
                                     self.columns[index.saturating_add(1)].focused.saturating_sub(1);
+                            }
+                        }
+                    }
+                }
+            }
+            Command::ConsumeWindowFromLeftIntoColumn => {
+                if index > 0 {
+                    let left = index.saturating_sub(1);
+                    #[expect(clippy::indexing_slicing, reason = "Layout-owned index.")]
+                    let tile = self.columns[left].tiles.remove(0);
+                    #[expect(clippy::indexing_slicing, reason = "Layout-owned index.")]
+                    self.columns[index].tiles.push(tile);
+                    #[expect(clippy::indexing_slicing, reason = "Layout-owned index.")]
+                    {
+                        self.columns[index].resized = None;
+                    }
+                    #[expect(clippy::indexing_slicing, reason = "Layout-owned index.")]
+                    {
+                        if self.columns[left].tiles.is_empty() {
+                            drop(self.columns.remove(left));
+                            self.focused = Some(left);
+                        } else {
+                            #[expect(clippy::indexing_slicing, reason = "Layout-owned index.")]
+                            {
+                                self.columns[left].focused = self.columns[left].focused.saturating_sub(1);
                             }
                         }
                     }

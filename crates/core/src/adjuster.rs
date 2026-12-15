@@ -2,7 +2,15 @@
 
 use core::ops::{Div, Mul};
 use core::time::Duration;
-use tehuti_protocol::ButtonName;
+use tehuti_protocol::{ButtonName, StickDirection};
+
+pub const BUILT_IN_ASPECTS: &[(&str, &str)] = &[
+    ("stack", "Stack"),
+    ("width", "Width"),
+    ("height", "Height"),
+    ("volume", "Volume"),
+    ("brightness", "Brightness"),
+];
 
 /// Minimum hardware brightness percentage, kept above zero so panels stay lit.
 pub const BRIGHTNESS_MIN: u8 = 1;
@@ -215,10 +223,42 @@ struct SizeStepper {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StackStep {
+    Left,
+    Right,
+    Upward,
+    Downward,
+    PullFromRight,
+    PullFromLeft,
+}
+
+impl StackStep {
+    #[must_use]
+    pub const fn command(self) -> crate::layout::Command {
+        use crate::layout::Command;
+        match self {
+            Self::Left => Command::ConsumeOrExpelWindowLeft,
+            Self::Right => Command::ConsumeOrExpelWindowRight,
+            Self::Upward => Command::MoveWindowUp,
+            Self::Downward => Command::MoveWindowDown,
+            Self::PullFromRight => Command::ConsumeWindowIntoColumn,
+            Self::PullFromLeft => Command::ConsumeWindowFromLeftIntoColumn,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StackStepper {
+    left_stick_engaged: bool,
+    right_stick_engaged: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Volume,
     Brightness,
     Size(SizeStepper),
+    Stack(StackStepper),
     Plugin(usize),
 }
 
@@ -304,14 +344,14 @@ impl Gauge {
                 brightness_unit_name(level)
             }
             Kind::Volume | Kind::Plugin(_) => format!("{} {}", self.name, self.value),
-            Kind::Size(_) => self.name.clone(),
+            Kind::Size(_) | Kind::Stack(_) => self.name.clone(),
         }
     }
 
     /// True when the gauge accepts D-pad step nudges (brightness and size steppers).
     #[must_use]
     pub const fn supports_steps(&self) -> bool {
-        matches!(self.kind, Kind::Brightness | Kind::Size(_))
+        matches!(self.kind, Kind::Brightness | Kind::Size(_) | Kind::Stack(_))
     }
 
     /// True when this gauge controls hardware brightness.
@@ -320,11 +360,111 @@ impl Gauge {
         matches!(self.kind, Kind::Brightness)
     }
 
+    #[must_use]
+    pub const fn is_stack(&self) -> bool {
+        matches!(self.kind, Kind::Stack(_))
+    }
+
     pub(crate) const fn plugin_id(&self) -> Option<usize> {
         match self.kind {
             Kind::Plugin(plugin) => Some(plugin),
-            Kind::Volume | Kind::Brightness | Kind::Size(_) => None,
+            Kind::Volume | Kind::Brightness | Kind::Size(_) | Kind::Stack(_) => None,
         }
+    }
+
+    pub(crate) fn stack() -> Self {
+        Self::with_kind(
+            Kind::Stack(StackStepper {
+                left_stick_engaged: false,
+                right_stick_engaged: false,
+            }),
+            "stack".into(),
+            0,
+            0,
+            0,
+        )
+    }
+
+    pub(crate) const fn stack_button(&self, button: ButtonName) -> Option<StackStep> {
+        if !self.is_stack() {
+            return None;
+        }
+        match button {
+            ButtonName::DpadLeft => Some(StackStep::Left),
+            ButtonName::DpadRight => Some(StackStep::Right),
+            ButtonName::DpadUp => Some(StackStep::Upward),
+            ButtonName::DpadDown => Some(StackStep::Downward),
+            ButtonName::South
+            | ButtonName::East
+            | ButtonName::West
+            | ButtonName::North
+            | ButtonName::LeftBumper
+            | ButtonName::RightBumper
+            | ButtonName::LeftTrigger
+            | ButtonName::RightTrigger
+            | ButtonName::Select
+            | ButtonName::Start
+            | ButtonName::Guide
+            | ButtonName::Record
+            | ButtonName::LeftStick
+            | ButtonName::RightStick
+            | ButtonName::Paddle1
+            | ButtonName::Paddle2
+            | ButtonName::Paddle3
+            | ButtonName::Paddle4 => None,
+        }
+    }
+
+    pub(crate) fn stack_sticks(&mut self, left: (i16, i16), right: (i16, i16)) -> [Option<StackStep>; 2] {
+        use crate::stick_actions::{FIRE_DEFLECTION, RELEASE_DEFLECTION, deflection, sector};
+        let Kind::Stack(stack) = &mut self.kind else {
+            return [None, None];
+        };
+        let left_step = {
+            let travel = deflection(left.0, left.1);
+            if travel < RELEASE_DEFLECTION {
+                stack.left_stick_engaged = false;
+                None
+            } else if stack.left_stick_engaged || travel < FIRE_DEFLECTION {
+                None
+            } else {
+                stack.left_stick_engaged = true;
+                let (_, cardinal) = sector(left.0, left.1);
+                match cardinal {
+                    StickDirection::Left => Some(StackStep::Left),
+                    StickDirection::Right => Some(StackStep::Right),
+                    StickDirection::Up => Some(StackStep::Upward),
+                    StickDirection::Down => Some(StackStep::Downward),
+                    StickDirection::UpRight
+                    | StickDirection::DownRight
+                    | StickDirection::DownLeft
+                    | StickDirection::UpLeft => None,
+                }
+            }
+        };
+        let right_step = {
+            let travel = deflection(right.0, right.1);
+            if travel < RELEASE_DEFLECTION {
+                stack.right_stick_engaged = false;
+                None
+            } else if stack.right_stick_engaged || travel < FIRE_DEFLECTION {
+                None
+            } else {
+                stack.right_stick_engaged = true;
+                let (_, cardinal) = sector(right.0, right.1);
+                match cardinal {
+                    StickDirection::Left => Some(StackStep::PullFromRight),
+                    StickDirection::Right => Some(StackStep::PullFromLeft),
+                    StickDirection::Up
+                    | StickDirection::Down
+                    | StickDirection::UpRight
+                    | StickDirection::DownRight
+                    | StickDirection::DownLeft
+                    | StickDirection::UpLeft => None,
+                }
+            }
+        };
+        [left_step, right_step]
     }
 
     /// A stepper over [`SIZE_STEPS`], starting at the step nearest `current` millionths.
@@ -369,7 +509,7 @@ impl Gauge {
                 self.idle = Duration::ZERO;
                 self.step_brightness(delta)
             }
-            Kind::Volume | Kind::Plugin(_) => false,
+            Kind::Volume | Kind::Plugin(_) | Kind::Stack(_) => false,
         }
     }
 
@@ -416,7 +556,7 @@ impl Gauge {
     /// True for the discrete size stepper rather than a continuous gauge.
     #[must_use]
     pub const fn is_stepper(&self) -> bool {
-        matches!(self.kind, Kind::Size(_))
+        matches!(self.kind, Kind::Size(_) | Kind::Stack(_))
     }
 
     pub(crate) fn volume(value: u8) -> Self {

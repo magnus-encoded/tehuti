@@ -2700,6 +2700,7 @@ impl Compositor {
             | DispatchEffect::SetBrightness(_)
             | DispatchEffect::ReadWindowSize(_)
             | DispatchEffect::SetWindowSize { .. }
+            | DispatchEffect::LayoutCommand(_)
             | DispatchEffect::AdjusterValue { .. }
             | DispatchEffect::SettingsMode(_)
             | DispatchEffect::PersistMode(_)
@@ -2905,6 +2906,11 @@ impl Compositor {
                         let _rejection = self.dispatch(DispatchInput::Menu(command));
                     }
                 }
+                Target::Aspect(phrase) => {
+                    if let Ok(text) = tehuti_protocol::Text::new(phrase) {
+                        self.say(text);
+                    }
+                }
                 Target::Desktop(entry) => {
                     if let Ok(entry) = tehuti_protocol::Text::new(entry) {
                         self.launch_application(&entry);
@@ -2996,6 +3002,9 @@ impl Compositor {
             }
             DispatchEffect::SetWindowSize { axis, millionths } => {
                 self.apply_layout_command(axis.command(millionths));
+            }
+            DispatchEffect::LayoutCommand(step) => {
+                self.apply_layout_command(step.command());
             }
             DispatchEffect::AdjusterValue {
                 plugin,
@@ -4226,7 +4235,10 @@ impl Compositor {
 
     fn recording_bar(&self, bar: tehuti_core::bar::Bar) -> tehuti_core::bar::Bar {
         let mut bar = bar.with_recording(self.recording_active());
-        if let Some(gauge) = self.adjuster().filter(|gauge| !gauge.is_stepper()) {
+        if let Some(gauge) = self
+            .adjuster()
+            .filter(|gauge| !gauge.is_stepper() || gauge.is_stack())
+        {
             bar = bar.with_adjuster(gauge.unit_label());
         }
         bar.font = self.settings().bar_font;

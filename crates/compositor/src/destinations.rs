@@ -15,6 +15,7 @@ pub enum Source {
     Custom,
     Menu,
     Workspace,
+    Aspect,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +28,7 @@ pub enum Target {
     Application(String),
     Menu(String),
     Workspace(u64),
+    Aspect(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -198,6 +200,18 @@ impl Table {
                 extra_names: Vec::new(),
                 routes: vec![route("system", Target::Menu(command.key().into()))],
                 source: Source::Menu,
+                settings: false,
+            });
+        }
+    }
+
+    pub(crate) fn add_aspects(&mut self) {
+        for &(phrase, label) in tehuti_core::adjuster::BUILT_IN_ASPECTS {
+            self.insert(Destination {
+                name: label.into(),
+                extra_names: Vec::new(),
+                routes: vec![route("adjuster", Target::Aspect(phrase.into()))],
+                source: Source::Aspect,
                 settings: false,
             });
         }
@@ -410,7 +424,7 @@ impl Custom {
                 }
                 Target::Application(app_id) => !app_id.trim().is_empty() && !app_id.contains('\0'),
                 Target::Action(_) => true,
-                Target::Window(_) | Target::Menu(_) | Target::Workspace(_) => false,
+                Target::Window(_) | Target::Menu(_) | Target::Workspace(_) | Target::Aspect(_) => false,
             };
             if !valid || step.icon.trim().is_empty() || step.icon.contains('\0') {
                 return Err("invalid destination route step".into());
@@ -517,6 +531,7 @@ impl Table {
             Source::Desktop => 3,
             Source::Menu => 4,
             Source::Workspace => 5,
+            Source::Aspect => 6,
         });
         crate::speech_vocabulary::bounded(
             entries

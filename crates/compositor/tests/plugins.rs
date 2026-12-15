@@ -353,6 +353,7 @@ for line in sys.stdin:
             | Effect::ReadBrightness
             | Effect::ReadWindowSize(_)
             | Effect::SetWindowSize { .. }
+            | Effect::LayoutCommand(_)
             | Effect::SetVolume(_)
             | Effect::SetMute(_)
             | Effect::ToggleMute
