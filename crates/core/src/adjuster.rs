@@ -4,6 +4,7 @@ use core::ops::{Div, Mul};
 use core::time::Duration;
 use tehuti_protocol::{ButtonName, StickDirection};
 
+/// Spoken names and launcher labels for built-in sessions (https://github.com/magnus-encoded/tehuti/issues/1103).
 pub const BUILT_IN_ASPECTS: &[(&str, &str)] = &[
     ("stack", "Stack"),
     ("width", "Width"),
@@ -222,6 +223,7 @@ struct SizeStepper {
     changed: bool,
 }
 
+/// One window move or neighbour pull in stack mode (https://github.com/magnus-encoded/tehuti/issues/1103).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StackStep {
     Left,
@@ -360,6 +362,7 @@ impl Gauge {
         matches!(self.kind, Kind::Brightness)
     }
 
+    /// True when this gauge controls window stacking (https://github.com/magnus-encoded/tehuti/issues/1103).
     #[must_use]
     pub const fn is_stack(&self) -> bool {
         matches!(self.kind, Kind::Stack(_))
@@ -450,9 +453,8 @@ impl Gauge {
             } else if stack.right_stick_engaged || travel < FIRE_DEFLECTION {
                 None
             } else {
-                stack.right_stick_engaged = true;
                 let (_, cardinal) = sector(right.0, right.1);
-                match cardinal {
+                let step = match cardinal {
                     StickDirection::Left => Some(StackStep::PullFromRight),
                     StickDirection::Right => Some(StackStep::PullFromLeft),
                     StickDirection::Up
@@ -461,7 +463,9 @@ impl Gauge {
                     | StickDirection::DownRight
                     | StickDirection::DownLeft
                     | StickDirection::UpLeft => None,
-                }
+                };
+                stack.right_stick_engaged = step.is_some();
+                step
             }
         };
         [left_step, right_step]
