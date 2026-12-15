@@ -83,6 +83,7 @@ const fn dispatch_elapsed(input: &DispatchInput) -> core::time::Duration {
         | DispatchInput::FocusTitle { .. }
         | DispatchInput::DisplayModes { .. }
         | DispatchInput::BarFont(_)
+        | DispatchInput::UpdateChannel(_)
         | DispatchInput::ModalityLog(_)
         | DispatchInput::DisplayScale(_)
         | DispatchInput::ModeApplied(_)
@@ -133,6 +134,13 @@ impl core::fmt::Debug for InjectedClock {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Restart {
+    None,
+    Session,
+    IntoUpdate,
+}
+
 #[derive(Debug)]
 pub struct Compositor {
     pub start_time: Instant,
@@ -157,6 +165,7 @@ pub struct Compositor {
     /// Pads whose rest the user asked to measure; the event loop answers from the pad.
     recentre_requests: Vec<String>,
     input_choices: Option<crate::input_choice_store::Store>,
+    saved_update_channel: Option<tehuti_core::update::Channel>,
     volume: Option<crate::volume::Backend>,
     update_manager: Option<crate::update::Manager>,
     brightness: Option<crate::brightness::Backend>,
@@ -180,7 +189,7 @@ pub struct Compositor {
     quit_requested: bool,
     placements: Option<crate::session_restore::Placements<WlSurface>>,
     session_exit_status: Option<u8>,
-    restart_requested: bool,
+    restart: Restart,
     speech_process: Option<crate::speech::SpeechProcess>,
     confirmation: crate::secret_confirmation::SecretConfirmation<WlSurface>,
     notice_until: Option<Instant>,
@@ -359,6 +368,7 @@ impl Compositor {
             disabled_controllers: Vec::new(),
             recentre_requests: Vec::new(),
             input_choices: None,
+            saved_update_channel: None,
             volume: None,
             update_manager: None,
             brightness: None,
@@ -381,7 +391,7 @@ impl Compositor {
             quit_requested: false,
             placements: None,
             session_exit_status: None,
-            restart_requested: false,
+            restart: Restart::None,
             speech_process: None,
             confirmation: crate::secret_confirmation::SecretConfirmation::new(),
             window_focus: None,
@@ -613,14 +623,36 @@ impl Compositor {
     }
 
     /// Installs the release update manager, loads local tags and offers rollback after repeated failed starts.
-    pub fn set_update_manager(&mut self, manager: crate::update::Manager) {
+    pub fn set_update_manager(&mut self, mut manager: crate::update::Manager) {
         let (info, offer_rollback) = manager.initial_state(crate::update::unix_now_secs());
+        if let Some(channel) = self.saved_update_channel {
+            let _changed = manager.switch_channel(channel);
+        } else if let Some(channel) = manager.channel() {
+            let _channel_rejection = self.dispatch(DispatchInput::UpdateChannel(channel));
+        }
         self.update_manager = Some(manager);
         let _info_rejection = self.dispatch(DispatchInput::ReleaseInfo(info));
         if offer_rollback {
             let _offer_rejection = self.dispatch(DispatchInput::OfferRollback);
         }
         self.refresh_speech_vocabulary();
+    }
+
+    fn switch_update_channel(&mut self, channel: tehuti_core::update::Channel) {
+        self.saved_update_channel = Some(channel);
+        self.save_input_choice(|store| store.set_update_channel(channel));
+        let changed = self
+            .update_manager
+            .as_mut()
+            .is_some_and(|manager| manager.switch_channel(channel));
+        if changed && self.update_state().info().available.is_some() {
+            let info = tehuti_core::update::ReleaseInfo {
+                available: None,
+                ..self.update_state().info().clone()
+            };
+            let _rejection = self.dispatch(DispatchInput::ReleaseInfo(info));
+            self.refresh_speech_vocabulary();
+        }
     }
 
     /// Starts a non-blocking release check via `tehuti-update --check`.
@@ -1009,9 +1041,7 @@ impl Compositor {
             );
         }
         let mut ordered = hotwords;
-        if self.dispatch.update().available().is_some() {
-            ordered.push(tehuti_core::update::UPDATE_PHRASE.into());
-        }
+        ordered.push(tehuti_core::update::UPDATE_PHRASE.into());
         if self.dispatch.update().previous().is_some() {
             ordered.push(tehuti_core::update::PREVIOUS_VERSION_PHRASE.into());
         }
@@ -1064,6 +1094,14 @@ impl Compositor {
     }
 
     #[must_use]
+    pub fn visible_notice_marker(&self) -> Option<usize> {
+        let (layer, _) = self.visible_notice()?;
+        (layer == tehuti_core::overlay::Overlay::SystemMenu)
+            .then(|| self.system_menu()?.settings_marker_line())
+            .flatten()
+    }
+
+    #[must_use]
     pub fn visible_notice(&self) -> Option<(tehuti_core::overlay::Overlay, String)> {
         tehuti_core::overlay::STACK
             .into_iter()
@@ -1074,11 +1112,7 @@ impl Compositor {
         use tehuti_core::overlay::Overlay;
         match layer {
             Overlay::UpdateConfirmation => self.dispatch.update_confirmation_text(),
-            Overlay::SystemMenu => self
-                .dispatch
-                .core()
-                .menu()
-                .map(|menu| menu.clone().with_recording(self.recording_active()).text()),
+            Overlay::SystemMenu => self.system_menu().map(|menu| menu.text()),
             Overlay::Secret => self.secret_confirmation_text(),
             Overlay::SecretUnavailable => self
                 .confirmation
@@ -2450,6 +2484,17 @@ impl Compositor {
         });
         let _rests_rejection = self.dispatch(DispatchInput::ControllerRecentres(rests));
         let _deadzones_rejection = self.dispatch(DispatchInput::ControllerDeadzones(deadzones));
+        match store.update_channel() {
+            Ok(Some(channel)) => {
+                self.saved_update_channel = Some(channel);
+                let _channel_rejection = self.dispatch(DispatchInput::UpdateChannel(channel));
+                if let Some(manager) = self.update_manager.as_mut() {
+                    let _changed = manager.switch_channel(channel);
+                }
+            }
+            Ok(None) => {}
+            Err(error) => tracing::warn!(%error, "saved update channel unreadable; using the default"),
+        }
         self.input_choices = Some(store);
         let _rejection = self.dispatch(DispatchInput::InputChoices {
             controller,
@@ -2754,6 +2799,7 @@ impl Compositor {
             | DispatchEffect::SettingsMode(_)
             | DispatchEffect::PersistMode(_)
             | DispatchEffect::SettingsBarFont(_)
+            | DispatchEffect::SetUpdateChannel(_)
             | DispatchEffect::SettingsModalityLog(_)
             | DispatchEffect::SettingsScale(_)
             | DispatchEffect::WallpaperPreview(_)
@@ -2791,6 +2837,7 @@ impl Compositor {
             | DispatchEffect::SpeechRouted { .. }
             | DispatchEffect::ApplyUpdate
             | DispatchEffect::ApplyRollback
+            | DispatchEffect::RestartIntoUpdate
             | DispatchEffect::UpdateNotice(_)) => {
                 self.carry_out(effect);
                 None
@@ -3073,6 +3120,7 @@ impl Compositor {
                 }
             },
             DispatchEffect::SettingsModalityLog(enabled) => self.choose_modality_log(enabled),
+            DispatchEffect::SetUpdateChannel(channel) => self.switch_update_channel(channel),
             DispatchEffect::SettingsBarFont(font) => {
                 let result = self
                     .bar_font_store
@@ -3180,6 +3228,10 @@ impl Compositor {
             }
             DispatchEffect::ApplyUpdate => self.apply_update(),
             DispatchEffect::ApplyRollback => self.apply_rollback(),
+            DispatchEffect::RestartIntoUpdate => {
+                self.apply(&Action::Restart);
+                self.restart = Restart::IntoUpdate;
+            }
             DispatchEffect::UpdateNotice(text) => self.show_notice(&text),
             DispatchEffect::ConfirmPressed(pressed) => self.confirmation.confirm_pressed(pressed),
             DispatchEffect::ResetSecretFocus => {
@@ -3261,7 +3313,12 @@ impl Compositor {
 
     #[must_use]
     pub const fn restart_requested(&self) -> bool {
-        self.restart_requested
+        !matches!(self.restart, Restart::None)
+    }
+
+    #[must_use]
+    pub const fn update_restart_requested(&self) -> bool {
+        matches!(self.restart, Restart::IntoUpdate)
     }
 
     /// Requests a one-use controller confirmation for the focused surface.
@@ -3371,7 +3428,11 @@ impl Compositor {
                 }
             }
             Action::Quit | Action::Restart => {
-                self.restart_requested = *action == Action::Restart;
+                self.restart = if *action == Action::Restart {
+                    Restart::Session
+                } else {
+                    Restart::None
+                };
                 self.speech_input(tehuti_core::speech::SpeechInput::Cancel);
                 self.dispatch.close_keyboard();
                 self.finish_control_keyboard();
@@ -4215,6 +4276,15 @@ impl Compositor {
     }
 
     #[must_use]
+    pub fn system_menu(&self) -> Option<tehuti_core::menu::Menu> {
+        self.dispatch.core().menu().map(|menu| {
+            menu.clone()
+                .with_recording(self.recording_active())
+                .with_settings_marker(self.dispatch.update().available().is_some())
+        })
+    }
+
+    #[must_use]
     pub fn voice_bar(&self) -> tehuti_core::bar::Bar {
         let snapshot = self.placement.snapshot();
         let update = self.dispatch.update();
@@ -4224,7 +4294,7 @@ impl Compositor {
             .bar()
             .clone()
             .with_windows(self.window_bar_titles())
-            .with_update(update.available().is_some(), update.chip_focused());
+            .with_update_marker(update.available().is_some());
         if let Some(identity) = self.placement.focused_destination()
             && let Some(name) = self
                 .launcher

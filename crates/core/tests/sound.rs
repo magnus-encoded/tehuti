@@ -74,6 +74,7 @@ mod tests {
                     | Effect::PersistMode(_)
                     | Effect::SettingsScale(_)
                     | Effect::SettingsBarFont(_)
+                    | Effect::SetUpdateChannel(_)
                     | Effect::SettingsModalityLog(_)
                     | Effect::WallpaperPreview(_)
                     | Effect::WallpaperSave(_)
@@ -109,6 +110,7 @@ mod tests {
                     | Effect::DismissInfo
                     | Effect::ApplyUpdate
                     | Effect::ApplyRollback
+                    | Effect::RestartIntoUpdate
                     | Effect::UpdateNotice(_)
                     | Effect::SpeechRouted { .. } => {}
                 }

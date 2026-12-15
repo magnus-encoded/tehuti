@@ -110,6 +110,7 @@ impl World {
                     | Effect::SettingsMode(_)
                     | Effect::PersistMode(_)
                     | Effect::SettingsBarFont(_)
+                    | Effect::SetUpdateChannel(_)
                     | Effect::SettingsModalityLog(_)
                     | Effect::SettingsScale(_)
                     | Effect::WallpaperPreview(_)
@@ -147,6 +148,7 @@ impl World {
                     | Effect::SpeechRouted { .. }
                     | Effect::ApplyUpdate
                     | Effect::ApplyRollback
+                    | Effect::RestartIntoUpdate
                     | Effect::UpdateNotice(_) => {}
                 }
             }
@@ -2299,6 +2301,7 @@ fn settings_navigation_is_bounded_and_consumes_client_input() {
                 | Effect::SettingsMode(_)
                 | Effect::SettingsScale(_)
                 | Effect::SettingsBarFont(_)
+                | Effect::SetUpdateChannel(_)
                 | Effect::SettingsModalityLog(_)
         )),
         "moving applies nothing"
@@ -7115,23 +7118,14 @@ fn restoring_clears_what_the_saved_files_no_longer_hold() {
     assert!(state.settings().input.pads.is_empty());
 }
 
-fn has_update_chip(state: &State) -> bool {
-    state
-        .core()
-        .bar()
-        .segments()
-        .iter()
-        .any(|segment| segment.text == crate::update::BAR_CHIP_LABEL)
-}
-
 #[test]
-fn update_chip_appears_for_newer_release_and_disappears_after_update() {
+fn update_marker_appears_for_newer_release_and_clears_after_update() {
     use crate::update::{Outcome, ReleaseInfo};
     let mut world = World::default();
     let state = State::default();
     assert!(
-        !has_update_chip(&state),
-        "no update chip before a newer release is known"
+        !state.core().bar().update_marker(),
+        "no marker before a newer release is known"
     );
     let state = world.run(
         state,
@@ -7141,23 +7135,34 @@ fn update_chip_appears_for_newer_release_and_disappears_after_update() {
             available: Some("v0.149.0".into()),
         }),
     );
-    assert!(has_update_chip(&state), "update chip shows the spoken unit name");
+    assert!(
+        state.core().bar().update_marker(),
+        "a newer release marks the bar"
+    );
+    assert!(state.settings().updates.marked(), "and the Updates tab");
     let state = world.run(state, speech_event("Update"));
+    assert_eq!(state.settings().page, crate::dispatch::Page::Updates);
+    assert_eq!(state.settings().updates.row, crate::dispatch::UpdatesRow::Install);
+    assert!(
+        state.update_confirmation_text().is_none(),
+        "the phrase opens the page, not a confirmation"
+    );
+    let state = tap_button(&mut world, state, ButtonName::South);
     let prompt = state
         .update_confirmation_text()
-        .expect("voice Update opens confirmation");
+        .expect("Install opens confirmation");
     assert!(
         prompt.contains("UPDATE TO V0.149.0?"),
         "confirmation names the target release: {prompt}"
     );
     assert!(
         !world.trace.contains(&Effect::ApplyUpdate),
-        "voice alone never applies an update without confirmation"
+        "the press that opened confirmation never applies the update"
     );
     let state = tap_button(&mut world, state, ButtonName::South);
     assert!(
         world.trace.contains(&Effect::ApplyUpdate),
-        "Confirm applies the update"
+        "a fresh Confirm applies the update"
     );
     let state = world.run(
         state,
@@ -7166,12 +7171,36 @@ fn update_chip_appears_for_newer_release_and_disappears_after_update() {
             previous: Some("v0.148.2".into()),
         }),
     );
-    assert!(!has_update_chip(&state), "chip disappears after update");
-    assert_eq!(state.settings().previous_version.as_deref(), Some("v0.148.2"));
+    assert!(!state.core().bar().update_marker(), "marker clears after update");
+    assert_eq!(state.settings().updates.previous.as_deref(), Some("v0.148.2"));
+    assert!(
+        state.settings().updates.restart_ready,
+        "the new binary waits for a restart"
+    );
 }
 
 #[test]
-fn back_cancels_voice_update_confirmation() {
+fn confirming_update_never_sends_enter_to_the_focused_app() {
+    let mut world = World::default();
+    let state = configured(Vec::new(), "app");
+    let state = world.run(
+        state,
+        Input::ReleaseInfo(crate::update::ReleaseInfo {
+            installed: Some("v0.148.2".into()),
+            previous: None,
+            available: Some("v0.149.0".into()),
+        }),
+    );
+    let state = world.run(state, speech_event("update"));
+    let state = tap_button(&mut world, state, ButtonName::South);
+    world.trace.clear();
+    let _state = tap_button(&mut world, state, ButtonName::South);
+    assert!(world.trace.contains(&Effect::ApplyUpdate));
+    assert!(!world.trace.contains(&enter()));
+}
+
+#[test]
+fn back_cancels_update_confirmation() {
     use crate::update::ReleaseInfo;
     let mut world = World::default();
     let state = world.run(
@@ -7183,9 +7212,10 @@ fn back_cancels_voice_update_confirmation() {
         }),
     );
     let state = world.run(state, speech_event("Update"));
+    let state = tap_button(&mut world, state, ButtonName::South);
     assert!(
         state.update_confirmation_text().is_some(),
-        "voice Update opens confirmation"
+        "Install opens confirmation"
     );
     world.trace.clear();
     let state = tap_button(&mut world, state, ButtonName::East);
@@ -7197,50 +7227,10 @@ fn back_cancels_voice_update_confirmation() {
         !world.trace.contains(&Effect::ApplyUpdate),
         "cancelling never applies an update"
     );
-}
-
-#[test]
-fn dpad_focuses_update_chip_and_confirm_requires_fresh_press() {
-    use crate::update::ReleaseInfo;
-    let mut world = World::default();
-    let state = world.run(
-        State::default(),
-        Input::ReleaseInfo(ReleaseInfo {
-            installed: Some("v0.148.2".into()),
-            previous: None,
-            available: Some("v0.149.0".into()),
-        }),
-    );
-    let state = tap_button(&mut world, state, ButtonName::Guide);
-    assert_eq!(state.core().level(), crate::Level::Columns);
-    let state = tap_button(&mut world, state, ButtonName::DpadDown);
-    assert!(state.core().bar().update_focused(), "D-pad focuses bar chip");
-    let state = tap_button(&mut world, state, ButtonName::East);
-    assert!(!state.core().bar().update_focused(), "Back cancels chip focus");
-
-    let state = tap_button(&mut world, state, ButtonName::DpadDown);
-    world.trace.clear();
-    let state = world.run(state, pad_button(ButtonName::South, ButtonState::Pressed));
+    let state = tap_button(&mut world, state, ButtonName::South);
     assert!(
-        state.update_confirmation_text().is_some() && !world.trace.contains(&Effect::ApplyUpdate),
-        "Confirm on the focused chip opens confirmation without running immediately"
-    );
-    let state = world.run(state, pad_button(ButtonName::South, ButtonState::Released));
-    assert!(
-        !world.trace.contains(&Effect::ApplyUpdate),
-        "releasing Confirm does not trigger the update"
-    );
-    let _state = tap_button(&mut world, state, ButtonName::South);
-    assert!(
-        world.trace.contains(&Effect::ApplyUpdate),
-        "fresh Confirm starts the update"
-    );
-    assert!(
-        !world.trace.contains(&Effect::Apply(Action::Key {
-            key: KeyName::Enter,
-            mods: Vec::new(),
-        })),
-        "confirmed bar update never leaks Enter to the focused app"
+        state.update_confirmation_text().is_some(),
+        "the first A after cancel opens Install again"
     );
 }
 
@@ -7263,12 +7253,10 @@ fn voice_previous_version_cannot_be_shadowed_and_requires_confirmation() {
     );
     world.trace.clear();
     let state = world.run(state, speech_event("previous version"));
-    let prompt = state
-        .update_confirmation_text()
-        .expect("voice previous version opens rollback confirmation");
-    assert!(
-        prompt.contains("PREVIOUS VERSION V0.148.1?"),
-        "rollback prompt names the spoken unit and version: {prompt}"
+    assert_eq!(
+        state.settings().updates.row,
+        crate::dispatch::UpdatesRow::PreviousVersion,
+        "voice previous version opens the Updates page on its row"
     );
     assert!(
         !world
@@ -7279,8 +7267,13 @@ fn voice_previous_version_cannot_be_shadowed_and_requires_confirmation() {
     );
     let state = tap_button(&mut world, state, ButtonName::South);
     assert!(
+        !world.trace.contains(&Effect::ApplyRollback),
+        "rollback waits for a second Confirm"
+    );
+    let state = tap_button(&mut world, state, ButtonName::South);
+    assert!(
         world.trace.contains(&Effect::ApplyRollback),
-        "Confirm starts rollback"
+        "second Confirm starts rollback"
     );
 
     world.trace.clear();
@@ -7294,7 +7287,7 @@ fn voice_previous_version_cannot_be_shadowed_and_requires_confirmation() {
 }
 
 #[test]
-fn settings_previous_version_row_steps_and_requires_confirmation() {
+fn settings_updates_previous_version_row_requires_confirmation() {
     use crate::update::ReleaseInfo;
     let mut world = World::default();
     let state = settings_event(
@@ -7304,15 +7297,6 @@ fn settings_previous_version_row_steps_and_requires_confirmation() {
             text: Text::new("Pop the hood.".into()).unwrap(),
         },
     );
-    let state = settings_button(&mut world, state, ButtonName::DpadDown);
-    let state = settings_button(&mut world, state, ButtonName::DpadDown);
-    let state = settings_button(&mut world, state, ButtonName::DpadDown);
-    assert_eq!(
-        state.settings().category,
-        Category::Wallpaper,
-        "without a previous version stepping stops at Wallpaper"
-    );
-
     let state = world.run(
         state,
         Input::ReleaseInfo(ReleaseInfo {
@@ -7321,12 +7305,27 @@ fn settings_previous_version_row_steps_and_requires_confirmation() {
             available: None,
         }),
     );
-    let state = settings_button(&mut world, state, ButtonName::DpadDown);
-    assert_eq!(state.settings().category, Category::PreviousVersion);
+    let mut state = state;
+    for _ in 0..4 {
+        state = settings_button(&mut world, state, ButtonName::DpadDown);
+    }
+    assert_eq!(
+        state.settings().category,
+        Category::Updates,
+        "stepping stops at Updates"
+    );
+    let mut state = settings_button(&mut world, state, ButtonName::South);
+    for _ in 0..4 {
+        state = settings_button(&mut world, state, ButtonName::DpadDown);
+    }
+    assert_eq!(
+        state.settings().updates.row,
+        crate::dispatch::UpdatesRow::PreviousVersion
+    );
     world.trace.clear();
     let state = settings_button(&mut world, state, ButtonName::South);
     assert!(
-        state.settings().pending_rollback,
+        state.settings().updates.pending.is_some(),
         "first Confirm enters rollback confirmation"
     );
     assert!(
@@ -7335,7 +7334,7 @@ fn settings_previous_version_row_steps_and_requires_confirmation() {
     );
     let state = settings_button(&mut world, state, ButtonName::East);
     assert!(
-        !state.settings().pending_rollback && state.settings().open,
+        state.settings().updates.pending.is_none() && state.settings().open,
         "Back cancels rollback confirmation without closing Settings"
     );
     let state = settings_button(&mut world, state, ButtonName::South);

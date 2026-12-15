@@ -312,8 +312,8 @@ impl State {
         &self.bar
     }
 
-    pub(crate) const fn set_bar_update(&mut self, available: bool, focused: bool) {
-        self.bar.set_update(available, focused);
+    pub(crate) const fn set_bar_update_marker(&mut self, marked: bool) {
+        self.bar.set_update_marker(marked);
     }
 
     pub(crate) const fn bar_mut(&mut self) -> &mut bar::Bar {

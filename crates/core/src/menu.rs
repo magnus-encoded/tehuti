@@ -86,6 +86,10 @@ pub fn capture_command(phrase: &str) -> Option<Command> {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the recording label, confirmation, held Confirm and the settings marker are independent"
+)]
 pub struct Menu {
     recording: bool,
     pad_family: PadFamily,
@@ -94,6 +98,7 @@ pub struct Menu {
     selected: usize,
     confirming: bool,
     confirm_held: bool,
+    settings_marker: bool,
 }
 
 impl Menu {
@@ -144,6 +149,20 @@ impl Menu {
     pub const fn with_recording(mut self, recording: bool) -> Self {
         self.recording = recording;
         self
+    }
+
+    #[must_use]
+    pub const fn with_settings_marker(mut self, marked: bool) -> Self {
+        self.settings_marker = marked;
+        self
+    }
+
+    #[must_use]
+    pub fn settings_marker_line(&self) -> Option<usize> {
+        (self.settings_marker && !self.confirming)
+            .then(|| self.items().position(|item| item == Command::Settings))
+            .flatten()
+            .map(|row| row.saturating_add(1))
     }
 
     fn item_label(&self, item: Command) -> &'static str {

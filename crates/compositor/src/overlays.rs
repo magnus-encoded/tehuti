@@ -26,7 +26,7 @@ pub struct Overlays {
     adjuster: crate::adjuster::Buffer,
     keyboard: crate::osk::Buffer,
     cursor: Option<MemoryRenderBuffer>,
-    notice: Option<(Overlay, String, MemoryRenderBuffer)>,
+    notice: Option<(Overlay, String, Option<usize>, MemoryRenderBuffer)>,
 }
 
 /// Overlay elements, topmost first.
@@ -58,7 +58,7 @@ impl Overlays {
         R::TextureId: Send + Clone + 'static,
     {
         let notice = compositor.visible_notice();
-        self.update_notice(notice);
+        self.update_notice(notice, compositor.visible_notice_marker());
         let mut elements = Vec::new();
         for layer in STACK {
             if let Some(element) = self.element(layer, renderer, output, compositor, clock)? {
@@ -73,13 +73,16 @@ impl Overlays {
         })
     }
 
-    fn update_notice(&mut self, notice: Option<(Overlay, String)>) {
-        let wanted = notice.as_ref().map(|(layer, text)| (*layer, text));
-        let shown = self.notice.as_ref().map(|(layer, text, _)| (*layer, text));
+    fn update_notice(&mut self, notice: Option<(Overlay, String)>, marker: Option<usize>) {
+        let wanted = notice.as_ref().map(|(layer, text)| (*layer, text, marker));
+        let shown = self
+            .notice
+            .as_ref()
+            .map(|(layer, text, marked, _)| (*layer, text, *marked));
         if wanted != shown {
             self.notice = notice.map(|(layer, text)| {
-                let buffer = crate::notice::notice_buffer(&text);
-                (layer, text, buffer)
+                let buffer = crate::notice::marked_notice_buffer(&text, marker);
+                (layer, text, marker, buffer)
             });
         }
     }
@@ -96,7 +99,11 @@ impl Overlays {
         R: Renderer + ImportMem,
         R::TextureId: Send + Clone + 'static,
     {
-        if self.notice.as_ref().is_some_and(|(shown, _, _)| *shown == layer) {
+        if self
+            .notice
+            .as_ref()
+            .is_some_and(|(shown, _, _, _)| *shown == layer)
+        {
             return self.notice_element(renderer, compositor);
         }
         match layer {
@@ -167,7 +174,7 @@ impl Overlays {
         R: Renderer + ImportMem,
         R::TextureId: Send + Clone + 'static,
     {
-        let Some((layer, _, buffer)) = &self.notice else {
+        let Some((layer, _, _, buffer)) = &self.notice else {
             return Ok(None);
         };
         MemoryRenderBufferRenderElement::from_buffer(

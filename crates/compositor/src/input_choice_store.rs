@@ -53,6 +53,25 @@ impl Store {
 
     /// # Errors
     /// Returns file read errors other than a missing file.
+    pub fn update_channel(&self) -> io::Result<Option<tehuti_core::update::Channel>> {
+        let Some(line) = self.line("update-channel")? else {
+            return Ok(None);
+        };
+        let channel = tehuti_core::update::Channel::parse(&line);
+        if channel.is_none() {
+            tracing::warn!(value = %line, "saved update channel is neither latest nor prerelease; ignoring it");
+        }
+        Ok(channel)
+    }
+
+    /// # Errors
+    /// Returns config directory, file write and atomic replacement errors.
+    pub fn set_update_channel(&self, channel: tehuti_core::update::Channel) -> io::Result<()> {
+        self.replace("update-channel", channel.name())
+    }
+
+    /// # Errors
+    /// Returns file read errors other than a missing file.
     pub fn microphone(&self) -> io::Result<MicrophoneChoice> {
         Ok(match self.line("speech-source")?.as_deref() {
             None | Some("all") => MicrophoneChoice::All,

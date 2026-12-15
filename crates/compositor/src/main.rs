@@ -129,15 +129,11 @@ impl LoopData {
 }
 
 fn exit_code(log_out: bool, quit_requested: bool, restart_requested: bool) -> ExitCode {
-    ExitCode::from(if restart_requested {
-        75
-    } else if log_out {
-        21
-    } else if quit_requested {
-        20
-    } else {
-        0
-    })
+    ExitCode::from(tehuti::shutdown::session_exit_status(
+        log_out,
+        quit_requested,
+        restart_requested,
+    ))
 }
 
 fn initialize_tracing() {
@@ -586,14 +582,24 @@ fn start_session(
     {
         data.compositor.mark_session_healthy();
     }
-    if data.driver.is_none()
-        && tehuti::session_restore::save_due(
+    if data.driver.is_none() {
+        let quit_requested = data.compositor.quit_requested();
+        if tehuti::session_restore::restart_save_due(
             result.is_ok(),
-            data.compositor.quit_requested(),
+            quit_requested,
+            data.compositor.update_restart_requested(),
+        ) {
+            save_session(
+                &data.compositor,
+                tehuti::session_restore::Store::for_restart_from_env(),
+            );
+        } else if tehuti::session_restore::save_due(
+            result.is_ok(),
+            quit_requested,
             tehuti::session_restore::enabled(),
-        )
-    {
-        save_session(&data.compositor);
+        ) {
+            save_session(&data.compositor, tehuti::session_restore::Store::from_env());
+        }
     }
     shut_down(event_loop, data);
     result?;
@@ -602,12 +608,11 @@ fn start_session(
 
 fn restore_session(compositor: &mut tehuti::state::Compositor, event_loop: &EventLoop<LoopData>) {
     use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-    if !tehuti::session_restore::enabled() {
-        return;
-    }
-    let taken = tehuti::session_restore::Store::from_env()
-        .map_err(|error| error.to_string())
-        .and_then(|store| store.take().map_err(|error| error.to_string()));
+    let taken = tehuti::session_restore::take_for_start(
+        tehuti::session_restore::Store::for_restart_from_env(),
+        tehuti::session_restore::Store::from_env(),
+        tehuti::session_restore::enabled(),
+    );
     match taken {
         Ok(Some(saved)) => {
             compositor.begin_session_restore(&saved);
@@ -625,9 +630,12 @@ fn restore_session(compositor: &mut tehuti::state::Compositor, event_loop: &Even
     }
 }
 
-fn save_session(compositor: &tehuti::state::Compositor) {
+fn save_session(
+    compositor: &tehuti::state::Compositor,
+    store: std::io::Result<tehuti::session_restore::Store>,
+) {
     let saved = compositor.session_to_save();
-    let result = tehuti::session_restore::Store::from_env().and_then(|store| store.save(&saved));
+    let result = store.and_then(|store| store.save(&saved));
     if let Err(error) = result {
         warn!(%error, "session not saved");
     }
@@ -1471,6 +1479,14 @@ restart = { restart = true }",
         ]);
         compositor.say(Text::new("restart".into()).unwrap());
         assert!(compositor.quit_requested());
+        assert!(
+            !tehuti::session_restore::restart_save_due(
+                true,
+                compositor.quit_requested(),
+                compositor.update_restart_requested()
+            ),
+            "only the Updates page's restart saves the restart session"
+        );
         assert_eq!(
             exit_code(false, compositor.quit_requested(), compositor.restart_requested()),
             std::process::ExitCode::from(75)

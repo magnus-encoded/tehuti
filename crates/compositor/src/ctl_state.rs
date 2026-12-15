@@ -12,7 +12,7 @@ impl Compositor {
         match command {
             Command::Status => {
                 return Ok(
-                    json!({"pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "id": self.placement.focused_destination(), "focused": self.placement.focused_destination().is_some(), "app_id": self.focused_window_label().0, "restart_requested": self.restart_requested}),
+                    json!({"pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "id": self.placement.focused_destination(), "focused": self.placement.focused_destination().is_some(), "app_id": self.focused_window_label().0, "restart_requested": self.restart_requested()}),
                 );
             }
             Command::Windows => return Ok(self.control_windows()),
