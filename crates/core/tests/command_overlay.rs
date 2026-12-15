@@ -238,13 +238,13 @@ mod command_overlay {
         );
         let state = say(state, "what can i say");
         let overlay = state.command_overlay().unwrap();
-        let closes: Vec<_> = overlay
+        let closes = overlay
             .groups()
             .iter()
             .flat_map(|group| &group.items)
             .filter(|item| item.voice.as_deref() == Some("close"))
-            .collect();
-        assert_eq!(closes.len(), 1);
+            .count();
+        assert_eq!(closes, 1);
         assert!(
             overlay.groups()[0]
                 .items
