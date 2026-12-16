@@ -7,6 +7,7 @@ import { test } from 'node:test';
 
 const footer = '\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_example';
 for (const [name, body, expected] of [
+  ['accepts partial issue references', 'Part of #1.\nOne. Two. Three.', 0],
   ['accepts three sentences', 'Closes #1.\nOne. Two! Three?', 0],
   ['rejects four sentences', 'Closes #1.\nOne. Two! Three? Four.', 1],
   ['ignores the generated footer', 'Closes #1.\nOne. Two. Three.' + footer, 0],

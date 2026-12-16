@@ -26,7 +26,7 @@ if (isFoundryKit) {
     process.stdout.write(body);
     process.exit(0);
   }
-  const issue = lines.findIndex(line => /^(Closes|Fixes|Resolves) #[0-9]+(?:[\s.,;:!?)]|$)/.test(line));
+  const issue = lines.findIndex(line => /^(Closes|Fixes|Resolves|Part of) #[0-9]+(?:[\s.,;:!?)]|$)/.test(line));
   prose = lines.slice(issue + 1).join('\n');
   prose = prose.replace(/(?:^|\n)🤖 Generated with \[Claude Code\]\(https:\/\/claude\.com\/claude-code\)\s*(?:https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+\s*)?$/, '');
 }
