@@ -1855,6 +1855,26 @@ mod synthetic_pad {
         ready: &crate::harness::Notifier<()>,
         parent_app_id: Option<&str>,
     ) -> App {
+        run_client_with_title(
+            stream,
+            app_id,
+            initial_app_id,
+            text_state,
+            ready,
+            parent_app_id,
+            "Synthetic-window-title-1234567890",
+        )
+    }
+
+    fn run_client_with_title(
+        stream: UnixStream,
+        app_id: &str,
+        initial_app_id: &str,
+        text_state: ClientTextState,
+        ready: &crate::harness::Notifier<()>,
+        parent_app_id: Option<&str>,
+        title: &str,
+    ) -> App {
         let connection = Connection::from_socket(stream).unwrap();
         let (globals, mut queue) = registry_queue_init::<App>(&connection).unwrap();
         let handle = queue.handle();
@@ -1880,7 +1900,7 @@ mod synthetic_pad {
         if let Some((_, _, parent)) = &parent {
             toplevel.set_parent(Some(parent));
         }
-        toplevel.set_title("Synthetic-window-title-1234567890".into());
+        toplevel.set_title(title.into());
         toplevel.set_app_id(initial_app_id.into());
         surface.commit();
         let mut app = text_state.app();
@@ -3543,6 +3563,141 @@ else:
             worker.has_ended()
         });
         worker.join()
+    }
+
+    fn neovim_input(input: Event) -> App {
+        neovim_action(move |compositor| {
+            if let Event::Speech { text } = input {
+                use tehuti_core::speech::SpeechInput;
+                compositor.speech_input(SpeechInput::Available);
+                compositor.speech_input(SpeechInput::Press);
+                compositor.speech_input(SpeechInput::Release);
+                compositor.speech_input(SpeechInput::Transcript { session: 0, text });
+            } else {
+                let mut pad = SyntheticPad::default();
+                if let Event::Button { name, .. } = input {
+                    pad.push(Event::Button {
+                        name,
+                        state: ButtonState::Pressed,
+                    });
+                    pad.push(Event::Button {
+                        name,
+                        state: ButtonState::Released,
+                    });
+                }
+                route(compositor, &mut pad).unwrap();
+            }
+        })
+    }
+
+    fn neovim_action(action: impl FnOnce(&mut Compositor)) -> App {
+        let mut display: Display<Compositor> = Display::new().unwrap();
+        let mut compositor = instant_compositor(&display);
+        compositor.set_contexts(vec![
+            tehuti_protocol::parse_context(include_str!("../../../examples/neovim/context.toml")).unwrap(),
+        ]);
+        let (server, client) = UnixStream::pair().unwrap();
+        let _client = display
+            .handle()
+            .insert_client(server, Arc::new(ClientState::default()))
+            .unwrap();
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let worker = harness.client(move || {
+            run_client_with_title(
+                client,
+                "foot",
+                "foot",
+                ClientTextState::Absent,
+                &sender,
+                None,
+                "nvim",
+            )
+        });
+        let mut action = Some(action);
+        harness.serve_turns(&mut display, &mut compositor, |compositor| {
+            if receiver.try_recv().is_ok() {
+                action.take().unwrap()(compositor);
+            }
+            worker.has_ended()
+        });
+        worker.join()
+    }
+
+    #[test]
+    fn neovim_save_phrase_returns_to_normal_mode_then_writes() {
+        let app = neovim_input(Event::Speech {
+            text: tehuti_protocol::Text::new("save".into()).unwrap(),
+        });
+        assert_eq!(app.keyboard_text, "\u{1b}:w\r");
+        assert_eq!(app.keys.first(), Some(&(1, KeyState::Pressed)));
+        assert_eq!(app.keys.last(), Some(&(28, KeyState::Released)));
+        assert_eq!(app.modifiers, (0, 0, 0));
+    }
+
+    #[test]
+    fn neovim_shoulder_cycles_buffers() {
+        let app = neovim_input(Event::Button {
+            name: ButtonName::RightBumper,
+            state: ButtonState::Pressed,
+        });
+        assert_eq!(app.keyboard_text, "\u{1b}:bnext\r");
+        assert_eq!(app.keys.first(), Some(&(1, KeyState::Pressed)));
+        assert_eq!(app.keys.last(), Some(&(28, KeyState::Released)));
+        assert_eq!(app.modifiers, (0, 0, 0));
+    }
+
+    #[test]
+    fn neovim_destinations_return_to_normal_mode_before_their_commands() {
+        for (phrase, expected) in [
+            ("save and quit", "\u{1b}:wq\r"),
+            ("find file", "\u{1b}:find "),
+            ("go to line 40", "\u{1b}40G"),
+            ("split right", "\u{1b}:rightbelow vsplit\r"),
+            ("split below", "\u{1b}:belowright split\r"),
+        ] {
+            let app = neovim_input(Event::Speech {
+                text: tehuti_protocol::Text::new(phrase.into()).unwrap(),
+            });
+            assert_eq!(app.keyboard_text, expected, "{phrase}");
+            assert_eq!(app.modifiers, (0, 0, 0), "{phrase}");
+        }
+    }
+
+    #[test]
+    fn neovim_pad_steps_return_to_normal_mode_before_moving() {
+        for (name, expected) in [
+            (ButtonName::LeftBumper, "\u{1b}:bprevious\r"),
+            (ButtonName::DpadUp, "\u{1b}\u{17}k"),
+            (ButtonName::DpadDown, "\u{1b}\u{17}j"),
+            (ButtonName::DpadLeft, "\u{1b}\u{17}h"),
+            (ButtonName::DpadRight, "\u{1b}\u{17}l"),
+            (ButtonName::South, "\u{1b}n"),
+            (ButtonName::West, "\u{1b}N"),
+            (ButtonName::East, "\u{1b}u"),
+            (ButtonName::Select, "\u{1b}"),
+        ] {
+            let app = neovim_input(Event::Button {
+                name,
+                state: ButtonState::Pressed,
+            });
+            assert_eq!(app.keyboard_text, expected, "{name:?}");
+            assert_eq!(app.modifiers, (0, 0, 0), "{name:?}");
+        }
+        for (y, expected) in [(-1000, "\u{1b}\u{19}"), (1000, "\u{1b}\u{5}")] {
+            let app = neovim_action(|compositor| {
+                compositor.sample_sticks(tehuti_core::dispatch::Sticks {
+                    left: (0, 0),
+                    right: (0, y),
+                });
+                compositor.handle(&Event::Tick {
+                    elapsed: Duration::from_millis(10),
+                });
+                compositor.sample_sticks(tehuti_core::dispatch::Sticks::default());
+            });
+            assert_eq!(app.keyboard_text, expected);
+            assert_eq!(app.modifiers, (0, 0, 0));
+        }
     }
 
     fn run_shortcut_layout_variants() -> bool {

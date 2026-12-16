@@ -627,6 +627,54 @@ backspace = "Action"
     }
 
     #[test]
+    fn neovim_title_selects_its_pad_and_voice_names_in_the_ticker() {
+        let source = include_str!("../../../examples/neovim/context.toml");
+        let configured = || State::with_contexts(contexts(&[source]));
+        for (app_id, title) in [("foot", "shell"), ("other", "nvim"), ("foot", "file - nvim")] {
+            let (state, _) = step(
+                configured(),
+                &Event::Focus {
+                    app_id: Some(app_id.into()),
+                    title: title.into(),
+                },
+            );
+            assert!(state.bar().ticker().is_none());
+        }
+        let (state, _) = step(
+            configured(),
+            &Event::Focus {
+                app_id: Some("foot".into()),
+                title: "nvim".into(),
+            },
+        );
+        let entries = texts(&state.bar().ticker().unwrap().entries);
+        for expected in [
+            "LB -> Previous buffer",
+            "RB -> Next buffer",
+            "Up -> Split up",
+            "Down -> Split down",
+            "Left -> Split left",
+            "Right -> Split right",
+            "A -> Next match",
+            "X -> Previous match",
+            "B -> Undo",
+            "View -> Normal mode",
+        ] {
+            assert!(
+                entries.contains(&expected.to_owned()),
+                "missing {expected}: {entries:#?}"
+            );
+        }
+        for mapping in parse_context(source).unwrap().speech_mappings() {
+            let quoted = format!("\"{}\"", mapping.phrase);
+            assert!(
+                entries.iter().any(|entry| entry.starts_with(&quoted)),
+                "missing {quoted}: {entries:#?}"
+            );
+        }
+    }
+
+    #[test]
     fn text_that_fits_stays_still() {
         for step in [0, 1, 99] {
             assert_eq!(ticker::scroll_offset(step, 100, 100, 6, 48), 0);
