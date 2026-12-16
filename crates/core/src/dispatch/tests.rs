@@ -8557,7 +8557,7 @@ fn ticker_shows_value_controls_for_each_value_adjuster() {
             adjuster_hint(pad.piece(pad.button(crate::pad::Role::Confirm)), "Accept"),
         ];
         if phrase == "width" || phrase == "height" {
-            expected.drain(4..6);
+            drop(expected.drain(4..6));
         }
         assert_eq!(ticker_entries(&state), expected, "{phrase}");
         let state = tap_button(&mut world, state, pad.button(crate::pad::Role::Back));
