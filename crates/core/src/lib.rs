@@ -1357,7 +1357,7 @@ pub fn own_context<'contexts>(
         .iter()
         .filter(|context| context.app_id() != GLOBAL_APP_ID && context.app_id() == app_id)
         .filter_map(|context| Some((context, context.title_match().priority(title)?)))
-        .min_by_key(|(_, priority)| std::cmp::Reverse(*priority))
+        .min_by_key(|(_, priority)| core::cmp::Reverse(*priority))
         .map(|(context, _)| context)
 }
 

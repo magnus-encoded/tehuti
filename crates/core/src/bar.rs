@@ -232,7 +232,7 @@ impl Bar {
             .iter()
             .filter(|((labelled, _), _)| labelled == app_id)
             .filter_map(|((_, named), label)| Some((label, named.priority(title)?)))
-            .min_by_key(|(_, priority)| std::cmp::Reverse(*priority))
+            .min_by_key(|(_, priority)| core::cmp::Reverse(*priority))
             .and_then(|(label, _)| label.as_deref())
             .or_else(|| self.app_label(app_id))
     }
