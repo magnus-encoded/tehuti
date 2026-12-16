@@ -10,7 +10,7 @@ pub mod config_check;
 pub mod controller;
 pub mod input;
 pub mod instance;
-mod pending_sequence;
+pub(crate) mod pending_sequence;
 pub mod session_registration;
 pub mod skill_install;
 pub mod state;
