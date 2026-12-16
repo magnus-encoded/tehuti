@@ -647,7 +647,9 @@ backspace = "Action"
                 title: "nvim".into(),
             },
         );
-        let entries = texts(&state.bar().ticker().unwrap().entries);
+        let ticker_entries = state.bar().ticker().unwrap().entries;
+        let entries = texts(&ticker_entries);
+        let fallback: Vec<String> = ticker_entries.iter().map(|entry| entry.text(|_| false)).collect();
         for expected in [
             "LB -> Previous buffer",
             "RB -> Next buffer",
@@ -659,17 +661,37 @@ backspace = "Action"
             "X -> Previous match",
             "B -> Undo",
             "View -> Normal mode",
+            "R↑ -> [Esc] [Ctrl] + [Y]",
+            "R↓ -> [Esc] [Ctrl] + [E]",
+            "\"Find file\" -> \u{1f4c2}",
+            "\"Save\" -> \u{1f4be}",
         ] {
             assert!(
                 entries.contains(&expected.to_owned()),
                 "missing {expected}: {entries:#?}"
             );
         }
-        for mapping in parse_context(source).unwrap().speech_mappings() {
-            let quoted = format!("\"{}\"", mapping.phrase);
+        for expected in ["\"Find file\" -> Open", "\"Save\" -> Save"] {
             assert!(
-                entries.iter().any(|entry| entry.starts_with(&quoted)),
-                "missing {quoted}: {entries:#?}"
+                fallback.contains(&expected.to_owned()),
+                "missing {expected}: {fallback:#?}"
+            );
+        }
+        for omitted in [
+            "\"Save and quit\"",
+            "\"Go to line <number>\"",
+            "\"Split right\"",
+            "\"Split below\"",
+        ] {
+            assert!(
+                !entries.iter().any(|entry| entry.starts_with(omitted)),
+                "unexpected {omitted} in {entries:#?}"
+            );
+        }
+        for wrong_word in ["Close", "Restart", "Load"] {
+            assert!(
+                !fallback.iter().any(|entry| entry.contains(wrong_word)),
+                "unexpected {wrong_word} in {fallback:#?}"
             );
         }
     }

@@ -29,11 +29,11 @@ right.down = { sequence = [{ key = "escape" }, { key = "e", mods = ["ctrl"] }] }
 
 [speech]
 "Save" = { sequence = [{ key = "escape" }, { text = ":w" }, { key = "enter" }], icon = "💾" }
-"Save and quit" = { sequence = [{ key = "escape" }, { text = ":wq" }, { key = "enter" }], icon = "❌" }
+"Save and quit" = { sequence = [{ key = "escape" }, { text = ":wq" }, { key = "enter" }] }
 "Find file" = { sequence = [{ key = "escape" }, { text = ":find " }], icon = "📂" }
-"Go to line <number>" = { sequence = [{ key = "escape" }, { text = "{number}G" }], icon = "📥" }
-"Split right" = { sequence = [{ key = "escape" }, { text = ":rightbelow vsplit" }, { key = "enter" }], icon = "🔄" }
-"Split below" = { sequence = [{ key = "escape" }, { text = ":belowright split" }, { key = "enter" }], icon = "🔄" }
+"Go to line <number>" = { sequence = [{ key = "escape" }, { text = "{number}G" }] }
+"Split right" = { sequence = [{ key = "escape" }, { text = ":rightbelow vsplit" }, { key = "enter" }] }
+"Split below" = { sequence = [{ key = "escape" }, { text = ":belowright split" }, { key = "enter" }] }
 
 [ticker]
 enabled = true
