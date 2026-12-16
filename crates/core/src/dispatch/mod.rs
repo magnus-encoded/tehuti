@@ -574,6 +574,16 @@ impl State {
         crate::speech_falls_through(&self.core, phrase)
     }
 
+    #[must_use]
+    pub const fn speech_awaits(&self, session: u64) -> bool {
+        self.speech.awaits(session)
+    }
+
+    #[must_use]
+    pub fn mapped_speech_route(&self, phrase: &str) -> Option<Action> {
+        crate::mapped_speech_route(&self.core, phrase)
+    }
+
     /// The phrases a model may choose from for a transcript that matches nothing; see
     /// [`crate::unmatched_speech_commands`].
     #[must_use]

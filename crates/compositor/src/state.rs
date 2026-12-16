@@ -1207,6 +1207,12 @@ impl Compositor {
         }
         let take = match &input {
             _ if self.speech_log.is_none() => None,
+            tehuti_core::speech::SpeechInput::Transcript { session, .. }
+            | tehuti_core::speech::SpeechInput::Failed { session, .. }
+                if !self.dispatch.speech_awaits(*session) =>
+            {
+                None
+            }
             tehuti_core::speech::SpeechInput::Transcript { text, .. } => {
                 Some(self.speech_take_before(Some(text.as_str())))
             }
@@ -1300,7 +1306,7 @@ impl Compositor {
     fn record_speech_take(&mut self, take: SpeechTake) {
         use crate::speech_log::{Outcome, Said};
         let outcome = match self.speech_take_plugin.take() {
-            Some(plugin) if !take.secret_field => Outcome::Plugin { plugin },
+            Some(plugin) => Outcome::Plugin { plugin },
             _ => take.outcome,
         };
         self.prune_speech_log_if_due();
@@ -1399,17 +1405,15 @@ impl Compositor {
             self.correct_speech_take(target.as_deref(), Correction::Cancelled);
             return;
         }
-        let Some(context) = target
+        let Some(pressed) = target
             .as_deref()
             .and_then(|app_id| tehuti_core::own_context(self.contexts(), app_id, &self.speech_title))
-            .cloned()
+            .and_then(|context| context.action_for(name))
         else {
             return;
         };
-        let Some(pressed) = context.action_for(name) else {
-            return;
-        };
         let stamp = self.modality_stamp();
+        let dispatch = &self.dispatch;
         if let Some(log) = self.speech_log.as_mut() {
             let _take = log.correct_if(
                 target.as_deref(),
@@ -1418,9 +1422,9 @@ impl Compositor {
                 },
                 stamp,
                 |outcome| match outcome {
-                    crate::speech_log::Outcome::Verb { verb } => {
-                        context.speech_action(verb).as_ref() != Some(&pressed)
-                    }
+                    crate::speech_log::Outcome::Verb { verb } => dispatch
+                        .mapped_speech_route(verb)
+                        .is_some_and(|spoken| spoken != pressed),
                     crate::speech_log::Outcome::Plugin { .. }
                     | crate::speech_log::Outcome::Typed
                     | crate::speech_log::Outcome::Failed
@@ -1519,15 +1523,17 @@ impl Compositor {
         let Some(store) = self.speech_log_store.as_mut() else {
             return;
         };
-        let first_take = store.prune().unwrap_or_else(|error| {
-            tracing::warn!(%error, "speech take log not pruned");
-            1
+        let opened = store.prune().and_then(|first_take| {
+            crate::modality_log::FileSink::open_private(
+                store.path.clone(),
+                crate::modality_log::FileSink::DEFAULT_CAP_BYTES,
+            )
+            .map(|sink| (sink, first_take))
         });
-        match crate::modality_log::FileSink::open_private(
-            store.path.clone(),
-            crate::modality_log::FileSink::DEFAULT_CAP_BYTES,
-        ) {
-            Ok(sink) => self.speech_log = Some(crate::speech_log::TakeLog::new(sink, first_take)),
+        match opened {
+            Ok((sink, first_take)) => {
+                self.speech_log = Some(crate::speech_log::TakeLog::new(sink, first_take));
+            }
             Err(error) => tracing::warn!(%error, "speech take log not started"),
         }
     }
@@ -4183,7 +4189,7 @@ impl Compositor {
             "key",
             &serde_json::json!({"keycode": keycode.raw(), "pressed": pressed}),
         );
-        if pressed && keycode.raw() == ESCAPE_KEYCODE {
+        if pressed && keycode.raw() == ESCAPE_KEYCODE && self.pad_layer() == "application" {
             let target = self.speech_context.clone();
             self.correct_speech_take(target.as_deref(), crate::speech_log::Correction::Cancelled);
         }

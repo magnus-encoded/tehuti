@@ -449,6 +449,100 @@ fn back_that_closes_an_overlay_is_no_correction() {
 }
 
 #[test]
+fn escape_while_an_overlay_is_open_is_no_correction() {
+    let mut session = Session::new();
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    session.say("zebra one");
+    session.compositor.handle(&Event::Button {
+        name: ButtonName::Guide,
+        state: ButtonState::Pressed,
+    });
+    session.compositor.handle(&Event::Tick {
+        elapsed: Duration::from_millis(500),
+    });
+    session.compositor.handle(&Event::Button {
+        name: ButtonName::Guide,
+        state: ButtonState::Released,
+    });
+    assert!(
+        session.compositor.system_menu().is_some(),
+        "holding Guide opens the system menu"
+    );
+    session.escape();
+    assert!(session.corrections().is_empty(), "{:?}", session.corrections());
+}
+
+#[test]
+fn a_pad_button_running_the_global_verbs_action_is_no_correction() {
+    let mut session = Session::new();
+    session.contexts(&[
+        EDITOR,
+        "app_id = '*'\n[speech]\n'Save all' = { key = 's', mods = ['ctrl'] }\n",
+    ]);
+    session.focus("editor");
+    session.say("save all");
+    session.press(ButtonName::North);
+    assert_eq!(
+        session.takes().first().map(|take| take.2.clone()),
+        Some(Outcome::Verb {
+            verb: "save all".into()
+        })
+    );
+    assert!(
+        session.corrections().is_empty(),
+        "north saves, as the global \"save all\" did: {:?}",
+        session.corrections()
+    );
+}
+
+#[test]
+fn a_transcript_the_core_discards_is_no_take() {
+    use tehuti_core::speech::SpeechInput;
+    let mut session = Session::new();
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    for input in [
+        SpeechInput::Available,
+        SpeechInput::Press,
+        SpeechInput::Release,
+        SpeechInput::Cancel,
+    ] {
+        session.compositor.speech_input(input);
+    }
+    session.compositor.speech_input(SpeechInput::Transcript {
+        session: 0,
+        text: Text::new("save it".into()).unwrap(),
+    });
+    assert!(session.takes().is_empty(), "{:?}", session.records());
+}
+
+#[test]
+fn take_numbers_stay_unique_when_pruning_fails() {
+    let mut session = Session::new();
+    session.focus("editor");
+    session.say("zebra one");
+    let Session { root, display, .. } = session;
+    std::fs::create_dir(FileSink::rotated(&root.path().join("speech.jsonl"))).unwrap();
+    let mut compositor = Compositor::new(&display.handle()).unwrap();
+    let switch = root.path().join("modality-log");
+    compositor.load_speech_log(&Store::new(switch), root.path().join("speech.jsonl"), 7);
+    compositor.handle(&Event::Focus {
+        app_id: Some("editor".into()),
+        title: String::new(),
+    });
+    let mut spoken = 0;
+    say(&mut compositor, &mut spoken, "zebra two");
+    let numbers: Vec<u64> = takes(&records(&lines(&root.path().join("speech.jsonl"))))
+        .into_iter()
+        .map(|take| take.0)
+        .collect();
+    let mut unique = numbers.clone();
+    unique.dedup();
+    assert_eq!(numbers, unique, "a take number is never reused");
+}
+
+#[test]
 fn a_failed_decode_is_a_failed_take_without_a_transcript() {
     use tehuti_core::speech::{SpeechFailure, SpeechInput};
     let mut session = Session::new();
