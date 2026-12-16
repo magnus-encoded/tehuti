@@ -4215,6 +4215,7 @@ impl Compositor {
     /// Runs the dispatch a keyboard focus change deferred, now that smithay's keyboard lock is free.
     fn flush_focus_change(&mut self) {
         if let Some(input) = self.focus_change_dispatch.take() {
+            self.drop_pending_sequence();
             let events = self.taps.flush_focus();
             self.apply_tap_events(events);
             let _rejection = self.dispatch(input);
@@ -5761,7 +5762,6 @@ impl SeatHandler for Compositor {
         );
         self.text_input.focus(focused);
         self.taps.focus_changed();
-        self.drop_pending_sequence();
         // smithay holds the keyboard lock here; a dispatch can relayout and call
         // `set_focus` again, which deadlocks. Defer it until the lock is released.
         self.focus_change_dispatch = Some(DispatchInput::TextField {
