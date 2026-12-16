@@ -3,35 +3,35 @@ use std::collections::VecDeque;
 use tehuti_protocol::{KeyName, SequenceStep};
 
 #[derive(Debug, Clone)]
-pub(crate) enum PendingStep {
+pub(super) enum PendingStep {
     Sequence(SequenceStep),
     KeyDown(KeyName),
     KeyUp(KeyName),
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct PendingSequence {
+pub(super) struct PendingSequence {
     steps: VecDeque<PendingStep>,
 }
 
 impl PendingSequence {
-    pub(crate) fn is_empty(&self) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         self.steps.is_empty()
     }
 
-    pub(crate) fn len(&self) -> usize {
+    pub(super) fn len(&self) -> usize {
         self.steps.len()
     }
 
-    pub(crate) fn extend(&mut self, steps: &[PendingStep]) {
+    pub(super) fn extend(&mut self, steps: &[PendingStep]) {
         self.steps.extend(steps.iter().cloned());
     }
 
-    pub(crate) fn pop_front(&mut self) -> Option<PendingStep> {
+    pub(super) fn pop_front(&mut self) -> Option<PendingStep> {
         self.steps.pop_front()
     }
 
-    pub(crate) fn discard(&mut self, core: &mut tehuti_core::State) {
+    pub(super) fn discard(&mut self, core: &mut tehuti_core::State) {
         if self
             .steps
             .drain(..)
