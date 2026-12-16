@@ -466,8 +466,8 @@ pub mod held_tap_text {
         let enter = field
             .position(|seen| matches!(seen, Seen::Press { key: KEY_ENTER, .. }))
             .unwrap();
-        let up = field.position(|seen| *seen == Seen::Release(45)).unwrap();
-        assert!(path < down && down < enter && enter < up, "{:?}", field.seen);
+        let release = field.position(|seen| *seen == Seen::Release(45)).unwrap();
+        assert!(path < down && down < enter && enter < release, "{:?}", field.seen);
     }
 
     pub fn driver_key_tap_releases_on_clock_advance() {
