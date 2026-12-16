@@ -441,7 +441,7 @@ fn a_slot_placed_twice_keeps_its_first_entry() {
     reason = "The confidence rule cases stay in one table."
 )]
 fn ranked_probabilities_choose_run_confirmation_or_an_offer() {
-    use ConfidenceDecision::{Confirm, Offer, Run};
+    use ConfidenceDecision::{Confirm, NoOptions, Offer, Run};
     use Layout::{Diamond, DoubleDiamond, List};
 
     let cases: &[(&str, &[f64], bool, ConfidenceDecision)] = &[
@@ -478,10 +478,7 @@ fn ranked_probabilities_choose_run_confirmation_or_an_offer() {
             "destructive winner",
             &[0.9, 0.1],
             true,
-            Confirm {
-                index: 0,
-                kind: Kind::Confirm,
-            },
+            Confirm { index: 0 },
         ),
         (
             "destructive tie",
@@ -506,28 +503,23 @@ fn ranked_probabilities_choose_run_confirmation_or_an_offer() {
             &[0.04, 0.03, 0.02],
             false,
             Offer {
-                kept: 0..0,
-                layout: Diamond,
+                kept: 0..3,
+                layout: List,
             },
         ),
+        ("empty", &[], false, NoOptions),
         (
-            "empty",
-            &[],
+            "single kept below run threshold",
+            &[0.7, 0.03],
             false,
-            Offer {
-                kept: 0..0,
-                layout: Diamond,
-            },
+            Confirm { index: 0 },
         ),
         ("single winner", &[1.0], false, Run(0)),
         (
             "single uncertain",
             &[0.6],
             false,
-            Offer {
-                kept: 0..1,
-                layout: Diamond,
-            },
+            Confirm { index: 0 },
         ),
         (
             "cutoff inclusive",

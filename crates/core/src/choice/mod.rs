@@ -82,15 +82,21 @@ impl Layout {
     }
 }
 
+/// Combined confidence at which the user has enough ranked options.
 pub const KEPT_PROBABILITY_TARGET: f64 = 0.95;
+/// Minimum confidence for an option to appear in the shortened ranking.
 pub const MIN_OPTION_PROBABILITY: f64 = 0.05;
+/// Minimum confidence for an action to run without asking the user.
 pub const RUN_PROBABILITY: f64 = 0.80;
+/// Minimum lead over the runner-up to run without asking the user.
 pub const RUN_MARGIN: f64 = 0.50;
 
+/// Whether the user sees nothing, an automatic action, a yes/no question, or ranked options.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfidenceDecision {
+    NoOptions,
     Run(usize),
-    Confirm { index: usize, kind: Kind },
+    Confirm { index: usize },
     Offer { kept: Range<usize>, layout: Layout },
 }
 
@@ -101,14 +107,14 @@ pub enum ConfidenceDecision {
     reason = "Bounded probabilities use sums and margins."
 )]
 pub fn confidence_decision(probabilities: &[f64], destructive: bool) -> ConfidenceDecision {
+    if probabilities.is_empty() {
+        return ConfidenceDecision::NoOptions;
+    }
     if let Some(&top) = probabilities.first() {
         let second = probabilities.get(1).copied().unwrap_or_default();
         if top >= RUN_PROBABILITY && top - second >= RUN_MARGIN {
             return if destructive {
-                ConfidenceDecision::Confirm {
-                    index: 0,
-                    kind: Kind::Confirm,
-                }
+                ConfidenceDecision::Confirm { index: 0 }
             } else {
                 ConfidenceDecision::Run(0)
             };
@@ -123,6 +129,15 @@ pub fn confidence_decision(probabilities: &[f64], destructive: bool) -> Confiden
         }
         sum += probability;
         count = count.saturating_add(1);
+    }
+    if count == 0 {
+        return ConfidenceDecision::Offer {
+            kept: 0..probabilities.len(),
+            layout: Layout::List,
+        };
+    }
+    if count == 1 {
+        return ConfidenceDecision::Confirm { index: 0 };
     }
     let layout = [Layout::Diamond, Layout::DoubleDiamond]
         .into_iter()
