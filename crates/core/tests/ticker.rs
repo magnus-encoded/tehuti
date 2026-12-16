@@ -644,7 +644,7 @@ backspace = "Action"
             configured(),
             &Event::Focus {
                 app_id: Some("foot".into()),
-                title: "nvim".into(),
+                title: "notes.md (~/docs) - Nvim".into(),
             },
         );
         let entries = texts(&state.bar().ticker().unwrap().entries);
@@ -678,7 +678,7 @@ backspace = "Action"
             State::with_contexts(contexts(&[source])),
             &Event::Focus {
                 app_id: Some("foot".into()),
-                title: "nvim".into(),
+                title: "notes.md (~/docs) - Nvim".into(),
             },
         );
         let ticker_entries = state.bar().ticker().unwrap().entries;

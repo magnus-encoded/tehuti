@@ -125,15 +125,18 @@ buttons and keys are rejected. The `[buttons]` table is optional: a context
 may hold only `[speech]`. Application ids must contain a non-whitespace
 character.
 
-An optional top-level `title = "World of Warcraft"` narrows a context to
-windows whose title equals it exactly. Among contexts for the focused
-application id, one whose title matches wins over one without a title, so an
-untitled context stays the fallback for the application's other windows. A
-titled context never matches other titles and is not inherited by child
-windows. Title changes re-select the context while the window has focus.
+An optional top-level `title = "Editor"` narrows a context to windows whose
+title equals it exactly. A `*` matches any run of characters, including an empty
+run; nothing else is special. For example, `title = "* - Nvim"` matches
+`notes.md (~/docs) - Nvim`. Matching is case-sensitive and covers the whole title.
+Among contexts for the focused application id, an exact title wins over a
+pattern, and a pattern wins over a context without a title. Among matches of
+the same kind, the first loaded context wins. An untitled context stays the
+fallback for the application's other windows. Titled contexts are not inherited
+by child windows. Title changes re-select the context while the window has focus.
 Titles must contain a non-whitespace character; the `*` context cannot have
-one. Two contexts with the same
-application id and title make `--check-config` warn.
+one. Two contexts with the same application id and title make `--check-config`
+warn.
 
 An optional top-level `label = "Emulator"` names the application's windows on
 the voice bar. At Columns level it replaces the window title; on the focus

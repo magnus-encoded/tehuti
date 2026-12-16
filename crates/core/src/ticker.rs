@@ -490,7 +490,7 @@ fn active_and_global<'contexts>(
     let active = contexts.iter().find(|context| {
         Some(context.app_id()) == focused
             && context.app_id() != crate::GLOBAL_APP_ID
-            && context.title().is_none()
+            && context.title_match().is_none()
     });
     (active, global)
 }

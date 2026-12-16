@@ -8583,3 +8583,84 @@ fn ticker_shows_value_controls_for_each_value_adjuster() {
         assert_eq!(ticker_entries(&state), context, "{phrase}");
     }
 }
+
+#[test]
+fn title_pattern_context_applies_while_the_title_changes() {
+    let contexts = [
+        "app_id = 'console'\n[buttons]\n[speech]\nmark = { text = 'fallback' }",
+        "app_id = 'console'\ntitle = '* - Nvim'\n[buttons]\n[speech]\nmark = { text = 'pattern' }",
+    ]
+    .map(|source| tehuti_protocol::parse_context(source).unwrap())
+    .to_vec();
+    let mut state = State::new(crate::State::with_contexts(contexts));
+    let mut world = World::default();
+    for title in ["a.md (~/docs) - Nvim", "b.md (~/docs) - Nvim"] {
+        state = world.event(
+            state,
+            Event::Focus {
+                app_id: Some("console".into()),
+                title: title.into(),
+            },
+        );
+        world.trace.clear();
+        state = world.run(state, speech_event("mark"));
+        assert!(world.trace.contains(&Effect::Apply(Action::Text {
+            text: Text::new("pattern".into()).unwrap()
+        })));
+    }
+}
+
+#[test]
+fn exact_title_context_wins_over_a_pattern() {
+    for titles in [
+        ["* - Nvim", "a.md (~/docs) - Nvim"],
+        ["a.md (~/docs) - Nvim", "* - Nvim"],
+    ] {
+        let contexts = titles
+            .map(|title| {
+                tehuti_protocol::parse_context(&format!(
+            "app_id = 'console'\ntitle = '{title}'\n[buttons]\n[speech]\nmark = {{ text = '{title}' }}"
+        )).unwrap()
+            })
+            .to_vec();
+        let mut world = World::default();
+        let state = world.event(
+            State::new(crate::State::with_contexts(contexts)),
+            Event::Focus {
+                app_id: Some("console".into()),
+                title: "a.md (~/docs) - Nvim".into(),
+            },
+        );
+        world.trace.clear();
+        let _state = world.run(state, speech_event("mark"));
+        assert!(world.trace.contains(&Effect::Apply(Action::Text {
+            text: Text::new("a.md (~/docs) - Nvim".into()).unwrap()
+        })));
+    }
+}
+
+#[test]
+fn first_loaded_matching_title_pattern_wins() {
+    for titles in [["*Editor*", "notes*"], ["notes*", "*Editor*"]] {
+        let contexts = titles
+            .map(|title| {
+                tehuti_protocol::parse_context(&format!(
+                "app_id = 'console'\ntitle = '{title}'\n[buttons]\n[speech]\nmark = {{ text = '{title}' }}"
+            )).unwrap()
+            })
+            .to_vec();
+        let mut world = World::default();
+        let state = world.event(
+            State::new(crate::State::with_contexts(contexts)),
+            Event::Focus {
+                app_id: Some("console".into()),
+                title: "notes - Editor".into(),
+            },
+        );
+        world.trace.clear();
+        let _state = world.run(state, speech_event("mark"));
+        assert!(world.trace.contains(&Effect::Apply(Action::Text {
+            text: Text::new(titles.into_iter().next().unwrap().into()).unwrap(),
+        })));
+    }
+}

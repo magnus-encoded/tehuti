@@ -1,11 +1,10 @@
 # Neovim default controls: https://neovim.io/doc/user/quickref.html
-# Launch with: foot --title=nvim nvim --cmd 'set notitle'
-# Match the terminal app_id and the exact fixed title; change both for another terminal.
 # LB/RB cycle buffers, D-pad moves between splits, right stick scrolls,
 # South/West step through search matches, East undoes, View returns to normal mode.
 # North keeps the terminal keyboard. "Find file" opens the :find prompt.
+# This context needs vim.o.title = true in init.lua (or set title).
 app_id = "foot"
-title = "nvim"
+title = "* - Nvim"
 label = "Neovim"
 
 [keyboard]

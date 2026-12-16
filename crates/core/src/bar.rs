@@ -57,8 +57,7 @@ pub struct Bar {
     context: Option<String>,
     focus: Option<(Option<String>, String)>,
     labels: Vec<(String, String)>,
-    /// Labels of titled contexts, keyed by application id and exact window title.
-    titled_labels: Vec<((String, String), String)>,
+    titled_labels: Vec<((String, tehuti_protocol::TitleMatch), Option<String>)>,
     agents: Vec<String>,
     windows: Vec<(String, bool)>,
     feedback: Option<Segment>,
@@ -211,7 +210,7 @@ impl Bar {
     pub(crate) fn set_labels(
         &mut self,
         labels: Vec<(String, String)>,
-        titled_labels: Vec<((String, String), String)>,
+        titled_labels: Vec<((String, tehuti_protocol::TitleMatch), Option<String>)>,
     ) {
         if labels != self.labels || titled_labels != self.titled_labels {
             self.labels = labels;
@@ -227,14 +226,17 @@ impl Bar {
         }
     }
 
-    /// A titled context's own label for this exact window title, else the application's label.
     fn label(&self, app_id: Option<&str>, title: &str) -> Option<&str> {
         let app_id = app_id?;
-        self.titled_labels
-            .iter()
-            .find(|((labelled, named), _)| labelled == app_id && named == title)
-            .map(|(_, label)| label.as_str())
-            .or_else(|| self.app_label(app_id))
+        crate::select_title_match(
+            self.titled_labels
+                .iter()
+                .filter(|((labelled, _), _)| labelled == app_id)
+                .map(|((_, named), label)| (named, label)),
+            title,
+        )
+        .and_then(|label| label.as_deref())
+        .or_else(|| self.app_label(app_id))
     }
 
     fn app_label(&self, app_id: &str) -> Option<&str> {
