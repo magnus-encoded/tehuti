@@ -314,7 +314,9 @@ pub mod held_tap_text {
                 released = false;
             }
             if field_releasing {
-                clock.advance(compositor, TAP_HOLD);
+                while compositor.holds_tapped_keys() {
+                    clock.advance(compositor, TAP_HOLD);
+                }
             }
             worker.has_ended()
         });
