@@ -3584,6 +3584,11 @@ else:
                         name,
                         state: ButtonState::Released,
                     });
+                    if name == ButtonName::Select {
+                        pad.push(Event::Tick {
+                            elapsed: Duration::from_millis(301),
+                        });
+                    }
                 }
                 route(compositor, &mut pad).unwrap();
             }
