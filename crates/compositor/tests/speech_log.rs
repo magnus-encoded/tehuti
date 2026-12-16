@@ -597,6 +597,21 @@ fn pad_correction_uses_the_action_at_dispatch_before_context_reload() {
 }
 
 #[test]
+fn pad_corrections_compare_actions_even_when_the_phrase_names_the_button() {
+    let mut session = Session::new();
+    session.contexts(&[
+        "app_id = 'editor'\n[buttons]\nnorth = { key = 's' }\n[speech]\nnorth = { key = 'b' }\n",
+    ]);
+    session.focus("editor");
+    session.say("north");
+    session.press(ButtonName::North);
+    assert_eq!(
+        session.corrections(),
+        vec![(1, Correction::PadVerb { verb: "north".into() })]
+    );
+}
+
+#[test]
 fn ordinary_client_escape_does_not_cancel_dictation_or_a_verb() {
     let mut session = Session::new();
     session.contexts(&[EDITOR]);

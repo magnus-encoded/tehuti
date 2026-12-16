@@ -267,7 +267,7 @@ impl<S: Sink> TakeLog<S> {
 fn fits(correction: &Correction, outcome: &Outcome) -> bool {
     match correction {
         Correction::OskCharacterEdit { .. } | Correction::OskWordEdit { .. } => *outcome == Outcome::Typed,
-        Correction::PadVerb { verb } => matches!(outcome, Outcome::Verb { verb: said } if said != verb),
+        Correction::PadVerb { .. } => matches!(outcome, Outcome::Verb { .. }),
         Correction::Repeated | Correction::Undone | Correction::Cancelled | Correction::Reopened => true,
     }
 }
