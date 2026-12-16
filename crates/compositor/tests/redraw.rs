@@ -282,6 +282,10 @@ mod redraw {
             "the ticker holds still between steps"
         );
         tick(&mut compositor, 150);
+        assert_eq!(screen.draw(&compositor, 0, 1, "12:00")?, None);
+        tick(&mut compositor, 1750);
+        assert_eq!(screen.draw(&compositor, 0, 1, "12:00")?, None);
+        tick(&mut compositor, 250);
         let damage = screen
             .draw(&compositor, 0, 1, "12:00")?
             .ok_or("a full step moves the ticker")?;
