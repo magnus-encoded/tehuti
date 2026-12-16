@@ -1208,14 +1208,9 @@ impl Compositor {
                 log.speech(outcome, self.speech_context.as_deref(), stamp);
             }
         }
-        self.speech_take = None;
-        self.speech_take_plugin = None;
         self.recording_modality(crate::modality_log::Modality::Voice, |compositor| {
             let _rejection = compositor.dispatch(DispatchInput::Speech(input));
         });
-        if let Some(take) = self.speech_take.take() {
-            self.record_speech_take(take);
-        }
     }
 
     fn speech_outcome(&self, text: &str) -> crate::modality_log::SpeechOutcome {
@@ -3623,6 +3618,9 @@ impl Compositor {
             | DispatchEffect::UnlockWallpapers => {}
             DispatchEffect::Handle(event) => {
                 self.handle(&event);
+                if let Some(take) = self.speech_take.take() {
+                    self.record_speech_take(take);
+                }
             }
             DispatchEffect::FocusGapExpired => tracing::info!(
                 windows = ?self.launcher.windows(),
@@ -3630,7 +3628,9 @@ impl Compositor {
             ),
             DispatchEffect::SpeechFailed { session, reason } => {
                 if self.speech_log.is_some() {
-                    self.speech_take = Some(self.speech_take_before(None));
+                    let take = self.speech_take_before(None);
+                    self.speech_take_plugin = None;
+                    self.record_speech_take(take);
                 }
                 tracing::warn!(session, ?reason, "speech transcription failed");
                 self.show_notice(match reason {
@@ -3644,6 +3644,7 @@ impl Compositor {
                 admitted,
             } => {
                 if admitted && self.speech_log.is_some() {
+                    self.speech_take_plugin = None;
                     self.speech_take = Some(self.speech_take_before(Some(text.as_str())));
                 }
                 log_transcript(session, &text, admitted);

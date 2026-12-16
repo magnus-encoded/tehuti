@@ -283,6 +283,50 @@ for line in sys.stdin:
 }
 
 #[test]
+fn sidecar_transcripts_log_the_take_through_pad_capture_and_polling() {
+    const SIDECAR: &str = r"import sys,json
+print(json.dumps({'ready':True,'device':'cpu','compute_type':'int8'}),flush=True)
+for line in sys.stdin:
+ message=json.loads(line)
+ if 'stop' in message and message.get('transcribe'):
+  print(json.dumps({'session':message['stop'],'text':'save it'}),flush=True)
+";
+    let mut session = Session::new();
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    session
+        .compositor
+        .set_speech(tehuti::speech::SpeechProcess::new(vec![
+            "python3".into(),
+            "-u".into(),
+            "-c".into(),
+            SIDECAR.into(),
+        ]));
+    let deadline = Instant::now().checked_add(Duration::from_secs(10)).unwrap();
+    while !session.compositor.speech_ready() {
+        assert!(Instant::now() < deadline, "sidecar not ready");
+        session.compositor.handle(&Event::Tick {
+            elapsed: Duration::from_millis(5),
+        });
+        thread::sleep(Duration::from_millis(5));
+    }
+    session.press(ButtonName::Record);
+    while session.takes().is_empty() && Instant::now() < deadline {
+        session.compositor.handle(&Event::Tick {
+            elapsed: Duration::from_millis(5),
+        });
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(session.takes().len(), 1, "{:?}", session.records());
+    assert_eq!(
+        session.takes().first().unwrap().2,
+        Outcome::Verb {
+            verb: "save it".into()
+        }
+    );
+}
+
+#[test]
 fn corrections_are_scoped_to_the_target_and_ten_seconds() {
     let mut session = Session::new();
     session.focus("editor");
@@ -576,19 +620,19 @@ fn ordinary_client_escape_does_not_cancel_dictation_or_a_verb() {
 #[test]
 fn verb_outcomes_name_the_matched_phrase_for_plural_and_template_matches() {
     let mut session = Session::new();
-    session.contexts(&["app_id = 'editor'\n[speech]\n'Open files' = { key = 'o' }\n'Choose <number>' = { text = '{number}' }\n"]);
+    session.contexts(&["app_id = 'editor'\n[speech]\n'Mark files' = { key = 'o' }\n'Count <number>' = { text = '{number}' }\n"]);
     session.focus("editor");
-    session.say("open file");
-    session.say("choose seven");
+    session.say("mark file");
+    session.say("count seven");
     let outcomes: Vec<_> = session.takes().into_iter().map(|take| take.2).collect();
     assert_eq!(
         outcomes,
         vec![
             Outcome::Verb {
-                verb: "open files".into()
+                verb: "mark files".into()
             },
             Outcome::Verb {
-                verb: "choose <number>".into()
+                verb: "count <number>".into()
             },
         ]
     );
