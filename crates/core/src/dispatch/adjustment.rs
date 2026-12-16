@@ -1,7 +1,7 @@
 //! Named adjustment entry points and controller ownership.
 
 use super::update_sticks;
-use super::{ButtonName, ButtonState, Effect, Event, State, Sticks};
+use super::{ButtonState, Effect, Event, State, Sticks};
 use crate::adjuster::{
     BRIGHTNESS_MIN, BrightnessPhrase, Gauge, PendingRead, SizeAxis, brightness_unit_name, clamp_brightness,
     parse_brightness_phrase,
