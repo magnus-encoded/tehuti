@@ -21,7 +21,7 @@ Preconditions:
 
 - **Segments.** `drive "$RUN" wait-for /bar '["Foot","Verify terminal"]'`, then open the keyboard (`say keyboard`) and check the bar gains `Keyboard`.
 - **Notice.** Run the launcher's choose step (`launcher.md`); `wait-for /notice '"Library"'` and capture.
-- **Adjuster ticker.** Seed a focused context with `[ticker] enabled = true` and a button mapping. Capture `01-before-stack`, say `stack`, wait for `/ticker/0` to equal `"Left → Merge or expel left"`, and capture `02-stack`. Press B, wait for `/ticker` to equal the first scene’s entries, and capture `03-after-back`. Compare `/ticker` and all three PNGs.
+- **Adjuster ticker.** Seed a focused context with `[ticker] enabled = true` and a button mapping. Capture `01-before-stack`, say `stack`, wait for `/ticker/0` to equal `"Left -> Merge or expel left"`, and capture `02-stack`. Press B, wait for `/ticker` to equal the first scene’s entries, and capture `03-after-back`. Compare `/ticker` and all three PNGs.
 - **Proof.** `/bar`, `/notice` and `/notices` in the scene files, and the captures.
 
 ## Gotchas

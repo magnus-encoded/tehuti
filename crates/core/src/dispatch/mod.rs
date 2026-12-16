@@ -857,6 +857,7 @@ pub fn step(mut state: State, input: Input) -> (State, Vec<Effect>) {
         GapStep::Done(effects) => return (state, effects),
         GapStep::Route(input, effects) => (*input, effects),
     };
+    let had_adjuster = state.adjuster.is_some();
     let (mut state, mut effects) = routed_step(state, input);
     if matches!(state.focus_gap, FocusGap::Away(_)) && !pad_passed_through(&state) {
         gap.append(&mut leave_gap(&mut state));
@@ -867,7 +868,7 @@ pub fn step(mut state: State, input: Input) -> (State, Vec<Effect>) {
             gauge,
             state.core.pad_family(),
         )));
-    } else {
+    } else if had_adjuster {
         state.core.refresh_ticker();
     }
     (state, effects)
