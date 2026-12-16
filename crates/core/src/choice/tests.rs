@@ -434,3 +434,166 @@ fn a_slot_placed_twice_keeps_its_first_entry() {
     );
     assert_eq!(choice.entries(), [Entry::new("first")], "the second is dropped");
 }
+
+#[test]
+fn ranked_probabilities_choose_run_confirmation_or_an_offer() {
+    use ConfidenceDecision::{Confirm, Offer, Run};
+    use Layout::{Diamond, DoubleDiamond, List};
+
+    let cases: &[(&str, &[f64], bool, ConfidenceDecision)] = &[
+        ("clear winner", &[0.9, 0.1], false, Run(0)),
+        ("run thresholds", &[0.8, 0.3], false, Run(0)),
+        (
+            "below run threshold",
+            &[0.799, 0.1],
+            false,
+            Offer {
+                kept: 0..2,
+                layout: Diamond,
+            },
+        ),
+        (
+            "below margin",
+            &[0.8, 0.301],
+            false,
+            Offer {
+                kept: 0..2,
+                layout: Diamond,
+            },
+        ),
+        (
+            "near tie",
+            &[0.51, 0.49],
+            false,
+            Offer {
+                kept: 0..2,
+                layout: Diamond,
+            },
+        ),
+        (
+            "destructive winner",
+            &[0.9, 0.1],
+            true,
+            Confirm {
+                index: 0,
+                kind: Kind::Confirm,
+            },
+        ),
+        (
+            "destructive tie",
+            &[0.51, 0.49],
+            true,
+            Offer {
+                kept: 0..2,
+                layout: Diamond,
+            },
+        ),
+        (
+            "long flat tail",
+            &[0.5, 0.3, 0.04, 0.04, 0.04, 0.04, 0.04],
+            false,
+            Offer {
+                kept: 0..2,
+                layout: Diamond,
+            },
+        ),
+        (
+            "all below cutoff",
+            &[0.04, 0.03, 0.02],
+            false,
+            Offer {
+                kept: 0..0,
+                layout: Diamond,
+            },
+        ),
+        (
+            "empty",
+            &[],
+            false,
+            Offer {
+                kept: 0..0,
+                layout: Diamond,
+            },
+        ),
+        ("single winner", &[1.0], false, Run(0)),
+        (
+            "single uncertain",
+            &[0.6],
+            false,
+            Offer {
+                kept: 0..1,
+                layout: Diamond,
+            },
+        ),
+        (
+            "cutoff inclusive",
+            &[0.5, 0.05],
+            false,
+            Offer {
+                kept: 0..2,
+                layout: Diamond,
+            },
+        ),
+        (
+            "target reached",
+            &[0.5, 0.45, 0.05],
+            false,
+            Offer {
+                kept: 0..2,
+                layout: Diamond,
+            },
+        ),
+        (
+            "target crossed",
+            &[0.5, 0.46, 0.05],
+            false,
+            Offer {
+                kept: 0..2,
+                layout: Diamond,
+            },
+        ),
+        (
+            "four kept",
+            &[0.25; 4],
+            false,
+            Offer {
+                kept: 0..4,
+                layout: Diamond,
+            },
+        ),
+        (
+            "five kept",
+            &[0.2; 5],
+            false,
+            Offer {
+                kept: 0..5,
+                layout: DoubleDiamond,
+            },
+        ),
+        (
+            "eight kept",
+            &[0.125; 8],
+            false,
+            Offer {
+                kept: 0..8,
+                layout: DoubleDiamond,
+            },
+        ),
+        (
+            "nine kept",
+            &[0.11; 9],
+            false,
+            Offer {
+                kept: 0..9,
+                layout: List,
+            },
+        ),
+    ];
+    for (name, probabilities, destructive, expected) in cases {
+        assert_eq!(
+            confidence_decision(probabilities, *destructive),
+            *expected,
+            "{name}"
+        );
+    }
+}

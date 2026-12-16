@@ -82,6 +82,54 @@ impl Layout {
     }
 }
 
+pub const KEPT_PROBABILITY_TARGET: f64 = 0.95;
+pub const MIN_OPTION_PROBABILITY: f64 = 0.05;
+pub const RUN_PROBABILITY: f64 = 0.80;
+pub const RUN_MARGIN: f64 = 0.50;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfidenceDecision {
+    Run(usize),
+    Confirm { index: usize, kind: Kind },
+    Offer { kept: Range<usize>, layout: Layout },
+}
+
+/// Probabilities are descending and each lies in `0..=1`; kept indices refer to that order.
+#[must_use]
+pub fn confidence_decision(probabilities: &[f64], destructive: bool) -> ConfidenceDecision {
+    if let Some(&top) = probabilities.first() {
+        let second = probabilities.get(1).copied().unwrap_or_default();
+        if top >= RUN_PROBABILITY && top - second >= RUN_MARGIN {
+            return if destructive {
+                ConfidenceDecision::Confirm {
+                    index: 0,
+                    kind: Kind::Confirm,
+                }
+            } else {
+                ConfidenceDecision::Run(0)
+            };
+        }
+    }
+
+    let mut sum = 0.0;
+    let mut count = 0;
+    for &probability in probabilities {
+        if sum >= KEPT_PROBABILITY_TARGET || probability < MIN_OPTION_PROBABILITY {
+            break;
+        }
+        sum += probability;
+        count += 1;
+    }
+    let layout = [Layout::Diamond, Layout::DoubleDiamond]
+        .into_iter()
+        .find(|layout| layout.holds(count))
+        .unwrap_or(Layout::List);
+    ConfidenceDecision::Offer {
+        kept: 0..count,
+        layout,
+    }
+}
+
 /// How long a choice stays open.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Timing {
