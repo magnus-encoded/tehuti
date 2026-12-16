@@ -1087,7 +1087,7 @@ fn mapped_speech_match(
         .or_else(|| global.and_then(|context| context.folded_speech_match(phrase)))
         .or_else(|| focused.and_then(|context| context.plural_speech_match(phrase)))
         .or_else(|| global.and_then(|context| context.plural_speech_match(phrase)))
-        .or_else(|| prefix_speech_action(focused, global, phrase).map(builtin))
+        .or_else(|| prefix_speech_match(focused, global, phrase))
         .or_else(|| {
             fuzzy_speech_match(focused, global, phrase)
                 .map(|matched| (tehuti_protocol::normalize_phrase(&matched.phrase), matched.action))
@@ -1103,9 +1103,17 @@ fn no_mapping_notice() -> Option<Action> {
 
 /// The `text_after` rule of the focused context, else of the global one.
 fn prefix_speech_action(focused: Option<&Context>, global: Option<&Context>, phrase: &str) -> Option<Action> {
+    prefix_speech_match(focused, global, phrase).map(|(_, action)| action)
+}
+
+fn prefix_speech_match(
+    focused: Option<&Context>,
+    global: Option<&Context>,
+    phrase: &str,
+) -> Option<(String, Action)> {
     focused
-        .and_then(|context| context.prefix_speech_action(phrase))
-        .or_else(|| global.and_then(|context| context.prefix_speech_action(phrase)))
+        .and_then(|context| context.prefix_speech_match(phrase))
+        .or_else(|| global.and_then(|context| context.prefix_speech_match(phrase)))
         .flatten()
 }
 

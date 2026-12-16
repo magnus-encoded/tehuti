@@ -939,6 +939,12 @@ impl Context {
     /// (`none = true`) or nothing follows the key, otherwise the rest typed.
     #[must_use]
     pub fn prefix_speech_action(&self, phrase: &str) -> Option<Option<Action>> {
+        self.prefix_speech_match(phrase)
+            .map(|matched| matched.map(|(_, action)| action))
+    }
+
+    #[must_use]
+    pub fn prefix_speech_match(&self, phrase: &str) -> Option<Option<(String, Action)>> {
         let normalized = normalize_phrase(phrase);
         let (key, enabled) = self.text_prefixes.iter().find(|(key, _)| {
             normalized
@@ -964,7 +970,7 @@ impl Context {
         Some(
             Text::new(format!("{rest} "))
                 .ok()
-                .map(|text| Action::Text { text }),
+                .map(|text| (key.clone(), Action::Text { text })),
         )
     }
 

@@ -654,6 +654,18 @@ fn verb_outcomes_name_the_matched_phrase_for_plural_and_template_matches() {
 }
 
 #[test]
+fn a_prefix_verb_outcome_names_the_rule_instead_of_its_text_argument() {
+    let mut session = Session::new();
+    session.contexts(&["app_id = 'editor'\n[speech]\nSend = { text_after = true }\n"]);
+    session.focus("editor");
+    session.say("send a short message");
+    assert_eq!(
+        session.takes().first().unwrap().2,
+        Outcome::Verb { verb: "send".into() }
+    );
+}
+
+#[test]
 fn stale_transcripts_leave_the_live_stop_snapshot_for_its_take() {
     use tehuti_core::speech::SpeechInput;
     let mut session = Session::new();
