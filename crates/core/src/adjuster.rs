@@ -533,7 +533,7 @@ impl Gauge {
     pub(crate) fn stack_button(&self, button: ButtonName) -> Option<StackStep> {
         match self.control(ControlInput::Button(button))? {
             ControlAction::Stack(step) => Some(step),
-            _ => None,
+            ControlAction::Value(_) | ControlAction::Leave | ControlAction::Accept => None,
         }
     }
 
@@ -558,7 +558,10 @@ impl Gauge {
                     {
                         Some(*step)
                     }
-                    _ => None,
+                    ControlAction::Stack(_)
+                    | ControlAction::Value(_)
+                    | ControlAction::Leave
+                    | ControlAction::Accept => None,
                 })
             }
         };
@@ -577,7 +580,10 @@ impl Gauge {
                     {
                         Some(*step)
                     }
-                    _ => None,
+                    ControlAction::Stack(_)
+                    | ControlAction::Value(_)
+                    | ControlAction::Leave
+                    | ControlAction::Accept => None,
                 });
                 stack.right_stick_engaged = step.is_some();
                 step
@@ -730,7 +736,10 @@ impl Gauge {
             Some(ControlAction::Value(delta)) => delta,
             _ => 0,
         };
-        self.direction = vertical.clamp(-1000, 1000).abs() * i16::try_from(delta).unwrap_or_default();
+        self.direction = vertical
+            .clamp(-1000, 1000)
+            .abs()
+            .saturating_mul(i16::try_from(delta).unwrap_or_default());
         self.moved |= self.direction != 0;
         if self.direction != 0 {
             self.idle = Duration::ZERO;
