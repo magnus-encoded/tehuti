@@ -1284,9 +1284,9 @@ mod title_patterns {
     #[test]
     fn title_patterns_treat_only_stars_as_special_and_match_the_whole_title() {
         for (pattern, title, matches) in [
-            ("*NVIM*", "a.md - NVIM", true),
-            ("*NVIM*", "NVIM", true),
-            ("*NVIM*", "a.md - nvim", false),
+            ("* - Nvim", "a.md (~/docs) - Nvim", true),
+            ("* - Nvim", " - Nvim", true),
+            ("* - Nvim", "a.md (~/docs) - nvim", false),
             ("a*b*c", "abc", true),
             ("a*b*c", "aβbδc", true),
             ("a*b*c", "zabc", false),

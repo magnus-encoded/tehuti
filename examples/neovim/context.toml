@@ -2,8 +2,9 @@
 # LB/RB cycle buffers, D-pad moves between splits, right stick scrolls,
 # South/West step through search matches, East undoes, View returns to normal mode.
 # North keeps the terminal keyboard. "Find file" opens the :find prompt.
+# This context needs vim.o.title = true in init.lua (or set title).
 app_id = "foot"
-title = "*NVIM*"
+title = "* - Nvim"
 label = "Neovim"
 
 [keyboard]

@@ -127,8 +127,8 @@ character.
 
 An optional top-level `title = "Editor"` narrows a context to windows whose
 title equals it exactly. A `*` matches any run of characters, including an empty
-run; nothing else is special. For example, `title = "*NVIM*"` matches
-`notes.md - NVIM`. Matching is case-sensitive and covers the whole title.
+run; nothing else is special. For example, `title = "* - Nvim"` matches
+`notes.md (~/docs) - Nvim`. Matching is case-sensitive and covers the whole title.
 Among contexts for the focused application id, an exact title wins over a
 pattern, and a pattern wins over a context without a title. Among matches of
 the same kind, the first loaded context wins. An untitled context stays the

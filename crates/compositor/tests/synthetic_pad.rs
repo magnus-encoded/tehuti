@@ -3616,7 +3616,7 @@ else:
                 ClientTextState::Absent,
                 &sender,
                 None,
-                "notes.md - NVIM",
+                "notes.md (~/docs) - Nvim",
             )
         });
         let mut action = Some(action);

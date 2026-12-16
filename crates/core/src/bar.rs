@@ -228,13 +228,15 @@ impl Bar {
 
     fn label(&self, app_id: Option<&str>, title: &str) -> Option<&str> {
         let app_id = app_id?;
-        self.titled_labels
-            .iter()
-            .filter(|((labelled, _), _)| labelled == app_id)
-            .filter_map(|((_, named), label)| Some((label, named.priority(title)?)))
-            .min_by_key(|(_, priority)| core::cmp::Reverse(*priority))
-            .and_then(|(label, _)| label.as_deref())
-            .or_else(|| self.app_label(app_id))
+        crate::select_title_match(
+            self.titled_labels
+                .iter()
+                .filter(|((labelled, _), _)| labelled == app_id)
+                .map(|((_, named), label)| (named, label)),
+            title,
+        )
+        .and_then(|label| label.as_deref())
+        .or_else(|| self.app_label(app_id))
     }
 
     fn app_label(&self, app_id: &str) -> Option<&str> {

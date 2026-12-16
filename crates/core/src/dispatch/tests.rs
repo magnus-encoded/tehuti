@@ -8588,13 +8588,13 @@ fn ticker_shows_value_controls_for_each_value_adjuster() {
 fn title_pattern_context_applies_while_the_title_changes() {
     let contexts = [
         "app_id = 'console'\n[buttons]\n[speech]\nmark = { text = 'fallback' }",
-        "app_id = 'console'\ntitle = '*NVIM*'\n[buttons]\n[speech]\nmark = { text = 'pattern' }",
+        "app_id = 'console'\ntitle = '* - Nvim'\n[buttons]\n[speech]\nmark = { text = 'pattern' }",
     ]
     .map(|source| tehuti_protocol::parse_context(source).unwrap())
     .to_vec();
     let mut state = State::new(crate::State::with_contexts(contexts));
     let mut world = World::default();
-    for title in ["a.md - NVIM", "b.md - NVIM"] {
+    for title in ["a.md (~/docs) - Nvim", "b.md (~/docs) - Nvim"] {
         state = world.event(
             state,
             Event::Focus {
@@ -8612,7 +8612,10 @@ fn title_pattern_context_applies_while_the_title_changes() {
 
 #[test]
 fn exact_title_context_wins_over_a_pattern() {
-    for titles in [["*NVIM*", "a.md - NVIM"], ["a.md - NVIM", "*NVIM*"]] {
+    for titles in [
+        ["* - Nvim", "a.md (~/docs) - Nvim"],
+        ["a.md (~/docs) - Nvim", "* - Nvim"],
+    ] {
         let contexts = titles
             .map(|title| {
                 tehuti_protocol::parse_context(&format!(
@@ -8625,13 +8628,13 @@ fn exact_title_context_wins_over_a_pattern() {
             State::new(crate::State::with_contexts(contexts)),
             Event::Focus {
                 app_id: Some("console".into()),
-                title: "a.md - NVIM".into(),
+                title: "a.md (~/docs) - Nvim".into(),
             },
         );
         world.trace.clear();
         let _state = world.run(state, speech_event("mark"));
         assert!(world.trace.contains(&Effect::Apply(Action::Text {
-            text: Text::new("a.md - NVIM".into()).unwrap()
+            text: Text::new("a.md (~/docs) - Nvim".into()).unwrap()
         })));
     }
 }

@@ -1353,12 +1353,23 @@ pub fn own_context<'contexts>(
     app_id: &str,
     title: &str,
 ) -> Option<&'contexts Context> {
-    contexts
-        .iter()
-        .filter(|context| context.app_id() != GLOBAL_APP_ID && context.app_id() == app_id)
-        .filter_map(|context| Some((context, context.title_match().priority(title)?)))
+    select_title_match(
+        contexts
+            .iter()
+            .filter(|context| context.app_id() != GLOBAL_APP_ID && context.app_id() == app_id)
+            .map(|context| (context.title_match(), context)),
+        title,
+    )
+}
+
+fn select_title_match<'a, T>(
+    candidates: impl Iterator<Item = (&'a tehuti_protocol::TitleMatch, T)>,
+    title: &str,
+) -> Option<T> {
+    candidates
+        .filter_map(|(matcher, value)| Some((value, matcher.priority(title)?)))
         .min_by_key(|(_, priority)| core::cmp::Reverse(*priority))
-        .map(|(context, _)| context)
+        .map(|(value, _)| value)
 }
 
 fn focused_context(state: &State) -> Option<&Context> {
