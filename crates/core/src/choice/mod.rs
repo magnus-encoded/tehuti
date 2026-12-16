@@ -94,7 +94,7 @@ pub enum ConfidenceDecision {
     Offer { kept: Range<usize>, layout: Layout },
 }
 
-/// Probabilities are descending and each lies in `0..=1`; kept indices refer to that order.
+/// Descending probabilities in `0..=1`: <https://github.com/magnus-encoded/tehuti/issues/964>.
 #[must_use]
 #[expect(
     clippy::float_arithmetic,
