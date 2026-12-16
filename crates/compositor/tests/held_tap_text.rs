@@ -16,7 +16,7 @@ pub mod held_tap_text {
         state::{ClientState, Compositor},
     };
     use tehuti_core::tap_hold::TAP_HOLD;
-    use tehuti_protocol::{Event, KeyName, Text};
+    use tehuti_protocol::{ButtonName, ButtonState, Event, KeyName, Text};
     use wayland_client::{
         Connection, Dispatch, QueueHandle, WEnum, delegate_noop,
         globals::{GlobalListContents, registry_queue_init},
@@ -131,7 +131,7 @@ pub mod held_tap_text {
                     key,
                     mods: field.mods,
                 });
-                if key == KEY_L && field.mods & CONTROL_MASK != 0 {
+                if (key == KEY_L || key == KEY_ENTER) && field.mods & CONTROL_MASK != 0 {
                     field.focus_key_seen = true;
                     if let Some(input) = &field.text_input {
                         input.enable();
@@ -268,10 +268,20 @@ pub mod held_tap_text {
         uses_text_input: bool,
         after_dictation: impl Fn(&mut Compositor),
     ) -> Field {
+        dictate_with_context(CONTEXT, windows, uses_text_input, after_dictation, |_| {})
+    }
+
+    fn dictate_with_context(
+        context: &str,
+        windows: usize,
+        uses_text_input: bool,
+        after_dictation: impl Fn(&mut Compositor),
+        after_release: impl Fn(&mut Compositor),
+    ) -> Field {
         let mut display: Display<Compositor> = Display::new().unwrap();
         let mut compositor = Compositor::new(&display.handle()).unwrap();
         let mut clock = crate::harness::FakeClock::install(&mut compositor);
-        compositor.set_contexts(vec![tehuti_protocol::parse_context(CONTEXT).unwrap()]);
+        compositor.set_contexts(vec![tehuti_protocol::parse_context(context).unwrap()]);
         let (server_end, client_end) = UnixStream::pair().unwrap();
         let _client = display
             .handle()
@@ -281,6 +291,7 @@ pub mod held_tap_text {
         let (notifier, notes) = harness.channel();
         let worker = harness.client(move || run_files(client_end, windows, uses_text_input, &notifier));
         let mut released = false;
+        let mut field_releasing = false;
         harness.serve_turns(&mut display, &mut compositor, |compositor| {
             match notes.try_recv() {
                 Ok(Note::Ready) => {
@@ -288,13 +299,19 @@ pub mod held_tap_text {
                     say(compositor, PATH);
                     after_dictation(compositor);
                 }
-                Ok(Note::FocusKeySeen) => released = true,
+                Ok(Note::FocusKeySeen) => {
+                    released = true;
+                    field_releasing = true;
+                }
                 Err(_) => {}
             }
             if released {
-                released = false;
                 clock.advance(compositor, TAP_HOLD);
+                after_release(compositor);
                 say(compositor, "finished");
+                released = false;
+            }
+            if field_releasing {
                 clock.advance(compositor, TAP_HOLD);
             }
             worker.has_ended()
@@ -380,8 +397,81 @@ pub mod held_tap_text {
         assert!(field.finished(), "a key after the focus change still arrives");
     }
 
+    #[test]
+    fn failed_queued_key_forgets_dropped_dictation() {
+        if std::env::var_os("TEHUTI_QUEUED_KEY_TEST").is_none() {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "held_tap_text::failed_queued_key_forgets_dropped_dictation",
+                    "--test-threads=1",
+                ])
+                .env("TEHUTI_QUEUED_KEY_TEST", "1")
+                .env("XKB_DEFAULT_LAYOUT", "ru")
+                .env("XKB_DEFAULT_VARIANT", "")
+                .env("XKB_DEFAULT_OPTIONS", "")
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        }
+        let context = CONTEXT.replace("key = 'l'", "key = 'enter'")
+            + "broken = { key = 'c' }\nundo = { undo_dictation = true }\n";
+        let field = dictate_with_context(
+            &context,
+            1,
+            true,
+            |compositor| {
+                say(compositor, "broken");
+                say(compositor, "discarded words");
+            },
+            |compositor| say(compositor, "undo"),
+        );
+        assert_eq!(field.texts().len(), 1, "{:?}", field.seen);
+        assert_eq!(field.texts()[0].0.trim_end(), PATH);
+        assert_eq!(
+            field.presses().iter().filter(|(key, _)| *key == 14).count(),
+            1,
+            "undo after dropped dictation sends one Backspace: {:?}",
+            field.seen
+        );
+    }
+
+    #[test]
+    fn held_key_edges_follow_queued_text_and_keys() {
+        let context = CONTEXT.replace("[buttons]", "[buttons]\nsouth = { key = 'x', hold = true }");
+        let field = dictate_with_context(
+            &context,
+            1,
+            false,
+            |compositor| {
+                compositor.handle(&Event::Button {
+                    name: ButtonName::South,
+                    state: ButtonState::Pressed,
+                });
+                say(compositor, "confirm");
+                compositor.handle(&Event::Button {
+                    name: ButtonName::South,
+                    state: ButtonState::Released,
+                });
+            },
+            |_| {},
+        );
+        let path = field
+            .position(|seen| matches!(seen, Seen::Press { key: KEY_SLASH, .. }))
+            .unwrap();
+        let down = field
+            .position(|seen| matches!(seen, Seen::Press { key: 45, .. }))
+            .unwrap();
+        let enter = field
+            .position(|seen| matches!(seen, Seen::Press { key: KEY_ENTER, .. }))
+            .unwrap();
+        let up = field.position(|seen| *seen == Seen::Release(45)).unwrap();
+        assert!(path < down && down < enter && enter < up, "{:?}", field.seen);
+    }
+
     pub fn driver_key_tap_releases_on_clock_advance() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = tempfile::tempdir_in("/tmp").unwrap();
         let display = Display::<Compositor>::new().unwrap();
         let mut compositor = Compositor::new(&display.handle()).unwrap();
         let mut driver = Driver::bind(directory.path(), tehuti::backend::Backend::Nested).unwrap();
@@ -415,11 +505,12 @@ pub mod held_tap_text {
     }
 
     pub fn nested_session_without_test_driver_releases_key_taps_on_wall_clock() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = tempfile::tempdir_in("/tmp").unwrap();
         let display = Display::<Compositor>::new().unwrap();
         let mut compositor = Compositor::new(&display.handle()).unwrap();
-        let _nested_sessions_bind_a_driver =
-            Driver::bind(directory.path(), tehuti::backend::Backend::Nested).unwrap();
+        KeyRelease::for_session(false).configure(&mut compositor);
+        let mut driver = Driver::bind(directory.path(), tehuti::backend::Backend::Nested).unwrap();
+        let _scene = driver.execute(&mut compositor, Request::Scene).unwrap();
         compositor.set_contexts(vec![tehuti_protocol::parse_context(CONTEXT).unwrap()]);
         compositor.handle(&Event::Focus {
             app_id: Some("files".into()),
@@ -436,7 +527,7 @@ pub mod held_tap_text {
     }
 
     pub fn nested_session_driver_request_keeps_wall_clock_key_release() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = tempfile::tempdir_in("/tmp").unwrap();
         let display = Display::<Compositor>::new().unwrap();
         let mut compositor = Compositor::new(&display.handle()).unwrap();
         let mut driver = Driver::bind(directory.path(), tehuti::backend::Backend::Nested).unwrap();
