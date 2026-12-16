@@ -96,6 +96,13 @@ mod undo_dictation {
     }
 
     #[test]
+    fn a_phrase_the_compositor_dropped_is_not_undone() {
+        let (mut state, _) = say(terminal(), "hello there");
+        state.forget_dictation();
+        assert_eq!(press_x(state).1, backspaces(1));
+    }
+
+    #[test]
     fn scratch_that_does_what_the_button_does() {
         let (state, typed) = say(terminal(), "hello there");
         let (state, actions) = say(state, "Scratch that.");

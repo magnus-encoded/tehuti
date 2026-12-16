@@ -6,6 +6,7 @@ mod recording;
 #[path = "ctl_state.rs"]
 mod control;
 
+use crate::pending_sequence::{PendingSequence, PendingStep};
 use std::time::Instant;
 
 use crate::layout_window::LayoutWindow;
@@ -194,7 +195,8 @@ pub struct Compositor {
     confirmation: crate::secret_confirmation::SecretConfirmation<WlSurface>,
     notice_until: Option<Instant>,
     taps: tehuti_core::tap_hold::TapHold<Keycode>,
-    pending_sequence: std::collections::VecDeque<tehuti_protocol::SequenceStep>,
+    pending_sequence: PendingSequence,
+    taps_on_wall_clock: bool,
     notice_text: Option<String>,
     info_notice: InfoNotice,
     quick_info: crate::quick_info::Source,
@@ -398,7 +400,8 @@ impl Compositor {
             unfocused_window: None,
             notice_until: None,
             taps: tehuti_core::tap_hold::TapHold::default(),
-            pending_sequence: std::collections::VecDeque::new(),
+            pending_sequence: PendingSequence::default(),
+            taps_on_wall_clock: false,
             notice_text: None,
             info_notice: InfoNotice::Idle,
             quick_info: crate::quick_info::Source::system(),
@@ -487,6 +490,18 @@ impl Compositor {
 
     fn clock_elapsed(&self) -> core::time::Duration {
         self.clock_now().saturating_duration_since(self.start_time)
+    }
+
+    fn tap_elapsed(&self) -> core::time::Duration {
+        if self.taps_on_wall_clock && self.injected_clock.is_none() {
+            Instant::now().saturating_duration_since(self.start_time)
+        } else {
+            self.clock_elapsed()
+        }
+    }
+
+    pub const fn time_taps_on_wall_clock(&mut self) {
+        self.taps_on_wall_clock = true;
     }
 
     pub(crate) const fn set_driver_input(&mut self, active: bool) {
@@ -3422,13 +3437,30 @@ impl Compositor {
     /// Carries out one action from the core step.
     fn apply(&mut self, action: &Action) {
         match action {
+            Action::Key { key, mods } if !self.pending_sequence.is_empty() => {
+                self.queue_step(PendingStep::Sequence(tehuti_protocol::SequenceStep::Key {
+                    key: *key,
+                    mods: mods.clone(),
+                }));
+            }
             Action::Key { key, mods } => {
                 let _sent: bool = self.tap_with_modifiers(*key, mods);
                 let (app_id, title) = self.focused_window_label();
                 tracing::info!(?key, ?app_id, ?title, "key delivered to focused window");
             }
+            Action::KeyDown { key } if !self.pending_sequence.is_empty() => {
+                self.queue_step(PendingStep::KeyDown(*key));
+            }
+            Action::KeyUp { key } if !self.pending_sequence.is_empty() => {
+                self.queue_step(PendingStep::KeyUp(*key));
+            }
             Action::KeyDown { key } => self.press_held_key(*key),
             Action::KeyUp { key } => self.release_held_key(*key),
+            Action::Text { text } if self.taps.has_held() || !self.pending_sequence.is_empty() => {
+                self.queue_step(PendingStep::Sequence(tehuti_protocol::SequenceStep::Text {
+                    text: text.clone(),
+                }));
+            }
             Action::Text { text } => self.deliver_text(text),
             Action::Sequence { steps } => self.queue_sequence(steps),
             Action::SecretRequest { reference } => {
@@ -3481,17 +3513,47 @@ impl Compositor {
     }
 
     fn queue_sequence(&mut self, steps: &tehuti_protocol::SequenceSteps) {
+        self.queue_steps(
+            &steps
+                .iter()
+                .cloned()
+                .map(PendingStep::Sequence)
+                .collect::<Vec<_>>(),
+        );
+    }
+
+    fn queue_steps(&mut self, steps: &[PendingStep]) {
         if self.pending_sequence.len().saturating_add(steps.len()) > tehuti_protocol::MAX_SEQUENCE_STEPS {
             tracing::warn!(
                 queued = self.pending_sequence.len(),
                 incoming = steps.len(),
                 "key sequence queue full; dropping sequence"
             );
-            self.show_notice("KEY SEQUENCE QUEUE FULL");
+            if steps.iter().any(|step| {
+                matches!(
+                    step,
+                    PendingStep::Sequence(tehuti_protocol::SequenceStep::Text { .. })
+                )
+            }) {
+                self.dispatch.core_mut().forget_dictation();
+                self.show_notice("KEY SEQUENCE QUEUE FULL; TEXT DROPPED");
+            } else {
+                self.show_notice("KEY SEQUENCE QUEUE FULL");
+            }
             return;
         }
-        self.pending_sequence.extend(steps.iter().cloned());
+        self.pending_sequence.extend(steps);
         self.drain_pending_sequence();
+    }
+
+    fn drop_pending_sequence(&mut self) {
+        for key in self.pending_sequence.discard(self.dispatch.core_mut()) {
+            self.release_held_key(key);
+        }
+    }
+
+    fn queue_step(&mut self, step: PendingStep) {
+        self.queue_steps(&[step]);
     }
 
     fn drain_pending_sequence(&mut self) {
@@ -3500,15 +3562,19 @@ impl Compositor {
                 break;
             };
             match step {
-                tehuti_protocol::SequenceStep::Key { key, mods } => {
+                PendingStep::Sequence(tehuti_protocol::SequenceStep::Key { key, mods }) => {
                     if !self.tap_with_modifiers(key, &mods) {
-                        self.pending_sequence.clear();
+                        self.drop_pending_sequence();
                         break;
                     }
+                    let (app_id, title) = self.focused_window_label();
+                    tracing::info!(?key, ?app_id, ?title, "key delivered to focused window");
                 }
-                tehuti_protocol::SequenceStep::Text { text } => {
+                PendingStep::Sequence(tehuti_protocol::SequenceStep::Text { text }) => {
                     self.deliver_text(&text);
                 }
+                PendingStep::KeyDown(key) => self.press_held_key(key),
+                PendingStep::KeyUp(key) => self.release_held_key(key),
             }
         }
     }
@@ -3681,6 +3747,11 @@ impl Compositor {
         held
     }
 
+    #[must_use]
+    pub const fn holds_tapped_keys(&self) -> bool {
+        self.taps.has_held()
+    }
+
     pub const fn instant_taps(&mut self) {
         self.taps.instant_taps();
     }
@@ -3720,39 +3791,39 @@ impl Compositor {
     fn tap_held(&mut self, keycode: Keycode, modifiers: &[Keycode]) {
         let hold = self.key_hold();
         self.taps.set_hold(hold);
-        let events = self.taps.tap(self.clock_elapsed(), keycode, modifiers);
+        let events = self.taps.tap(self.tap_elapsed(), keycode, modifiers);
         self.apply_tap_events(events);
     }
 
     pub fn release_due_keys(&mut self) {
-        let events = self.taps.tick(self.clock_elapsed());
+        let events = self.taps.tick(self.tap_elapsed());
         self.apply_tap_events(events);
         self.drain_pending_sequence();
     }
 
     pub fn release_all_held(&mut self) {
-        self.pending_sequence.clear();
+        self.drop_pending_sequence();
         let events = self.taps.release_all();
         self.apply_tap_events(events);
     }
 
     pub fn release_timer_failed(&mut self) {
-        self.pending_sequence.clear();
+        self.drop_pending_sequence();
         let events = self.taps.timer_failed();
         self.apply_tap_events(events);
     }
 
     pub fn take_release_request(&mut self) -> Option<core::time::Duration> {
-        self.taps.take_release_request(self.clock_elapsed())
+        self.taps.take_release_request(self.tap_elapsed())
     }
 
     pub fn release_timer_fired(&mut self) -> Option<core::time::Duration> {
-        let (events, delay) = self.taps.timer_fired(self.clock_elapsed());
+        let (events, delay) = self.taps.timer_fired(self.tap_elapsed());
         self.apply_tap_events(events);
         self.drain_pending_sequence();
         delay.or_else(|| {
             self.taps
-                .take_release_request(self.clock_elapsed())
+                .take_release_request(self.tap_elapsed())
                 .map(|wait| wait.max(core::time::Duration::from_millis(1)))
         })
     }
@@ -4144,6 +4215,7 @@ impl Compositor {
     /// Runs the dispatch a keyboard focus change deferred, now that smithay's keyboard lock is free.
     fn flush_focus_change(&mut self) {
         if let Some(input) = self.focus_change_dispatch.take() {
+            self.drop_pending_sequence();
             let events = self.taps.flush_focus();
             self.apply_tap_events(events);
             let _rejection = self.dispatch(input);
@@ -5690,7 +5762,6 @@ impl SeatHandler for Compositor {
         );
         self.text_input.focus(focused);
         self.taps.focus_changed();
-        self.pending_sequence.clear();
         // smithay holds the keyboard lock here; a dispatch can relayout and call
         // `set_focus` again, which deadlocks. Defer it until the lock is released.
         self.focus_change_dispatch = Some(DispatchInput::TextField {

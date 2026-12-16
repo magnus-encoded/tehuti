@@ -10,6 +10,7 @@ pub mod config_check;
 pub mod controller;
 pub mod input;
 pub mod instance;
+mod pending_sequence;
 pub mod session_registration;
 pub mod skill_install;
 pub mod state;
@@ -105,6 +106,7 @@ pub mod applications_watch;
 pub mod brightness;
 pub mod driver;
 mod driver_shot;
+pub mod key_release;
 pub mod menu_watch;
 pub mod volume;
 

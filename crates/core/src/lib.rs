@@ -416,6 +416,10 @@ impl State {
             surrounding.and_then(|(text, cursor, anchor)| dictation::after_word(text, cursor, anchor));
     }
 
+    pub const fn forget_dictation(&mut self) {
+        self.dictated = None;
+    }
+
     /// Supplies nearest-first launcher application ids for one focused window.
     pub fn set_context_ancestors(&mut self, app_id: Option<String>, ancestors: Vec<String>) {
         self.context_ancestors = Some((app_id, ancestors));
