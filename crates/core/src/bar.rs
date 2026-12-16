@@ -57,7 +57,6 @@ pub struct Bar {
     context: Option<String>,
     focus: Option<(Option<String>, String)>,
     labels: Vec<(String, String)>,
-    /// Labels of titled contexts, keyed by application id and exact window title.
     titled_labels: Vec<((String, tehuti_protocol::TitleMatch), Option<String>)>,
     agents: Vec<String>,
     windows: Vec<(String, bool)>,

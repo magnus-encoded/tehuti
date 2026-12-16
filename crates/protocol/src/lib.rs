@@ -576,8 +576,7 @@ impl TitleMatch {
                 let (last, middle) = rest.split_last()?;
                 let mut remaining = title.strip_prefix(first)?;
                 for part in middle {
-                    let offset = remaining.find(part)?;
-                    remaining = &remaining[offset + part.len()..];
+                    remaining = remaining.split_once(part.as_str())?.1;
                 }
                 remaining.ends_with(last).then_some(1)
             }
