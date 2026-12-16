@@ -761,7 +761,7 @@ backspace = "Action"
         ) {
             let period = u64::try_from(content.saturating_add(gap).div_ceil(pixels))
                 .unwrap()
-                .saturating_add(ticker::DWELL_STEPS);
+                .saturating_add(8);
             prop_assert_eq!(
                 ticker::scroll_offset(step, content, 100, pixels, gap),
                 ticker::scroll_offset(step.saturating_add(period), content, 100, pixels, gap)
