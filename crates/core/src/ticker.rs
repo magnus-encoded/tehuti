@@ -994,29 +994,41 @@ pub fn scroll_offset(step: u64, content: usize, viewport: usize, step_pixels: us
 
 pub(crate) fn adjuster_entries(gauge: &crate::adjuster::Gauge, pad: PadFamily) -> Vec<Entry> {
     use crate::adjuster::{ControlAction, ControlInput};
-    gauge
-        .controls()
-        .map(|(input, action)| {
-            let piece = match input {
-                ControlInput::Button(button) => pad.piece(*button),
-                ControlInput::Role(role) => pad.piece(pad.button(*role)),
-                ControlInput::Stick(stick, direction) => {
-                    let side = match stick {
-                        Stick::Left => "L",
-                        Stick::Right => "R",
-                    };
-                    Piece::Chip(format!("{side}{}", direction.arrow()))
-                }
-            };
+    let mut controls: Vec<_> = gauge.controls().collect();
+    controls.sort_by_key(|(_, action)| match action {
+        ControlAction::Leave => 0,
+        ControlAction::Accept => 1,
+        ControlAction::Stack(_) | ControlAction::Value(_) => 2,
+    });
+    let mut entries: Vec<(ControlAction, Entry)> = Vec::new();
+    for (input, action) in controls {
+        let piece = match input {
+            ControlInput::Button(button) => pad.piece(*button),
+            ControlInput::Role(role) => pad.piece(pad.button(*role)),
+            ControlInput::Stick(stick, direction) => {
+                let side = match stick {
+                    Stick::Left => "L",
+                    Stick::Right => "R",
+                };
+                Piece::Chip(format!("{side}{}", direction.arrow()))
+            }
+        };
+        if let Some((_, entry)) = entries.iter_mut().find(|(known, _)| known == action) {
+            entry.trigger.push(piece);
+        } else {
             let label = if matches!(action, ControlAction::Leave) && !gauge.is_stack() {
                 "Revert and leave"
             } else {
                 action.label()
             };
-            Entry {
-                trigger: vec![piece],
-                result: vec![Piece::Text(label.into())],
-            }
-        })
-        .collect()
+            entries.push((
+                *action,
+                Entry {
+                    trigger: vec![piece],
+                    result: vec![Piece::Text(label.into())],
+                },
+            ));
+        }
+    }
+    entries.into_iter().map(|(_, entry)| entry).collect()
 }

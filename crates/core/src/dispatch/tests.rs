@@ -8495,7 +8495,7 @@ fn adjuster_hint(trigger: crate::ticker::Piece, label: &str) -> crate::ticker::E
 }
 
 #[test]
-fn ticker_shows_stack_controls_while_stack_is_open() {
+fn stack_ticker_leads_with_leave_and_merges_stick_entries() {
     use crate::ticker::Piece;
     let mut world = World::default();
     let state = ticker_context();
@@ -8503,31 +8503,37 @@ fn ticker_shows_stack_controls_while_stack_is_open() {
     let pad = state.core().pad_family();
     let state = world.run(state, speech_event("stack"));
     let mut expected = vec![
-        adjuster_hint(pad.piece(ButtonName::DpadLeft), "Merge or expel left"),
-        adjuster_hint(pad.piece(ButtonName::DpadRight), "Merge or expel right"),
-        adjuster_hint(pad.piece(ButtonName::DpadUp), "Reorder up"),
-        adjuster_hint(pad.piece(ButtonName::DpadDown), "Reorder down"),
+        adjuster_hint(pad.piece(ButtonName::East), "Leave"),
+        adjuster_hint(pad.piece(ButtonName::South), "Accept"),
     ];
-    for (stick, label) in [
-        ("L←", "Merge or expel left"),
-        ("L→", "Merge or expel right"),
-        ("L↑", "Reorder up"),
-        ("L↓", "Reorder down"),
-        ("R←", "Pull from right"),
-        ("R→", "Pull from left"),
+    for (button, stick, label) in [
+        (ButtonName::DpadLeft, "L←", "Merge or expel left"),
+        (ButtonName::DpadRight, "L→", "Merge or expel right"),
+        (ButtonName::DpadUp, "L↑", "Reorder up"),
+        (ButtonName::DpadDown, "L↓", "Reorder down"),
     ] {
-        expected.push(adjuster_hint(Piece::Chip(stick.into()), label));
+        expected.push(crate::ticker::Entry {
+            trigger: vec![pad.piece(button), Piece::Chip(stick.into())],
+            result: vec![Piece::Text(label.into())],
+        });
     }
-    expected.push(adjuster_hint(
-        pad.piece(pad.button(crate::pad::Role::Back)),
-        "Leave",
-    ));
-    expected.push(adjuster_hint(
-        pad.piece(pad.button(crate::pad::Role::Confirm)),
-        "Accept",
-    ));
+    expected.push(adjuster_hint(Piece::Chip("R←".into()), "Pull from right"));
+    expected.push(adjuster_hint(Piece::Chip("R→".into()), "Pull from left"));
     assert_eq!(ticker_entries(&state), expected);
-    let state = tap_button(&mut world, state, pad.button(crate::pad::Role::Back));
+    let state = tap_button(&mut world, state, ButtonName::East);
+    assert_eq!(ticker_entries(&state), context);
+}
+
+#[test]
+fn ticker_restores_context_entries_after_adjuster_exit_during_focus_change() {
+    let mut world = World::default();
+    let state = ticker_context();
+    let context = ticker_entries(&state);
+    let state = world.run(state, speech_event("stack"));
+    let state = tap_button(&mut world, state, ButtonName::DpadLeft);
+    assert!(state.adjuster().is_some());
+    let state = world.run(state, Input::FocusedWindowClosed);
+    assert!(state.adjuster().is_none());
     assert_eq!(ticker_entries(&state), context);
 }
 
@@ -8547,19 +8553,30 @@ fn ticker_shows_value_controls_for_each_value_adjuster() {
         let state = world.run(state, speech_event(phrase));
         let state = world.run(state, reply);
         let mut expected = vec![
-            adjuster_hint(pad.piece(ButtonName::DpadLeft), "Decrease"),
-            adjuster_hint(pad.piece(ButtonName::DpadRight), "Increase"),
-            adjuster_hint(pad.piece(ButtonName::DpadUp), "Increase"),
-            adjuster_hint(pad.piece(ButtonName::DpadDown), "Decrease"),
-            adjuster_hint(Piece::Chip("L↑".into()), "Increase"),
-            adjuster_hint(Piece::Chip("L↓".into()), "Decrease"),
             adjuster_hint(pad.piece(pad.button(crate::pad::Role::Back)), "Revert and leave"),
             adjuster_hint(pad.piece(pad.button(crate::pad::Role::Confirm)), "Accept"),
         ];
-        if phrase == "width" || phrase == "height" {
-            drop(expected.drain(4..6));
-        } else if phrase == "volume" {
-            drop(expected.drain(..4));
+        let (mut decrease, mut increase) = (Vec::new(), Vec::new());
+        if phrase != "volume" {
+            decrease.extend([pad.piece(ButtonName::DpadLeft), pad.piece(ButtonName::DpadDown)]);
+            increase.extend([pad.piece(ButtonName::DpadRight), pad.piece(ButtonName::DpadUp)]);
+        }
+        if phrase != "width" && phrase != "height" {
+            increase.push(Piece::Chip("L↑".into()));
+            decrease.push(Piece::Chip("L↓".into()));
+        }
+        let decrease = crate::ticker::Entry {
+            trigger: decrease,
+            result: vec![Piece::Text("Decrease".into())],
+        };
+        let increase = crate::ticker::Entry {
+            trigger: increase,
+            result: vec![Piece::Text("Increase".into())],
+        };
+        if phrase == "volume" {
+            expected.extend([increase, decrease]);
+        } else {
+            expected.extend([decrease, increase]);
         }
         assert_eq!(ticker_entries(&state), expected, "{phrase}");
         let state = tap_button(&mut world, state, pad.button(crate::pad::Role::Back));

@@ -1009,11 +1009,6 @@ pub fn speech_falls_through(state: &State, phrase: &str) -> bool {
     }
 }
 
-#[must_use]
-pub fn mapped_speech_route(state: &State, phrase: &str) -> Option<Action> {
-    mapped_speech(focused_context(state), global_context(state), phrase)
-}
-
 /// The mapped phrases a model may choose from for a phrase that matches nothing.
 ///
 /// These are the focused and global contexts' phrases, once each. `None` when a
