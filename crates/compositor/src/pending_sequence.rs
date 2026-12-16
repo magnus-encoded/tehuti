@@ -3,35 +3,37 @@ use std::collections::VecDeque;
 use tehuti_protocol::{KeyName, SequenceStep};
 
 #[derive(Debug, Clone)]
-pub enum PendingStep {
+#[expect(clippy::redundant_pub_crate, reason = "queued steps stay internal to the compositor")]
+pub(super) enum PendingStep {
     Sequence(SequenceStep),
     KeyDown(KeyName),
     KeyUp(KeyName),
 }
 
 #[derive(Debug, Default)]
-pub struct PendingSequence {
+#[expect(clippy::redundant_pub_crate, reason = "the pending queue stays internal to the compositor")]
+pub(super) struct PendingSequence {
     steps: VecDeque<PendingStep>,
 }
 
 impl PendingSequence {
-    pub fn is_empty(&self) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         self.steps.is_empty()
     }
 
-    pub fn len(&self) -> usize {
+    pub(super) fn len(&self) -> usize {
         self.steps.len()
     }
 
-    pub fn extend(&mut self, steps: &[PendingStep]) {
+    pub(super) fn extend(&mut self, steps: &[PendingStep]) {
         self.steps.extend(steps.iter().cloned());
     }
 
-    pub fn pop_front(&mut self) -> Option<PendingStep> {
+    pub(super) fn pop_front(&mut self) -> Option<PendingStep> {
         self.steps.pop_front()
     }
 
-    pub fn discard(&mut self, core: &mut tehuti_core::State) -> Vec<KeyName> {
+    pub(super) fn discard(&mut self, core: &mut tehuti_core::State) -> Vec<KeyName> {
         let mut releases = Vec::new();
         let mut dropped_text = false;
         for step in self.steps.drain(..) {
