@@ -137,30 +137,31 @@ pub(super) fn adjuster_input(state: &mut State, event: &Event, effects: &mut Vec
     if let Event::Button { name, state: button } = event {
         if *button == ButtonState::Pressed {
             state.adjuster_buttons.push(*name);
+            let control = gauge.button_control(*name, family);
             if gauge.is_stack() {
                 if let Some(command) = gauge.stack_button(*name) {
                     effects.push(Effect::LayoutCommand(command));
-                } else if *name == back || *name == confirm {
+                } else if matches!(
+                    control,
+                    Some(crate::adjuster::ControlAction::Leave | crate::adjuster::ControlAction::Accept)
+                ) {
                     state.adjuster = None;
                 }
                 return true;
             }
-            let delta = if matches!(name, ButtonName::DpadRight | ButtonName::DpadUp) {
-                1
-            } else if matches!(name, ButtonName::DpadLeft | ButtonName::DpadDown) {
-                -1
-            } else {
-                0
+            let delta = match control {
+                Some(crate::adjuster::ControlAction::Value(delta)) => delta,
+                _ => 0,
             };
             if delta != 0 {
                 if gauge.press_step(*name, delta) {
                     effects.push(adjuster_effect(gauge, false));
                 }
-            } else if *name == back {
+            } else if matches!(control, Some(crate::adjuster::ControlAction::Leave)) {
                 gauge.revert();
                 effects.push(adjuster_effect(gauge, true));
                 state.adjuster = None;
-            } else if *name == confirm {
+            } else if matches!(control, Some(crate::adjuster::ControlAction::Accept)) {
                 let label = gauge.is_brightness().then(|| gauge.unit_label());
                 effects.push(adjuster_effect(gauge, true));
                 remember_adjuster(state);

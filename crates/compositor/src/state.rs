@@ -606,12 +606,18 @@ impl Compositor {
             .iter()
             .map(|segment| segment.text.clone())
             .collect();
+        let ticker = self.voice_bar().ticker().map(|view| {
+            view.entries
+                .iter()
+                .map(|entry| entry.text(|_| false))
+                .collect::<Vec<_>>()
+        });
         let command_overlay = self.command_overlay_scene();
         json!({"version": 1, "clock_ms": self.driver_elapsed.as_millis(), "windows": windows, "focus": focused,
             "level": format!("{:?}", self.dispatch.core().level()), "launcher": launcher,
             "overlays": {"keyboard": self.on_screen_keyboard().is_open(), "settings": self.settings().open, "menu": self.dispatch.core().menu().is_some(), "command_overlay": self.command_overlay().is_some()},
             "command_overlay": command_overlay,
-            "keyboard": self.on_screen_keyboard().is_open(), "notice": self.visible_notice_text(), "bar": bar,
+            "keyboard": self.on_screen_keyboard().is_open(), "notice": self.visible_notice_text(), "bar": bar, "ticker": ticker,
             "menu_text": self.dispatch.core().menu().map(|menu| menu.clone().with_recording(self.recording_active()).text()),
             "notices": tehuti_core::overlay::STACK.into_iter().filter_map(|layer| self.overlay_notice(layer)).collect::<Vec<_>>(),
             "update_confirmation": self.dispatch.update_confirmation_text(),

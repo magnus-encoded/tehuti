@@ -862,6 +862,14 @@ pub fn step(mut state: State, input: Input) -> (State, Vec<Effect>) {
         gap.append(&mut leave_gap(&mut state));
     }
     effects.append(&mut gap);
+    if let Some(gauge) = &state.adjuster {
+        state.core.bar.set_ticker(Some(crate::ticker::adjuster_entries(
+            gauge,
+            state.core.pad_family(),
+        )));
+    } else {
+        state.core.refresh_ticker();
+    }
     (state, effects)
 }
 

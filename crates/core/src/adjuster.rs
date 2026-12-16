@@ -250,6 +250,115 @@ impl StackStep {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ControlInput {
+    Button(ButtonName),
+    Role(crate::pad::Role),
+    Stick(tehuti_protocol::Stick, StickDirection),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum ControlAction {
+    Stack(StackStep),
+    Value(i32),
+    Leave,
+    Accept,
+}
+
+impl ControlAction {
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Stack(StackStep::Left) => "Merge or expel left",
+            Self::Stack(StackStep::Right) => "Merge or expel right",
+            Self::Stack(StackStep::Upward) => "Reorder up",
+            Self::Stack(StackStep::Downward) => "Reorder down",
+            Self::Stack(StackStep::PullFromRight) => "Pull from right",
+            Self::Stack(StackStep::PullFromLeft) => "Pull from left",
+            Self::Value(delta) if delta > 0 => "Increase",
+            Self::Value(_) => "Decrease",
+            Self::Leave => "Leave",
+            Self::Accept => "Accept",
+        }
+    }
+}
+
+const STACK_CONTROLS: &[(ControlInput, ControlAction)] = &[
+    (
+        ControlInput::Button(ButtonName::DpadLeft),
+        ControlAction::Stack(StackStep::Left),
+    ),
+    (
+        ControlInput::Button(ButtonName::DpadRight),
+        ControlAction::Stack(StackStep::Right),
+    ),
+    (
+        ControlInput::Button(ButtonName::DpadUp),
+        ControlAction::Stack(StackStep::Upward),
+    ),
+    (
+        ControlInput::Button(ButtonName::DpadDown),
+        ControlAction::Stack(StackStep::Downward),
+    ),
+    (
+        ControlInput::Stick(tehuti_protocol::Stick::Left, StickDirection::Left),
+        ControlAction::Stack(StackStep::Left),
+    ),
+    (
+        ControlInput::Stick(tehuti_protocol::Stick::Left, StickDirection::Right),
+        ControlAction::Stack(StackStep::Right),
+    ),
+    (
+        ControlInput::Stick(tehuti_protocol::Stick::Left, StickDirection::Up),
+        ControlAction::Stack(StackStep::Upward),
+    ),
+    (
+        ControlInput::Stick(tehuti_protocol::Stick::Left, StickDirection::Down),
+        ControlAction::Stack(StackStep::Downward),
+    ),
+    (
+        ControlInput::Stick(tehuti_protocol::Stick::Right, StickDirection::Left),
+        ControlAction::Stack(StackStep::PullFromRight),
+    ),
+    (
+        ControlInput::Stick(tehuti_protocol::Stick::Right, StickDirection::Right),
+        ControlAction::Stack(StackStep::PullFromLeft),
+    ),
+    (ControlInput::Role(crate::pad::Role::Back), ControlAction::Leave),
+    (
+        ControlInput::Role(crate::pad::Role::Confirm),
+        ControlAction::Accept,
+    ),
+];
+
+const VALUE_CONTROLS: &[(ControlInput, ControlAction)] = &[
+    (
+        ControlInput::Button(ButtonName::DpadLeft),
+        ControlAction::Value(-1),
+    ),
+    (
+        ControlInput::Button(ButtonName::DpadRight),
+        ControlAction::Value(1),
+    ),
+    (ControlInput::Button(ButtonName::DpadUp), ControlAction::Value(1)),
+    (
+        ControlInput::Button(ButtonName::DpadDown),
+        ControlAction::Value(-1),
+    ),
+    (
+        ControlInput::Stick(tehuti_protocol::Stick::Left, StickDirection::Up),
+        ControlAction::Value(1),
+    ),
+    (
+        ControlInput::Stick(tehuti_protocol::Stick::Left, StickDirection::Down),
+        ControlAction::Value(-1),
+    ),
+    (ControlInput::Role(crate::pad::Role::Back), ControlAction::Leave),
+    (
+        ControlInput::Role(crate::pad::Role::Confirm),
+        ControlAction::Accept,
+    ),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct StackStepper {
     left_stick_engaged: bool,
     right_stick_engaged: bool,
@@ -388,33 +497,43 @@ impl Gauge {
         )
     }
 
-    pub(crate) const fn stack_button(&self, button: ButtonName) -> Option<StackStep> {
-        if !self.is_stack() {
-            return None;
-        }
-        match button {
-            ButtonName::DpadLeft => Some(StackStep::Left),
-            ButtonName::DpadRight => Some(StackStep::Right),
-            ButtonName::DpadUp => Some(StackStep::Upward),
-            ButtonName::DpadDown => Some(StackStep::Downward),
-            ButtonName::South
-            | ButtonName::East
-            | ButtonName::West
-            | ButtonName::North
-            | ButtonName::LeftBumper
-            | ButtonName::RightBumper
-            | ButtonName::LeftTrigger
-            | ButtonName::RightTrigger
-            | ButtonName::Select
-            | ButtonName::Start
-            | ButtonName::Guide
-            | ButtonName::Record
-            | ButtonName::LeftStick
-            | ButtonName::RightStick
-            | ButtonName::Paddle1
-            | ButtonName::Paddle2
-            | ButtonName::Paddle3
-            | ButtonName::Paddle4 => None,
+    pub(crate) fn controls(&self) -> impl Iterator<Item = &'static (ControlInput, ControlAction)> + '_ {
+        let controls = if self.is_stack() {
+            STACK_CONTROLS
+        } else {
+            VALUE_CONTROLS
+        };
+        controls.iter().filter(|(input, _)| match input {
+            ControlInput::Stick(_, _) => !self.is_stepper(),
+            ControlInput::Button(_) => self.supports_steps(),
+            ControlInput::Role(_) => true,
+        })
+    }
+
+    pub(crate) fn control(&self, input: ControlInput) -> Option<ControlAction> {
+        self.controls()
+            .find(|(known, _)| *known == input)
+            .map(|(_, action)| *action)
+    }
+
+    pub(crate) fn button_control(
+        &self,
+        button: ButtonName,
+        pad: crate::pad::PadFamily,
+    ) -> Option<ControlAction> {
+        self.controls()
+            .find(|(input, _)| match input {
+                ControlInput::Button(known) => *known == button,
+                ControlInput::Role(role) => pad.button(*role) == button,
+                ControlInput::Stick(_, _) => false,
+            })
+            .map(|(_, action)| *action)
+    }
+
+    pub(crate) fn stack_button(&self, button: ButtonName) -> Option<StackStep> {
+        match self.control(ControlInput::Button(button))? {
+            ControlAction::Stack(step) => Some(step),
+            _ => None,
         }
     }
 
@@ -433,16 +552,14 @@ impl Gauge {
             } else {
                 stack.left_stick_engaged = true;
                 let (_, cardinal) = sector(left.0, left.1);
-                match cardinal {
-                    StickDirection::Left => Some(StackStep::Left),
-                    StickDirection::Right => Some(StackStep::Right),
-                    StickDirection::Up => Some(StackStep::Upward),
-                    StickDirection::Down => Some(StackStep::Downward),
-                    StickDirection::UpRight
-                    | StickDirection::DownRight
-                    | StickDirection::DownLeft
-                    | StickDirection::UpLeft => None,
-                }
+                STACK_CONTROLS.iter().find_map(|(input, action)| match action {
+                    ControlAction::Stack(step)
+                        if *input == ControlInput::Stick(tehuti_protocol::Stick::Left, cardinal) =>
+                    {
+                        Some(*step)
+                    }
+                    _ => None,
+                })
             }
         };
         let right_step = {
@@ -454,16 +571,14 @@ impl Gauge {
                 None
             } else {
                 let (_, cardinal) = sector(right.0, right.1);
-                let step = match cardinal {
-                    StickDirection::Left => Some(StackStep::PullFromRight),
-                    StickDirection::Right => Some(StackStep::PullFromLeft),
-                    StickDirection::Up
-                    | StickDirection::Down
-                    | StickDirection::UpRight
-                    | StickDirection::DownRight
-                    | StickDirection::DownLeft
-                    | StickDirection::UpLeft => None,
-                };
+                let step = STACK_CONTROLS.iter().find_map(|(input, action)| match action {
+                    ControlAction::Stack(step)
+                        if *input == ControlInput::Stick(tehuti_protocol::Stick::Right, cardinal) =>
+                    {
+                        Some(*step)
+                    }
+                    _ => None,
+                });
                 stack.right_stick_engaged = step.is_some();
                 step
             }
@@ -606,7 +721,16 @@ impl Gauge {
         if self.is_stepper() {
             return;
         }
-        self.direction = vertical.clamp(-1000, 1000).saturating_neg();
+        let direction = if vertical < 0 {
+            StickDirection::Up
+        } else {
+            StickDirection::Down
+        };
+        let delta = match self.control(ControlInput::Stick(tehuti_protocol::Stick::Left, direction)) {
+            Some(ControlAction::Value(delta)) => delta,
+            _ => 0,
+        };
+        self.direction = vertical.clamp(-1000, 1000).abs() * i16::try_from(delta).unwrap_or_default();
         self.moved |= self.direction != 0;
         if self.direction != 0 {
             self.idle = Duration::ZERO;

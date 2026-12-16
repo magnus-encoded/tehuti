@@ -8558,6 +8558,8 @@ fn ticker_shows_value_controls_for_each_value_adjuster() {
         ];
         if phrase == "width" || phrase == "height" {
             drop(expected.drain(4..6));
+        } else if phrase == "volume" {
+            drop(expected.drain(..4));
         }
         assert_eq!(ticker_entries(&state), expected, "{phrase}");
         let state = tap_button(&mut world, state, pad.button(crate::pad::Role::Back));
