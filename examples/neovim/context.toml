@@ -1,0 +1,52 @@
+# Neovim default controls: https://neovim.io/doc/user/quickref.html
+# Launch with: foot --title=nvim nvim --cmd 'set notitle'
+# Match the terminal app_id and the exact fixed title; change both for another terminal.
+# LB/RB cycle buffers, D-pad moves between splits, right stick scrolls,
+# South/West step through search matches, East undoes, View returns to normal mode.
+# North keeps the terminal keyboard. "Find file" opens the :find prompt.
+app_id = "foot"
+title = "nvim"
+label = "Neovim"
+
+[keyboard]
+terminal = true
+
+[buttons]
+left_bumper = { sequence = [{ key = "escape" }, { text = ":bprevious" }, { key = "enter" }] }
+right_bumper = { sequence = [{ key = "escape" }, { text = ":bnext" }, { key = "enter" }] }
+dpad_up = { sequence = [{ key = "escape" }, { key = "w", mods = ["ctrl"] }, { key = "k" }] }
+dpad_down = { sequence = [{ key = "escape" }, { key = "w", mods = ["ctrl"] }, { key = "j" }] }
+dpad_left = { sequence = [{ key = "escape" }, { key = "w", mods = ["ctrl"] }, { key = "h" }] }
+dpad_right = { sequence = [{ key = "escape" }, { key = "w", mods = ["ctrl"] }, { key = "l" }] }
+south = { sequence = [{ key = "escape" }, { key = "n" }] }
+west = { sequence = [{ key = "escape" }, { text = "N" }] }
+east = { sequence = [{ key = "escape" }, { key = "u" }] }
+select = { key = "escape" }
+
+[sticks]
+right.up = { sequence = [{ key = "escape" }, { key = "y", mods = ["ctrl"] }] }
+right.down = { sequence = [{ key = "escape" }, { key = "e", mods = ["ctrl"] }] }
+
+[speech]
+"Save" = { sequence = [{ key = "escape" }, { text = ":w" }, { key = "enter" }], icon = "💾" }
+"Save and quit" = { sequence = [{ key = "escape" }, { text = ":wq" }, { key = "enter" }] }
+"Find file" = { sequence = [{ key = "escape" }, { text = ":find " }], icon = "📂" }
+"Go to line <number>" = { sequence = [{ key = "escape" }, { text = "{number}G" }] }
+"Split right" = { sequence = [{ key = "escape" }, { text = ":rightbelow vsplit" }, { key = "enter" }] }
+"Split below" = { sequence = [{ key = "escape" }, { text = ":belowright split" }, { key = "enter" }] }
+
+[ticker]
+enabled = true
+speech = "icons"
+
+[ticker.buttons]
+left_bumper = "Previous buffer"
+right_bumper = "Next buffer"
+dpad_up = "Split up"
+dpad_down = "Split down"
+dpad_left = "Split left"
+dpad_right = "Split right"
+south = "Next match"
+west = "Previous match"
+east = "Undo"
+select = "Normal mode"
