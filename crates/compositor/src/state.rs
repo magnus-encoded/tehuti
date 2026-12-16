@@ -209,6 +209,7 @@ pub struct Compositor {
     speech_log_store: Option<SpeechLogStore>,
     speech_log: Option<crate::speech_log::SessionTakeLog>,
     speech_take_plugin: Option<String>,
+    speech_take: Option<SpeechTake>,
     speech_stop: Option<SpeechStop>,
     held_buttons: Vec<tehuti_protocol::ButtonName>,
     closed_apps: Vec<(String, core::time::Duration)>,
@@ -298,6 +299,7 @@ struct SpeechTake {
     transcript: Option<String>,
     context: crate::speech_log::Context,
     outcome: crate::speech_log::Outcome,
+    resolved_action: Option<Action>,
     secret_field: bool,
     undoes: bool,
 }
@@ -458,6 +460,7 @@ impl Compositor {
             speech_log_store: None,
             speech_log: None,
             speech_take_plugin: None,
+            speech_take: None,
             speech_stop: None,
             held_buttons: Vec::new(),
             closed_apps: Vec::new(),
@@ -1205,31 +1208,12 @@ impl Compositor {
                 log.speech(outcome, self.speech_context.as_deref(), stamp);
             }
         }
-        let take = match &input {
-            _ if self.speech_log.is_none() => None,
-            tehuti_core::speech::SpeechInput::Transcript { session, .. }
-            | tehuti_core::speech::SpeechInput::Failed { session, .. }
-                if !self.dispatch.speech_awaits(*session) =>
-            {
-                None
-            }
-            tehuti_core::speech::SpeechInput::Transcript { text, .. } => {
-                Some(self.speech_take_before(Some(text.as_str())))
-            }
-            tehuti_core::speech::SpeechInput::Failed { .. } => Some(self.speech_take_before(None)),
-            tehuti_core::speech::SpeechInput::Press
-            | tehuti_core::speech::SpeechInput::Release
-            | tehuti_core::speech::SpeechInput::Cancel
-            | tehuti_core::speech::SpeechInput::Disconnected
-            | tehuti_core::speech::SpeechInput::Unavailable
-            | tehuti_core::speech::SpeechInput::Available
-            | tehuti_core::speech::SpeechInput::Interim { .. } => None,
-        };
+        self.speech_take = None;
         self.speech_take_plugin = None;
         self.recording_modality(crate::modality_log::Modality::Voice, |compositor| {
             let _rejection = compositor.dispatch(DispatchInput::Speech(input));
         });
-        if let Some(take) = take {
+        if let Some(take) = self.speech_take.take() {
             self.record_speech_take(take);
         }
     }
@@ -1294,6 +1278,7 @@ impl Compositor {
             transcript: text.map(str::to_owned),
             context,
             outcome,
+            resolved_action: None,
             secret_field,
             undoes: !secret_field && text.is_some_and(tehuti_core::unit_verbs::is_scratch_that),
         }
@@ -1318,6 +1303,7 @@ impl Compositor {
                 Said {
                     transcript: take.transcript.as_deref(),
                     secret_field: take.secret_field,
+                    resolved_action: take.resolved_action.as_ref(),
                 },
                 take.undoes,
                 stamp,
@@ -1413,24 +1399,8 @@ impl Compositor {
             return;
         };
         let stamp = self.modality_stamp();
-        let dispatch = &self.dispatch;
         if let Some(log) = self.speech_log.as_mut() {
-            let _take = log.correct_if(
-                target.as_deref(),
-                Correction::PadVerb {
-                    verb: button_label(name),
-                },
-                stamp,
-                |outcome| match outcome {
-                    crate::speech_log::Outcome::Verb { verb } => dispatch
-                        .mapped_speech_route(verb)
-                        .is_some_and(|spoken| spoken != pressed),
-                    crate::speech_log::Outcome::Plugin { .. }
-                    | crate::speech_log::Outcome::Typed
-                    | crate::speech_log::Outcome::Failed
-                    | crate::speech_log::Outcome::Dropped => false,
-                },
-            );
+            let _take = log.correct_pad_verb(target.as_deref(), button_label(name), &pressed, stamp);
         }
     }
 
@@ -3659,6 +3629,9 @@ impl Compositor {
                 "focus stayed on no window past the grace; the desktop takes the pad"
             ),
             DispatchEffect::SpeechFailed { session, reason } => {
+                if self.speech_log.is_some() {
+                    self.speech_take = Some(self.speech_take_before(None));
+                }
                 tracing::warn!(session, ?reason, "speech transcription failed");
                 self.show_notice(match reason {
                     SpeechFailure::Silent => "MIC SILENT",
@@ -3670,14 +3643,24 @@ impl Compositor {
                 text,
                 admitted,
             } => {
+                if admitted && self.speech_log.is_some() {
+                    self.speech_take = Some(self.speech_take_before(Some(text.as_str())));
+                }
                 log_transcript(session, &text, admitted);
             }
             DispatchEffect::SpeechRouted {
                 text,
+                matched,
                 first,
                 plugin,
                 fuzzy,
             } => {
+                if let Some(take) = self.speech_take.as_mut() {
+                    take.resolved_action.clone_from(&first);
+                    if let Some(verb) = matched {
+                        take.outcome = crate::speech_log::Outcome::Verb { verb };
+                    }
+                }
                 if let Some(matched) = fuzzy {
                     tracing::info!(
                         text = text.as_str(),
@@ -4189,10 +4172,6 @@ impl Compositor {
             "key",
             &serde_json::json!({"keycode": keycode.raw(), "pressed": pressed}),
         );
-        if pressed && keycode.raw() == ESCAPE_KEYCODE && self.pad_layer() == "application" {
-            let target = self.speech_context.clone();
-            self.correct_speech_take(target.as_deref(), crate::speech_log::Correction::Cancelled);
-        }
         if self.modality_log.is_some() {
             let stamp = self.modality_stamp();
             if let Some(log) = self.modality_log.as_mut() {

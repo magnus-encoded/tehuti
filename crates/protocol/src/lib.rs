@@ -971,19 +971,36 @@ impl Context {
     /// The action of a mapped phrase only, ignoring `unmatched_speech`.
     #[must_use]
     pub fn mapped_speech_action(&self, phrase: &str) -> Option<Action> {
+        self.mapped_speech_match(phrase).map(|(_, action)| action)
+    }
+
+    #[must_use]
+    pub fn mapped_speech_match(&self, phrase: &str) -> Option<(String, Action)> {
         if phrase.trim().is_empty() {
             return None;
         }
         self.speech
             .get(&normalize_phrase(phrase))
             .filter(|entry| !entry.is_template())
-            .map(|entry| entry.action.action())
+            .map(|entry| {
+                (
+                    entry.phrase.trim_end_matches(['.', '!', '?']).to_lowercase(),
+                    entry.action.action(),
+                )
+            })
             .or_else(|| {
                 let mut matches = self.speech.values().filter_map(|entry| {
-                    speech_templates::expand(&entry.phrase, &entry.action, phrase, &self.projects)
+                    speech_templates::expand(&entry.phrase, &entry.action, phrase, &self.projects).map(
+                        |action| {
+                            (
+                                entry.phrase.trim_end_matches(['.', '!', '?']).to_lowercase(),
+                                action,
+                            )
+                        },
+                    )
                 });
                 let first = matches.next()?;
-                matches.all(|action| action == first).then_some(first)
+                matches.all(|(_, action)| action == first.1).then_some(first)
             })
     }
 
@@ -1004,8 +1021,17 @@ impl Context {
     /// fold; callers try it only once no exact phrase matched anywhere.
     #[must_use]
     pub fn folded_speech_action(&self, phrase: &str) -> Option<Action> {
-        self.variant_lookup(&speech_variant_key(phrase))
-            .map(|entry| entry.action.action())
+        self.folded_speech_match(phrase).map(|(_, action)| action)
+    }
+
+    #[must_use]
+    pub fn folded_speech_match(&self, phrase: &str) -> Option<(String, Action)> {
+        self.variant_lookup(&speech_variant_key(phrase)).map(|entry| {
+            (
+                entry.phrase.trim_end_matches(['.', '!', '?']).to_lowercase(),
+                entry.action.action(),
+            )
+        })
     }
 
     fn variant_lookup(&self, variant: &str) -> Option<&SpeechEntry> {
@@ -1020,6 +1046,11 @@ impl Context {
     /// callers try it only once no exact or folded phrase matched anywhere.
     #[must_use]
     pub fn plural_speech_action(&self, phrase: &str) -> Option<Action> {
+        self.plural_speech_match(phrase).map(|(_, action)| action)
+    }
+
+    #[must_use]
+    pub fn plural_speech_match(&self, phrase: &str) -> Option<(String, Action)> {
         const SHORTEST: usize = 4;
         let long_enough =
             |word: &str| word.chars().filter(|character| character.is_alphabetic()).count() >= SHORTEST;
@@ -1034,7 +1065,12 @@ impl Context {
                     .then(|| self.variant_lookup(&format!("{before}{last}s")))
                     .flatten()
             })
-            .map(|entry| entry.action.action())
+            .map(|entry| {
+                (
+                    entry.phrase.trim_end_matches(['.', '!', '?']).to_lowercase(),
+                    entry.action.action(),
+                )
+            })
     }
 
     /// Supplies discovered project names and absolute paths for `<project>` templates.

@@ -396,7 +396,6 @@ fn back_escape_reopen_and_pad_verb_correct_the_take() {
         session.corrections(),
         vec![
             (number(0), Correction::Cancelled),
-            (number(1), Correction::Cancelled),
             (number(3), Correction::PadVerb { verb: "north".into() }),
         ],
         "north saves, as \"save it\" did, so only the take that made bold is corrected"
@@ -564,7 +563,14 @@ fn ordinary_client_escape_does_not_cancel_dictation_or_a_verb() {
     session.escape();
     session.say("save it");
     session.escape();
-    assert!(session.corrections().is_empty(), "{:?}", session.records());
+    assert!(
+        !session
+            .corrections()
+            .iter()
+            .any(|(_, correction)| *correction == Correction::Cancelled),
+        "{:?}",
+        session.records()
+    );
 }
 
 #[test]
@@ -737,6 +743,18 @@ for line in sys.stdin:
     session.say("zebra quartz umbrella");
     with_window(&mut session.display, &mut session.compositor, true, |window| {
         window.pump_until(|served| served.on_screen_keyboard().password_field_active());
+        window.compositor.handle(&Event::Button {
+            name: ButtonName::Guide,
+            state: ButtonState::Pressed,
+        });
+        window.compositor.handle(&Event::Tick {
+            elapsed: Duration::from_millis(500),
+        });
+        window.compositor.handle(&Event::Button {
+            name: ButtonName::Guide,
+            state: ButtonState::Released,
+        });
+        assert!(window.compositor.system_menu().is_some());
         say(window.compositor, &mut session.spoken, "private plugin words");
     });
     assert!(!lines(&session.path()).join("\n").contains("private plugin words"));
@@ -760,7 +778,7 @@ fn corrected_transcripts_are_ranked_within_each_context() {
     session.contexts(&[EDITOR]);
     session.focus("editor");
     session.say("save it");
-    session.escape();
+    session.press(ButtonName::East);
     session.say("keyboard");
     session.say("hello wold");
     session.press(ButtonName::South);
@@ -769,7 +787,7 @@ fn corrected_transcripts_are_ranked_within_each_context() {
     session.say("zebra quiet");
     session.focus("browser");
     session.say("go back");
-    session.escape();
+    session.press(ButtonName::East);
     let built = report::build(&report::parse(&lines(&session.path()).join("\n")).0, 0);
     let summary: Vec<GroupSummary> = built
         .groups
@@ -828,6 +846,7 @@ fn old_takes_are_pruned_after_the_retention_days() {
             speech_log::Said {
                 transcript: Some(words),
                 secret_field: false,
+                resolved_action: None,
             },
             false,
             Stamp {

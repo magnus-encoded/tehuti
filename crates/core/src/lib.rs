@@ -1070,17 +1070,29 @@ fn route_dictated_speech(
 }
 
 fn mapped_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &str) -> Option<Action> {
+    mapped_speech_match(focused, global, phrase).map(|(_, action)| action)
+}
+
+fn mapped_speech_match(
+    focused: Option<&Context>,
+    global: Option<&Context>,
+    phrase: &str,
+) -> Option<(String, Action)> {
+    let builtin = |action| (tehuti_protocol::normalize_phrase(phrase), action);
     focused
-        .and_then(|context| context.mapped_speech_action(phrase))
-        .or_else(|| global.and_then(|context| context.mapped_speech_action(phrase)))
-        .or_else(|| (tehuti_protocol::normalize_phrase(phrase) == "close").then_some(Action::Close))
-        .or_else(|| focused.and_then(|context| context.folded_speech_action(phrase)))
-        .or_else(|| global.and_then(|context| context.folded_speech_action(phrase)))
-        .or_else(|| focused.and_then(|context| context.plural_speech_action(phrase)))
-        .or_else(|| global.and_then(|context| context.plural_speech_action(phrase)))
-        .or_else(|| prefix_speech_action(focused, global, phrase))
-        .or_else(|| fuzzy_speech_match(focused, global, phrase).map(|matched| matched.action))
-        .or_else(|| layout_phrases::parse(phrase).map(|action| Action::Layout { action }))
+        .and_then(|context| context.mapped_speech_match(phrase))
+        .or_else(|| global.and_then(|context| context.mapped_speech_match(phrase)))
+        .or_else(|| (tehuti_protocol::normalize_phrase(phrase) == "close").then(|| builtin(Action::Close)))
+        .or_else(|| focused.and_then(|context| context.folded_speech_match(phrase)))
+        .or_else(|| global.and_then(|context| context.folded_speech_match(phrase)))
+        .or_else(|| focused.and_then(|context| context.plural_speech_match(phrase)))
+        .or_else(|| global.and_then(|context| context.plural_speech_match(phrase)))
+        .or_else(|| prefix_speech_action(focused, global, phrase).map(builtin))
+        .or_else(|| {
+            fuzzy_speech_match(focused, global, phrase)
+                .map(|matched| (tehuti_protocol::normalize_phrase(&matched.phrase), matched.action))
+        })
+        .or_else(|| layout_phrases::parse(phrase).map(|action| builtin(Action::Layout { action })))
 }
 
 fn no_mapping_notice() -> Option<Action> {

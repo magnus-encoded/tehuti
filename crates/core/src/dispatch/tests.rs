@@ -2634,7 +2634,7 @@ proptest! {
         let expected = Action::Notice { text: Text::new("capture".into()).unwrap() };
         prop_assert!(state.settings().open);
         prop_assert!(world.trace.contains(&Effect::TranscriptReceived { session: 0, text: text.clone(), admitted: true }), "transcript is admitted");
-        prop_assert!(world.trace.contains(&Effect::SpeechRouted { text, first: Some(expected.clone()), plugin: plugin_active, fuzzy: None }), "transcript is mapped while settings is open");
+        prop_assert!(world.trace.contains(&Effect::SpeechRouted { text, matched: Some("snapshot".into()), first: Some(expected.clone()), plugin: plugin_active, fuzzy: None }), "transcript is mapped while settings is open");
         prop_assert!(world.trace.contains(&Effect::Apply(expected)));
     }
 }
@@ -2837,6 +2837,7 @@ fn open_settings_takes_only_its_voice_phrase_from_contexts_and_plugins() {
         assert!(state.settings().open);
         assert!(world.trace.contains(&Effect::SpeechRouted {
             text,
+            matched: Some("snapshot".into()),
             first: Some(expected.clone()),
             plugin: plugin_active,
             fuzzy: None,
@@ -5261,6 +5262,7 @@ fn fuzzy_route_reports_the_phrase_and_score_for_logging() {
     };
     assert!(world.trace.contains(&Effect::SpeechRouted {
         text,
+        matched: Some("start bærekraft".into()),
         first: Some(action.clone()),
         plugin: false,
         fuzzy: Some(tehuti_protocol::FuzzyMatch {

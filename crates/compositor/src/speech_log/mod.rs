@@ -85,6 +85,7 @@ struct Pending {
     target: Option<String>,
     words: Option<String>,
     outcome: Outcome,
+    resolved_action: Option<tehuti_protocol::Action>,
     said_at: Duration,
 }
 
@@ -100,6 +101,7 @@ pub struct TakeLog<S: Sink> {
 pub struct Said<'a> {
     pub transcript: Option<&'a str>,
     pub secret_field: bool,
+    pub resolved_action: Option<&'a tehuti_protocol::Action>,
 }
 
 impl<S: Sink> TakeLog<S> {
@@ -173,6 +175,7 @@ impl<S: Sink> TakeLog<S> {
                 target,
                 words,
                 outcome: kept_outcome,
+                resolved_action: said.resolved_action.cloned(),
                 said_at: when.elapsed,
             });
         }
@@ -190,11 +193,34 @@ impl<S: Sink> TakeLog<S> {
         when: Stamp,
         accepts: impl Fn(&Outcome) -> bool,
     ) -> Option<u64> {
+        self.correct_pending(target, correction, when, |pending| accepts(&pending.outcome))
+    }
+
+    pub fn correct_pad_verb(
+        &mut self,
+        target: Option<&str>,
+        verb: String,
+        action: &tehuti_protocol::Action,
+        when: Stamp,
+    ) -> Option<u64> {
+        self.correct_pending(target, Correction::PadVerb { verb }, when, |pending| {
+            pending
+                .resolved_action
+                .as_ref()
+                .is_some_and(|spoken| spoken != action)
+        })
+    }
+
+    fn correct_pending(
+        &mut self,
+        target: Option<&str>,
+        correction: Correction,
+        when: Stamp,
+        accepts: impl Fn(&Pending) -> bool,
+    ) -> Option<u64> {
         self.expire(when.elapsed);
         let index = self.pending.iter().rposition(|pending| {
-            pending.target.as_deref() == target
-                && fits(&correction, &pending.outcome)
-                && accepts(&pending.outcome)
+            pending.target.as_deref() == target && fits(&correction, &pending.outcome) && accepts(pending)
         })?;
         let take = self.pending.get(index)?.take;
         if matches!(
