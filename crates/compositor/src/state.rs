@@ -3547,7 +3547,9 @@ impl Compositor {
     }
 
     fn drop_pending_sequence(&mut self) {
-        self.pending_sequence.discard(self.dispatch.core_mut());
+        for key in self.pending_sequence.discard(self.dispatch.core_mut()) {
+            self.release_held_key(key);
+        }
     }
 
     fn queue_step(&mut self, step: PendingStep) {

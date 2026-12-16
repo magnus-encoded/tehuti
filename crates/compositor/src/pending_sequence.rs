@@ -3,41 +3,47 @@ use std::collections::VecDeque;
 use tehuti_protocol::{KeyName, SequenceStep};
 
 #[derive(Debug, Clone)]
-pub(super) enum PendingStep {
+pub enum PendingStep {
     Sequence(SequenceStep),
     KeyDown(KeyName),
     KeyUp(KeyName),
 }
 
 #[derive(Debug, Default)]
-pub(super) struct PendingSequence {
+pub struct PendingSequence {
     steps: VecDeque<PendingStep>,
 }
 
 impl PendingSequence {
-    pub(super) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.steps.is_empty()
     }
 
-    pub(super) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.steps.len()
     }
 
-    pub(super) fn extend(&mut self, steps: &[PendingStep]) {
+    pub fn extend(&mut self, steps: &[PendingStep]) {
         self.steps.extend(steps.iter().cloned());
     }
 
-    pub(super) fn pop_front(&mut self) -> Option<PendingStep> {
+    pub fn pop_front(&mut self) -> Option<PendingStep> {
         self.steps.pop_front()
     }
 
-    pub(super) fn discard(&mut self, core: &mut tehuti_core::State) {
-        if self
-            .steps
-            .drain(..)
-            .any(|step| matches!(step, PendingStep::Sequence(SequenceStep::Text { .. })))
-        {
+    pub fn discard(&mut self, core: &mut tehuti_core::State) -> Vec<KeyName> {
+        let mut releases = Vec::new();
+        let mut dropped_text = false;
+        for step in self.steps.drain(..) {
+            match step {
+                PendingStep::KeyUp(key) => releases.push(key),
+                PendingStep::Sequence(SequenceStep::Text { .. }) => dropped_text = true,
+                PendingStep::Sequence(SequenceStep::Key { .. }) | PendingStep::KeyDown(_) => {}
+            }
+        }
+        if dropped_text {
             core.forget_dictation();
         }
+        releases
     }
 }
