@@ -44,7 +44,10 @@ typelib. `python3 action_snapshot.py diff before.json after.json` reports
 
 A snapshot is a sorted JSON list of `{app, menu_path, label, shortcut?, destructive}`.
 `menu_path` contains the ancestor menu labels; `label` names the action itself.
-The optional shortcut comes from AT-SPI Action key bindings. The destructive
+The optional shortcut uses only the third field of an AT-SPI Action key
+binding (`mnemonic;full key path;accelerator`). Empty accelerators and bindings
+without exactly three fields omit the shortcut, since they cannot distinguish
+a mnemonic from an accelerator. The destructive
 word table lives in `action_snapshot.py`; it is an English label heuristic.
 Harvesting neither opens menus nor invokes actions, so the snapshot contains
 only actions the application exposes in its current accessibility tree.
@@ -59,7 +62,9 @@ objects for callers that need to resolve a menu path.
 For a private `verify-tehuti` run, source its `run.env` and export
 `DBUS_SESSION_BUS_ADDRESS=$BUS`, `XDG_RUNTIME_DIR=$RUNTIME`, and the run's
 `WAYLAND_DISPLAY`. Use the run's private HOME for every app. Start
-`/usr/lib/at-spi2-registryd` on that bus if registry activation fails. Launch Qt
+`/usr/lib/at-spi2-registryd` on that bus if registry activation fails. Set
+`LC_ALL=C` before launching both the apps and the harvester, so menu labels use
+the same locale across restarts. Launch Qt
 apps with `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 QT_ACCESSIBILITY=1`; launch GTK
 apps with `GTK_A11Y=always` and without `NO_AT_BRIDGE=1`. Keep the registry and
 clients alive while harvesting, then stop their recorded PIDs and clean up the

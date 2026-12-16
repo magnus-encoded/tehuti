@@ -69,6 +69,14 @@ def walk_tree(root):
         pending.extend((child, ancestors + (node,)) for child in reversed(children) if child is not None)
 
 
+def accelerator(binding):
+    fields = (binding or '').split(';')
+    if len(fields) != 3:
+        return ''
+    _mnemonic, _full_key_path, shortcut = fields
+    return shortcut
+
+
 def harvest(app_name):
     import gi
     gi.require_version('Atspi', '2.0')
@@ -92,8 +100,9 @@ def harvest(app_name):
         label = node.get_name()
         path = [parent.get_name() for parent in ancestors if parent.get_role() in menu_roles and parent.get_name()]
         item = {'app': app_name, 'menu_path': path, 'label': label, 'destructive': destructive(label)}
-        shortcuts = sorted({action.get_key_binding(index).split(';')[-1] for index in range(action.get_n_actions()) if action.get_key_binding(index)})
-        if shortcuts and shortcuts != ['']:
+        shortcuts = sorted({shortcut for index in range(action.get_n_actions())
+                            if (shortcut := accelerator(action.get_key_binding(index)))})
+        if shortcuts:
             item['shortcut'] = ';'.join(shortcuts)
         if item not in actions:
             actions.append(item)

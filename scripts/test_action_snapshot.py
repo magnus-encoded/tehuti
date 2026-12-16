@@ -39,6 +39,19 @@ class ActionSnapshotTests(unittest.TestCase):
             with self.subTest(actions=actions):
                 self.assertNotEqual(self.run_diff(actions, []).returncode, 0)
 
+    def test_shortcut_uses_only_explicit_accelerator_field(self):
+        spec = importlib.util.spec_from_file_location('action_snapshot', TOOL)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for binding, expected in (
+            ('Alt+D', ''), ('Alt+F', ''), ('Ctrl+Q', ''),
+            ('Alt+D;;', ''), ('Alt+F;Alt+F:Q;Ctrl+Q', 'Ctrl+Q'),
+            (';;Ctrl+Shift+F', 'Ctrl+Shift+F'), (';;', ''), ('', ''),
+            (None, ''), ('Alt+D;', ''), ('Alt+D;;;Ctrl+Q', ''),
+        ):
+            with self.subTest(binding=binding):
+                self.assertEqual(module.accelerator(binding), expected)
+
     def test_destructive_labels_match_whole_words(self):
         spec = importlib.util.spec_from_file_location('action_snapshot', TOOL)
         module = importlib.util.module_from_spec(spec)
