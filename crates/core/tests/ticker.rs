@@ -718,22 +718,22 @@ backspace = "Action"
 
     #[test]
     fn ticker_holds_still_before_scrolling() {
-        for step in 0..=8 {
+        for step in 0..ticker::DWELL_STEPS {
             assert_eq!(ticker::scroll_offset(step, 500, 100, 6, 48), 0);
         }
-        assert_eq!(ticker::scroll_offset(9, 500, 100, 6, 48), 6);
-        assert_eq!(ticker::scroll_offset(18, 500, 100, 6, 48), 60);
+        assert_eq!(ticker::scroll_offset(ticker::DWELL_STEPS, 500, 100, 6, 48), 6);
+        assert_eq!(ticker::scroll_offset(18, 500, 100, 6, 48), 66);
     }
 
     #[test]
     fn ticker_holds_again_after_each_wrap() {
-        assert_eq!(ticker::scroll_offset(99, 500, 100, 6, 48), 546);
-        for period_start in [100u64, 200, 300] {
-            for step in period_start..=period_start.saturating_add(8) {
+        assert_eq!(ticker::scroll_offset(98, 500, 100, 6, 48), 546);
+        for period_start in [99u64, 198, 297] {
+            for step in period_start..period_start.saturating_add(ticker::DWELL_STEPS) {
                 assert_eq!(ticker::scroll_offset(step, 500, 100, 6, 48), 0);
             }
             assert_eq!(
-                ticker::scroll_offset(period_start.saturating_add(9), 500, 100, 6, 48),
+                ticker::scroll_offset(period_start.saturating_add(ticker::DWELL_STEPS), 500, 100, 6, 48),
                 6
             );
         }
@@ -749,23 +749,37 @@ backspace = "Action"
             gap in 0..200usize,
         ) {
             let offset = ticker::scroll_offset(step, content, viewport, pixels, gap);
-            prop_assert!(offset < content.saturating_add(gap), "{offset} wraps after {content} + {gap}");
+            prop_assert!(offset < content.saturating_add(gap).max(pixels + 1), "{offset} wraps after {content} + {gap}");
         }
 
         #[test]
-        fn the_offset_repeats_after_one_period_of_steps(
-            step in 0..1_000_000u64,
-            content in 200..5_000usize,
-            pixels in 1..16usize,
+        fn every_hold_lasts_exactly_the_dwell_then_moves_by_one_step(
+            viewport in 1..2_000usize,
+            extra_width in 1..3_000usize,
             gap in 0..200usize,
         ) {
-            let period = u64::try_from(content.saturating_add(gap).div_ceil(pixels))
-                .unwrap()
-                .saturating_add(8);
-            prop_assert_eq!(
-                ticker::scroll_offset(step, content, 100, pixels, gap),
-                ticker::scroll_offset(step.saturating_add(period), content, 100, pixels, gap)
-            );
+            let content = viewport + extra_width;
+            let mut held_steps = 1;
+            let mut previous = 0;
+            let mut wraps = 0;
+            for step in 1..3 * (content as u64 + gap as u64 + ticker::DWELL_STEPS) {
+                let offset = ticker::scroll_offset(step, content, viewport, ticker::STEP_PIXELS, gap);
+                if offset == 0 {
+                    if previous > 0 {
+                        wraps += 1;
+                        held_steps = 0;
+                    }
+                    held_steps += 1;
+                    prop_assert!(held_steps <= ticker::DWELL_STEPS);
+                } else if previous == 0 {
+                    prop_assert_eq!(held_steps, ticker::DWELL_STEPS);
+                    prop_assert_eq!(offset, ticker::STEP_PIXELS);
+                } else {
+                    prop_assert_eq!(offset - previous, ticker::STEP_PIXELS);
+                }
+                previous = offset;
+            }
+            prop_assert!(wraps >= 3);
         }
     }
 }

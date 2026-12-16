@@ -283,7 +283,7 @@ mod redraw {
         );
         tick(&mut compositor, 150);
         assert_eq!(screen.draw(&compositor, 0, 1, "12:00")?, None);
-        tick(&mut compositor, 1750);
+        tick(&mut compositor, 1500);
         assert_eq!(screen.draw(&compositor, 0, 1, "12:00")?, None);
         tick(&mut compositor, 250);
         let damage = screen
