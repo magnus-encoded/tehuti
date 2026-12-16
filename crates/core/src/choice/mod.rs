@@ -96,6 +96,10 @@ pub enum ConfidenceDecision {
 
 /// Probabilities are descending and each lies in `0..=1`; kept indices refer to that order.
 #[must_use]
+#[expect(
+    clippy::float_arithmetic,
+    reason = "Bounded probabilities use sums and margins."
+)]
 pub fn confidence_decision(probabilities: &[f64], destructive: bool) -> ConfidenceDecision {
     if let Some(&top) = probabilities.first() {
         let second = probabilities.get(1).copied().unwrap_or_default();
@@ -112,13 +116,13 @@ pub fn confidence_decision(probabilities: &[f64], destructive: bool) -> Confiden
     }
 
     let mut sum = 0.0;
-    let mut count = 0;
+    let mut count = 0_usize;
     for &probability in probabilities {
         if sum >= KEPT_PROBABILITY_TARGET || probability < MIN_OPTION_PROBABILITY {
             break;
         }
         sum += probability;
-        count += 1;
+        count = count.saturating_add(1);
     }
     let layout = [Layout::Diamond, Layout::DoubleDiamond]
         .into_iter()

@@ -436,6 +436,10 @@ fn a_slot_placed_twice_keeps_its_first_entry() {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "The confidence rule cases stay in one table."
+)]
 fn ranked_probabilities_choose_run_confirmation_or_an_offer() {
     use ConfidenceDecision::{Confirm, Offer, Run};
     use Layout::{Diamond, DoubleDiamond, List};
