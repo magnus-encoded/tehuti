@@ -28,6 +28,8 @@ Applies to code, docs, issues, commits and PRs.
 
 One concrete desired change per issue: the observable behaviour after the change, and how to check it is done.
 
+Acceptance tests drive the entry point a user or client meets (pad button, speech transcript, key, protocol message or driver command) and observe the result there. Tests that feed the changed module directly may exist, but never count as acceptance checks.
+
 ## Pull requests
 
 `Closes #N`, then one to three sentences on how the change answers that issue. CI caps the body at 120 words; run `scripts/pr-body <body-file>` (and `scripts/prose-lint <body-file>`) before opening or editing a PR.
