@@ -537,17 +537,23 @@ pub struct SpeechMapping<'context> {
 pub enum TitleMatch {
     None,
     Exact(String),
-    Pattern { source: String, parts: Vec<String> },
+    Pattern(TitlePattern),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TitlePattern {
+    source: String,
+    parts: Vec<String>,
 }
 
 impl TitleMatch {
     fn parse(title: Option<String>) -> Self {
         match title {
             None => Self::None,
-            Some(source) if source.contains('*') => Self::Pattern {
+            Some(source) if source.contains('*') => Self::Pattern(TitlePattern {
                 parts: source.split('*').map(str::to_owned).collect(),
                 source,
-            },
+            }),
             Some(title) => Self::Exact(title),
         }
     }
@@ -561,7 +567,8 @@ impl TitleMatch {
     pub fn source(&self) -> Option<&str> {
         match self {
             Self::None => None,
-            Self::Exact(title) | Self::Pattern { source: title, .. } => Some(title),
+            Self::Exact(title) => Some(title),
+            Self::Pattern(pattern) => Some(&pattern.source),
         }
     }
 
@@ -571,8 +578,8 @@ impl TitleMatch {
         match self {
             Self::None => Some(0),
             Self::Exact(exact) => (exact == title).then_some(2),
-            Self::Pattern { parts, .. } => {
-                let (first, rest) = parts.split_first()?;
+            Self::Pattern(pattern) => {
+                let (first, rest) = pattern.parts.split_first()?;
                 let (last, middle) = rest.split_last()?;
                 let mut remaining = title.strip_prefix(first)?;
                 for part in middle {
