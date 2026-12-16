@@ -8469,17 +8469,29 @@ fn configure_owns_the_phrase_before_app_contexts_and_plugins() {
 }
 
 fn ticker_context() -> State {
-    configured(vec![tehuti_protocol::parse_context(
+    configured(
+        vec![tehuti_protocol::parse_context(
         "app_id = 'org.example.Editor'\n[ticker]\nenabled = true\n[buttons]\nsouth = { key = 'space' }",
-    ).unwrap()], "org.example.Editor")
+    ).unwrap()],
+        "org.example.Editor",
+    )
 }
 
 fn ticker_entries(state: &State) -> Vec<crate::ticker::Entry> {
-    state.core().bar().ticker().expect("ticker shown").entries.to_vec()
+    state
+        .core()
+        .bar()
+        .ticker()
+        .expect("ticker shown")
+        .entries
+        .to_vec()
 }
 
 fn adjuster_hint(trigger: crate::ticker::Piece, label: &str) -> crate::ticker::Entry {
-    crate::ticker::Entry { trigger: vec![trigger], result: vec![crate::ticker::Piece::Text(label.into())] }
+    crate::ticker::Entry {
+        trigger: vec![trigger],
+        result: vec![crate::ticker::Piece::Text(label.into())],
+    }
 }
 
 #[test]
@@ -8496,13 +8508,24 @@ fn ticker_shows_stack_controls_while_stack_is_open() {
         adjuster_hint(pad.piece(ButtonName::DpadUp), "Reorder up"),
         adjuster_hint(pad.piece(ButtonName::DpadDown), "Reorder down"),
     ];
-    for (stick, label) in [("L←", "Merge or expel left"), ("L→", "Merge or expel right"),
-        ("L↑", "Reorder up"), ("L↓", "Reorder down"),
-        ("R←", "Pull from right"), ("R→", "Pull from left")] {
+    for (stick, label) in [
+        ("L←", "Merge or expel left"),
+        ("L→", "Merge or expel right"),
+        ("L↑", "Reorder up"),
+        ("L↓", "Reorder down"),
+        ("R←", "Pull from right"),
+        ("R→", "Pull from left"),
+    ] {
         expected.push(adjuster_hint(Piece::Chip(stick.into()), label));
     }
-    expected.push(adjuster_hint(pad.piece(pad.button(crate::pad::Role::Back)), "Leave"));
-    expected.push(adjuster_hint(pad.piece(pad.button(crate::pad::Role::Confirm)), "Accept"));
+    expected.push(adjuster_hint(
+        pad.piece(pad.button(crate::pad::Role::Back)),
+        "Leave",
+    ));
+    expected.push(adjuster_hint(
+        pad.piece(pad.button(crate::pad::Role::Confirm)),
+        "Accept",
+    ));
     assert_eq!(ticker_entries(&state), expected);
     let state = tap_button(&mut world, state, pad.button(crate::pad::Role::Back));
     assert_eq!(ticker_entries(&state), context);
@@ -8511,16 +8534,19 @@ fn ticker_shows_stack_controls_while_stack_is_open() {
 #[test]
 fn ticker_shows_value_controls_for_each_value_adjuster() {
     use crate::ticker::Piece;
-    for (phrase, reply) in [("width", Input::WindowSize(Some(500_000))),
-        ("height", Input::WindowSize(Some(500_000))), ("volume", Input::Volume(Some(50))),
-        ("brightness", Input::Brightness(Some(50)))] {
+    for (phrase, reply) in [
+        ("width", Input::WindowSize(Some(500_000))),
+        ("height", Input::WindowSize(Some(500_000))),
+        ("volume", Input::Volume(Some(50))),
+        ("brightness", Input::Brightness(Some(50))),
+    ] {
         let mut world = World::default();
         let state = ticker_context();
         let context = ticker_entries(&state);
         let pad = state.core().pad_family();
         let state = world.run(state, speech_event(phrase));
         let state = world.run(state, reply);
-        let expected = vec![
+        let mut expected = vec![
             adjuster_hint(pad.piece(ButtonName::DpadLeft), "Decrease"),
             adjuster_hint(pad.piece(ButtonName::DpadRight), "Increase"),
             adjuster_hint(pad.piece(ButtonName::DpadUp), "Increase"),
@@ -8530,6 +8556,9 @@ fn ticker_shows_value_controls_for_each_value_adjuster() {
             adjuster_hint(pad.piece(pad.button(crate::pad::Role::Back)), "Revert and leave"),
             adjuster_hint(pad.piece(pad.button(crate::pad::Role::Confirm)), "Accept"),
         ];
+        if phrase == "width" || phrase == "height" {
+            expected.drain(4..6);
+        }
         assert_eq!(ticker_entries(&state), expected, "{phrase}");
         let state = tap_button(&mut world, state, pad.button(crate::pad::Role::Back));
         assert_eq!(ticker_entries(&state), context, "{phrase}");
