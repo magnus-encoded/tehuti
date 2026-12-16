@@ -3,7 +3,10 @@ use std::collections::VecDeque;
 use tehuti_protocol::{KeyName, SequenceStep};
 
 #[derive(Debug, Clone)]
-#[expect(clippy::redundant_pub_crate, reason = "queued steps stay internal to the compositor")]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "queued steps stay internal to the compositor"
+)]
 pub(super) enum PendingStep {
     Sequence(SequenceStep),
     KeyDown(KeyName),
@@ -11,7 +14,10 @@ pub(super) enum PendingStep {
 }
 
 #[derive(Debug, Default)]
-#[expect(clippy::redundant_pub_crate, reason = "the pending queue stays internal to the compositor")]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the pending queue stays internal to the compositor"
+)]
 pub(super) struct PendingSequence {
     steps: VecDeque<PendingStep>,
 }
