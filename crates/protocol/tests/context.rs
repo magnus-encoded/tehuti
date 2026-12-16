@@ -1277,3 +1277,28 @@ text = "a\u0000b"
         }
     }
 }
+
+#[test]
+fn title_patterns_treat_only_stars_as_special_and_match_the_whole_title() {
+    for (pattern, title, matches) in [
+        ("*NVIM*", "a.md - NVIM", true),
+        ("*NVIM*", "NVIM", true),
+        ("*NVIM*", "a.md - nvim", false),
+        ("a*b*c", "abc", true),
+        ("a*b*c", "aβbδc", true),
+        ("a*b*c", "zabc", false),
+        ("a*b*c", "abcz", false),
+        ("a*a", "a", false),
+        ("**", "", true),
+        ("*[x]?.\\*", "prefix[x]?.\\suffix", true),
+        ("*[x]?.*", "prefixxA.suffix", false),
+    ] {
+        let source = format!("app_id = 'console'\ntitle = '{pattern}'\n[buttons]");
+        let context = tehuti_protocol::parse_context(&source).unwrap();
+        assert_eq!(
+            context.title_match().priority(title).is_some(),
+            matches,
+            "{pattern:?}, {title:?}"
+        );
+    }
+}

@@ -5808,7 +5808,7 @@ impl Compositor {
             .or_else(|| {
                 ancestors.iter().find_map(|ancestor| {
                     self.contexts().iter().find(|context| {
-                        ancestor != "*" && context.app_id() == ancestor && context.title().is_none()
+                        ancestor != "*" && context.app_id() == ancestor && context.title_match().is_none()
                     })
                 })
             });
@@ -5887,11 +5887,9 @@ impl Compositor {
             return None;
         }
         let fraction = tehuti_protocol::nearest_fraction(raw);
-        if let Some((path, _)) = self
-            .context_files
-            .iter()
-            .find(|(_, file)| file.app_id() == context.app_id() && file.title() == context.title())
-            && let Err(error) = crate::width_rewrite::rewrite_file(path, fraction, screen)
+        if let Some((path, _)) = self.context_files.iter().find(|(_, file)| {
+            file.app_id() == context.app_id() && file.title_match() == context.title_match()
+        }) && let Err(error) = crate::width_rewrite::rewrite_file(path, fraction, screen)
         {
             tracing::warn!(%error, path = %path.display(), "window width not rewritten");
         }

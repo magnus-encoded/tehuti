@@ -532,11 +532,64 @@ pub struct SpeechMapping<'context> {
     pub icon: Option<&'context str>,
 }
 
+/// Title constraints follow `docs/contexts.md`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TitleMatch {
+    None,
+    Exact(String),
+    Pattern { source: String, parts: Vec<String> },
+}
+
+impl TitleMatch {
+    fn parse(title: Option<String>) -> Self {
+        match title {
+            None => Self::None,
+            Some(source) if source.contains('*') => Self::Pattern {
+                parts: source.split('*').map(str::to_owned).collect(),
+                source,
+            },
+            Some(title) => Self::Exact(title),
+        }
+    }
+
+    #[must_use]
+    pub const fn is_none(&self) -> bool {
+        matches!(self, Self::None)
+    }
+
+    #[must_use]
+    pub fn source(&self) -> Option<&str> {
+        match self {
+            Self::None => None,
+            Self::Exact(title) | Self::Pattern { source: title, .. } => Some(title),
+        }
+    }
+
+    /// Match precedence follows `docs/contexts.md`.
+    #[must_use]
+    pub fn priority(&self, title: &str) -> Option<u8> {
+        match self {
+            Self::None => Some(0),
+            Self::Exact(exact) => (exact == title).then_some(2),
+            Self::Pattern { parts, .. } => {
+                let (first, rest) = parts.split_first()?;
+                let (last, middle) = rest.split_last()?;
+                let mut remaining = title.strip_prefix(first)?;
+                for part in middle {
+                    let offset = remaining.find(part)?;
+                    remaining = &remaining[offset + part.len()..];
+                }
+                remaining.ends_with(last).then_some(1)
+            }
+        }
+    }
+}
+
 /// An exact application-id match and its pressed-button mappings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Context {
     app_id: String,
-    title: Option<String>,
+    title: TitleMatch,
     label: Option<String>,
     buttons: std::collections::HashMap<ButtonName, MappingAction>,
     sticks: Vec<StickMapping>,
@@ -907,10 +960,14 @@ impl Context {
         &self.app_id
     }
 
-    /// The exact window title this context also requires, if any.
     #[must_use]
     pub fn title(&self) -> Option<&str> {
-        self.title.as_deref()
+        self.title.source()
+    }
+
+    #[must_use]
+    pub const fn title_match(&self) -> &TitleMatch {
+        &self.title
     }
 
     /// The `[speech] hotwords` that prime recognition while this context is focused.
@@ -1580,7 +1637,7 @@ pub fn parse_context(source: &str) -> Result<Context, String> {
     }
     Ok(Context {
         app_id: context.app_id,
-        title: context.title,
+        title: TitleMatch::parse(context.title),
         label: parse_label(context.label)?,
         buttons: context.buttons,
         sticks: sticks::parse_sticks(context.sticks)?,

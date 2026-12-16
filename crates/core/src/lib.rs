@@ -587,7 +587,7 @@ impl State {
         let app_id = app_id.filter(|app_id| *app_id != GLOBAL_APP_ID)?;
         self.contexts
             .iter()
-            .find(|context| context.app_id() == app_id && context.title().is_none())
+            .find(|context| context.app_id() == app_id && context.title_match().is_none())
             .and_then(Context::label)
             .or_else(|| {
                 self.app_names
@@ -609,12 +609,12 @@ impl State {
         let titled = self
             .contexts
             .iter()
-            .filter(|context| context.app_id() != GLOBAL_APP_ID)
-            .filter_map(|context| {
-                Some((
-                    (context.app_id().to_owned(), context.title()?.to_owned()),
-                    context.label()?.to_owned(),
-                ))
+            .filter(|context| context.app_id() != GLOBAL_APP_ID && !context.title_match().is_none())
+            .map(|context| {
+                (
+                    (context.app_id().to_owned(), context.title_match().clone()),
+                    context.label().map(str::to_owned),
+                )
             })
             .collect();
         self.bar.set_labels(labels, titled);
@@ -1346,22 +1346,19 @@ fn fuzzy_speech_match(
 /// App id of the global context, whose mappings apply wherever the focused context has none.
 pub const GLOBAL_APP_ID: &str = "*";
 
-/// The context a window of `app_id` titled `title` selects by itself, without launcher
-/// ancestry: an exact title match first, else the first untitled context for the app id.
+/// Window context selection follows `docs/contexts.md`.
 #[must_use]
 pub fn own_context<'contexts>(
     contexts: &'contexts [Context],
     app_id: &str,
     title: &str,
 ) -> Option<&'contexts Context> {
-    let candidates = || {
-        contexts
-            .iter()
-            .filter(move |context| context.app_id() != GLOBAL_APP_ID && context.app_id() == app_id)
-    };
-    candidates()
-        .find(|context| context.title() == Some(title))
-        .or_else(|| candidates().find(|context| context.title().is_none()))
+    contexts
+        .iter()
+        .filter(|context| context.app_id() != GLOBAL_APP_ID && context.app_id() == app_id)
+        .filter_map(|context| Some((context, context.title_match().priority(title)?)))
+        .min_by_key(|(_, priority)| std::cmp::Reverse(*priority))
+        .map(|(context, _)| context)
 }
 
 fn focused_context(state: &State) -> Option<&Context> {
@@ -1376,7 +1373,9 @@ fn focused_context(state: &State) -> Option<&Context> {
         }
         ancestors.iter().find_map(|ancestor| {
             state.contexts.iter().find(|context| {
-                context.app_id() != GLOBAL_APP_ID && context.app_id() == ancestor && context.title().is_none()
+                context.app_id() != GLOBAL_APP_ID
+                    && context.app_id() == ancestor
+                    && context.title_match().is_none()
             })
         })
     })
