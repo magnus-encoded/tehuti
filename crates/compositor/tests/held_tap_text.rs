@@ -268,14 +268,7 @@ pub mod held_tap_text {
         uses_text_input: bool,
         after_dictation: impl Fn(&mut Compositor),
     ) -> Field {
-        dictate_with_context(
-            CONTEXT,
-            windows,
-            uses_text_input,
-            |_| {},
-            after_dictation,
-            |_| {},
-        )
+        dictate_with_context(CONTEXT, windows, uses_text_input, |_| {}, after_dictation, |_| {})
     }
 
     fn dictate_with_context(
