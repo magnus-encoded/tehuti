@@ -491,6 +491,10 @@ pub mod held_tap_text {
             compositor.holds_tapped_keys(),
             "wall-clock time alone does not release a key under --test-driver"
         );
+        assert!(
+            compositor.take_release_request().is_some(),
+            "the driver-clock timer leaves release requests for clock advance"
+        );
         let _early = driver
             .execute(&mut compositor, Request::Advance { milliseconds: 39 })
             .unwrap();
@@ -505,12 +509,10 @@ pub mod held_tap_text {
     }
 
     pub fn nested_session_without_test_driver_releases_key_taps_on_wall_clock() {
-        let directory = tempfile::tempdir_in("/tmp").unwrap();
         let display = Display::<Compositor>::new().unwrap();
         let mut compositor = Compositor::new(&display.handle()).unwrap();
         KeyRelease::for_session(false).configure(&mut compositor);
-        let mut driver = Driver::bind(directory.path(), tehuti::backend::Backend::Nested).unwrap();
-        let _scene = driver.execute(&mut compositor, Request::Scene).unwrap();
+        compositor.use_driver_clock();
         compositor.set_contexts(vec![tehuti_protocol::parse_context(CONTEXT).unwrap()]);
         compositor.handle(&Event::Focus {
             app_id: Some("files".into()),

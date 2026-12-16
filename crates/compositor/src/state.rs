@@ -6,6 +6,7 @@ mod recording;
 #[path = "ctl_state.rs"]
 mod control;
 
+use crate::pending_sequence::{PendingSequence, PendingStep};
 use std::time::Instant;
 
 use crate::layout_window::LayoutWindow;
@@ -194,7 +195,7 @@ pub struct Compositor {
     confirmation: crate::secret_confirmation::SecretConfirmation<WlSurface>,
     notice_until: Option<Instant>,
     taps: tehuti_core::tap_hold::TapHold<Keycode>,
-    pending_sequence: std::collections::VecDeque<tehuti_protocol::SequenceStep>,
+    pending_sequence: PendingSequence,
     taps_on_wall_clock: bool,
     notice_text: Option<String>,
     info_notice: InfoNotice,
@@ -399,7 +400,7 @@ impl Compositor {
             unfocused_window: None,
             notice_until: None,
             taps: tehuti_core::tap_hold::TapHold::default(),
-            pending_sequence: std::collections::VecDeque::new(),
+            pending_sequence: PendingSequence::default(),
             taps_on_wall_clock: false,
             notice_text: None,
             info_notice: InfoNotice::Idle,
@@ -3437,20 +3438,28 @@ impl Compositor {
     fn apply(&mut self, action: &Action) {
         match action {
             Action::Key { key, mods } if !self.pending_sequence.is_empty() => {
-                self.queue_step(tehuti_protocol::SequenceStep::Key {
+                self.queue_step(PendingStep::Sequence(tehuti_protocol::SequenceStep::Key {
                     key: *key,
                     mods: mods.clone(),
-                });
+                }));
             }
             Action::Key { key, mods } => {
                 let _sent: bool = self.tap_with_modifiers(*key, mods);
                 let (app_id, title) = self.focused_window_label();
                 tracing::info!(?key, ?app_id, ?title, "key delivered to focused window");
             }
+            Action::KeyDown { key } if !self.pending_sequence.is_empty() => {
+                self.queue_step(PendingStep::KeyDown(*key));
+            }
+            Action::KeyUp { key } if !self.pending_sequence.is_empty() => {
+                self.queue_step(PendingStep::KeyUp(*key));
+            }
             Action::KeyDown { key } => self.press_held_key(*key),
             Action::KeyUp { key } => self.release_held_key(*key),
             Action::Text { text } if self.taps.has_held() || !self.pending_sequence.is_empty() => {
-                self.queue_step(tehuti_protocol::SequenceStep::Text { text: text.clone() });
+                self.queue_step(PendingStep::Sequence(tehuti_protocol::SequenceStep::Text {
+                    text: text.clone(),
+                }));
             }
             Action::Text { text } => self.deliver_text(text),
             Action::Sequence { steps } => self.queue_sequence(steps),
@@ -3504,16 +3513,28 @@ impl Compositor {
     }
 
     fn queue_sequence(&mut self, steps: &tehuti_protocol::SequenceSteps) {
+        self.queue_steps(
+            &steps
+                .iter()
+                .cloned()
+                .map(PendingStep::Sequence)
+                .collect::<Vec<_>>(),
+        );
+    }
+
+    fn queue_steps(&mut self, steps: &[PendingStep]) {
         if self.pending_sequence.len().saturating_add(steps.len()) > tehuti_protocol::MAX_SEQUENCE_STEPS {
             tracing::warn!(
                 queued = self.pending_sequence.len(),
                 incoming = steps.len(),
                 "key sequence queue full; dropping sequence"
             );
-            if steps
-                .iter()
-                .any(|step| matches!(step, tehuti_protocol::SequenceStep::Text { .. }))
-            {
+            if steps.iter().any(|step| {
+                matches!(
+                    step,
+                    PendingStep::Sequence(tehuti_protocol::SequenceStep::Text { .. })
+                )
+            }) {
                 self.dispatch.core_mut().forget_dictation();
                 self.show_notice("KEY SEQUENCE QUEUE FULL; TEXT DROPPED");
             } else {
@@ -3521,25 +3542,16 @@ impl Compositor {
             }
             return;
         }
-        self.pending_sequence.extend(steps.iter().cloned());
+        self.pending_sequence.extend(steps);
         self.drain_pending_sequence();
     }
 
     fn drop_pending_sequence(&mut self) {
-        let dropped_text = self
-            .pending_sequence
-            .drain(..)
-            .any(|step| matches!(step, tehuti_protocol::SequenceStep::Text { .. }));
-        if dropped_text {
-            self.dispatch.core_mut().forget_dictation();
-        }
+        self.pending_sequence.discard(self.dispatch.core_mut());
     }
 
-    fn queue_step(&mut self, step: tehuti_protocol::SequenceStep) {
-        match tehuti_protocol::SequenceSteps::try_from(vec![step]) {
-            Ok(steps) => self.queue_sequence(&steps),
-            Err(error) => tracing::warn!(%error, "step not queued"),
-        }
+    fn queue_step(&mut self, step: PendingStep) {
+        self.queue_steps(&[step]);
     }
 
     fn drain_pending_sequence(&mut self) {
@@ -3548,15 +3560,19 @@ impl Compositor {
                 break;
             };
             match step {
-                tehuti_protocol::SequenceStep::Key { key, mods } => {
+                PendingStep::Sequence(tehuti_protocol::SequenceStep::Key { key, mods }) => {
                     if !self.tap_with_modifiers(key, &mods) {
-                        self.pending_sequence.clear();
+                        self.drop_pending_sequence();
                         break;
                     }
+                    let (app_id, title) = self.focused_window_label();
+                    tracing::info!(?key, ?app_id, ?title, "key delivered to focused window");
                 }
-                tehuti_protocol::SequenceStep::Text { text } => {
+                PendingStep::Sequence(tehuti_protocol::SequenceStep::Text { text }) => {
                     self.deliver_text(&text);
                 }
+                PendingStep::KeyDown(key) => self.press_held_key(key),
+                PendingStep::KeyUp(key) => self.release_held_key(key),
             }
         }
     }
