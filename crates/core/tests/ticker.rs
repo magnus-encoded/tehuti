@@ -647,9 +647,7 @@ backspace = "Action"
                 title: "nvim".into(),
             },
         );
-        let ticker_entries = state.bar().ticker().unwrap().entries;
-        let entries = texts(&ticker_entries);
-        let fallback: Vec<String> = ticker_entries.iter().map(|entry| entry.text(|_| false)).collect();
+        let entries = texts(&state.bar().ticker().unwrap().entries);
         for expected in [
             "LB -> Previous buffer",
             "RB -> Next buffer",
@@ -671,6 +669,21 @@ backspace = "Action"
                 "missing {expected}: {entries:#?}"
             );
         }
+    }
+
+    #[test]
+    fn neovim_ticker_speech_words_read_true_and_omit_uniconed_phrases() {
+        let source = include_str!("../../../examples/neovim/context.toml");
+        let (state, _) = step(
+            State::with_contexts(contexts(&[source])),
+            &Event::Focus {
+                app_id: Some("foot".into()),
+                title: "nvim".into(),
+            },
+        );
+        let ticker_entries = state.bar().ticker().unwrap().entries;
+        let entries = texts(&ticker_entries);
+        let fallback: Vec<String> = ticker_entries.iter().map(|entry| entry.text(|_| false)).collect();
         for expected in ["\"Find file\" -> Open", "\"Save\" -> Save"] {
             assert!(
                 fallback.contains(&expected.to_owned()),
