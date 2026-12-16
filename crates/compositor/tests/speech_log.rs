@@ -570,7 +570,7 @@ fn ordinary_client_escape_does_not_cancel_dictation_or_a_verb() {
 #[test]
 fn verb_outcomes_name_the_matched_phrase_for_plural_and_template_matches() {
     let mut session = Session::new();
-    session.contexts(&["app_id = 'editor'\n[speech]\n'Open files' = { key = 'o' }\n'Choose <number>' = { text = '<number>' }\n"]);
+    session.contexts(&["app_id = 'editor'\n[speech]\n'Open files' = { key = 'o' }\n'Choose <number>' = { text = '{number}' }\n"]);
     session.focus("editor");
     session.say("open file");
     session.say("choose seven");
