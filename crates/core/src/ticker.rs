@@ -12,7 +12,7 @@ pub const STEP: Duration = Duration::from_millis(250);
 /// How far the ticker moves per step, in logical pixels.
 pub const STEP_PIXELS: usize = 6;
 
-/// Holds each scroll period for this many steps: https://github.com/magnus-encoded/tehuti/issues/1125.
+/// Holds each scroll period for this many steps: <https://github.com/magnus-encoded/tehuti/issues/1125>.
 pub const DWELL_STEPS: u64 = 8;
 
 /// The blank logical pixels between the end of the ticker text and its next repeat.
@@ -978,7 +978,7 @@ fn display_phrase(phrase: &str) -> String {
         .into()
 }
 
-/// Keeps fitting text still; wide text dwells for `DWELL_STEPS`, advances by `step_pixels`, and wraps after the text and `gap`: https://github.com/magnus-encoded/tehuti/issues/1125.
+/// Keeps fitting text still; wide text dwells for `DWELL_STEPS`, advances by `step_pixels`, and wraps after the text and `gap`: <https://github.com/magnus-encoded/tehuti/issues/1125>.
 #[must_use]
 pub fn scroll_offset(step: u64, content: usize, viewport: usize, step_pixels: usize, gap: usize) -> usize {
     if content <= viewport || step_pixels == 0 {
