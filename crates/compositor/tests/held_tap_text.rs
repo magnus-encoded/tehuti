@@ -268,13 +268,21 @@ pub mod held_tap_text {
         uses_text_input: bool,
         after_dictation: impl Fn(&mut Compositor),
     ) -> Field {
-        dictate_with_context(CONTEXT, windows, uses_text_input, after_dictation, |_| {})
+        dictate_with_context(
+            CONTEXT,
+            windows,
+            uses_text_input,
+            |_| {},
+            after_dictation,
+            |_| {},
+        )
     }
 
     fn dictate_with_context(
         context: &str,
         windows: usize,
         uses_text_input: bool,
+        before_dictation: impl Fn(&mut Compositor),
         after_dictation: impl Fn(&mut Compositor),
         after_release: impl Fn(&mut Compositor),
     ) -> Field {
@@ -295,6 +303,7 @@ pub mod held_tap_text {
         harness.serve_turns(&mut display, &mut compositor, |compositor| {
             match notes.try_recv() {
                 Ok(Note::Ready) => {
+                    before_dictation(compositor);
                     say(compositor, "location");
                     say(compositor, PATH);
                     after_dictation(compositor);
@@ -421,6 +430,7 @@ pub mod held_tap_text {
             &context,
             1,
             true,
+            |_| {},
             |compositor| {
                 say(compositor, "broken");
                 say(compositor, "discarded words");
@@ -444,6 +454,7 @@ pub mod held_tap_text {
             &context,
             1,
             false,
+            |_| {},
             |compositor| {
                 compositor.handle(&Event::Button {
                     name: ButtonName::South,
@@ -468,6 +479,39 @@ pub mod held_tap_text {
             .unwrap();
         let release = field.position(|seen| *seen == Seen::Release(45)).unwrap();
         assert!(path < down && down < enter && enter < release, "{:?}", field.seen);
+    }
+
+    #[test]
+    fn focus_change_releases_held_key_with_queued_key_up() {
+        let context = CONTEXT.replace("[buttons]", "[buttons]\nsouth = { key = 'x', hold = true }");
+        let field = dictate_with_context(
+            &context,
+            2,
+            true,
+            |compositor| {
+                compositor.handle(&Event::Button {
+                    name: ButtonName::South,
+                    state: ButtonState::Pressed,
+                });
+            },
+            |compositor| {
+                compositor.handle(&Event::Button {
+                    name: ButtonName::South,
+                    state: ButtonState::Released,
+                });
+                say(compositor, "previous");
+            },
+            |_| {},
+        );
+        assert!(field.focus_key_seen, "Ctrl+L reached the focused window");
+        assert!(field.texts().is_empty(), "{:?}", field.seen);
+        let down = field
+            .position(|seen| matches!(seen, Seen::Press { key: 45, .. }))
+            .expect("the held key went down before dictation");
+        let release = field
+            .position(|seen| *seen == Seen::Release(45))
+            .expect("dropping the queue released the held key");
+        assert!(down < release, "{:?}", field.seen);
     }
 
     pub fn driver_key_tap_releases_on_clock_advance() {
