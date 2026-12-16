@@ -728,11 +728,14 @@ backspace = "Action"
     #[test]
     fn ticker_holds_again_after_each_wrap() {
         assert_eq!(ticker::scroll_offset(99, 500, 100, 6, 48), 546);
-        for period_start in [100, 200, 300] {
-            for step in period_start..=period_start + 8 {
+        for period_start in [100u64, 200, 300] {
+            for step in period_start..=period_start.saturating_add(8) {
                 assert_eq!(ticker::scroll_offset(step, 500, 100, 6, 48), 0);
             }
-            assert_eq!(ticker::scroll_offset(period_start + 9, 500, 100, 6, 48), 6);
+            assert_eq!(
+                ticker::scroll_offset(period_start.saturating_add(9), 500, 100, 6, 48),
+                6
+            );
         }
     }
 
@@ -756,7 +759,9 @@ backspace = "Action"
             pixels in 1..16usize,
             gap in 0..200usize,
         ) {
-            let period = u64::try_from(content.saturating_add(gap).div_ceil(pixels)).unwrap() + 8;
+            let period = u64::try_from(content.saturating_add(gap).div_ceil(pixels))
+                .unwrap()
+                .saturating_add(ticker::DWELL_STEPS);
             prop_assert_eq!(
                 ticker::scroll_offset(step, content, 100, pixels, gap),
                 ticker::scroll_offset(step.saturating_add(period), content, 100, pixels, gap)

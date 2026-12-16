@@ -987,7 +987,10 @@ pub fn scroll_offset(step: u64, content: usize, viewport: usize, step_pixels: us
     let period = u64::try_from(scroll_steps)
         .unwrap_or(u64::MAX)
         .saturating_add(DWELL_STEPS);
-    let moving_step = (step % period).saturating_sub(DWELL_STEPS);
+    let moving_step = step
+        .checked_rem(period)
+        .unwrap_or_default()
+        .saturating_sub(DWELL_STEPS);
     usize::try_from(moving_step)
         .unwrap_or(usize::MAX)
         .saturating_mul(step_pixels)
