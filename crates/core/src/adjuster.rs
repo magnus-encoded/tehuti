@@ -504,7 +504,7 @@ impl Gauge {
             VALUE_CONTROLS
         };
         controls.iter().filter(|(input, _)| match input {
-            ControlInput::Stick(_, _) => !self.is_stepper(),
+            ControlInput::Stick(_, _) => !matches!(self.kind, Kind::Size(_)),
             ControlInput::Button(_) => self.supports_steps(),
             ControlInput::Role(_) => true,
         })
