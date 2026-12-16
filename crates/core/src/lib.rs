@@ -1102,10 +1102,6 @@ fn no_mapping_notice() -> Option<Action> {
 }
 
 /// The `text_after` rule of the focused context, else of the global one.
-fn prefix_speech_action(focused: Option<&Context>, global: Option<&Context>, phrase: &str) -> Option<Action> {
-    prefix_speech_match(focused, global, phrase).map(|(_, action)| action)
-}
-
 fn prefix_speech_match(
     focused: Option<&Context>,
     global: Option<&Context>,
