@@ -29,9 +29,9 @@ cd "$(dirname "$0")/.."
 
 if [ "$need_issue" = true ]; then
     # #N then whitespace, punctuation (not - or _) or end of line; "#557-fix" fails.
-    n=$(grep -oE '^(Closes|Fixes|Resolves) #[0-9]+([[:space:]]|[.,;:!?)]|$)' "$file" | head -n1 | grep -oE '[0-9]+')
+    n=$(grep -oE '^(Closes|Fixes|Resolves|Part of) #[0-9]+([[:space:]]|[.,;:!?)]|$)' "$file" | head -n1 | grep -oE '[0-9]+')
     [ -n "$n" ] || {
-        echo "PR body must reference the issue it answers: 'Closes #N' followed by space or punctuation"; exit 1; }
+        echo "PR body must reference the issue it answers: 'Closes #N' or 'Part of #N' followed by space or punctuation"; exit 1; }
     state=$(gh issue view "$n" --json state --jq .state 2>/dev/null) || {
         echo "pr-body: issue #$n not found"; exit 1; }
     [ "$state" = OPEN ] || { echo "pr-body: issue #$n is $state, not open"; exit 1; }

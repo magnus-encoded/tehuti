@@ -9,16 +9,17 @@ def words(s):
     return set(re.findall(r"[a-z]+", s.lower()))
 
 
-def rank(transcript, actions):
+def rank(app, transcript, catalogue):
     t = words(transcript)
 
     def score(a):
         w = words(a)
         return len(t & w) / (len(w) ** 0.5 or 1)
 
-    return sorted(actions, key=lambda a: (-score(a), a))
+    return [{"action": action, "score": score(action)}
+            for action in sorted(catalogue, key=lambda a: (-score(a), a))]
 
 
 if __name__ == "__main__":
     req = json.load(sys.stdin)
-    json.dump({"ranked": rank(req["transcript"], req["actions"])}, sys.stdout)
+    json.dump({"ranked": rank(req["app"], req["transcript"], req["catalogue"])}, sys.stdout)

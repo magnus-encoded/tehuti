@@ -18,6 +18,9 @@ run() { # expected body
         echo "FAIL ($1): $2"; fail=1; fi
 }
 run ok 'Closes #1.'
+run ok 'Part of #1.'
+run bad 'Part of #1-fix.'
+run bad 'Part of #2.'
 run ok 'Closes #1'
 run ok 'Fixes #1, and more.'
 run bad 'Closes #1-fix.'
