@@ -294,7 +294,7 @@ fn start_modality_log(compositor: &mut Compositor) {
         tehuti::speech_log::default_path().map(|path| (switch, path, days))
     });
     match speech {
-        Ok((switch, path, days)) => compositor.load_speech_log(switch, path, days),
+        Ok((switch, path, days)) => compositor.load_speech_log(&switch, path, days),
         Err(error) => warn!(%error, "speech take log not started"),
     }
 }

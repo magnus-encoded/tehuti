@@ -53,7 +53,7 @@ impl Session {
         let mut compositor = Compositor::new(&display.handle()).unwrap();
         let switch = root.path().join("modality-log");
         std::fs::write(&switch, "on\n").unwrap();
-        compositor.load_speech_log(Store::new(switch), root.path().join("speech.jsonl"), 7);
+        compositor.load_speech_log(&Store::new(switch), root.path().join("speech.jsonl"), 7);
         Self {
             root,
             display,
@@ -169,7 +169,7 @@ fn corrections(records: &[Record]) -> Vec<(u64, Correction)> {
         .collect()
 }
 
-const EDITOR: &str = "app_id = 'editor'\nlabel = 'Writing'\n[buttons]\nnorth = { key = 's', mods = ['ctrl'] }\n[speech]\nhotwords = ['quill', 'margin']\n'Save it' = { key = 's', mods = ['ctrl'] }\n";
+const EDITOR: &str = "app_id = 'editor'\nlabel = 'Writing'\n[buttons]\nnorth = { key = 's', mods = ['ctrl'] }\n[speech]\nhotwords = ['quill', 'margin']\n'Save it' = { key = 's', mods = ['ctrl'] }\n'Bold it' = { key = 'b', mods = ['ctrl'] }\n";
 
 #[test]
 fn only_explicit_on_enables_logging() {
@@ -192,18 +192,18 @@ fn only_explicit_on_enables_logging() {
     std::fs::remove_file(&switch_path).unwrap();
     let mut compositor = Compositor::new(&display.handle()).unwrap();
     let mut sessions = 0;
-    compositor.load_speech_log(Store::new(switch_path.clone()), log_path.clone(), 7);
+    compositor.load_speech_log(&Store::new(switch_path.clone()), log_path.clone(), 7);
     say(&mut compositor, &mut sessions, "zebra quartz umbrella");
     assert!(
         !log_path.exists(),
         "nothing is written while the switch is absent"
     );
     std::fs::write(&switch_path, "off\n").unwrap();
-    compositor.load_speech_log(Store::new(switch_path.clone()), log_path.clone(), 7);
+    compositor.load_speech_log(&Store::new(switch_path.clone()), log_path.clone(), 7);
     say(&mut compositor, &mut sessions, "zebra quartz umbrella");
     assert!(!log_path.exists(), "nothing is written while the switch is off");
     std::fs::write(&switch_path, "on\n").unwrap();
-    compositor.load_speech_log(Store::new(switch_path), log_path.clone(), 7);
+    compositor.load_speech_log(&Store::new(switch_path), log_path.clone(), 7);
     say(&mut compositor, &mut sessions, "zebra quartz umbrella");
     let text = std::fs::read_to_string(&log_path).unwrap();
     assert!(text.contains("zebra quartz umbrella"), "{text}");
@@ -382,12 +382,14 @@ fn back_escape_reopen_and_pad_verb_correct_the_take() {
     session.escape();
     session.say("save it");
     session.press(ButtonName::North);
+    session.say("bold it");
+    session.press(ButtonName::North);
     let takes = session.takes();
     let number = |index: usize| takes.get(index).unwrap().0;
     assert_eq!(
-        takes.get(2).unwrap().2,
+        takes.get(3).unwrap().2,
         Outcome::Verb {
-            verb: "save it".into()
+            verb: "bold it".into()
         }
     );
     assert_eq!(
@@ -395,8 +397,9 @@ fn back_escape_reopen_and_pad_verb_correct_the_take() {
         vec![
             (number(0), Correction::Cancelled),
             (number(1), Correction::Cancelled),
-            (number(2), Correction::PadVerb { verb: "north".into() }),
-        ]
+            (number(3), Correction::PadVerb { verb: "north".into() }),
+        ],
+        "north saves, as \"save it\" did, so only the take that made bold is corrected"
     );
 
     let Session {
@@ -416,6 +419,59 @@ fn back_escape_reopen_and_pad_verb_correct_the_take() {
         corrections(&records).last(),
         Some(&(closed, Correction::Reopened)),
         "{records:?}"
+    );
+}
+
+#[test]
+fn back_that_closes_an_overlay_is_no_correction() {
+    let mut session = Session::new();
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    session.say("zebra one");
+    session.compositor.handle(&Event::Button {
+        name: ButtonName::Guide,
+        state: ButtonState::Pressed,
+    });
+    session.compositor.handle(&Event::Tick {
+        elapsed: Duration::from_millis(500),
+    });
+    session.compositor.handle(&Event::Button {
+        name: ButtonName::Guide,
+        state: ButtonState::Released,
+    });
+    assert!(
+        session.compositor.system_menu().is_some(),
+        "holding Guide opens the system menu"
+    );
+    session.press(ButtonName::East);
+    assert!(session.compositor.system_menu().is_none(), "Back closes it");
+    assert!(session.corrections().is_empty(), "{:?}", session.corrections());
+}
+
+#[test]
+fn a_failed_decode_is_a_failed_take_without_a_transcript() {
+    use tehuti_core::speech::{SpeechFailure, SpeechInput};
+    let mut session = Session::new();
+    session.focus("editor");
+    for input in [SpeechInput::Available, SpeechInput::Press, SpeechInput::Release] {
+        session.compositor.speech_input(input);
+    }
+    session.compositor.speech_input(SpeechInput::Failed {
+        session: 0,
+        reason: SpeechFailure::Transcription,
+    });
+    assert!(
+        session.records().iter().any(|record| matches!(
+            record,
+            Record::Take {
+                outcome: Outcome::Failed,
+                transcript: None,
+                transcript_skipped: None,
+                ..
+            }
+        )),
+        "{:?}",
+        session.records()
     );
 }
 
@@ -450,7 +506,7 @@ fn secret_fields_write_a_skip_reason_without_the_transcript() {
             Record::Take {
                 transcript: None,
                 transcript_skipped: Some(SkipReason::SecretField),
-                outcome: Outcome::Dropped,
+                outcome: Outcome::Typed,
                 ..
             }
         )),
@@ -584,7 +640,7 @@ fn old_takes_are_pruned_after_the_retention_days() {
             speech_log::Context::default(),
             Outcome::Typed,
             speech_log::Said {
-                transcript: words,
+                transcript: Some(words),
                 secret_field: false,
             },
             false,

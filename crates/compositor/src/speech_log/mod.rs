@@ -98,7 +98,7 @@ pub struct TakeLog<S: Sink> {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Said<'a> {
-    pub transcript: &'a str,
+    pub transcript: Option<&'a str>,
     pub secret_field: bool,
 }
 
@@ -113,6 +113,10 @@ impl<S: Sink> TakeLog<S> {
             pending: Vec::new(),
             failing: false,
         }
+    }
+
+    pub const fn sink_mut(&mut self) -> &mut S {
+        &mut self.sink
     }
 
     #[must_use]
@@ -131,7 +135,7 @@ impl<S: Sink> TakeLog<S> {
         self.expire(when.elapsed);
         let target = context.app_id.clone();
         let kept_outcome = outcome.clone();
-        let words = (!said.secret_field).then(|| normalized(said.transcript));
+        let words = said.transcript.filter(|_| !said.secret_field).map(normalized);
         if let Some(words) = &words
             && !words.is_empty()
             && let Some(earlier) = self
@@ -148,10 +152,10 @@ impl<S: Sink> TakeLog<S> {
         }
         let take = self.next_take;
         self.next_take = self.next_take.saturating_add(1);
-        let (transcript, transcript_skipped) = if said.secret_field {
-            (None, Some(SkipReason::SecretField))
-        } else {
-            (Some(said.transcript.to_owned()), None)
+        let (transcript, transcript_skipped) = match said.transcript {
+            Some(_) if said.secret_field => (None, Some(SkipReason::SecretField)),
+            Some(transcript) => (Some(transcript.to_owned()), None),
+            None => (None, None),
         };
         self.write(
             when,
@@ -176,9 +180,21 @@ impl<S: Sink> TakeLog<S> {
     }
 
     pub fn correct(&mut self, target: Option<&str>, correction: Correction, when: Stamp) -> Option<u64> {
+        self.correct_if(target, correction, when, |_| true)
+    }
+
+    pub fn correct_if(
+        &mut self,
+        target: Option<&str>,
+        correction: Correction,
+        when: Stamp,
+        accepts: impl Fn(&Outcome) -> bool,
+    ) -> Option<u64> {
         self.expire(when.elapsed);
         let index = self.pending.iter().rposition(|pending| {
-            pending.target.as_deref() == target && fits(&correction, &pending.outcome)
+            pending.target.as_deref() == target
+                && fits(&correction, &pending.outcome)
+                && accepts(&pending.outcome)
         })?;
         let take = self.pending.get(index)?.take;
         if matches!(
@@ -288,8 +304,11 @@ pub fn prune(path: &std::path::Path, days: u32, now_unix_ms: u64) -> io::Result<
             Err(error) => return Err(error),
         };
         let mut kept = String::with_capacity(text.len());
+        let mut dropped = false;
         for raw in text.lines() {
             let Ok(line) = serde_json::from_str::<Line>(raw) else {
+                kept.push_str(raw);
+                kept.push('\n');
                 continue;
             };
             if let Record::Take { take, .. } = &line.record {
@@ -298,9 +317,11 @@ pub fn prune(path: &std::path::Path, days: u32, now_unix_ms: u64) -> io::Result<
             if line.time_unix_ms >= cutoff {
                 kept.push_str(raw);
                 kept.push('\n');
+            } else {
+                dropped = true;
             }
         }
-        if kept.len() != text.len() {
+        if dropped {
             let mut temporary = file.clone().into_os_string();
             temporary.push(".tmp");
             let temporary = PathBuf::from(temporary);
@@ -312,13 +333,19 @@ pub fn prune(path: &std::path::Path, days: u32, now_unix_ms: u64) -> io::Result<
 }
 
 fn write_private(path: &std::path::Path, bytes: &[u8]) -> io::Result<()> {
-    use std::{io::Write as _, os::unix::fs::OpenOptionsExt as _};
+    use std::{
+        io::Write as _,
+        os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _},
+    };
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
         .mode(crate::modality_log::FileSink::PRIVATE_MODE)
         .open(path)?;
+    file.set_permissions(std::fs::Permissions::from_mode(
+        crate::modality_log::FileSink::PRIVATE_MODE,
+    ))?;
     file.write_all(bytes)
 }
 

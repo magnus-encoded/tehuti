@@ -439,6 +439,16 @@ impl FileSink {
         Ok(file)
     }
 
+    /// # Errors
+    /// The file could not be opened again.
+    pub fn reopen(&mut self) -> io::Result<()> {
+        self.file = None;
+        let file = Self::append_to(&self.path, self.private)?;
+        self.written = file.metadata()?.len();
+        self.file = Some(file);
+        Ok(())
+    }
+
     fn rotate(&mut self) -> io::Result<()> {
         self.file = None;
         std::fs::rename(&self.path, Self::rotated(&self.path))?;
