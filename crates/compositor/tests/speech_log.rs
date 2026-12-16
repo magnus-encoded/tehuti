@@ -575,10 +575,17 @@ fn verb_outcomes_name_the_matched_phrase_for_plural_and_template_matches() {
     session.say("open file");
     session.say("choose seven");
     let outcomes: Vec<_> = session.takes().into_iter().map(|take| take.2).collect();
-    assert_eq!(outcomes, vec![
-        Outcome::Verb { verb: "open files".into() },
-        Outcome::Verb { verb: "choose <number>".into() },
-    ]);
+    assert_eq!(
+        outcomes,
+        vec![
+            Outcome::Verb {
+                verb: "open files".into()
+            },
+            Outcome::Verb {
+                verb: "choose <number>".into()
+            },
+        ]
+    );
 }
 
 #[test]
@@ -587,19 +594,36 @@ fn stale_transcripts_leave_the_live_stop_snapshot_for_its_take() {
     let mut session = Session::new();
     session.contexts(&[EDITOR]);
     session.focus("editor");
-    for input in [SpeechInput::Available, SpeechInput::Press, SpeechInput::Release,
-        SpeechInput::Disconnected, SpeechInput::Press] {
+    for input in [
+        SpeechInput::Available,
+        SpeechInput::Press,
+        SpeechInput::Release,
+        SpeechInput::Disconnected,
+        SpeechInput::Press,
+    ] {
         session.compositor.speech_input(input);
     }
-    session.compositor.handle(&Event::Button { name: ButtonName::LeftTrigger, state: ButtonState::Pressed });
+    session.compositor.handle(&Event::Button {
+        name: ButtonName::LeftTrigger,
+        state: ButtonState::Pressed,
+    });
     session.compositor.speech_input(SpeechInput::Release);
-    session.compositor.speech_input(SpeechInput::Transcript { session: 0, text: Text::new("bold it".into()).unwrap() });
-    session.compositor.speech_input(SpeechInput::Transcript { session: 1, text: Text::new("save it".into()).unwrap() });
+    session.compositor.speech_input(SpeechInput::Transcript {
+        session: 0,
+        text: Text::new("bold it".into()).unwrap(),
+    });
+    session.compositor.speech_input(SpeechInput::Transcript {
+        session: 1,
+        text: Text::new("save it".into()).unwrap(),
+    });
     let takes = session.takes();
     assert_eq!(takes.len(), 1);
     let context = &takes.first().unwrap().1;
     assert!(context.decode_ms.is_some(), "{context:?}");
-    assert!(context.held_buttons.contains(&"left_trigger".to_owned()), "{context:?}");
+    assert!(
+        context.held_buttons.contains(&"left_trigger".to_owned()),
+        "{context:?}"
+    );
 }
 
 #[test]
