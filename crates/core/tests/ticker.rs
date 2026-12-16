@@ -749,7 +749,7 @@ backspace = "Action"
             gap in 0..200usize,
         ) {
             let offset = ticker::scroll_offset(step, content, viewport, pixels, gap);
-            prop_assert!(offset < content.saturating_add(gap).max(pixels + 1), "{offset} wraps after {content} + {gap}");
+            prop_assert!(offset < content.saturating_add(gap).max(pixels.saturating_add(1)), "{offset} wraps after {content} + {gap}");
         }
 
         #[test]
@@ -758,24 +758,27 @@ backspace = "Action"
             extra_width in 1..3_000usize,
             gap in 0..200usize,
         ) {
-            let content = viewport + extra_width;
-            let mut held_steps = 1;
+            let content = viewport.saturating_add(extra_width);
+            let mut held_steps = 1u64;
             let mut previous = 0;
-            let mut wraps = 0;
-            for step in 1..3 * (content as u64 + gap as u64 + ticker::DWELL_STEPS) {
+            let mut wraps = 0u64;
+            let observation_steps = u64::try_from(content.saturating_add(gap)).unwrap()
+                .saturating_add(ticker::DWELL_STEPS)
+                .saturating_mul(3);
+            for step in 1..observation_steps {
                 let offset = ticker::scroll_offset(step, content, viewport, ticker::STEP_PIXELS, gap);
                 if offset == 0 {
                     if previous > 0 {
-                        wraps += 1;
+                        wraps = wraps.saturating_add(1);
                         held_steps = 0;
                     }
-                    held_steps += 1;
+                    held_steps = held_steps.saturating_add(1);
                     prop_assert!(held_steps <= ticker::DWELL_STEPS);
                 } else if previous == 0 {
                     prop_assert_eq!(held_steps, ticker::DWELL_STEPS);
                     prop_assert_eq!(offset, ticker::STEP_PIXELS);
                 } else {
-                    prop_assert_eq!(offset - previous, ticker::STEP_PIXELS);
+                    prop_assert_eq!(offset.checked_sub(previous), Some(ticker::STEP_PIXELS));
                 }
                 previous = offset;
             }
