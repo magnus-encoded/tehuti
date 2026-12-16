@@ -34,3 +34,38 @@ Both `gold/dolphin.catalogue.txt` and `gold/kate.catalogue.txt` are
 **unverified**: their menu paths were written from memory. They remain
 unverified until a real AT-SPI harvest checks the paths. Scores measure
 agreement with these provisional catalogues, not verified app behaviour.
+
+## AT-SPI snapshots
+
+`/usr/bin/python3 action_snapshot.py harvest APP > snapshot.json` reads one
+registered application's menu actions. It needs PyGObject and the Atspi 2.0
+typelib. `python3 action_snapshot.py diff before.json after.json` reports
+`added`, `lost` and `renamed` actions. Diff needs only the Python standard library.
+
+A snapshot is a sorted JSON list of `{app, menu_path, label, shortcut?, destructive}`.
+`menu_path` contains the ancestor menu labels; `label` names the action itself.
+The optional shortcut comes from AT-SPI Action key bindings. The destructive
+word table lives in `action_snapshot.py`; it is an English label heuristic.
+Harvesting neither opens menus nor invokes actions, so the snapshot contains
+only actions the application exposes in its current accessibility tree.
+
+Renames pair unmatched actions in the same app, first by identical parent path,
+then by identical label. Each match must be unique in both directions;
+ambiguous matches remain added and lost. Shortcut or destructive changes remain
+added and lost. JSON uses two-space indentation and a final newline.
+`walk_tree(root)` yields each accessible and its ancestors, retaining accessible
+objects for callers that need to resolve a menu path.
+
+For a private `verify-tehuti` run, source its `run.env` and export
+`DBUS_SESSION_BUS_ADDRESS=$BUS`, `XDG_RUNTIME_DIR=$RUNTIME`, and the run's
+`WAYLAND_DISPLAY`. Use the run's private HOME for every app. Start
+`/usr/lib/at-spi2-registryd` on that bus if registry activation fails. Launch Qt
+apps with `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 QT_ACCESSIBILITY=1`; launch GTK
+apps with `GTK_A11Y=always` and without `NO_AT_BRIDGE=1`. Keep the registry and
+clients alive while harvesting, then stop their recorded PIDs and clean up the
+verify run. No system package installation is part of the tool.
+
+Run the CLI regression checks with
+`python3 -m unittest discover -s scripts -p 'test_action_snapshot.py'`.
+AC2 also runs as the Rust integration test
+`snapshot_diff_reports_added_lost_and_renamed`, which drives the same CLI.
