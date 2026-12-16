@@ -295,3 +295,12 @@ Records contain input kind, key class and app id, never typed text or transcript
 with the dates and session hours the log covers and each situation's rate per hour.
 Nothing leaves the machine by default. OTLP export is separate work in #916
 and stays off until configured.
+
+Writing `on` to the same switch file, or turning the tile on, also records
+each speech take in `speech.jsonl` beside the modality log: the focused app
+and context, the pad state, what the take did, its transcript and the
+corrections that followed it within ten seconds. Only you can read the file. A take said while a password field has focus keeps a
+skip reason instead of its transcript. Takes are kept for 7 days; write
+another whole number of days to `~/.config/tehuti/modality-log-retention-days`
+to change that. `tehuti --speech-report [log-file]` ranks the most corrected
+takes within each context.

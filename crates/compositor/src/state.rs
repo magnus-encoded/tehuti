@@ -206,6 +206,12 @@ pub struct Compositor {
     speech_context: Option<String>,
     speech_resolver: Option<crate::speech::resolver_worker::Link>,
     modality_log: Option<crate::modality_log::SessionRecorder>,
+    speech_log_store: Option<(crate::display_mode_store::Store, std::path::PathBuf)>,
+    speech_log: Option<crate::speech_log::SessionTakeLog>,
+    speech_take_plugin: Option<String>,
+    speech_stop: Option<SpeechStop>,
+    held_buttons: Vec<tehuti_protocol::ButtonName>,
+    closed_app: Option<(String, core::time::Duration)>,
     speech_title: String,
     warned_hotwords: crate::speech_vocabulary::OverCapWarned,
     launch_socket: Option<std::ffi::OsString>,
@@ -256,6 +262,22 @@ pub struct Compositor {
     display: DisplayHandle,
     /// Commits held back because their client buffer is not ready yet.
     waiting_buffers: crate::buffer_gate::Waiting,
+}
+
+#[derive(Debug)]
+struct SpeechStop {
+    stopped_at: core::time::Duration,
+    pad_layer: &'static str,
+    held_buttons: Vec<String>,
+}
+
+#[derive(Debug)]
+struct SpeechTake {
+    transcript: String,
+    context: crate::speech_log::Context,
+    outcome: crate::speech_log::Outcome,
+    secret_field: bool,
+    undoes: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -411,6 +433,12 @@ impl Compositor {
             speech_context: None,
             speech_resolver: None,
             modality_log: None,
+            speech_log_store: None,
+            speech_log: None,
+            speech_take_plugin: None,
+            speech_stop: None,
+            held_buttons: Vec::new(),
+            closed_app: None,
             speech_title: String::new(),
             warned_hotwords: crate::speech_vocabulary::OverCapWarned::default(),
             surfaces,
@@ -1002,22 +1030,11 @@ impl Compositor {
         self.refresh_speech_vocabulary();
     }
 
-    fn destination_vocabulary(&mut self) -> Vec<String> {
-        let mut words = self
-            .launcher
-            .table()
-            .vocabulary_for(self.speech_context.as_deref());
+    fn speech_hotwords(&mut self) -> Vec<String> {
         let own = self
             .speech_context
             .as_deref()
             .and_then(|app_id| tehuti_core::own_context(self.contexts(), app_id, &self.speech_title));
-        let contexts: Vec<_> = self
-            .contexts()
-            .iter()
-            .filter(|context| context.app_id() == "*" || own.is_some_and(|own| core::ptr::eq(own, *context)))
-            .cloned()
-            .collect();
-        let project_names = crate::speech_vocabulary::directory_names(&self.launcher.paths().projects);
         let context_hotwords = own
             .into_iter()
             .chain(self.contexts().iter().filter(|context| context.app_id() == "*"))
@@ -1040,7 +1057,26 @@ impl Compositor {
                 "speech hotwords over the cap; dropped the latest plugin hints"
             );
         }
-        let mut ordered = hotwords;
+        hotwords
+    }
+
+    fn destination_vocabulary(&mut self) -> Vec<String> {
+        let mut words = self
+            .launcher
+            .table()
+            .vocabulary_for(self.speech_context.as_deref());
+        let own = self
+            .speech_context
+            .as_deref()
+            .and_then(|app_id| tehuti_core::own_context(self.contexts(), app_id, &self.speech_title));
+        let contexts: Vec<_> = self
+            .contexts()
+            .iter()
+            .filter(|context| context.app_id() == "*" || own.is_some_and(|own| core::ptr::eq(own, *context)))
+            .cloned()
+            .collect();
+        let project_names = crate::speech_vocabulary::directory_names(&self.launcher.paths().projects);
+        let mut ordered = self.speech_hotwords();
         ordered.push(tehuti_core::update::UPDATE_PHRASE.into());
         if self.dispatch.update().previous().is_some() {
             ordered.push(tehuti_core::update::PREVIOUS_VERSION_PHRASE.into());
@@ -1147,9 +1183,20 @@ impl Compositor {
                 log.speech(outcome, self.speech_context.as_deref(), stamp);
             }
         }
+        let take = if let tehuti_core::speech::SpeechInput::Transcript { text, .. } = &input
+            && self.speech_log.is_some()
+        {
+            Some(self.speech_take_before(text.as_str()))
+        } else {
+            None
+        };
+        self.speech_take_plugin = None;
         self.recording_modality(crate::modality_log::Modality::Voice, |compositor| {
             let _rejection = compositor.dispatch(DispatchInput::Speech(input));
         });
+        if let Some(take) = take {
+            self.record_speech_take(take);
+        }
     }
 
     fn speech_outcome(&self, text: &str) -> crate::modality_log::SpeechOutcome {
@@ -1160,6 +1207,237 @@ impl Compositor {
             SpeechOutcome::Unmatched
         } else {
             SpeechOutcome::Matched
+        }
+    }
+
+    fn speech_take_before(&mut self, text: &str) -> SpeechTake {
+        use crate::speech_log::{Context, Outcome};
+        let secret_field = self.dispatch.keyboard().password_field_active();
+        let outcome = if secret_field {
+            Outcome::Dropped
+        } else {
+            match self.speech_outcome(text) {
+                crate::modality_log::SpeechOutcome::Dictated => Outcome::Typed,
+                crate::modality_log::SpeechOutcome::Unmatched => Outcome::Failed,
+                crate::modality_log::SpeechOutcome::Matched => Outcome::Verb {
+                    verb: crate::speech_log::normalized(text),
+                },
+            }
+        };
+        let now = self.modality_stamp().elapsed;
+        let (pad_layer, held_buttons, decode_ms) = match self.speech_stop.take() {
+            Some(stop) => (
+                stop.pad_layer,
+                stop.held_buttons,
+                now.checked_sub(stop.stopped_at)
+                    .map(|decode| u64::try_from(decode.as_millis()).unwrap_or(u64::MAX)),
+            ),
+            None => (self.pad_layer(), self.held_button_names(), None),
+        };
+        let context = Context {
+            app_id: self.speech_context.clone(),
+            context: self.speech_context_name(),
+            pad_layer: Some(pad_layer.to_owned()),
+            held_buttons,
+            hints_offered: u32::try_from(self.speech_hotwords().len()).unwrap_or(u32::MAX),
+            verbs_offered: u32::try_from(
+                self.plugins
+                    .as_ref()
+                    .map_or(0, |plugins| plugins.speech_verbs().len()),
+            )
+            .unwrap_or(u32::MAX),
+            backend: self
+                .speech_process
+                .as_ref()
+                .and_then(crate::speech::SpeechProcess::device)
+                .map(crate::speech::SpeechDevice::backend),
+            decode_ms,
+        };
+        SpeechTake {
+            transcript: text.to_owned(),
+            context,
+            outcome,
+            secret_field,
+            undoes: !secret_field && tehuti_core::unit_verbs::is_scratch_that(text),
+        }
+    }
+
+    fn record_speech_take(&mut self, take: SpeechTake) {
+        use crate::speech_log::{Outcome, Said};
+        let outcome = match self.speech_take_plugin.take() {
+            Some(plugin) if !take.secret_field => Outcome::Plugin { plugin },
+            _ => take.outcome,
+        };
+        let stamp = self.modality_stamp();
+        if let Some(log) = self.speech_log.as_mut() {
+            let _take = log.take(
+                take.context,
+                outcome,
+                Said {
+                    transcript: &take.transcript,
+                    secret_field: take.secret_field,
+                },
+                take.undoes,
+                stamp,
+            );
+        }
+    }
+
+    fn correct_speech_take(&mut self, target: Option<&str>, correction: crate::speech_log::Correction) {
+        let stamp = self.modality_stamp();
+        if let Some(log) = self.speech_log.as_mut() {
+            let _take = log.correct(target, correction, stamp);
+        }
+    }
+
+    fn speech_context_name(&self) -> Option<String> {
+        let own = tehuti_core::own_context(
+            self.contexts(),
+            self.speech_context.as_deref()?,
+            &self.speech_title,
+        )?;
+        Some(own.label().map_or_else(
+            || {
+                own.title().map_or_else(
+                    || own.app_id().to_owned(),
+                    |title| format!("{} / {title}", own.app_id()),
+                )
+            },
+            str::to_owned,
+        ))
+    }
+
+    fn pad_layer(&self) -> &'static str {
+        if self.dispatch.core().menu().is_some() {
+            "system_menu"
+        } else if self.dispatch.launcher().is_some() {
+            "launcher"
+        } else if self.dispatch.choice_list().is_some() {
+            "choice_list"
+        } else if self.dispatch.keyboard().is_open() {
+            "keyboard"
+        } else if self.dispatch.core().held_stick_modifier().is_some() {
+            "sticks"
+        } else {
+            "application"
+        }
+    }
+
+    fn held_button_names(&self) -> Vec<String> {
+        self.held_buttons.iter().map(|name| button_label(*name)).collect()
+    }
+
+    fn note_speech_button(&mut self, name: tehuti_protocol::ButtonName, state: tehuti_protocol::ButtonState) {
+        use crate::speech_log::Correction;
+        use tehuti_protocol::{ButtonName, ButtonState};
+        if state == ButtonState::Released {
+            self.held_buttons.retain(|held| *held != name);
+            return;
+        }
+        if self.held_buttons.contains(&name) {
+            return;
+        }
+        self.held_buttons.push(name);
+        if self.speech_log.is_none() {
+            return;
+        }
+        let target = self.speech_context.clone();
+        let layer = self.pad_layer();
+        if name == ButtonName::East && layer != "keyboard" {
+            self.correct_speech_take(target.as_deref(), Correction::Cancelled);
+            return;
+        }
+        let mapped = layer == "application"
+            && target
+                .as_deref()
+                .and_then(|app_id| tehuti_core::own_context(self.contexts(), app_id, &self.speech_title))
+                .is_some_and(|context| context.mapped_buttons().any(|mapped| mapped == name));
+        if mapped {
+            self.correct_speech_take(
+                target.as_deref(),
+                Correction::PadVerb {
+                    verb: button_label(name),
+                },
+            );
+        }
+    }
+
+    fn note_speech_stop(&mut self) {
+        self.speech_stop = Some(SpeechStop {
+            stopped_at: self.modality_stamp().elapsed,
+            pad_layer: self.pad_layer(),
+            held_buttons: self.held_button_names(),
+        });
+    }
+
+    fn note_window_closed(&mut self, app_id: Option<String>) {
+        self.closed_app = app_id.map(|app_id| (app_id, self.modality_stamp().elapsed));
+    }
+
+    fn note_window_opened(&mut self, app_id: Option<&str>) {
+        let Some((closed, closed_at)) = self.closed_app.take() else {
+            return;
+        };
+        let now = self.modality_stamp().elapsed;
+        let soon = now
+            .checked_sub(closed_at)
+            .is_some_and(|since| since <= crate::speech_log::SessionTakeLog::WINDOW);
+        if !soon {
+            return;
+        }
+        if app_id == Some(closed.as_str()) {
+            self.correct_speech_take(Some(&closed), crate::speech_log::Correction::Reopened);
+        } else {
+            self.closed_app = Some((closed, closed_at));
+        }
+    }
+
+    pub(crate) fn correct_speech_take_by_osk(&mut self, character_edits: u64, word_edits: u64) {
+        use crate::speech_log::Correction;
+        let target = self.speech_context.clone();
+        if word_edits > 0 {
+            self.correct_speech_take(target.as_deref(), Correction::OskWordEdit { edits: word_edits });
+        }
+        if character_edits > 0 {
+            self.correct_speech_take(
+                target.as_deref(),
+                Correction::OskCharacterEdit {
+                    edits: character_edits,
+                },
+            );
+        }
+    }
+
+    pub fn load_speech_log(
+        &mut self,
+        switch: crate::display_mode_store::Store,
+        path: std::path::PathBuf,
+        retention_days: u32,
+    ) {
+        let first_take =
+            match crate::speech_log::prune(&path, retention_days, crate::modality_log::unix_ms_now()) {
+                Ok(next) => next,
+                Err(error) => {
+                    tracing::warn!(%error, "speech take log not pruned");
+                    1
+                }
+            };
+        let enabled = crate::speech_log::enabled(&switch);
+        self.speech_log_store = Some((switch, path));
+        self.apply_speech_log(enabled, first_take);
+    }
+
+    fn apply_speech_log(&mut self, enabled: bool, first_take: u64) {
+        let open = self.speech_log.take().map(crate::speech_log::TakeLog::into_sink);
+        drop(open);
+        if enabled && let Some((_, path)) = &self.speech_log_store {
+            match crate::modality_log::FileSink::open_private(
+                path.clone(),
+                crate::modality_log::FileSink::DEFAULT_CAP_BYTES,
+            ) {
+                Ok(sink) => self.speech_log = Some(crate::speech_log::TakeLog::new(sink, first_take)),
+                Err(error) => tracing::warn!(%error, "speech take log not started"),
+            }
         }
     }
 
@@ -1177,7 +1455,19 @@ impl Compositor {
             .ok_or_else(|| std::io::Error::other("modality log settings unavailable"))
             .and_then(|(store, _)| store.write(if enabled { "on" } else { "off" }));
         match result {
-            Ok(()) => self.apply_modality_log(enabled),
+            Ok(()) => {
+                self.apply_modality_log(enabled);
+                if self.speech_log_store.is_some() {
+                    let first_take = self
+                        .speech_log_store
+                        .as_ref()
+                        .and_then(|(_, path)| {
+                            crate::speech_log::prune(path, u32::MAX, crate::modality_log::unix_ms_now()).ok()
+                        })
+                        .unwrap_or(1);
+                    self.apply_speech_log(enabled, first_take);
+                }
+            }
             Err(error) => {
                 tracing::warn!(%error, "modality log choice was not saved");
                 self.show_notice("LOCAL ACTIVITY LOG WAS NOT SAVED");
@@ -2072,6 +2362,7 @@ impl Compositor {
     fn prepare_button_event(&mut self, event: &Event) {
         if let Event::Button { name, state } = event {
             self.log_button(*name, *state);
+            self.note_speech_button(*name, *state);
             // The menu opens a moment after Guide goes down; look for holders once, now.
             if *name == tehuti_protocol::ButtonName::Guide && *state == tehuti_protocol::ButtonState::Pressed
             {
@@ -2342,6 +2633,9 @@ impl Compositor {
             }
             tehuti_core::speech::SpeechEffect::Stop { session, transcribe } => {
                 tracing::info!(session, transcribe, "speech session stopped");
+                if *transcribe {
+                    self.note_speech_stop();
+                }
             }
             tehuti_core::speech::SpeechEffect::Speech { .. }
             | tehuti_core::speech::SpeechEffect::Interim { .. }
@@ -2739,11 +3033,21 @@ impl Compositor {
                     .as_mut()
                     .is_some_and(|plugins| plugins.active(&event)),
             )),
-            DispatchEffect::DispatchPlugin { event, route } => Some(DispatchInput::PluginRequest(
-                self.plugins
+            DispatchEffect::DispatchPlugin { event, route } => {
+                let request = self
+                    .plugins
                     .as_mut()
-                    .and_then(|plugins| plugins.dispatch(&event, route)),
-            )),
+                    .and_then(|plugins| plugins.dispatch(&event, route));
+                if matches!(event, Event::Speech { .. })
+                    && let Some(request) = &request
+                {
+                    self.speech_take_plugin = self
+                        .plugins
+                        .as_ref()
+                        .and_then(|plugins| plugins.plugin_id(request.0.plugin));
+                }
+                Some(DispatchInput::PluginRequest(request))
+            }
             DispatchEffect::Supervise => Some(DispatchInput::Supervised(
                 self.plugins
                     .as_mut()
@@ -3790,13 +4094,17 @@ impl Compositor {
     /// Meta is the Guide button and, while Meta is held, the arrows are the d-pad: both go to the core as pad buttons and
     /// the client never sees them.
     pub fn host_key(&mut self, keycode: Keycode, pressed: bool) {
-        if pressed && keycode.raw() == 9 && self.recording_failure.take().is_some() {
+        if pressed && keycode.raw() == ESCAPE_KEYCODE && self.recording_failure.take().is_some() {
             return;
         }
         self.record_event(
             "key",
             &serde_json::json!({"keycode": keycode.raw(), "pressed": pressed}),
         );
+        if pressed && keycode.raw() == ESCAPE_KEYCODE {
+            let target = self.speech_context.clone();
+            self.correct_speech_take(target.as_deref(), crate::speech_log::Correction::Cancelled);
+        }
         if self.modality_log.is_some() {
             let stamp = self.modality_stamp();
             if let Some(log) = self.modality_log.as_mut() {
@@ -5513,6 +5821,7 @@ impl XdgShellHandler for Compositor {
     }
 
     fn app_id_changed(&mut self, surface: ToplevelSurface) {
+        self.note_window_opened(toplevel_app_id(&surface).as_deref());
         self.sync_destination_windows();
         self.update_focus(&surface);
     }
@@ -5528,6 +5837,7 @@ impl XdgShellHandler for Compositor {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        self.note_window_closed(toplevel_app_id(&surface));
         let closing = Some(surface.wl_surface());
         if self.window_focus.as_ref().map(|(focused, _)| focused) == closing
             || self
@@ -6005,6 +6315,15 @@ impl Compositor {
         }
     }
 }
+
+fn button_label(name: tehuti_protocol::ButtonName) -> String {
+    serde_json::to_value(name)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_else(|| format!("{name:?}"))
+}
+
+const ESCAPE_KEYCODE: u32 = 9;
 
 /// The `app_id` a toplevel declared, if any.
 fn toplevel_app_id(surface: &ToplevelSurface) -> Option<String> {
