@@ -110,7 +110,7 @@ fn ranked_groups(takes: BTreeMap<u64, (GroupKey, RankedTake)>) -> Vec<ContextGro
                 .corrections
                 .cmp(&left.corrections)
                 .then(right.time_unix_ms.cmp(&left.time_unix_ms))
-                .then(left.take.cmp(&right.take))
+                .then(right.take.cmp(&left.take))
         });
     }
     groups.sort_by(|left, right| {
