@@ -991,3 +991,32 @@ pub fn scroll_offset(step: u64, content: usize, viewport: usize, step_pixels: us
         .saturating_mul(u64::try_from(step_pixels).unwrap_or_default());
     usize::try_from(moved.checked_rem(period).unwrap_or_default()).unwrap_or_default()
 }
+
+pub(crate) fn adjuster_entries(gauge: &crate::adjuster::Gauge, pad: PadFamily) -> Vec<Entry> {
+    use crate::adjuster::{ControlAction, ControlInput};
+    gauge
+        .controls()
+        .map(|(input, action)| {
+            let piece = match input {
+                ControlInput::Button(button) => pad.piece(*button),
+                ControlInput::Role(role) => pad.piece(pad.button(*role)),
+                ControlInput::Stick(stick, direction) => {
+                    let side = match stick {
+                        Stick::Left => "L",
+                        Stick::Right => "R",
+                    };
+                    Piece::Chip(format!("{side}{}", direction.arrow()))
+                }
+            };
+            let label = if matches!(action, ControlAction::Leave) && !gauge.is_stack() {
+                "Revert and leave"
+            } else {
+                action.label()
+            };
+            Entry {
+                trigger: vec![piece],
+                result: vec![Piece::Text(label.into())],
+            }
+        })
+        .collect()
+}
