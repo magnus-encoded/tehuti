@@ -1,4 +1,6 @@
 name: check
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
 on:
   workflow_dispatch:
   push:

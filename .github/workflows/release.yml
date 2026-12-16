@@ -1,4 +1,6 @@
 name: release
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
 on:
   push:
     tags: ['v*']
