@@ -256,7 +256,7 @@ pub(crate) enum ControlInput {
     Stick(tehuti_protocol::Stick, StickDirection),
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ControlAction {
     Stack(StackStep),
     Value(i32),

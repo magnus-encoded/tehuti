@@ -8553,19 +8553,30 @@ fn ticker_shows_value_controls_for_each_value_adjuster() {
         let state = world.run(state, speech_event(phrase));
         let state = world.run(state, reply);
         let mut expected = vec![
-            adjuster_hint(pad.piece(ButtonName::DpadLeft), "Decrease"),
-            adjuster_hint(pad.piece(ButtonName::DpadRight), "Increase"),
-            adjuster_hint(pad.piece(ButtonName::DpadUp), "Increase"),
-            adjuster_hint(pad.piece(ButtonName::DpadDown), "Decrease"),
-            adjuster_hint(Piece::Chip("L↑".into()), "Increase"),
-            adjuster_hint(Piece::Chip("L↓".into()), "Decrease"),
             adjuster_hint(pad.piece(pad.button(crate::pad::Role::Back)), "Revert and leave"),
             adjuster_hint(pad.piece(pad.button(crate::pad::Role::Confirm)), "Accept"),
         ];
-        if phrase == "width" || phrase == "height" {
-            drop(expected.drain(4..6));
-        } else if phrase == "volume" {
-            drop(expected.drain(..4));
+        let (mut decrease, mut increase) = (Vec::new(), Vec::new());
+        if phrase != "volume" {
+            decrease.extend([pad.piece(ButtonName::DpadLeft), pad.piece(ButtonName::DpadDown)]);
+            increase.extend([pad.piece(ButtonName::DpadRight), pad.piece(ButtonName::DpadUp)]);
+        }
+        if phrase != "width" && phrase != "height" {
+            increase.push(Piece::Chip("L↑".into()));
+            decrease.push(Piece::Chip("L↓".into()));
+        }
+        let decrease = crate::ticker::Entry {
+            trigger: decrease,
+            result: vec![Piece::Text("Decrease".into())],
+        };
+        let increase = crate::ticker::Entry {
+            trigger: increase,
+            result: vec![Piece::Text("Increase".into())],
+        };
+        if phrase == "volume" {
+            expected.extend([increase, decrease]);
+        } else {
+            expected.extend([decrease, increase]);
         }
         assert_eq!(ticker_entries(&state), expected, "{phrase}");
         let state = tap_button(&mut world, state, pad.button(crate::pad::Role::Back));

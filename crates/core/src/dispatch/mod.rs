@@ -853,15 +853,26 @@ pub fn step(mut state: State, input: Input) -> (State, Vec<Effect>) {
     ) {
         state.keyboard.record_input();
     }
-    let (input, mut gap) = match focus_gap(&mut state, input) {
-        GapStep::Done(effects) => return (state, effects),
-        GapStep::Route(input, effects) => (*input, effects),
-    };
     let had_adjuster = state.adjuster.is_some();
-    let (mut state, mut effects) = routed_step(state, input);
+    let mut closed = Vec::new();
+    if matches!(input, Input::FocusedWindowClosed) {
+        state.pending_read = crate::adjuster::PendingRead::Idle;
+        if let Some(mut gauge) = state.adjuster.take() {
+            gauge.revert();
+            closed.push(adjuster_effect(&gauge, true));
+        }
+    }
+    let (mut state, mut effects, mut gap) = match focus_gap(&mut state, input) {
+        GapStep::Done(effects) => (state, effects, Vec::new()),
+        GapStep::Route(input, gap) => {
+            let (state, effects) = routed_step(state, *input);
+            (state, effects, gap)
+        }
+    };
     if matches!(state.focus_gap, FocusGap::Away(_)) && !pad_passed_through(&state) {
         gap.append(&mut leave_gap(&mut state));
     }
+    effects.append(&mut closed);
     effects.append(&mut gap);
     if let Some(gauge) = &state.adjuster {
         state.core.bar.set_ticker(Some(crate::ticker::adjuster_entries(
