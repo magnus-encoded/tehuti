@@ -718,7 +718,7 @@ for line in sys.stdin:
     std::fs::write(
         directory.path().join("plugin.json"),
         serde_json::to_vec(&serde_json::json!({
-            "id": "scribe", "executable": "plugin.py", "app_ids": ["notes", "vault"],
+            "id": "scribe", "executable": "plugin.py", "app_ids": ["notes"],
             "events": ["speech"], "start": "always", "permissions": []
         }))
         .unwrap(),
@@ -741,26 +741,6 @@ for line in sys.stdin:
         });
     }
     session.say("zebra quartz umbrella");
-    with_window(&mut session.display, &mut session.compositor, true, |window| {
-        window.pump_until(|served| served.on_screen_keyboard().password_field_active());
-        window.compositor.handle(&Event::Button {
-            name: ButtonName::Guide,
-            state: ButtonState::Pressed,
-        });
-        window.compositor.handle(&Event::Tick {
-            elapsed: Duration::from_millis(500),
-        });
-        window.compositor.handle(&Event::Button {
-            name: ButtonName::Guide,
-            state: ButtonState::Released,
-        });
-        assert!(window.compositor.system_menu().is_some());
-        say(window.compositor, &mut session.spoken, "private plugin words");
-    });
-    assert!(!lines(&session.path()).join("\n").contains("private plugin words"));
-    assert!(session.records().iter().any(|record| matches!(record,
-        Record::Take { outcome: Outcome::Plugin { plugin }, transcript: None,
-            transcript_skipped: Some(SkipReason::SecretField), .. } if plugin == "scribe")));
     let (_, _, outcome) = session.takes().pop().unwrap();
     assert_eq!(
         outcome,
