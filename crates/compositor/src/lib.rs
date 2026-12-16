@@ -121,3 +121,4 @@ pub mod ctl;
 pub mod ctl_cli;
 pub mod modality_log;
 pub mod output_mode;
+pub mod speech_log;

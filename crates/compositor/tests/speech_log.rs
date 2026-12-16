@@ -1,0 +1,1141 @@
+#![cfg(test)]
+
+use core::time::Duration;
+use smithay::{input::keyboard::Keycode, reexports::wayland_server::Display};
+use std::{
+    os::unix::net::UnixStream,
+    path::{Path, PathBuf},
+    sync::{Arc, mpsc},
+    thread,
+    time::Instant,
+};
+use tehuti::{
+    display_mode_store::Store,
+    modality_log::{FileSink, Stamp},
+    speech_log::{self, Backend, Correction, Line, Outcome, Record, SkipReason, TakeLog, report},
+    state::{ClientState, Compositor},
+};
+use tehuti_protocol::{ButtonName, ButtonState, Event, Text};
+use wayland_client::{
+    Connection, Dispatch, QueueHandle, delegate_noop,
+    globals::{GlobalListContents, registry_queue_init},
+    protocol::{
+        wl_compositor::WlCompositor, wl_keyboard::WlKeyboard, wl_registry::WlRegistry, wl_seat::WlSeat,
+        wl_surface::WlSurface,
+    },
+};
+use wayland_protocols::{
+    wp::text_input::zv3::client::{
+        zwp_text_input_manager_v3::ZwpTextInputManagerV3,
+        zwp_text_input_v3::{self, ZwpTextInputV3},
+    },
+    xdg::shell::client::{
+        xdg_surface::{self, XdgSurface},
+        xdg_toplevel::XdgToplevel,
+        xdg_wm_base::{self, XdgWmBase},
+    },
+};
+
+const DAY_MS: u64 = 86_400_000;
+const ESCAPE: u32 = 1;
+
+struct Session {
+    root: tempfile::TempDir,
+    display: Display<Compositor>,
+    compositor: Compositor,
+    spoken: u64,
+}
+
+impl Session {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let display = Display::<Compositor>::new().unwrap();
+        let mut compositor = Compositor::new(&display.handle()).unwrap();
+        let switch = root.path().join("modality-log");
+        std::fs::write(&switch, "on\n").unwrap();
+        compositor.load_speech_log(&Store::new(switch), root.path().join("speech.jsonl"), 7);
+        Self {
+            root,
+            display,
+            compositor,
+            spoken: 0,
+        }
+    }
+
+    fn path(&self) -> PathBuf {
+        self.root.path().join("speech.jsonl")
+    }
+
+    fn contexts(&mut self, sources: &[&str]) {
+        let contexts = sources
+            .iter()
+            .map(|source| tehuti_protocol::parse_context(source).unwrap())
+            .collect();
+        self.compositor.reload_contexts(Ok(contexts));
+    }
+
+    fn focus(&mut self, app_id: &str) {
+        self.compositor.handle(&Event::Focus {
+            app_id: Some(app_id.into()),
+            title: String::new(),
+        });
+    }
+
+    fn say(&mut self, text: &str) {
+        say(&mut self.compositor, &mut self.spoken, text);
+    }
+
+    fn press(&mut self, name: ButtonName) {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            self.compositor.handle(&Event::Button { name, state });
+        }
+    }
+
+    fn escape(&mut self) {
+        for pressed in [true, false] {
+            self.compositor
+                .host_key(Keycode::new(ESCAPE.saturating_add(8)), pressed);
+        }
+    }
+
+    fn wait_past_the_window(&mut self) {
+        let span = TakeLog::<Vec<String>>::WINDOW.saturating_add(Duration::from_secs(1));
+        self.compositor.start_time = self.compositor.start_time.checked_sub(span).unwrap();
+    }
+
+    fn records(&self) -> Vec<Record> {
+        records(&lines(&self.path()))
+    }
+
+    fn takes(&self) -> Vec<(u64, speech_log::Context, Outcome)> {
+        takes(&self.records())
+    }
+
+    fn corrections(&self) -> Vec<(u64, Correction)> {
+        corrections(&self.records())
+    }
+}
+
+fn say(compositor: &mut Compositor, sessions: &mut u64, text: &str) {
+    use tehuti_core::speech::SpeechInput;
+    for input in [SpeechInput::Available, SpeechInput::Press, SpeechInput::Release] {
+        compositor.speech_input(input);
+    }
+    compositor.speech_input(SpeechInput::Transcript {
+        session: *sessions,
+        text: Text::new(text.into()).unwrap(),
+    });
+    *sessions = sessions.saturating_add(1);
+}
+
+fn lines(path: &Path) -> Vec<String> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn records(lines: &[String]) -> Vec<Record> {
+    lines
+        .iter()
+        .map(|line| serde_json::from_str::<Line>(line).map(|parsed| parsed.record))
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+fn takes(records: &[Record]) -> Vec<(u64, speech_log::Context, Outcome)> {
+    records
+        .iter()
+        .filter_map(|record| match record {
+            Record::Take {
+                take,
+                context,
+                outcome,
+                ..
+            } => Some((*take, context.clone(), outcome.clone())),
+            Record::Correction { .. } => None,
+        })
+        .collect()
+}
+
+fn corrections(records: &[Record]) -> Vec<(u64, Correction)> {
+    records
+        .iter()
+        .filter_map(|record| match record {
+            Record::Correction { take, correction } => Some((*take, correction.clone())),
+            Record::Take { .. } => None,
+        })
+        .collect()
+}
+
+const EDITOR: &str = "app_id = 'editor'\nlabel = 'Writing'\n[buttons]\nnorth = { key = 's', mods = ['ctrl'] }\n[speech]\nhotwords = ['quill', 'margin']\n'Save it' = { key = 's', mods = ['ctrl'] }\n'Bold it' = { key = 'b', mods = ['ctrl'] }\n";
+
+#[test]
+fn only_explicit_on_enables_logging() {
+    let root = tempfile::tempdir().unwrap();
+    let switch_path = root.path().join("modality-log");
+    let switch = Store::new(switch_path.clone());
+    assert!(
+        !speech_log::enabled(&switch),
+        "an absent switch keeps speech takes off"
+    );
+    for value in ["off", "", "yes", "true", "ON "] {
+        std::fs::write(&switch_path, format!("{value}\n")).unwrap();
+        assert!(!speech_log::enabled(&switch), "switch {value:?}");
+    }
+    std::fs::write(&switch_path, "on\n").unwrap();
+    assert!(speech_log::enabled(&switch));
+
+    let display = Display::<Compositor>::new().unwrap();
+    let log_path = root.path().join("speech.jsonl");
+    std::fs::remove_file(&switch_path).unwrap();
+    let mut compositor = Compositor::new(&display.handle()).unwrap();
+    let mut sessions = 0;
+    compositor.load_speech_log(&Store::new(switch_path.clone()), log_path.clone(), 7);
+    say(&mut compositor, &mut sessions, "zebra quartz umbrella");
+    assert!(
+        !log_path.exists(),
+        "nothing is written while the switch is absent"
+    );
+    std::fs::write(&switch_path, "off\n").unwrap();
+    compositor.load_speech_log(&Store::new(switch_path.clone()), log_path.clone(), 7);
+    say(&mut compositor, &mut sessions, "zebra quartz umbrella");
+    assert!(!log_path.exists(), "nothing is written while the switch is off");
+    std::fs::write(&switch_path, "on\n").unwrap();
+    compositor.load_speech_log(&Store::new(switch_path), log_path.clone(), 7);
+    say(&mut compositor, &mut sessions, "zebra quartz umbrella");
+    let text = std::fs::read_to_string(&log_path).unwrap();
+    assert!(text.contains("zebra quartz umbrella"), "{text}");
+}
+
+#[test]
+fn the_speech_log_is_private_to_its_owner() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut session = Session::new();
+    session.focus("editor");
+    session.say("zebra quartz umbrella");
+    let mode = std::fs::metadata(session.path()).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600, "speech.jsonl mode {mode:o}");
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("speech.jsonl");
+    std::fs::write(&path, "").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    drop(FileSink::open_private(path.clone(), FileSink::DEFAULT_CAP_BYTES).unwrap());
+    let reused = std::fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(reused & 0o777, 0o600, "a file left from before is restricted too");
+}
+
+#[test]
+fn takes_record_the_live_context() {
+    const SIDECAR: &str = r"import sys,json
+print(json.dumps({'ready':True,'device':'cpu','compute_type':'int8'}),flush=True)
+for line in sys.stdin:
+ pass
+";
+    let mut session = Session::new();
+    session
+        .compositor
+        .set_speech(tehuti::speech::SpeechProcess::new(vec![
+            "python3".into(),
+            "-u".into(),
+            "-c".into(),
+            SIDECAR.into(),
+        ]));
+    let deadline = Instant::now().checked_add(Duration::from_secs(10)).unwrap();
+    while !session.compositor.speech_ready() {
+        assert!(Instant::now() < deadline, "the sidecar never became ready");
+        session.compositor.handle(&Event::Tick {
+            elapsed: Duration::from_millis(5),
+        });
+        thread::sleep(Duration::from_millis(5));
+    }
+    session.contexts(&[
+        EDITOR,
+        "app_id = '*'\n[buttons]\n[speech]\nhotwords = ['tehuti']\n",
+    ]);
+    session.focus("editor");
+    session.compositor.handle(&Event::Button {
+        name: ButtonName::LeftTrigger,
+        state: ButtonState::Pressed,
+    });
+    session.say("zebra quartz umbrella");
+    let (_, context, _) = session.takes().pop().unwrap();
+    assert_eq!(context.app_id.as_deref(), Some("editor"));
+    assert_eq!(context.context.as_deref(), Some("Writing"));
+    assert_eq!(context.pad_layer.as_deref(), Some("application"));
+    assert_eq!(context.held_buttons, vec!["left_trigger".to_owned()]);
+    assert_eq!(context.hints_offered, 3, "two own hotwords and one global");
+    assert_eq!(context.verbs_offered, 0, "no plugin offers verbs");
+    assert_eq!(context.backend, Some(Backend::Cpu));
+
+    session.compositor.handle(&Event::Button {
+        name: ButtonName::LeftTrigger,
+        state: ButtonState::Released,
+    });
+    session.say("keyboard");
+    session.say("zebra quartz umbrella");
+    let (_, typed, outcome) = session.takes().pop().unwrap();
+    assert_eq!(typed.pad_layer.as_deref(), Some("keyboard"));
+    assert!(typed.held_buttons.is_empty(), "{typed:?}");
+    assert_eq!(outcome, Outcome::Typed);
+}
+
+#[test]
+fn sidecar_transcripts_log_the_take_through_pad_capture_and_polling() {
+    const SIDECAR: &str = r"import sys,json
+print(json.dumps({'ready':True,'device':'cpu','compute_type':'int8'}),flush=True)
+for line in sys.stdin:
+ message=json.loads(line)
+ if 'stop' in message and message.get('transcribe'):
+  print(json.dumps({'session':message['stop'],'text':'save it'}),flush=True)
+";
+    let mut session = Session::new();
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    session
+        .compositor
+        .set_speech(tehuti::speech::SpeechProcess::new(vec![
+            "python3".into(),
+            "-u".into(),
+            "-c".into(),
+            SIDECAR.into(),
+        ]));
+    let deadline = Instant::now().checked_add(Duration::from_secs(10)).unwrap();
+    while !session.compositor.speech_ready() {
+        assert!(Instant::now() < deadline, "sidecar not ready");
+        session.compositor.handle(&Event::Tick {
+            elapsed: Duration::from_millis(5),
+        });
+        thread::sleep(Duration::from_millis(5));
+    }
+    session.press(ButtonName::Record);
+    while session.takes().is_empty() && Instant::now() < deadline {
+        session.compositor.handle(&Event::Tick {
+            elapsed: Duration::from_millis(5),
+        });
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(session.takes().len(), 1, "{:?}", session.records());
+    assert_eq!(
+        session.takes().first().unwrap().2,
+        Outcome::Verb {
+            verb: "save it".into()
+        }
+    );
+}
+
+#[test]
+fn corrections_are_scoped_to_the_target_and_ten_seconds() {
+    let mut session = Session::new();
+    session.focus("editor");
+    session.say("zebra one");
+    session.focus("browser");
+    session.say("zebra two");
+    session.focus("terminal");
+    session.escape();
+    assert!(session.corrections().is_empty(), "the terminal has no take");
+    session.focus("editor");
+    session.press(ButtonName::East);
+    session.wait_past_the_window();
+    session.focus("browser");
+    session.escape();
+    session.say("zebra three");
+    session.focus("terminal");
+    session.say("zebra three");
+    session.focus("browser");
+    session.say("Zebra three.");
+    let takes = session.takes();
+    let number = |index: usize| takes.get(index).unwrap().0;
+    assert_eq!(
+        session.corrections(),
+        vec![
+            (number(0), Correction::Cancelled),
+            (number(2), Correction::Repeated),
+        ],
+        "the browser's first take aged out and the terminal's repeat is another target"
+    );
+}
+
+#[test]
+fn one_spoken_undo_marks_only_the_latest_pending_take() {
+    let mut session = Session::new();
+    session.focus("editor");
+    session.say("zebra one");
+    session.say("zebra two");
+    session.say("scratch that");
+    let takes = session.takes();
+    assert_eq!(takes.len(), 3);
+    let second = takes.get(1).unwrap().0;
+    assert_eq!(session.corrections(), vec![(second, Correction::Undone)]);
+    session.say("scratch that");
+    let first = takes.first().unwrap().0;
+    assert_eq!(
+        session.corrections(),
+        vec![(second, Correction::Undone), (first, Correction::Undone)],
+        "each undo marks one take, the latest still pending"
+    );
+}
+
+#[test]
+fn osk_character_and_picked_word_edits_correct_dictated_takes() {
+    let mut session = Session::new();
+    session.focus("chat");
+    session.say("keyboard");
+    assert!(session.compositor.on_screen_keyboard().is_open());
+    session.say("see you tomorow");
+    session.press(ButtonName::South);
+    session.compositor.sample_sticks(tehuti_core::dispatch::Sticks {
+        left: (0, 0),
+        right: (0, 0),
+    });
+    session.compositor.sample_sticks(tehuti_core::dispatch::Sticks {
+        left: (-1000, 0),
+        right: (0, 0),
+    });
+    session.press(ButtonName::West);
+    let (characters, words) = session.compositor.on_screen_keyboard().edit_counts();
+    assert!(characters > 0 && words > 0, "edits {characters} {words}");
+    session.press(ButtonName::East);
+    assert!(!session.compositor.on_screen_keyboard().is_open());
+    let takes = session.takes();
+    let dictated = takes
+        .iter()
+        .find(|(_, _, outcome)| *outcome == Outcome::Typed)
+        .unwrap()
+        .0;
+    assert_eq!(
+        session.corrections(),
+        vec![
+            (dictated, Correction::OskWordEdit { edits: words }),
+            (dictated, Correction::OskCharacterEdit { edits: characters }),
+        ],
+        "closing the keyboard is not a cancel, and the verb that opened it is not edited"
+    );
+}
+
+#[test]
+fn back_escape_reopen_and_pad_verb_correct_the_take() {
+    let mut session = Session::new();
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    session.say("zebra back");
+    session.press(ButtonName::East);
+    session.say("zebra escape");
+    session.escape();
+    session.say("save it");
+    session.press(ButtonName::North);
+    session.say("bold it");
+    session.press(ButtonName::North);
+    let takes = session.takes();
+    let number = |index: usize| takes.get(index).unwrap().0;
+    assert_eq!(
+        takes.get(3).unwrap().2,
+        Outcome::Verb {
+            verb: "bold it".into()
+        }
+    );
+    assert_eq!(
+        session.corrections(),
+        vec![
+            (number(0), Correction::Cancelled),
+            (number(3), Correction::PadVerb { verb: "north".into() }),
+        ],
+        "north saves, as \"save it\" did, so only the take that made bold is corrected"
+    );
+
+    let Session {
+        root,
+        mut display,
+        mut compositor,
+        mut spoken,
+    } = session;
+    let path = root.path().join("speech.jsonl");
+    with_window(&mut display, &mut compositor, false, |window| {
+        say(window.compositor, &mut spoken, "zebra close");
+        window.reopen();
+    });
+    let records = records(&lines(&path));
+    let closed = takes_named(&records, "zebra close");
+    assert_eq!(
+        corrections(&records).last(),
+        Some(&(closed, Correction::Reopened)),
+        "{records:?}"
+    );
+}
+
+#[test]
+fn back_that_closes_an_overlay_is_no_correction() {
+    let mut session = Session::new();
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    session.say("zebra one");
+    session.compositor.handle(&Event::Button {
+        name: ButtonName::Guide,
+        state: ButtonState::Pressed,
+    });
+    session.compositor.handle(&Event::Tick {
+        elapsed: Duration::from_millis(500),
+    });
+    session.compositor.handle(&Event::Button {
+        name: ButtonName::Guide,
+        state: ButtonState::Released,
+    });
+    assert!(
+        session.compositor.system_menu().is_some(),
+        "holding Guide opens the system menu"
+    );
+    session.press(ButtonName::East);
+    assert!(session.compositor.system_menu().is_none(), "Back closes it");
+    assert!(session.corrections().is_empty(), "{:?}", session.corrections());
+}
+
+#[test]
+fn escape_while_an_overlay_is_open_is_no_correction() {
+    let mut session = Session::new();
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    session.say("zebra one");
+    session.compositor.handle(&Event::Button {
+        name: ButtonName::Guide,
+        state: ButtonState::Pressed,
+    });
+    session.compositor.handle(&Event::Tick {
+        elapsed: Duration::from_millis(500),
+    });
+    session.compositor.handle(&Event::Button {
+        name: ButtonName::Guide,
+        state: ButtonState::Released,
+    });
+    assert!(
+        session.compositor.system_menu().is_some(),
+        "holding Guide opens the system menu"
+    );
+    session.escape();
+    assert!(session.corrections().is_empty(), "{:?}", session.corrections());
+}
+
+#[test]
+fn a_pad_button_running_the_global_verbs_action_is_no_correction() {
+    let mut session = Session::new();
+    session.contexts(&[
+        EDITOR,
+        "app_id = '*'\n[speech]\n'Save all' = { key = 's', mods = ['ctrl'] }\n",
+    ]);
+    session.focus("editor");
+    session.say("save all");
+    session.press(ButtonName::North);
+    assert_eq!(
+        session.takes().first().map(|take| take.2.clone()),
+        Some(Outcome::Verb {
+            verb: "save all".into()
+        })
+    );
+    assert!(
+        session.corrections().is_empty(),
+        "north saves, as the global \"save all\" did: {:?}",
+        session.corrections()
+    );
+}
+
+#[test]
+fn a_transcript_the_core_discards_is_no_take() {
+    use tehuti_core::speech::SpeechInput;
+    let mut session = Session::new();
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    for input in [
+        SpeechInput::Available,
+        SpeechInput::Press,
+        SpeechInput::Release,
+        SpeechInput::Cancel,
+    ] {
+        session.compositor.speech_input(input);
+    }
+    session.compositor.speech_input(SpeechInput::Transcript {
+        session: 0,
+        text: Text::new("save it".into()).unwrap(),
+    });
+    assert!(session.takes().is_empty(), "{:?}", session.records());
+}
+
+#[test]
+fn take_numbers_stay_unique_when_pruning_fails() {
+    let mut session = Session::new();
+    session.focus("editor");
+    session.say("zebra one");
+    let Session { root, display, .. } = session;
+    std::fs::create_dir(FileSink::rotated(&root.path().join("speech.jsonl"))).unwrap();
+    let mut compositor = Compositor::new(&display.handle()).unwrap();
+    let switch = root.path().join("modality-log");
+    compositor.load_speech_log(&Store::new(switch), root.path().join("speech.jsonl"), 7);
+    compositor.handle(&Event::Focus {
+        app_id: Some("editor".into()),
+        title: String::new(),
+    });
+    let mut spoken = 0;
+    say(&mut compositor, &mut spoken, "zebra two");
+    let numbers: Vec<u64> = takes(&records(&lines(&root.path().join("speech.jsonl"))))
+        .into_iter()
+        .map(|take| take.0)
+        .collect();
+    let mut unique = numbers.clone();
+    unique.dedup();
+    assert_eq!(numbers, unique, "a take number is never reused");
+}
+
+#[test]
+fn pad_correction_uses_the_action_at_dispatch_before_context_reload() {
+    let mut session = Session::new();
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    session.say("save it");
+    session.contexts(&["app_id = 'editor'\n[buttons]\nnorth = { key = 's', mods = ['ctrl'] }\n[speech]\n'Save it' = { key = 'b', mods = ['ctrl'] }\n"]);
+    session.press(ButtonName::North);
+    assert!(session.corrections().is_empty(), "{:?}", session.records());
+}
+
+#[test]
+fn pad_corrections_compare_actions_even_when_the_phrase_names_the_button() {
+    let mut session = Session::new();
+    session.contexts(&[
+        "app_id = 'editor'\n[buttons]\nnorth = { key = 's' }\n[speech]\nnorth = { key = 'b' }\n",
+    ]);
+    session.focus("editor");
+    session.say("north");
+    session.press(ButtonName::North);
+    assert_eq!(
+        session.corrections(),
+        vec![(1, Correction::PadVerb { verb: "north".into() })]
+    );
+}
+
+#[test]
+fn ordinary_client_escape_does_not_cancel_dictation_or_a_verb() {
+    let mut session = Session::new();
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    session.say("keyboard");
+    session.say("some words");
+    session.press(ButtonName::East);
+    session.escape();
+    session.say("save it");
+    session.escape();
+    assert!(
+        !session
+            .corrections()
+            .iter()
+            .any(|(_, correction)| *correction == Correction::Cancelled),
+        "{:?}",
+        session.records()
+    );
+}
+
+#[test]
+fn verb_outcomes_name_the_matched_phrase_for_plural_and_template_matches() {
+    let mut session = Session::new();
+    session.contexts(&["app_id = 'editor'\n[speech]\n'Mark files' = { key = 'o' }\n'Count <number>' = { text = '{number}' }\n"]);
+    session.focus("editor");
+    session.say("mark file");
+    session.say("count seven");
+    let outcomes: Vec<_> = session.takes().into_iter().map(|take| take.2).collect();
+    assert_eq!(
+        outcomes,
+        vec![
+            Outcome::Verb {
+                verb: "mark files".into()
+            },
+            Outcome::Verb {
+                verb: "count <number>".into()
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_prefix_verb_outcome_names_the_rule_instead_of_its_text_argument() {
+    let mut session = Session::new();
+    session.contexts(&["app_id = 'editor'\n[speech]\nSend = { text_after = true }\n"]);
+    session.focus("editor");
+    session.say("send a short message");
+    assert_eq!(
+        session.takes().first().unwrap().2,
+        Outcome::Verb { verb: "send".into() }
+    );
+}
+
+#[test]
+fn stale_transcripts_leave_the_live_stop_snapshot_for_its_take() {
+    use tehuti_core::speech::SpeechInput;
+    let mut session = Session::new();
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    for input in [
+        SpeechInput::Available,
+        SpeechInput::Press,
+        SpeechInput::Release,
+        SpeechInput::Disconnected,
+        SpeechInput::Press,
+    ] {
+        session.compositor.speech_input(input);
+    }
+    session.compositor.handle(&Event::Button {
+        name: ButtonName::LeftTrigger,
+        state: ButtonState::Pressed,
+    });
+    session.compositor.speech_input(SpeechInput::Release);
+    session.compositor.speech_input(SpeechInput::Transcript {
+        session: 0,
+        text: Text::new("bold it".into()).unwrap(),
+    });
+    session.compositor.speech_input(SpeechInput::Transcript {
+        session: 1,
+        text: Text::new("save it".into()).unwrap(),
+    });
+    let takes = session.takes();
+    assert_eq!(takes.len(), 1);
+    let context = &takes.first().unwrap().1;
+    assert!(context.decode_ms.is_some(), "{context:?}");
+    assert!(
+        context.held_buttons.contains(&"left_trigger".to_owned()),
+        "{context:?}"
+    );
+}
+
+#[test]
+fn a_failed_decode_is_a_failed_take_without_a_transcript() {
+    use tehuti_core::speech::{SpeechFailure, SpeechInput};
+    let mut session = Session::new();
+    session.focus("editor");
+    for input in [SpeechInput::Available, SpeechInput::Press, SpeechInput::Release] {
+        session.compositor.speech_input(input);
+    }
+    session.compositor.speech_input(SpeechInput::Failed {
+        session: 0,
+        reason: SpeechFailure::Transcription,
+    });
+    assert!(
+        session.records().iter().any(|record| matches!(
+            record,
+            Record::Take {
+                outcome: Outcome::Failed,
+                transcript: None,
+                transcript_skipped: None,
+                ..
+            }
+        )),
+        "{:?}",
+        session.records()
+    );
+}
+
+fn takes_named(records: &[Record], words: &str) -> u64 {
+    records
+        .iter()
+        .find_map(|record| match record {
+            Record::Take { take, transcript, .. } if transcript.as_deref() == Some(words) => Some(*take),
+            Record::Take { .. } | Record::Correction { .. } => None,
+        })
+        .unwrap()
+}
+
+#[test]
+fn secret_fields_write_a_skip_reason_without_the_transcript() {
+    let Session {
+        root,
+        mut display,
+        mut compositor,
+        mut spoken,
+    } = Session::new();
+    with_window(&mut display, &mut compositor, true, |window| {
+        window.pump_until(|served| served.on_screen_keyboard().password_field_active());
+        say(window.compositor, &mut spoken, "hunter2 zebra password");
+    });
+    let lines = lines(&root.path().join("speech.jsonl"));
+    let text = lines.join("\n");
+    assert!(!text.contains("hunter2") && !text.contains("zebra"), "{text}");
+    assert!(
+        records(&lines).iter().any(|record| matches!(
+            record,
+            Record::Take {
+                transcript: None,
+                transcript_skipped: Some(SkipReason::SecretField),
+                outcome: Outcome::Typed,
+                ..
+            }
+        )),
+        "{text}"
+    );
+    assert!(text.contains("\"transcript_skipped\":\"secret_field\""), "{text}");
+}
+
+#[test]
+fn plugin_takes_record_the_plugin_outcome() {
+    use std::os::unix::fs::PermissionsExt as _;
+    const PLUGIN: &str = r"#!/usr/bin/env python3
+import json, sys
+json.loads(sys.stdin.readline())
+print(json.dumps({'jsonrpc': '2.0', 'id': 0, 'result': {'protocol_version': 0, 'encoding': 'json', 'events': ['speech']}}), flush=True)
+for line in sys.stdin:
+    message = json.loads(line)
+    if 'id' in message and message.get('method') == 'event':
+        print(json.dumps({'jsonrpc': '2.0', 'id': message['id'], 'result': {'handled': True}}), flush=True)
+";
+    let directory = tempfile::tempdir().unwrap();
+    let executable = directory.path().join("plugin.py");
+    std::fs::write(&executable, PLUGIN).unwrap();
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        directory.path().join("plugin.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "id": "scribe", "executable": "plugin.py", "app_ids": ["notes"],
+            "events": ["speech"], "start": "always", "permissions": []
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let mut session = Session::new();
+    let mut event_loop = smithay::reexports::calloop::EventLoop::<Compositor>::try_new().unwrap();
+    session
+        .compositor
+        .set_plugins(tehuti::plugins::install(&event_loop, directory.path(), |state| state).unwrap());
+    session.focus("notes");
+    let deadline = Instant::now().checked_add(Duration::from_secs(10)).unwrap();
+    while session.compositor.initialized_plugins() == 0 {
+        assert!(Instant::now() < deadline, "the plugin never initialized");
+        event_loop
+            .dispatch(Duration::from_millis(5), &mut session.compositor)
+            .unwrap();
+        session.compositor.handle(&Event::Tick {
+            elapsed: Duration::from_millis(5),
+        });
+    }
+    session.say("zebra quartz umbrella");
+    let (_, _, outcome) = session.takes().pop().unwrap();
+    assert_eq!(
+        outcome,
+        Outcome::Plugin {
+            plugin: "scribe".into()
+        }
+    );
+}
+
+type GroupSummary = (Option<String>, Vec<(Option<String>, u64)>);
+
+#[test]
+fn corrected_transcripts_are_ranked_within_each_context() {
+    let mut session = Session::new();
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    session.say("save it");
+    session.press(ButtonName::East);
+    session.say("keyboard");
+    session.say("hello wold");
+    session.press(ButtonName::South);
+    session.press(ButtonName::South);
+    session.press(ButtonName::East);
+    session.say("zebra quiet");
+    session.focus("browser");
+    session.say("go back");
+    session.press(ButtonName::East);
+    let built = report::build(&report::parse(&lines(&session.path()).join("\n")).0, 0);
+    let summary: Vec<GroupSummary> = built
+        .groups
+        .iter()
+        .map(|group| {
+            (
+                group.app_id.clone(),
+                group
+                    .ranked
+                    .iter()
+                    .map(|ranked| (ranked.transcript.clone(), ranked.corrections))
+                    .collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            (
+                Some("editor".into()),
+                vec![(Some("hello wold".into()), 1), (Some("save it".into()), 1)]
+            ),
+            (Some("browser".into()), vec![(Some("go back".into()), 1)]),
+        ]
+    );
+    let text = report::render(&built, 10);
+    assert!(text.contains("Writing"), "{text}");
+    assert!(text.find("hello wold") < text.find("go back"), "{text}");
+}
+
+#[test]
+fn old_takes_are_pruned_after_the_retention_days() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("speech.jsonl");
+    let setting = Store::new(root.path().join("modality-log-retention-days"));
+    assert_eq!(speech_log::retention_days(&setting), 7, "seven days by default");
+    std::fs::write(root.path().join("modality-log-retention-days"), "3\n").unwrap();
+    let days = speech_log::retention_days(&setting);
+    assert_eq!(days, 3);
+    let now = DAY_MS.saturating_mul(100);
+    let mut log = TakeLog::new(
+        FileSink::open_private(path.clone(), FileSink::DEFAULT_CAP_BYTES).unwrap(),
+        1,
+    );
+    for (age_days, words) in [
+        (5_u64, "old words"),
+        (4, "older than three"),
+        (2, "recent words"),
+        (0, "today"),
+    ] {
+        let said_at = now.saturating_sub(age_days.saturating_mul(DAY_MS));
+        let _: u64 = log.take(
+            speech_log::Context::default(),
+            Outcome::Typed,
+            speech_log::Said {
+                transcript: Some(words),
+                secret_field: false,
+                resolved_action: None,
+            },
+            false,
+            Stamp {
+                elapsed: Duration::from_millis(said_at),
+                unix_ms: said_at,
+            },
+        );
+    }
+    drop(log.into_sink());
+    let next = speech_log::prune(&path, days, now).unwrap();
+    assert_eq!(next, 5, "numbering continues after the pruned takes");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        !text.contains("old words") && !text.contains("older than three"),
+        "{text}"
+    );
+    assert!(text.contains("recent words") && text.contains("today"), "{text}");
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600, "the pruned file stays private");
+}
+
+struct Window<'session> {
+    display: &'session mut Display<Compositor>,
+    compositor: &'session mut Compositor,
+    commands: mpsc::Sender<Command>,
+    ready: mpsc::Receiver<()>,
+}
+
+enum Command {
+    Reopen,
+    Stop,
+}
+
+impl Window<'_> {
+    fn pump(&mut self) {
+        let _dispatched = self.display.dispatch_clients(self.compositor).unwrap();
+        self.compositor.handle(&Event::Tick {
+            elapsed: Duration::from_millis(1),
+        });
+        self.compositor.space.refresh();
+        self.display.flush_clients().unwrap();
+        thread::sleep(Duration::from_millis(1));
+    }
+
+    fn pump_until(&mut self, done: impl Fn(&Compositor) -> bool) {
+        let deadline = Instant::now().checked_add(Duration::from_secs(20)).unwrap();
+        while !done(self.compositor) {
+            assert!(Instant::now() < deadline, "the client timed out");
+            self.pump();
+        }
+    }
+
+    fn await_ready(&mut self) {
+        let deadline = Instant::now().checked_add(Duration::from_secs(20)).unwrap();
+        while self.ready.try_recv().is_err() {
+            assert!(Instant::now() < deadline, "the client timed out");
+            self.pump();
+        }
+        for _ in 0..20 {
+            self.pump();
+        }
+    }
+
+    fn reopen(&mut self) {
+        self.commands.send(Command::Reopen).unwrap();
+        self.await_ready();
+    }
+}
+
+fn with_window(
+    display: &mut Display<Compositor>,
+    compositor: &mut Compositor,
+    password: bool,
+    body: impl FnOnce(&mut Window<'_>),
+) {
+    let (server, stream) = UnixStream::pair().unwrap();
+    let _client = display
+        .handle()
+        .insert_client(server, Arc::new(ClientState::default()))
+        .unwrap();
+    let (ready_sender, ready) = mpsc::channel();
+    let (commands, received) = mpsc::channel();
+    let thread = thread::spawn(move || client(stream, password, &ready_sender, &received));
+    let mut window = Window {
+        display,
+        compositor,
+        commands,
+        ready,
+    };
+    window.await_ready();
+    body(&mut window);
+    window.commands.send(Command::Stop).unwrap();
+    let deadline = Instant::now().checked_add(Duration::from_secs(20)).unwrap();
+    while !thread.is_finished() {
+        assert!(Instant::now() < deadline, "the client did not stop");
+        window.pump();
+    }
+    thread.join().unwrap();
+}
+
+#[derive(Default)]
+struct App {
+    configured: Option<u32>,
+    password: bool,
+}
+
+struct Toplevel {
+    surface: WlSurface,
+    xdg: XdgSurface,
+    role: XdgToplevel,
+}
+
+fn open(
+    compositor: &WlCompositor,
+    wm_base: &XdgWmBase,
+    queue: &mut wayland_client::EventQueue<App>,
+    app: &mut App,
+) -> Toplevel {
+    let handle = queue.handle();
+    let surface = compositor.create_surface(&handle, ());
+    let xdg = wm_base.get_xdg_surface(&surface, &handle, ());
+    let toplevel = xdg.get_toplevel(&handle, ());
+    toplevel.set_title("Vault".into());
+    toplevel.set_app_id("vault-opening".into());
+    surface.commit();
+    let _initial = queue.roundtrip(app).unwrap();
+    toplevel.set_app_id("vault".into());
+    for _ in 0..20 {
+        let _events = queue.roundtrip(app).unwrap();
+        if let Some(serial) = app.configured.take() {
+            xdg.ack_configure(serial);
+        }
+    }
+    Toplevel {
+        surface,
+        xdg,
+        role: toplevel,
+    }
+}
+
+fn client(stream: UnixStream, password: bool, ready: &mpsc::Sender<()>, commands: &mpsc::Receiver<Command>) {
+    let connection = Connection::from_socket(stream).unwrap();
+    let (globals, mut queue) = registry_queue_init::<App>(&connection).unwrap();
+    let handle = queue.handle();
+    let compositor: WlCompositor = globals.bind(&handle, 1..=4, ()).unwrap();
+    let wm_base: XdgWmBase = globals.bind(&handle, 1..=1, ()).unwrap();
+    let seat: WlSeat = globals.bind(&handle, 1..=1, ()).unwrap();
+    let _keyboard = seat.get_keyboard(&handle, ());
+    let mut app = App {
+        password,
+        ..App::default()
+    };
+    if password {
+        let manager: ZwpTextInputManagerV3 = globals.bind(&handle, 1..=1, ()).unwrap();
+        let _input = manager.get_text_input(&seat, &handle, ());
+    }
+    let mut window = open(&compositor, &wm_base, &mut queue, &mut app);
+    ready.send(()).unwrap();
+    loop {
+        match commands.try_recv() {
+            Ok(Command::Stop) | Err(mpsc::TryRecvError::Disconnected) => break,
+            Ok(Command::Reopen) => {
+                window.role.destroy();
+                window.xdg.destroy();
+                window.surface.destroy();
+                let _events = queue.roundtrip(&mut app).unwrap();
+                window = open(&compositor, &wm_base, &mut queue, &mut app);
+                ready.send(()).unwrap();
+            }
+            Err(mpsc::TryRecvError::Empty) => {
+                let _events = queue.roundtrip(&mut app).unwrap();
+                thread::sleep(Duration::from_millis(2));
+            }
+        }
+    }
+}
+
+impl Dispatch<WlRegistry, GlobalListContents> for App {
+    fn event(
+        _: &mut Self,
+        _: &WlRegistry,
+        _: <WlRegistry as wayland_client::Proxy>::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+impl Dispatch<XdgWmBase, ()> for App {
+    fn event(
+        _: &mut Self,
+        wm_base: &XdgWmBase,
+        event: xdg_wm_base::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_wm_base::Event::Ping { serial } = event {
+            wm_base.pong(serial);
+        }
+    }
+}
+impl Dispatch<XdgSurface, ()> for App {
+    fn event(
+        app: &mut Self,
+        _: &XdgSurface,
+        event: xdg_surface::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_surface::Event::Configure { serial } = event {
+            app.configured = Some(serial);
+        }
+    }
+}
+impl Dispatch<ZwpTextInputV3, ()> for App {
+    fn event(
+        app: &mut Self,
+        input: &ZwpTextInputV3,
+        event: zwp_text_input_v3::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if matches!(event, zwp_text_input_v3::Event::Enter { .. }) && app.password {
+            input.enable();
+            input.set_content_type(
+                zwp_text_input_v3::ContentHint::empty(),
+                zwp_text_input_v3::ContentPurpose::Password,
+            );
+            input.commit();
+        }
+    }
+}
+delegate_noop!(App: ignore XdgToplevel);
+delegate_noop!(App: ignore WlSurface);
+delegate_noop!(App: ignore WlCompositor);
+delegate_noop!(App: ignore WlSeat);
+delegate_noop!(App: ignore WlKeyboard);
+delegate_noop!(App: ignore ZwpTextInputManagerV3);

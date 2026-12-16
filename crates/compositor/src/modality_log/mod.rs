@@ -385,24 +385,37 @@ pub struct FileSink {
     cap_bytes: u64,
     file: Option<std::fs::File>,
     written: u64,
+    private: bool,
 }
 
 impl FileSink {
     pub const DEFAULT_CAP_BYTES: u64 = 8_388_608;
+    pub const PRIVATE_MODE: u32 = 0o600;
 
     /// # Errors
     /// The directory or file could not be created or read.
     pub fn open(path: PathBuf, cap_bytes: u64) -> io::Result<Self> {
+        Self::open_with(path, cap_bytes, false)
+    }
+
+    /// # Errors
+    /// The directory or file could not be created, read or restricted.
+    pub fn open_private(path: PathBuf, cap_bytes: u64) -> io::Result<Self> {
+        Self::open_with(path, cap_bytes, true)
+    }
+
+    fn open_with(path: PathBuf, cap_bytes: u64, private: bool) -> io::Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let file = Self::append_to(&path)?;
+        let file = Self::append_to(&path, private)?;
         let written = file.metadata()?.len();
         Ok(Self {
             path,
             cap_bytes,
             file: Some(file),
             written,
+            private,
         })
     }
 
@@ -414,14 +427,32 @@ impl FileSink {
         path.with_file_name(name)
     }
 
-    fn append_to(path: &Path) -> io::Result<std::fs::File> {
-        std::fs::OpenOptions::new().create(true).append(true).open(path)
+    fn append_to(path: &Path, private: bool) -> io::Result<std::fs::File> {
+        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+        let mut options = std::fs::OpenOptions::new();
+        let _options = options.create(true).append(true);
+        if !private {
+            return options.open(path);
+        }
+        let file = options.mode(Self::PRIVATE_MODE).open(path)?;
+        file.set_permissions(std::fs::Permissions::from_mode(Self::PRIVATE_MODE))?;
+        Ok(file)
+    }
+
+    /// # Errors
+    /// The file could not be opened again.
+    pub fn reopen(&mut self) -> io::Result<()> {
+        self.file = None;
+        let file = Self::append_to(&self.path, self.private)?;
+        self.written = file.metadata()?.len();
+        self.file = Some(file);
+        Ok(())
     }
 
     fn rotate(&mut self) -> io::Result<()> {
         self.file = None;
         std::fs::rename(&self.path, Self::rotated(&self.path))?;
-        self.file = Some(Self::append_to(&self.path)?);
+        self.file = Some(Self::append_to(&self.path, self.private)?);
         self.written = 0;
         Ok(())
     }
@@ -437,7 +468,7 @@ impl Sink for FileSink {
             self.rotate()?;
         }
         if self.file.is_none() {
-            self.file = Some(Self::append_to(&self.path)?);
+            self.file = Some(Self::append_to(&self.path, self.private)?);
         }
         let file = self
             .file

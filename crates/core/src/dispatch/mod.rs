@@ -304,6 +304,7 @@ pub enum Effect {
     /// Speech routing outcome, for the log.
     SpeechRouted {
         text: tehuti_protocol::Text,
+        matched: Option<String>,
         first: Option<Action>,
         plugin: bool,
         /// The phrase the transcript matched only fuzzily, when that match routed it.
@@ -572,6 +573,16 @@ impl State {
     #[must_use]
     pub fn speech_falls_through(&self, phrase: &str) -> bool {
         crate::speech_falls_through(&self.core, phrase)
+    }
+
+    #[must_use]
+    pub const fn speech_awaits(&self, session: u64) -> bool {
+        self.speech.awaits(session)
+    }
+
+    #[must_use]
+    pub fn mapped_speech_route(&self, phrase: &str) -> Option<Action> {
+        crate::mapped_speech_route(&self.core, phrase)
     }
 
     /// The phrases a model may choose from for a transcript that matches nothing; see
@@ -1677,6 +1688,15 @@ fn finish_route(
     request: Option<(RequestKey, Vec<Permission>)>,
     effects: &mut Vec<Effect>,
 ) {
+    let resolved_match = if let Event::Speech { text } = &event {
+        crate::mapped_speech_match(
+            crate::focused_context(&state.core),
+            crate::global_context(&state.core),
+            text.as_str(),
+        )
+    } else {
+        None
+    };
     let core_state = &mut state.core;
     if route {
         let (next, mut routed) = match request {
@@ -1702,8 +1722,12 @@ fn finish_route(
             .core
             .fuzzy_speech_match(text.as_str())
             .filter(|matched| first.as_ref() == Some(&matched.action));
+        let matched = resolved_match
+            .filter(|(_, action)| first.as_ref() == Some(action))
+            .map(|(verb, _)| verb);
         effects.push(Effect::SpeechRouted {
             text,
+            matched,
             first,
             plugin: route,
             fuzzy,

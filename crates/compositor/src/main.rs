@@ -262,12 +262,41 @@ fn keyboard_report(path: Option<std::ffi::OsString>) -> Result<ExitCode, Box<dyn
     Ok(ExitCode::SUCCESS)
 }
 
+const SPEECH_REPORT_TOP: usize = 10;
+
+fn speech_report(path: Option<std::ffi::OsString>) -> Result<ExitCode, Box<dyn Error>> {
+    use std::io::Write;
+    use tehuti::{
+        modality_log::report::read_log,
+        speech_log::{default_path, report},
+    };
+    let path = match path {
+        Some(path) => PathBuf::from(path),
+        None => default_path()?,
+    };
+    let (lines, skipped) = report::parse(&read_log(&path)?);
+    let text = report::render(&report::build(&lines, skipped), SPEECH_REPORT_TOP);
+    write!(std::io::stdout().lock(), "{text}")?;
+    Ok(ExitCode::SUCCESS)
+}
+
 /// Starts the modality log unless its switch file says `off`; a log that cannot open is skipped with a warning.
 fn start_modality_log(compositor: &mut Compositor) {
     use tehuti::modality_log::{default_path, switch_from_env};
     match switch_from_env().and_then(|store| default_path().map(|path| (store, path))) {
         Ok((store, path)) => compositor.load_modality_log(store, path),
         Err(error) => warn!(%error, "modality log not started"),
+    }
+    let speech = switch_from_env().and_then(|switch| {
+        let days = tehuti::speech_log::retention_from_env()
+            .map_or(tehuti::speech_log::DEFAULT_RETENTION_DAYS, |setting| {
+                tehuti::speech_log::retention_days(&setting)
+            });
+        tehuti::speech_log::default_path().map(|path| (switch, path, days))
+    });
+    match speech {
+        Ok((switch, path, days)) => compositor.load_speech_log(&switch, path, days),
+        Err(error) => warn!(%error, "speech take log not started"),
     }
 }
 
@@ -327,6 +356,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         Ok(tehuti::cli::Invocation::Config(rest)) => return config_command(&rest),
         Ok(tehuti::cli::Invocation::InstallSkill(path)) => return install_skill(path),
         Ok(tehuti::cli::Invocation::KeyboardReport(path)) => return keyboard_report(path),
+        Ok(tehuti::cli::Invocation::SpeechReport(path)) => return speech_report(path),
         Ok(tehuti::cli::Invocation::Session {
             context_directory,
             application,

@@ -298,6 +298,7 @@ impl Compositor {
 
     pub(crate) fn finish_control_keyboard(&mut self) {
         for summary in self.dispatch.take_keyboard_summaries() {
+            self.correct_speech_take_by_osk(summary.character_edits, summary.word_edits);
             let sequence = self.next_control_sequence();
             let mut inputs = summary.inputs;
             for layer in ["letters", "capitals", "symbols"] {

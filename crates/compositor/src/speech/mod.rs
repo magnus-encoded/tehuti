@@ -355,6 +355,15 @@ pub struct SpeechDevice {
 
 impl SpeechDevice {
     #[must_use]
+    pub fn backend(&self) -> crate::speech_log::Backend {
+        if self.device == "cpu" {
+            crate::speech_log::Backend::Cpu
+        } else {
+            crate::speech_log::Backend::Gpu
+        }
+    }
+
+    #[must_use]
     pub fn label(&self) -> String {
         format!("{} / {}", self.device, self.compute_type).to_uppercase()
     }
