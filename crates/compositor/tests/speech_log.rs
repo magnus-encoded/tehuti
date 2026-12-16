@@ -543,6 +543,66 @@ fn take_numbers_stay_unique_when_pruning_fails() {
 }
 
 #[test]
+fn pad_correction_uses_the_action_at_dispatch_before_context_reload() {
+    let mut session = Session::new();
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    session.say("save it");
+    session.contexts(&["app_id = 'editor'\n[buttons]\nnorth = { key = 's', mods = ['ctrl'] }\n[speech]\n'Save it' = { key = 'b', mods = ['ctrl'] }\n"]);
+    session.press(ButtonName::North);
+    assert!(session.corrections().is_empty(), "{:?}", session.records());
+}
+
+#[test]
+fn ordinary_client_escape_does_not_cancel_dictation_or_a_verb() {
+    let mut session = Session::new();
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    session.say("keyboard");
+    session.say("some words");
+    session.press(ButtonName::East);
+    session.escape();
+    session.say("save it");
+    session.escape();
+    assert!(session.corrections().is_empty(), "{:?}", session.records());
+}
+
+#[test]
+fn verb_outcomes_name_the_matched_phrase_for_plural_and_template_matches() {
+    let mut session = Session::new();
+    session.contexts(&["app_id = 'editor'\n[speech]\n'Open files' = { key = 'o' }\n'Choose <number>' = { text = '<number>' }\n"]);
+    session.focus("editor");
+    session.say("open file");
+    session.say("choose seven");
+    let outcomes: Vec<_> = session.takes().into_iter().map(|take| take.2).collect();
+    assert_eq!(outcomes, vec![
+        Outcome::Verb { verb: "open files".into() },
+        Outcome::Verb { verb: "choose <number>".into() },
+    ]);
+}
+
+#[test]
+fn stale_transcripts_leave_the_live_stop_snapshot_for_its_take() {
+    use tehuti_core::speech::SpeechInput;
+    let mut session = Session::new();
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    for input in [SpeechInput::Available, SpeechInput::Press, SpeechInput::Release,
+        SpeechInput::Disconnected, SpeechInput::Press] {
+        session.compositor.speech_input(input);
+    }
+    session.compositor.handle(&Event::Button { name: ButtonName::LeftTrigger, state: ButtonState::Pressed });
+    session.compositor.speech_input(SpeechInput::Release);
+    session.compositor.speech_input(SpeechInput::Transcript { session: 0, text: Text::new("bold it".into()).unwrap() });
+    session.compositor.speech_input(SpeechInput::Transcript { session: 1, text: Text::new("save it".into()).unwrap() });
+    let takes = session.takes();
+    assert_eq!(takes.len(), 1);
+    let context = &takes.first().unwrap().1;
+    assert!(context.decode_ms.is_some(), "{context:?}");
+    assert!(context.held_buttons.contains(&"left_trigger".to_owned()), "{context:?}");
+}
+
+#[test]
 fn a_failed_decode_is_a_failed_take_without_a_transcript() {
     use tehuti_core::speech::{SpeechFailure, SpeechInput};
     let mut session = Session::new();
@@ -628,7 +688,7 @@ for line in sys.stdin:
     std::fs::write(
         directory.path().join("plugin.json"),
         serde_json::to_vec(&serde_json::json!({
-            "id": "scribe", "executable": "plugin.py", "app_ids": ["notes"],
+            "id": "scribe", "executable": "plugin.py", "app_ids": ["notes", "vault"],
             "events": ["speech"], "start": "always", "permissions": []
         }))
         .unwrap(),
@@ -651,6 +711,14 @@ for line in sys.stdin:
         });
     }
     session.say("zebra quartz umbrella");
+    with_window(&mut session.display, &mut session.compositor, true, |window| {
+        window.pump_until(|served| served.on_screen_keyboard().password_field_active());
+        say(window.compositor, &mut session.spoken, "private plugin words");
+    });
+    assert!(!lines(&session.path()).join("\n").contains("private plugin words"));
+    assert!(session.records().iter().any(|record| matches!(record,
+        Record::Take { outcome: Outcome::Plugin { plugin }, transcript: None,
+            transcript_skipped: Some(SkipReason::SecretField), .. } if plugin == "scribe")));
     let (_, _, outcome) = session.takes().pop().unwrap();
     assert_eq!(
         outcome,
