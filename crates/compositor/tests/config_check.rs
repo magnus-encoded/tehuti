@@ -7,6 +7,17 @@ mod config_check {
     use tehuti::config_check::{Severity, check};
 
     #[test]
+    fn check_config_rejects_an_empty_title_pattern() {
+        let directory = tempfile::tempdir().unwrap();
+        write(directory.path(), "console/context.toml", "app_id = 'console'\ntitle = ''\n[buttons]\n");
+        let output = Command::new(env!("CARGO_BIN_EXE_tehuti"))
+            .args(["--check-config".as_ref(), directory.path().as_os_str()])
+            .env_clear().output().unwrap();
+        assert!(!output.status.success(), "{output:?}");
+        assert!(String::from_utf8(output.stdout).unwrap().contains("title must not be empty"));
+    }
+
+    #[test]
     fn legacy_favourites_load_with_a_warning() {
         for entries in ["[]", "['browser.desktop']"] {
             let directory = tempfile::tempdir().unwrap();
