@@ -12,6 +12,9 @@ pub const STEP: Duration = Duration::from_millis(250);
 /// How far the ticker moves per step, in logical pixels.
 pub const STEP_PIXELS: usize = 6;
 
+/// Holds each scroll period for this many steps: <https://github.com/magnus-encoded/tehuti/issues/1125>.
+pub const DWELL_STEPS: u64 = 8;
+
 /// The blank logical pixels between the end of the ticker text and its next repeat.
 pub const REPEAT_GAP: usize = 48;
 
@@ -975,21 +978,23 @@ fn display_phrase(phrase: &str) -> String {
         .into()
 }
 
-/// The ticker's left shift in pixels after `step` steps, for text `content` wide in a `viewport`.
-///
-/// Text that fits stays still. Longer text moves left by `step_pixels` a step and
-/// wraps after itself plus `gap`, so a second copy can follow at that period.
+/// Keeps fitting text still; wide text dwells for `DWELL_STEPS`, advances by `step_pixels`, and wraps after the text and `gap`: <https://github.com/magnus-encoded/tehuti/issues/1125>.
 #[must_use]
 pub fn scroll_offset(step: u64, content: usize, viewport: usize, step_pixels: usize, gap: usize) -> usize {
-    if content <= viewport {
+    if content <= viewport || step_pixels == 0 {
         return 0;
     }
-    let period = u64::try_from(content.saturating_add(gap)).unwrap_or(u64::MAX);
-    let moved = step
+    let scroll_steps = content.saturating_add(gap).div_ceil(step_pixels).max(2);
+    let period = u64::try_from(scroll_steps)
+        .unwrap_or(u64::MAX)
+        .saturating_add(DWELL_STEPS.saturating_sub(1));
+    let moving_step = step
         .checked_rem(period)
         .unwrap_or_default()
-        .saturating_mul(u64::try_from(step_pixels).unwrap_or_default());
-    usize::try_from(moved.checked_rem(period).unwrap_or_default()).unwrap_or_default()
+        .saturating_sub(DWELL_STEPS.saturating_sub(1));
+    usize::try_from(moving_step)
+        .unwrap_or(usize::MAX)
+        .saturating_mul(step_pixels)
 }
 
 pub(crate) fn adjuster_entries(gauge: &crate::adjuster::Gauge, pad: PadFamily) -> Vec<Entry> {
