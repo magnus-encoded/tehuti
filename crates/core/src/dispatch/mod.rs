@@ -1688,7 +1688,7 @@ fn finish_route(
     request: Option<(RequestKey, Vec<Permission>)>,
     effects: &mut Vec<Effect>,
 ) {
-    let matched = if let Event::Speech { text } = &event {
+    let resolved_match = if let Event::Speech { text } = &event {
         crate::mapped_speech_match(
             crate::focused_context(&state.core),
             crate::global_context(&state.core),
@@ -1722,7 +1722,7 @@ fn finish_route(
             .core
             .fuzzy_speech_match(text.as_str())
             .filter(|matched| first.as_ref() == Some(&matched.action));
-        let matched = matched
+        let matched = resolved_match
             .filter(|(_, action)| first.as_ref() == Some(action))
             .map(|(verb, _)| verb);
         effects.push(Effect::SpeechRouted {

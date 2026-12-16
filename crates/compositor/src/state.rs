@@ -3661,11 +3661,11 @@ impl Compositor {
                         take.outcome = crate::speech_log::Outcome::Verb { verb };
                     }
                 }
-                if let Some(matched) = fuzzy {
+                if let Some(fuzzy_match) = fuzzy {
                     tracing::info!(
                         text = text.as_str(),
-                        phrase = matched.phrase,
-                        score = %thousandths(matched.score),
+                        phrase = fuzzy_match.phrase,
+                        score = %thousandths(fuzzy_match.score),
                         "speech fuzzy matched"
                     );
                 }
