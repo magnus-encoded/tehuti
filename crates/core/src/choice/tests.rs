@@ -474,12 +474,7 @@ fn ranked_probabilities_choose_run_confirmation_or_an_offer() {
                 layout: Diamond,
             },
         ),
-        (
-            "destructive winner",
-            &[0.9, 0.1],
-            true,
-            Confirm { index: 0 },
-        ),
+        ("destructive winner", &[0.9, 0.1], true, Confirm { index: 0 }),
         (
             "destructive tie",
             &[0.51, 0.49],
@@ -515,12 +510,7 @@ fn ranked_probabilities_choose_run_confirmation_or_an_offer() {
             Confirm { index: 0 },
         ),
         ("single winner", &[1.0], false, Run(0)),
-        (
-            "single uncertain",
-            &[0.6],
-            false,
-            Confirm { index: 0 },
-        ),
+        ("single uncertain", &[0.6], false, Confirm { index: 0 }),
         (
             "cutoff inclusive",
             &[0.5, 0.05],

@@ -82,16 +82,11 @@ impl Layout {
     }
 }
 
-/// Combined confidence at which the user has enough ranked options.
 pub const KEPT_PROBABILITY_TARGET: f64 = 0.95;
-/// Minimum confidence for an option to appear in the shortened ranking.
 pub const MIN_OPTION_PROBABILITY: f64 = 0.05;
-/// Minimum confidence for an action to run without asking the user.
 pub const RUN_PROBABILITY: f64 = 0.80;
-/// Minimum lead over the runner-up to run without asking the user.
 pub const RUN_MARGIN: f64 = 0.50;
 
-/// Whether the user sees nothing, an automatic action, a yes/no question, or ranked options.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfidenceDecision {
     NoOptions,
