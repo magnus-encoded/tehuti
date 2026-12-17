@@ -328,7 +328,7 @@ const fn field_lines(
     purpose: smithay::reexports::wayland_server::WEnum<zwp_text_input_v3::ContentPurpose>,
 ) -> FieldLines {
     use smithay::reexports::wayland_server::WEnum;
-    use zwp_text_input_v3::ContentHint;
+    use zwp_text_input_v3::{ContentHint, ContentPurpose};
     let hint_bits = match hint {
         WEnum::Value(hint) => hint.bits(),
         WEnum::Unknown(bits) => bits,
@@ -337,8 +337,17 @@ const fn field_lines(
         return FieldLines::Multiple;
     }
     match purpose {
-        WEnum::Value(_) => FieldLines::Single,
-        WEnum::Unknown(_) => FieldLines::Unknown,
+        WEnum::Value(
+            ContentPurpose::Digits
+            | ContentPurpose::Number
+            | ContentPurpose::Phone
+            | ContentPurpose::Pin
+            | ContentPurpose::Date
+            | ContentPurpose::Time
+            | ContentPurpose::Datetime,
+        ) => FieldLines::Single,
+        WEnum::Value(ContentPurpose::Normal) => FieldLines::Unhinted,
+        WEnum::Value(_) | WEnum::Unknown(_) => FieldLines::Unknown,
     }
 }
 

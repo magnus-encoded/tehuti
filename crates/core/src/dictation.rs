@@ -7,6 +7,7 @@ pub enum FieldLines {
     Unknown,
     Single,
     Multiple,
+    Unhinted,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -41,7 +42,7 @@ pub fn typed(phrase: &str, field: DictationField, marks: ContextMarks) -> String
         return format!("{phrase} ");
     }
     let single_line = match (field.lines, field.kind) {
-        (FieldLines::Multiple, _) => false,
+        (FieldLines::Multiple | FieldLines::Unhinted, _) => false,
         (FieldLines::Single, _) | (FieldLines::Unknown, FieldKind::Url | FieldKind::Email) => true,
         (FieldLines::Unknown, FieldKind::Normal | FieldKind::Password | FieldKind::Terminal) => {
             marks.single_line
@@ -58,7 +59,7 @@ pub fn typed(phrase: &str, field: DictationField, marks: ContextMarks) -> String
         phrase
     };
     match field.after_word {
-        None if single_line => body.trim().to_owned(),
+        None if single_line || field.lines == FieldLines::Unhinted => body.trim().to_owned(),
         None => format!("{body} "),
         Some(true) => format!(" {}", body.trim()),
         Some(false) => body.trim().to_owned(),
