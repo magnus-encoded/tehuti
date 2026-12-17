@@ -5533,14 +5533,7 @@ for line in sys.stdin:
             .unwrap();
         let mut harness = crate::harness::Harness::new();
         let (sender, receiver) = harness.channel();
-        let client = harness.client(move || {
-            run_client(
-                client,
-                "test",
-                text_state,
-                &sender,
-            )
-        });
+        let client = harness.client(move || run_client(client, "test", text_state, &sender));
         await_ready(
             &mut harness,
             &mut display,
