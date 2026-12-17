@@ -535,7 +535,7 @@ mod logging {
             .args(["--exact", test_name, "--nocapture"])
             .env(LOG_MODE_ENV, mode);
         if let Some(path) = path {
-            let _configured = command.env(LOG_PATH_ENV, path);
+            let _with_path = command.env(LOG_PATH_ENV, path);
         }
         let output = command.output()?;
         let stdout = String::from_utf8_lossy(&output.stdout);
