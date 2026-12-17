@@ -189,8 +189,13 @@ class CatalogueGoldTests(unittest.TestCase):
             cli.write_text('#!/usr/bin/env python3\nimport json,sys\n'
                 'from pathlib import Path\n'
                 'assert sys.stdin.read() == ""\n'
+                'schema=json.loads(Path(sys.argv[sys.argv.index("--output-schema")+1]).read_text())\n'
+                'assert schema["required"] == ["options"]\n'
+                'item=schema["properties"]["options"]["items"]\n'
+                'assert set(item["properties"]) == set(item["required"]) == {"path","probability"}\n'
+                'assert schema["additionalProperties"] is item["additionalProperties"] is False\n'
                 'Path(sys.argv[sys.argv.index("--output-last-message")+1]).write_text('
-                'json.dumps({"probabilities":{"File > Save":0.9,"__none__":0.1}}))\n'
+                'json.dumps({"options":[{"path":"File > Save","probability":0.9},{"path":"__none__","probability":0.1}]}))\n'
                 'print(json.dumps({"type":"turn.completed","usage":{"input_tokens":10}}))\n')
             cli.chmod(0o755)
             ledger = directory / "run"

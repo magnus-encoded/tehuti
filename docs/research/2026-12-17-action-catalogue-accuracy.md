@@ -1,9 +1,10 @@
 # Focused app menu intent accuracy, 2026-12-17
 
-The corrected catalogues have baseline and Jev measurements. A separate smoke
-call with `gpt-6.1-sol` failed schema validation (HTTP 400). The fresh 100-call
-batch was not launched. There are no completed frontier cases; #963 remains
-blocked on frontier top-1 and kept-set accuracy on both apps.
+The two catalogues have baseline, Jev and frontier measurements on 50 commands
+per app. Frontier reaches 91% top-1 and 96% acceptable-first accuracy, versus
+79% and 83% for Jev. Frontier retains the expected answer on 96% of cases,
+versus 98% for Jev, and takes 5.33 seconds at p50. The spike's coverage and
+three-layer measurements satisfy #963's Done-when criteria.
 
 ## Inputs and coverage
 
@@ -122,18 +123,36 @@ controlled service-only latency comparisons or confidence intervals.
 | jev | kate | ambiguous | 9 | 44.4 | 66.7 | 88.9 | 756.4 | 904.3 |
 | jev | kate | none | 11 | 100.0 | 100.0 | 100.0 | 967.9 | 1070.8 |
 
-The frontier layer is **not measured on either app at any difficulty**.
-`codex exec` received the prompt as an argument, stdin from `/dev/null`, and a
-JSON output schema, with model `gpt-6.1-sol`. The separate smoke call failed:
+| frontier | all | all | 100 | 91.0 | 96.0 | 96.0 | 5331.8 | 6994.2 |
+| frontier | all | easy | 9 | 100.0 | 100.0 | 100.0 | 5008.9 | 7293.6 |
+| frontier | all | paraphrase | 49 | 98.0 | 98.0 | 98.0 | 5210.7 | 6521.4 |
+| frontier | all | ambiguous | 18 | 66.7 | 94.4 | 88.9 | 5723.3 | 7139.8 |
+| frontier | all | none | 24 | 91.7 | 91.7 | 95.8 | 5338.7 | 6976.7 |
+| frontier | dolphin | all | 50 | 92.0 | 98.0 | 94.0 | 5237.9 | 6521.4 |
+| frontier | dolphin | easy | 4 | 100.0 | 100.0 | 100.0 | 5353.5 | 5592.4 |
+| frontier | dolphin | paraphrase | 24 | 100.0 | 100.0 | 100.0 | 5331.8 | 6521.4 |
+| frontier | dolphin | ambiguous | 9 | 66.7 | 100.0 | 77.8 | 5343.2 | 7601.3 |
+| frontier | dolphin | none | 13 | 92.3 | 92.3 | 92.3 | 5010.7 | 5744.9 |
+| frontier | kate | all | 50 | 90.0 | 94.0 | 98.0 | 5338.7 | 7293.6 |
+| frontier | kate | easy | 5 | 100.0 | 100.0 | 100.0 | 4780.6 | 7293.6 |
+| frontier | kate | paraphrase | 25 | 96.0 | 96.0 | 96.0 | 5210.7 | 6262.7 |
+| frontier | kate | ambiguous | 9 | 66.7 | 88.9 | 100.0 | 6034.3 | 7139.8 |
+| frontier | kate | none | 11 | 90.9 | 90.9 | 100.0 | 6054.9 | 7319.5 |
 
-```text
-Invalid schema for response_format 'codex_output_schema': 'schema.properties.probabilities.properties' is required for object schemas.
-```
+The frontier uses `gpt-6.1-sol` through `codex exec`, with the prompt as an
+argument and stdin from `/dev/null`. Structured output is an `options` array
+of `{path, probability}` objects. Both object schemas list properties, required
+fields and `additionalProperties: false`. The adapter converts the list to the
+scorer's probability map and rejects duplicate paths.
 
-The service returned HTTP 400 with code `invalid_json_schema`. No batch calls
-were launched and no retry was made. `frontier.json` records the failure;
-`frontier.smoke-failed.jsonl.gz` preserves the request, response and stderr.
-No frontier latency, accuracy distribution or billed cost is available.
+One smoke call succeeded on the editor's gold “save” case in 5050.5 ms. That
+case and the remaining 99 sequential calls share one 100-call ledger; all
+completed. `frontier.jsonl.gz` preserves per-case responses, token usage and
+latency. `frontier.calls.jsonl.gz` preserves all requests, CLI events and stderr.
+`frontier.json` contains aggregate, app, difficulty and per-call measurements.
+The earlier rejected smoke remains in `frontier.smoke-failed.jsonl.gz` and
+contributes to none of these metrics. CLI token usage contains no billed cost
+or model price, so dollar cost is unavailable for every frontier call.
 
 All cases are validated before launching any ranker. Catalogue files must match
 the current role-bearing snapshot builder, and every expected and acceptable
@@ -147,7 +166,7 @@ excluded from every metric.
 |---|---:|---|
 | baseline | 0 service cost | Local word overlap; compute cost unmeasured |
 | Jev | unavailable | Saved responses contain no billed cost |
-| frontier (`gpt-6.1-sol`) | unavailable | Smoke schema rejected; no billed cost returned |
+| frontier (`gpt-6.1-sol`) | unavailable | Token usage saved per call; CLI returns no billed cost or price |
 
 ## Implications for choice thresholds
 
@@ -181,11 +200,26 @@ unchanged and measure independent, state-varied cases before enabling execution.
 The editor's p95 exceeds the issue's sub-second aspiration; keeping a client
 alive may help startup overhead, but that optimization is not measured here.
 
-The baseline cannot support probability thresholds: it has no calibrated scores
-and retains only 12% of expected answers. Jev supports testing small choice sets,
-but the failed frontier run supplies no evidence for fallback gains, latency or
-cost. Comparing all three layers and selecting a fallback threshold therefore
-remains blocked on a successful frontier batch with a service-compatible output schema.
+The baseline has no probability scores and retains only 12% of expected
+answers. Frontier improves top-1 from Jev's 79% to 91% and acceptable-first
+from 83% to 96%, but retained recall falls from 98% to 96%. Mean retained size
+is 1.34 for frontier, versus Jev's 1.90. Its sharper self-reported probabilities
+do not establish better calibration: 83 cases meet the run gate, and four have
+the wrong expected first answer. Two are acceptable alternatives, while the
+checksum request selects Properties instead of abstaining and the filename
+request selects Rename instead of Save As. Keep the run constants unchanged;
+frontier confidence alone does not justify automatic execution.
+
+On the 43 cases where Jev does not meet the run gate, frontier gets 35 expected
+first answers versus Jev's 22, and retains 40 expected answers. Using Jev for
+its 57 confident cases and frontier for the other 43 would yield 92% top-1
+and 97% retained recall on this same seed set. This supports testing frontier
+as an opt-in fallback for uncertain Jev results, with confirmation rather than
+automatic execution. It does not establish a new numerical fallback threshold.
+Frontier's p50/p95 of 5331.8/6994.2 ms misses the sub-second aspiration, and
+unknown dollar cost prevents an economic threshold comparison. Measure held-out,
+state-varied cases and actual billing before selecting a fallback policy or
+changing the cumulative target, option floor, run probability or margin.
 
 ## Commands and verification
 
@@ -222,4 +256,10 @@ frontier structured output and budget exhaustion without network access.
 Self-review checked every case path against the rebuilt catalogue and regenerated
 the saved metrics from traces. Builder CLI fixtures cover empty top-level menus,
 Qt menu items under menu bars and popup menus, submenu owners and parent paths,
-while retaining real leaves. The frontier measurement remains blocked by the smoke schema rejection.
+while retaining real leaves. The frontier measurement covers all 100 gold cases; dollar cost remains unavailable from the CLI.
+
+The frontier trace replays through `report.py` alongside baseline and Jev.
+The frontier CLI regression supplies a schema-checking fake Codex executable,
+returns the options list through the real adapter entry point, and verifies
+budget exhaustion before another invocation. The eight scorer and six snapshot
+checks pass without network calls.

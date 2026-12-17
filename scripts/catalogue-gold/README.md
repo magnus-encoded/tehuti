@@ -45,10 +45,11 @@ conditional probability. This keeps each Choice within the API's option limit.
 `gpt-6.1-sol` and structured output. Set `FRONTIER_RUN_DIR` to a fresh directory:
 exclusive request files enforce a maximum of 100 CLI invocations across concurrent
 callers. Responses are saved before parsing. Failed requests consume budget.
-Run a separate smoke call before allocating a fresh batch directory. Run
+Run a smoke call and the batch in the same directory so both consume the same
+budget. A successful smoke on a gold case can count toward the measurement. Run
 sequentially (the default) to stop on the first failure. Keep the directory when
-resuming a run. The live smoke call fails schema validation; the research note
-records the exact error. No batch measurement is available.
+resuming a run. Structured output uses an options list with path and probability
+fields; the adapter converts it to the scorer's probabilities map.
 
     FRONTIER_RUN_DIR=/path/to/run python3 score.py --ranker "python3 frontier.py" --out frontier.json --trace frontier.jsonl
 

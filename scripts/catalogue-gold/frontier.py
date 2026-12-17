@@ -8,7 +8,8 @@ import tempfile
 MODEL = "gpt-6.1-sol"
 
 INSTRUCTIONS = '''Rank the focused app's real menu actions for the spoken transcript.
-Return only a JSON object with probabilities: a map from exact menu paths to probabilities.
+Return only a JSON object with options: a list of objects with path and probability.
+Each path is an exact menu path or __none__. Do not repeat paths.
 Include __none__ for requests no listed menu action accomplishes. Include only nonzero
 options, descending probability, summing to one. Match the goal rather than words.
 Do not execute commands or actions. Probabilities express uncertainty between alternatives.'''
@@ -26,9 +27,12 @@ def rank(request):
             continue
     else:
         raise ValueError('frontier run exhausted its 100-call budget')
-    schema = {'type': 'object', 'properties': {'probabilities': {
-        'type': 'object', 'additionalProperties': {'type': 'number', 'minimum': 0, 'maximum': 1}}},
-        'required': ['probabilities'], 'additionalProperties': False}
+    schema = {'type': 'object', 'properties': {'options': {
+        'type': 'array', 'items': {'type': 'object', 'properties': {
+            'path': {'type': 'string'},
+            'probability': {'type': 'number', 'minimum': 0, 'maximum': 1}},
+            'required': ['path', 'probability'], 'additionalProperties': False}}},
+        'required': ['options'], 'additionalProperties': False}
     with tempfile.TemporaryDirectory() as tmp:
         schema_path = Path(tmp) / 'schema.json'
         output_path = Path(tmp) / 'output.json'
@@ -42,7 +46,10 @@ def rank(request):
         (directory / f'{index:03d}.response.jsonl').write_text(run.stdout)
         (directory / f'{index:03d}.stderr.txt').write_text(run.stderr)
         run.check_returncode()
-        probabilities = json.loads(output_path.read_text())['probabilities']
+        options = json.loads(output_path.read_text())['options']
+        probabilities = {option['path']: option['probability'] for option in options}
+        if len(probabilities) != len(options):
+            raise ValueError('frontier returned duplicate paths')
     events = [json.loads(line) for line in run.stdout.splitlines() if line.strip()]
     usage = next((event['usage'] for event in events if event.get('type') == 'turn.completed'), {})
     ordered = sorted(probabilities, key=lambda path: -probabilities[path])

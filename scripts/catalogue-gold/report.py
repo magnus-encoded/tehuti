@@ -27,7 +27,7 @@ def main():
         print('moved to none', moved, 'moved from none', restored)
     print('| Layer | App | Difficulty | N | Top-1 % | Acceptable first % | Retained recall % | p50 ms | p95 ms |')
     print('|---|---|---|---:|---:|---:|---:|---:|---:|')
-    for name in ('baseline', 'jev'):
+    for name in ('baseline', 'jev', 'frontier'):
         with gzip.open(args.results / f'{name}.jsonl.gz', 'rt') as trace:
             rows = [json.loads(line) for line in trace]
         saved = json.loads((args.results / f'{name}.json').read_text())
@@ -38,7 +38,7 @@ def main():
                 group = [r for r in app_rows if difficulty == 'all' or r['difficulty'] == difficulty]
                 s = summarize(group)
                 print(f"| {name} | {app} | {difficulty} | {s['cases']} | {100*s['top1']:.1f} | {100*s['kept_set']:.1f} | {100*s['retained_recall']:.1f} | {s['latency_ms_p50']:.1f} | {s['latency_ms_p95']:.1f} |")
-        if name == 'jev':
+        if name in ('jev', 'frontier'):
             for app in ('all', 'dolphin', 'kate'):
                 group = [r for r in rows if app == 'all' or r['app'] == app]
                 runs = [r for r in group if r['run_candidate']]
@@ -49,7 +49,7 @@ def main():
                       'kept sizes', dict(sorted(Counter(len(r['kept']) for r in group).items())))
             for r in rows:
                 if r['expected_action'] not in r['kept']:
-                    print('retained miss', r['transcript'], 'expected probability', r['response']['probabilities'][r['expected_action']], 'kept', r['kept'])
+                    print('retained miss', r['transcript'], 'expected probability', r['response']['probabilities'].get('__none__' if r['expected_action'] is None else r['expected_action'], 0), 'kept', r['kept'])
     print('frontier', json.dumps(json.loads((args.results / 'frontier.json').read_text())))
 
 

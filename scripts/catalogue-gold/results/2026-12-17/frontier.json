@@ -1,13 +1,1562 @@
 {
-  "status": "stopped_failed_smoke",
+  "cases": 100,
+  "top1": 0.91,
+  "kept_set": 0.96,
+  "retained_recall": 0.96,
+  "retained_acceptable": 0.98,
+  "latency_ms_p50": 5331.822537817061,
+  "latency_ms_p95": 6994.174842955545,
+  "per_app": {
+    "dolphin": {
+      "cases": 50,
+      "top1": 0.92,
+      "kept_set": 0.98,
+      "retained_recall": 0.94,
+      "retained_acceptable": 0.98,
+      "latency_ms_p50": 5237.86644404754,
+      "latency_ms_p95": 6521.429985994473
+    },
+    "kate": {
+      "cases": 50,
+      "top1": 0.9,
+      "kept_set": 0.94,
+      "retained_recall": 0.98,
+      "retained_acceptable": 0.98,
+      "latency_ms_p50": 5338.680871995166,
+      "latency_ms_p95": 7293.632674962282
+    }
+  },
+  "per_difficulty": {
+    "ambiguous": {
+      "cases": 18,
+      "top1": 0.6666666666666666,
+      "kept_set": 0.9444444444444444,
+      "retained_recall": 0.8888888888888888,
+      "retained_acceptable": 1.0,
+      "latency_ms_p50": 5723.260984057561,
+      "latency_ms_p95": 7139.83119209297
+    },
+    "easy": {
+      "cases": 9,
+      "top1": 1.0,
+      "kept_set": 1.0,
+      "retained_recall": 1.0,
+      "retained_acceptable": 1.0,
+      "latency_ms_p50": 5008.898769039661,
+      "latency_ms_p95": 7293.632674962282
+    },
+    "none": {
+      "cases": 24,
+      "top1": 0.9166666666666666,
+      "kept_set": 0.9166666666666666,
+      "retained_recall": 0.9583333333333334,
+      "retained_acceptable": 0.9583333333333334,
+      "latency_ms_p50": 5338.680871995166,
+      "latency_ms_p95": 6976.721148937941
+    },
+    "paraphrase": {
+      "cases": 49,
+      "top1": 0.9795918367346939,
+      "kept_set": 0.9795918367346939,
+      "retained_recall": 0.9795918367346939,
+      "retained_acceptable": 0.9795918367346939,
+      "latency_ms_p50": 5210.656496929005,
+      "latency_ms_p95": 6521.429985994473
+    }
+  },
+  "per_app_difficulty": {
+    "dolphin": {
+      "ambiguous": {
+        "cases": 9,
+        "top1": 0.6666666666666666,
+        "kept_set": 1.0,
+        "retained_recall": 0.7777777777777778,
+        "retained_acceptable": 1.0,
+        "latency_ms_p50": 5343.153442954645,
+        "latency_ms_p95": 7601.27292200923
+      },
+      "easy": {
+        "cases": 4,
+        "top1": 1.0,
+        "kept_set": 1.0,
+        "retained_recall": 1.0,
+        "retained_acceptable": 1.0,
+        "latency_ms_p50": 5353.473849128932,
+        "latency_ms_p95": 5592.35090110451
+      },
+      "none": {
+        "cases": 13,
+        "top1": 0.9230769230769231,
+        "kept_set": 0.9230769230769231,
+        "retained_recall": 0.9230769230769231,
+        "retained_acceptable": 0.9230769230769231,
+        "latency_ms_p50": 5010.723402025178,
+        "latency_ms_p95": 5744.852465810254
+      },
+      "paraphrase": {
+        "cases": 24,
+        "top1": 1.0,
+        "kept_set": 1.0,
+        "retained_recall": 1.0,
+        "retained_acceptable": 1.0,
+        "latency_ms_p50": 5331.822537817061,
+        "latency_ms_p95": 6521.429985994473
+      }
+    },
+    "kate": {
+      "ambiguous": {
+        "cases": 9,
+        "top1": 0.6666666666666666,
+        "kept_set": 0.8888888888888888,
+        "retained_recall": 1.0,
+        "retained_acceptable": 1.0,
+        "latency_ms_p50": 6034.2674148269,
+        "latency_ms_p95": 7139.83119209297
+      },
+      "easy": {
+        "cases": 5,
+        "top1": 1.0,
+        "kept_set": 1.0,
+        "retained_recall": 1.0,
+        "retained_acceptable": 1.0,
+        "latency_ms_p50": 4780.598799930885,
+        "latency_ms_p95": 7293.632674962282
+      },
+      "none": {
+        "cases": 11,
+        "top1": 0.9090909090909091,
+        "kept_set": 0.9090909090909091,
+        "retained_recall": 1.0,
+        "retained_acceptable": 1.0,
+        "latency_ms_p50": 6054.864413104951,
+        "latency_ms_p95": 7319.500999059528
+      },
+      "paraphrase": {
+        "cases": 25,
+        "top1": 0.96,
+        "kept_set": 0.96,
+        "retained_recall": 0.96,
+        "retained_acceptable": 0.96,
+        "latency_ms_p50": 5210.656496929005,
+        "latency_ms_p95": 6262.658053077757
+      }
+    }
+  },
+  "status": "completed",
   "model": "gpt-6.1-sol",
-  "smoke_calls": 1,
-  "calls": 0,
   "budget": 100,
-  "completed_cases": 0,
-  "error": "Invalid schema for response_format 'codex_output_schema': 'schema.properties.probabilities.properties' is required for object schemas.",
-  "error_code": "invalid_json_schema",
-  "http_status": 400,
+  "smoke_calls": 1,
+  "calls": 100,
+  "completed_cases": 100,
   "cost_per_call_usd": null,
-  "cost_note": "No successful inference; CLI supplies no billed cost."
+  "cost_note": "CLI returns token usage but no billed cost or model price; dollar cost is unavailable.",
+  "usage": {
+    "input_tokens": 1691199,
+    "cached_input_tokens": 940032,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4368,
+    "reasoning_output_tokens": 162
+  },
+  "per_call": [
+    {
+      "app": "kate",
+      "transcript": "save",
+      "difficulty": "easy",
+      "latency_ms": 5050.50207208842,
+      "usage": {
+        "input_tokens": 17416,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "new folder",
+      "difficulty": "none",
+      "latency_ms": 4835.291427094489,
+      "usage": {
+        "input_tokens": 16403,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "rename",
+      "difficulty": "easy",
+      "latency_ms": 5353.473849128932,
+      "usage": {
+        "input_tokens": 16404,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 27,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "zoom in",
+      "difficulty": "easy",
+      "latency_ms": 5592.35090110451,
+      "usage": {
+        "input_tokens": 16401,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 27,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "select all",
+      "difficulty": "easy",
+      "latency_ms": 5008.898769039661,
+      "usage": {
+        "input_tokens": 16401,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 27,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "go home",
+      "difficulty": "easy",
+      "latency_ms": 4893.724007997662,
+      "usage": {
+        "input_tokens": 16401,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "make the text bigger",
+      "difficulty": "paraphrase",
+      "latency_ms": 6755.393376108259,
+      "usage": {
+        "input_tokens": 16403,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 100,
+        "reasoning_output_tokens": 41
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "everything looks enormous",
+      "difficulty": "paraphrase",
+      "latency_ms": 5470.720642944798,
+      "usage": {
+        "input_tokens": 16400,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 57,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "give me a side by side workspace",
+      "difficulty": "paraphrase",
+      "latency_ms": 4753.943084971979,
+      "usage": {
+        "input_tokens": 16404,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "put these items on the clipboard",
+      "difficulty": "paraphrase",
+      "latency_ms": 5341.077405959368,
+      "usage": {
+        "input_tokens": 16409,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 43,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "bring the clipboard contents here",
+      "difficulty": "paraphrase",
+      "latency_ms": 4841.513018822297,
+      "usage": {
+        "input_tokens": 16406,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "take these items elsewhere",
+      "difficulty": "paraphrase",
+      "latency_ms": 5660.279366886243,
+      "usage": {
+        "input_tokens": 16403,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 77,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "reverse my last change",
+      "difficulty": "paraphrase",
+      "latency_ms": 4689.72736899741,
+      "usage": {
+        "input_tokens": 16401,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "highlight every item",
+      "difficulty": "paraphrase",
+      "latency_ms": 4837.790495948866,
+      "usage": {
+        "input_tokens": 16404,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 27,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "swap which items are highlighted",
+      "difficulty": "paraphrase",
+      "latency_ms": 4808.7696470320225,
+      "usage": {
+        "input_tokens": 16406,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 28,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "give this item a different title",
+      "difficulty": "paraphrase",
+      "latency_ms": 4709.853376960382,
+      "usage": {
+        "input_tokens": 16407,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 27,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "bin these old receipts",
+      "difficulty": "paraphrase",
+      "latency_ms": 6230.252883862704,
+      "usage": {
+        "input_tokens": 16401,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 45,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "erase this permanently",
+      "difficulty": "paraphrase",
+      "latency_ms": 4987.972488859668,
+      "usage": {
+        "input_tokens": 16400,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 27,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "where did I come from",
+      "difficulty": "paraphrase",
+      "latency_ms": 5883.130660047755,
+      "usage": {
+        "input_tokens": 16404,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 54,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "return to where I was before going backward",
+      "difficulty": "paraphrase",
+      "latency_ms": 4806.356163928285,
+      "usage": {
+        "input_tokens": 16413,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "take me to the parent directory",
+      "difficulty": "paraphrase",
+      "latency_ms": 5755.149969132617,
+      "usage": {
+        "input_tokens": 16405,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "take me to my personal directory",
+      "difficulty": "paraphrase",
+      "latency_ms": 4982.693021185696,
+      "usage": {
+        "input_tokens": 16405,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "where are the things I fetched from the internet",
+      "difficulty": "none",
+      "latency_ms": 5583.6382859852165,
+      "usage": {
+        "input_tokens": 16406,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 53,
+        "reasoning_output_tokens": 9
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "where are my discarded items",
+      "difficulty": "none",
+      "latency_ms": 5010.723402025178,
+      "usage": {
+        "input_tokens": 16406,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "arrange these alphabetically",
+      "difficulty": "paraphrase",
+      "latency_ms": 6521.429985994473,
+      "usage": {
+        "input_tokens": 16406,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 48,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "put the largest items first",
+      "difficulty": "paraphrase",
+      "latency_ms": 5774.596513947472,
+      "usage": {
+        "input_tokens": 16408,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 48,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "put the newest items first",
+      "difficulty": "paraphrase",
+      "latency_ms": 5331.822537817061,
+      "usage": {
+        "input_tokens": 16404,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 64,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "show a thumbnail of the selected photo",
+      "difficulty": "paraphrase",
+      "latency_ms": 5402.035863837227,
+      "usage": {
+        "input_tokens": 16406,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 46,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "use a table with timestamps and permissions",
+      "difficulty": "paraphrase",
+      "latency_ms": 5868.900910019875,
+      "usage": {
+        "input_tokens": 16412,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 85,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "use pictograms instead of rows",
+      "difficulty": "paraphrase",
+      "latency_ms": 4860.353717114776,
+      "usage": {
+        "input_tokens": 16409,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 30,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "the directory contents are stale",
+      "difficulty": "paraphrase",
+      "latency_ms": 4656.21816390194,
+      "usage": {
+        "input_tokens": 16410,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "I want to see hidden files",
+      "difficulty": "ambiguous",
+      "latency_ms": 5251.287617953494,
+      "usage": {
+        "input_tokens": 16403,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 28,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "I need a shell here",
+      "difficulty": "ambiguous",
+      "latency_ms": 5421.607396099716,
+      "usage": {
+        "input_tokens": 16402,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 60,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "give me another workspace",
+      "difficulty": "ambiguous",
+      "latency_ms": 5732.50765283592,
+      "usage": {
+        "input_tokens": 16403,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 69,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "let me browse somewhere else alongside this",
+      "difficulty": "ambiguous",
+      "latency_ms": 6467.207696987316,
+      "usage": {
+        "input_tokens": 16406,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 71,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "get this out of my way",
+      "difficulty": "ambiguous",
+      "latency_ms": 7601.27292200923,
+      "usage": {
+        "input_tokens": 16403,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 102,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "show me a command prompt",
+      "difficulty": "ambiguous",
+      "latency_ms": 5295.040369965136,
+      "usage": {
+        "input_tokens": 16406,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 60,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "let me change the key bindings",
+      "difficulty": "ambiguous",
+      "latency_ms": 5343.153442954645,
+      "usage": {
+        "input_tokens": 16405,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 30,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "I am done here",
+      "difficulty": "ambiguous",
+      "latency_ms": 5237.86644404754,
+      "usage": {
+        "input_tokens": 16405,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 55,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "I need a place for a fresh document",
+      "difficulty": "none",
+      "latency_ms": 5744.852465810254,
+      "usage": {
+        "input_tokens": 16405,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 56,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "show me the directory tree",
+      "difficulty": "ambiguous",
+      "latency_ms": 4954.368834849447,
+      "usage": {
+        "input_tokens": 16404,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 30,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "email this folder to my colleague",
+      "difficulty": "none",
+      "latency_ms": 4992.445915006101,
+      "usage": {
+        "input_tokens": 16407,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "encrypt these files with a password",
+      "difficulty": "none",
+      "latency_ms": 5151.649523992091,
+      "usage": {
+        "input_tokens": 16409,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "recover a permanently erased receipt",
+      "difficulty": "none",
+      "latency_ms": 4681.675867876038,
+      "usage": {
+        "input_tokens": 16404,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "upload these photos to cloud storage",
+      "difficulty": "none",
+      "latency_ms": 6228.952367091551,
+      "usage": {
+        "input_tokens": 16403,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "convert this image to a PDF",
+      "difficulty": "none",
+      "latency_ms": 4544.3967138417065,
+      "usage": {
+        "input_tokens": 16405,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "compare the contents of two documents",
+      "difficulty": "paraphrase",
+      "latency_ms": 4708.785692928359,
+      "usage": {
+        "input_tokens": 16409,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 27,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "schedule a backup every evening",
+      "difficulty": "none",
+      "latency_ms": 4762.659905012697,
+      "usage": {
+        "input_tokens": 16406,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "calculate a checksum for this archive",
+      "difficulty": "none",
+      "latency_ms": 5591.758992057294,
+      "usage": {
+        "input_tokens": 16407,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 62,
+        "reasoning_output_tokens": 19
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "play the selected album on repeat",
+      "difficulty": "none",
+      "latency_ms": 4485.263261944056,
+      "usage": {
+        "input_tokens": 16407,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "dolphin",
+      "transcript": "translate the filenames into Spanish",
+      "difficulty": "none",
+      "latency_ms": 5119.159062858671,
+      "usage": {
+        "input_tokens": 16404,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 42,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "undo",
+      "difficulty": "easy",
+      "latency_ms": 4780.598799930885,
+      "usage": {
+        "input_tokens": 17414,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "zoom in",
+      "difficulty": "easy",
+      "latency_ms": 4395.276858005673,
+      "usage": {
+        "input_tokens": 17415,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 28,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "select all",
+      "difficulty": "easy",
+      "latency_ms": 4628.735814942047,
+      "usage": {
+        "input_tokens": 17417,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 27,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "print",
+      "difficulty": "easy",
+      "latency_ms": 7293.632674962282,
+      "usage": {
+        "input_tokens": 17414,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 31,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "make the text bigger",
+      "difficulty": "paraphrase",
+      "latency_ms": 5270.27914696373,
+      "usage": {
+        "input_tokens": 17419,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 28,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "the letters take up too much space",
+      "difficulty": "paraphrase",
+      "latency_ms": 5108.298975974321,
+      "usage": {
+        "input_tokens": 17422,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 60,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "put this passage on the clipboard",
+      "difficulty": "paraphrase",
+      "latency_ms": 5499.312242958695,
+      "usage": {
+        "input_tokens": 17425,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 41,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "insert the clipboard contents here",
+      "difficulty": "paraphrase",
+      "latency_ms": 4911.231527803466,
+      "usage": {
+        "input_tokens": 17416,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "take this passage elsewhere",
+      "difficulty": "paraphrase",
+      "latency_ms": 5326.68364001438,
+      "usage": {
+        "input_tokens": 17417,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 41,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "reverse my last change",
+      "difficulty": "paraphrase",
+      "latency_ms": 5246.569316135719,
+      "usage": {
+        "input_tokens": 17417,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "restore the change I just reversed",
+      "difficulty": "paraphrase",
+      "latency_ms": 5048.850183840841,
+      "usage": {
+        "input_tokens": 17419,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 27,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "highlight the entire document",
+      "difficulty": "paraphrase",
+      "latency_ms": 7334.522979101166,
+      "usage": {
+        "input_tokens": 17417,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 27,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "persist my changes to disk",
+      "difficulty": "paraphrase",
+      "latency_ms": 5367.690074024722,
+      "usage": {
+        "input_tokens": 17418,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 42,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "write every modified buffer to disk",
+      "difficulty": "paraphrase",
+      "latency_ms": 4713.270999956876,
+      "usage": {
+        "input_tokens": 17419,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 27,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "give this document a different filename",
+      "difficulty": "paraphrase",
+      "latency_ms": 5088.102467823774,
+      "usage": {
+        "input_tokens": 17421,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 47,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "start an empty document",
+      "difficulty": "paraphrase",
+      "latency_ms": 4819.229252869263,
+      "usage": {
+        "input_tokens": 17419,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "load a document from disk",
+      "difficulty": "paraphrase",
+      "latency_ms": 5146.748326951638,
+      "usage": {
+        "input_tokens": 17418,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 27,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "reread the document from disk",
+      "difficulty": "paraphrase",
+      "latency_ms": 5064.923910889775,
+      "usage": {
+        "input_tokens": 17422,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "send this document to the printer",
+      "difficulty": "paraphrase",
+      "latency_ms": 5718.159545911476,
+      "usage": {
+        "input_tokens": 17419,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 31,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "substitute another phrase for this one",
+      "difficulty": "paraphrase",
+      "latency_ms": 5479.013008996844,
+      "usage": {
+        "input_tokens": 17418,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 27,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "jump to row forty two",
+      "difficulty": "paraphrase",
+      "latency_ms": 4632.958460133523,
+      "usage": {
+        "input_tokens": 17418,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 29,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "disable this code without erasing it",
+      "difficulty": "paraphrase",
+      "latency_ms": 5170.032660011202,
+      "usage": {
+        "input_tokens": 17424,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 48,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "enable this disabled code again",
+      "difficulty": "paraphrase",
+      "latency_ms": 6262.658053077757,
+      "usage": {
+        "input_tokens": 17418,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 61,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "shift this block rightward",
+      "difficulty": "none",
+      "latency_ms": 4646.337307989597,
+      "usage": {
+        "input_tokens": 17418,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 37,
+        "reasoning_output_tokens": 9
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "shift this block leftward",
+      "difficulty": "none",
+      "latency_ms": 6844.463391928002,
+      "usage": {
+        "input_tokens": 17418,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 104,
+        "reasoning_output_tokens": 55
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "make these letters capitals",
+      "difficulty": "paraphrase",
+      "latency_ms": 4415.0116359815,
+      "usage": {
+        "input_tokens": 17419,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 30,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "make these letters small",
+      "difficulty": "paraphrase",
+      "latency_ms": 4803.056132979691,
+      "usage": {
+        "input_tokens": 17421,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 47,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "let long sentences continue on the next visual row",
+      "difficulty": "paraphrase",
+      "latency_ms": 5833.614729810506,
+      "usage": {
+        "input_tokens": 17420,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 31,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "show the row indices in the gutter",
+      "difficulty": "paraphrase",
+      "latency_ms": 5854.234910104424,
+      "usage": {
+        "input_tokens": 17418,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 30,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "look for that phrase",
+      "difficulty": "ambiguous",
+      "latency_ms": 6092.744908062741,
+      "usage": {
+        "input_tokens": 17419,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 80,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "take me to another marked spot",
+      "difficulty": "none",
+      "latency_ms": 6976.721148937941,
+      "usage": {
+        "input_tokens": 17419,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 91,
+        "reasoning_output_tokens": 29
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "show two documents together",
+      "difficulty": "ambiguous",
+      "latency_ms": 5722.435094881803,
+      "usage": {
+        "input_tokens": 17417,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 91,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "divide my workspace",
+      "difficulty": "ambiguous",
+      "latency_ms": 5343.138768104836,
+      "usage": {
+        "input_tokens": 17418,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 49,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "I am done here",
+      "difficulty": "ambiguous",
+      "latency_ms": 6201.764263911173,
+      "usage": {
+        "input_tokens": 17419,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 68,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "get this pane out of the way",
+      "difficulty": "ambiguous",
+      "latency_ms": 5905.684128869325,
+      "usage": {
+        "input_tokens": 17422,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 99,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "fix the spelling",
+      "difficulty": "ambiguous",
+      "latency_ms": 6994.174842955545,
+      "usage": {
+        "input_tokens": 17422,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 72,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "tidy these rows",
+      "difficulty": "ambiguous",
+      "latency_ms": 7139.83119209297,
+      "usage": {
+        "input_tokens": 17419,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 151,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "do that again",
+      "difficulty": "ambiguous",
+      "latency_ms": 5723.260984057561,
+      "usage": {
+        "input_tokens": 17418,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 42,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "bring back my document",
+      "difficulty": "ambiguous",
+      "latency_ms": 6034.2674148269,
+      "usage": {
+        "input_tokens": 17421,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 104,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "compile this program",
+      "difficulty": "paraphrase",
+      "latency_ms": 5338.212325004861,
+      "usage": {
+        "input_tokens": 17420,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 64,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "run the unit tests",
+      "difficulty": "none",
+      "latency_ms": 5296.536799054593,
+      "usage": {
+        "input_tokens": 17419,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "commit these changes to git",
+      "difficulty": "none",
+      "latency_ms": 6054.864413104951,
+      "usage": {
+        "input_tokens": 17422,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 83,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "translate this paragraph into French",
+      "difficulty": "none",
+      "latency_ms": 5338.680871995166,
+      "usage": {
+        "input_tokens": 17418,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "export this document as an EPUB",
+      "difficulty": "none",
+      "latency_ms": 7319.500999059528,
+      "usage": {
+        "input_tokens": 17417,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "encrypt this document with a password",
+      "difficulty": "none",
+      "latency_ms": 4927.16242489405,
+      "usage": {
+        "input_tokens": 17419,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "send this document by email",
+      "difficulty": "none",
+      "latency_ms": 6245.400594780222,
+      "usage": {
+        "input_tokens": 17418,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "insert a chart of quarterly revenue",
+      "difficulty": "none",
+      "latency_ms": 5714.442554162815,
+      "usage": {
+        "input_tokens": 17421,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "read this paragraph aloud",
+      "difficulty": "paraphrase",
+      "latency_ms": 5210.656496929005,
+      "usage": {
+        "input_tokens": 17421,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 34,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    },
+    {
+      "app": "kate",
+      "transcript": "summarize this document in three sentences",
+      "difficulty": "none",
+      "latency_ms": 6171.9803179148585,
+      "usage": {
+        "input_tokens": 17423,
+        "cached_input_tokens": 13056,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 26,
+        "reasoning_output_tokens": 0
+      },
+      "cost_per_call_usd": null
+    }
+  ]
 }
