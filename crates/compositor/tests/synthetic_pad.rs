@@ -5465,8 +5465,7 @@ for line in sys.stdin:
         let mut display: Display<Compositor> = Display::new().unwrap();
         let mut compositor = instant_compositor(&display);
         compositor.set_contexts(vec![
-            tehuti_protocol::parse_context("app_id = 'test'\nunmatched_speech = 'type'\n[buttons]")
-                .unwrap(),
+            tehuti_protocol::parse_context("app_id = 'test'\nunmatched_speech = 'type'\n[buttons]").unwrap(),
         ]);
         let mut event_loop = smithay::reexports::calloop::EventLoop::<Compositor>::try_new().unwrap();
         let (server, client) = UnixStream::pair().unwrap();
