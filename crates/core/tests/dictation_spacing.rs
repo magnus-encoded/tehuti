@@ -145,11 +145,7 @@ fn unhinted_dictation_without_surrounding_text_obeys_single_line_without_trailin
 fn multiline_dictation_without_surrounding_text_keeps_punctuation_and_trailing_space() {
     for keyboard in ["single_line = true", "single_line = false"] {
         let state = field(focused(keyboard), FieldKind::Normal, FieldLines::Multiple, None);
-        assert_eq!(
-            typed(state, "photos.").as_deref(),
-            Some("photos. "),
-            "{keyboard}"
-        );
+        assert_eq!(typed(state, "photos.").as_deref(), Some("photos. "), "{keyboard}");
     }
 }
 
