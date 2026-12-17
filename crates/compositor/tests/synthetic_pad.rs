@@ -133,6 +133,7 @@ mod synthetic_pad {
         commit_lengths: Vec<usize>,
         suppress_enable: bool,
         content_purpose: Option<zwp_text_input_v3::ContentPurpose>,
+        multiline: bool,
         surrounding: Option<(String, i32, i32)>,
         deletions: Vec<(u32, u32)>,
         pending_deletion: (u32, u32),
@@ -625,7 +626,14 @@ mod synthetic_pad {
                     if !app.suppress_enable {
                         input.enable();
                         if let Some(purpose) = app.content_purpose {
-                            input.set_content_type(zwp_text_input_v3::ContentHint::empty(), purpose);
+                            input.set_content_type(
+                                if app.multiline {
+                                    zwp_text_input_v3::ContentHint::Multiline
+                                } else {
+                                    zwp_text_input_v3::ContentHint::empty()
+                                },
+                                purpose,
+                            );
                         }
                         if let Some((text, cursor, anchor)) = &app.surrounding {
                             input.set_surrounding_text(text.clone(), *cursor, *anchor);
@@ -3075,6 +3083,7 @@ mod synthetic_pad {
         UnicodeSurrounding,
         InvalidSurrounding,
         Purpose(zwp_text_input_v3::ContentPurpose),
+        Multiline(zwp_text_input_v3::ContentPurpose),
         Enabled,
         Absent,
         Disabled,
@@ -3090,7 +3099,11 @@ mod synthetic_pad {
                     .or_else(|| matches!(self, Self::ReversedSelection).then(|| ("hello world".into(), 0, 5)))
                     .or_else(|| matches!(self, Self::Selected).then(|| ("hello world".into(), 5, 0)))
                     .or_else(|| matches!(self, Self::InvalidSurrounding).then(|| ("é".into(), 1, 1))),
-                content_purpose: if let Self::Purpose(purpose) | Self::Surrounding(purpose) = self {
+                multiline: matches!(self, Self::Multiline(_)),
+                content_purpose: if let Self::Purpose(purpose)
+                | Self::Surrounding(purpose)
+                | Self::Multiline(purpose) = self
+                {
                     Some(purpose)
                 } else {
                     None
@@ -5449,5 +5462,107 @@ for line in sys.stdin:
     fn context_text_delivers_characters_outside_the_keymap() {
         assert_text("héllo ✓");
         assert_text(&"🦀é".repeat(2000));
+    }
+
+    #[test]
+    fn text_input_commit_reaches_a_client_without_surrounding_text() {
+        let app = exchange_with_text_state("test", Some("photos"), ClientTextState::Enabled);
+        assert_eq!(app.text, "photos");
+        assert_eq!(app.pending_text, "");
+        assert_eq!(app.surrounding, None);
+        assert_eq!(app.keyboard_text, "\r");
+    }
+
+    #[test]
+    fn single_line_dictation_without_surrounding_text_has_no_trailing_space() {
+        assert_dictation_without_surrounding_text(
+            ClientTextState::Purpose(zwp_text_input_v3::ContentPurpose::Normal),
+            "photos",
+            "photos",
+        );
+    }
+
+    #[test]
+    fn normal_dictation_without_surrounding_text_keeps_final_punctuation() {
+        assert_dictation_without_surrounding_text(
+            ClientTextState::Purpose(zwp_text_input_v3::ContentPurpose::Normal),
+            "Hello.",
+            "Hello.",
+        );
+    }
+
+    #[test]
+    fn terminal_dictation_without_surrounding_text_keeps_final_punctuation() {
+        assert_dictation_without_surrounding_text(
+            ClientTextState::Purpose(zwp_text_input_v3::ContentPurpose::Terminal),
+            "Hello.",
+            "Hello. ",
+        );
+    }
+
+    #[test]
+    fn multiline_dictation_without_surrounding_text_keeps_final_punctuation() {
+        for purpose in [
+            zwp_text_input_v3::ContentPurpose::Normal,
+            zwp_text_input_v3::ContentPurpose::Terminal,
+            zwp_text_input_v3::ContentPurpose::Number,
+        ] {
+            assert_dictation_without_surrounding_text(
+                ClientTextState::Multiline(purpose),
+                "Hello.",
+                "Hello. ",
+            );
+        }
+    }
+
+    fn assert_dictation_without_surrounding_text(
+        text_state: ClientTextState,
+        transcript: &str,
+        expected: &str,
+    ) {
+        let mut display: Display<Compositor> = Display::new().unwrap();
+        let mut compositor = instant_compositor(&display);
+        compositor.set_contexts(vec![
+            tehuti_protocol::parse_context("app_id = 'test'\nunmatched_speech = 'type'\n[buttons]").unwrap(),
+        ]);
+        let mut event_loop = smithay::reexports::calloop::EventLoop::<Compositor>::try_new().unwrap();
+        let (server, client) = UnixStream::pair().unwrap();
+        let _client = display
+            .handle()
+            .insert_client(server, Arc::new(ClientState::default()))
+            .unwrap();
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client = harness.client(move || run_client(client, "test", text_state, &sender));
+        await_ready(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &receiver,
+        );
+        let mut pad = SyntheticPad::default();
+        pad.push(Event::Speech {
+            text: tehuti_protocol::Text::new(transcript.into()).unwrap(),
+        });
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            pad.push(Event::Button {
+                name: ButtonName::South,
+                state,
+            });
+        }
+        route(&mut compositor, &mut pad).unwrap();
+        await_finished(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &client,
+        );
+        let app = client.join();
+        assert_eq!(app.text, expected);
+        assert_eq!(app.pending_text, "");
+        assert_eq!(app.surrounding, None);
+        assert_eq!(app.keyboard_text, "\r");
     }
 }

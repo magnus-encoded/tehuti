@@ -346,6 +346,7 @@ const fn field_lines(
             | ContentPurpose::Time
             | ContentPurpose::Datetime,
         ) => FieldLines::Single,
+        WEnum::Value(ContentPurpose::Normal) => FieldLines::Unhinted,
         WEnum::Value(_) | WEnum::Unknown(_) => FieldLines::Unknown,
     }
 }
