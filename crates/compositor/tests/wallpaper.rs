@@ -497,3 +497,114 @@ mod legacy {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod logging {
+    use core::{error::Error, time::Duration};
+    use std::path::PathBuf;
+    use tehuti::{
+        display_mode_store::Store,
+        wallpaper::{Collection, WallpaperCache},
+    };
+
+    const LOG_MODE_ENV: &str = "TEHUTI_TEST_WALLPAPER_LOG";
+    const LOG_PATH_ENV: &str = "TEHUTI_TEST_WALLPAPER_PATH";
+
+    fn init_warn_stderr() -> Result<(), Box<dyn Error>> {
+        tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_max_level(tracing::Level::WARN)
+            .with_writer(std::io::stderr)
+            .try_init()
+            .map_err(|error| std::io::Error::other(error.to_string()).into())
+    }
+
+    fn wait_for_buffer(cache: &mut WallpaperCache) -> Result<(), Box<dyn Error>> {
+        for _ in 0..1000 {
+            if cache.buffer((2, 2).into()).is_some() {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        Err("wallpaper worker timed out".into())
+    }
+
+    fn run_isolated(test_name: &str, mode: &str, path: Option<&str>) -> Result<String, Box<dyn Error>> {
+        let mut command = std::process::Command::new(std::env::current_exe()?);
+        let _configured = command
+            .args(["--exact", test_name, "--nocapture"])
+            .env(LOG_MODE_ENV, mode);
+        if let Some(path) = path {
+            let _with_path = command.env(LOG_PATH_ENV, path);
+        }
+        let output = command.output()?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "isolated test {test_name} failed:\nstdout: {stdout}\nstderr: {stderr}"
+        );
+        Ok(stderr.into_owned())
+    }
+
+    #[test]
+    fn collection_startup_logs_no_wallpaper_warning() -> Result<(), Box<dyn Error>> {
+        if std::env::var_os(LOG_MODE_ENV).is_none() {
+            let stderr = run_isolated(
+                "logging::collection_startup_logs_no_wallpaper_warning",
+                "collection",
+                None,
+            )?;
+            assert!(
+                !stderr.contains("wallpaper"),
+                "expected no wallpaper warning, got: {stderr}"
+            );
+            return Ok(());
+        }
+        init_warn_stderr()?;
+        let directory = tempfile::tempdir()?;
+        std::fs::create_dir_all(directory.path().join("wallpapers"))?;
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([20, 40, 60, 255]))
+            .save(directory.path().join("wallpapers/apteribis.png"))?;
+        let collection = Collection::discover(
+            &[directory.path().to_path_buf()],
+            Store::new(directory.path().join("config/wallpaper")),
+            0,
+            false,
+        );
+        let mut cache = WallpaperCache::from_collection(collection);
+        wait_for_buffer(&mut cache)
+    }
+
+    #[test]
+    fn missing_and_unreadable_wallpaper_logs_warning_with_path() -> Result<(), Box<dyn Error>> {
+        if std::env::var_os(LOG_MODE_ENV).is_none() {
+            let directory = tempfile::tempdir()?;
+            let path = directory.path().join("real-wallpaper.png");
+            let path_text = path.display().to_string();
+            for contents in [None, Some(b"invalid PNG".as_slice())] {
+                if let Some(contents) = contents {
+                    std::fs::write(&path, contents)?;
+                }
+                let stderr = run_isolated(
+                    "logging::missing_and_unreadable_wallpaper_logs_warning_with_path",
+                    "file",
+                    Some(&path_text),
+                )?;
+                assert!(
+                    stderr.contains("wallpaper unavailable"),
+                    "expected wallpaper warning for {path_text}, got: {stderr}"
+                );
+                assert!(
+                    stderr.contains(&path_text),
+                    "expected warning to include {path_text}, got: {stderr}"
+                );
+            }
+            return Ok(());
+        }
+        init_warn_stderr()?;
+        let path = PathBuf::from(std::env::var_os(LOG_PATH_ENV).ok_or("missing test wallpaper path env")?);
+        let mut cache = WallpaperCache::new(path);
+        wait_for_buffer(&mut cache)
+    }
+}
