@@ -5450,4 +5450,69 @@ for line in sys.stdin:
         assert_text("héllo ✓");
         assert_text(&"🦀é".repeat(2000));
     }
+
+    #[test]
+    fn text_input_commit_reaches_a_client_without_surrounding_text() {
+        let app = exchange_with_text_state("test", Some("photos"), ClientTextState::Enabled);
+        assert_eq!(app.text, "photos");
+        assert_eq!(app.pending_text, "");
+        assert_eq!(app.surrounding, None);
+        assert_eq!(app.keyboard_text, "\r");
+    }
+
+    #[test]
+    fn single_line_dictation_without_surrounding_text_has_no_trailing_space() {
+        let mut display: Display<Compositor> = Display::new().unwrap();
+        let mut compositor = instant_compositor(&display);
+        compositor.set_contexts(vec![
+            tehuti_protocol::parse_context("app_id = 'test'\nunmatched_speech = 'type'\n[buttons]")
+                .unwrap(),
+        ]);
+        let mut event_loop = smithay::reexports::calloop::EventLoop::<Compositor>::try_new().unwrap();
+        let (server, client) = UnixStream::pair().unwrap();
+        let _client = display
+            .handle()
+            .insert_client(server, Arc::new(ClientState::default()))
+            .unwrap();
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client = harness.client(move || {
+            run_client(
+                client,
+                "test",
+                ClientTextState::Purpose(zwp_text_input_v3::ContentPurpose::Normal),
+                &sender,
+            )
+        });
+        await_ready(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &receiver,
+        );
+        let mut pad = SyntheticPad::default();
+        pad.push(Event::Speech {
+            text: tehuti_protocol::Text::new("photos".into()).unwrap(),
+        });
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            pad.push(Event::Button {
+                name: ButtonName::South,
+                state,
+            });
+        }
+        route(&mut compositor, &mut pad).unwrap();
+        await_finished(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &client,
+        );
+        let app = client.join();
+        assert_eq!(app.text, "photos");
+        assert_eq!(app.pending_text, "");
+        assert_eq!(app.surrounding, None);
+        assert_eq!(app.keyboard_text, "\r");
+    }
 }

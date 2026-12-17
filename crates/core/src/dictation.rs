@@ -58,6 +58,7 @@ pub fn typed(phrase: &str, field: DictationField, marks: ContextMarks) -> String
         phrase
     };
     match field.after_word {
+        None if single_line => body.trim().to_owned(),
         None => format!("{body} "),
         Some(true) => format!(" {}", body.trim()),
         Some(false) => body.trim().to_owned(),
