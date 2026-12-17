@@ -1,0 +1,43 @@
+{
+    "bar": [
+        "Dolphin",
+        "Home \u2014 Dolphin",
+        "F"
+    ],
+    "clock_ms": 500,
+    "command_overlay": null,
+    "focus": 0,
+    "keyboard": false,
+    "launcher": null,
+    "level": "App",
+    "menu_text": null,
+    "notice": "CONTEXTS RELOADED",
+    "notices": [
+        "CONTEXTS RELOADED"
+    ],
+    "overlays": {
+        "command_overlay": false,
+        "keyboard": false,
+        "menu": false,
+        "settings": false
+    },
+    "recording": false,
+    "ticker": null,
+    "update_confirmation": null,
+    "version": 1,
+    "windows": [
+        {
+            "app_id": "org.kde.dolphin",
+            "focused": true,
+            "geometry": {
+                "height": 656,
+                "width": 405,
+                "x": 16,
+                "y": 16
+            },
+            "id": 0,
+            "mapped": true,
+            "title": "Home \u2014 Dolphin"
+        }
+    ]
+}
