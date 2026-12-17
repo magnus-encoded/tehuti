@@ -125,6 +125,37 @@ fn dictation_into_a_plain_text_field_keeps_final_punctuation() {
 #[test]
 #[expect(
     clippy::tests_outside_test_module,
+    reason = "the acceptance check runs it by its exact top-level name"
+)]
+fn unhinted_dictation_without_surrounding_text_obeys_single_line_without_trailing_space() {
+    for (keyboard, expected) in [
+        ("single_line = true", "photos"),
+        ("single_line = false", "photos."),
+    ] {
+        let state = field(focused(keyboard), FieldKind::Normal, FieldLines::Unhinted, None);
+        assert_eq!(typed(state, "photos.").as_deref(), Some(expected), "{keyboard}");
+    }
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance check runs it by its exact top-level name"
+)]
+fn multiline_dictation_without_surrounding_text_keeps_punctuation_and_trailing_space() {
+    for keyboard in ["single_line = true", "single_line = false"] {
+        let state = field(focused(keyboard), FieldKind::Normal, FieldLines::Multiple, None);
+        assert_eq!(
+            typed(state, "photos.").as_deref(),
+            Some("photos. "),
+            "{keyboard}"
+        );
+    }
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
     reason = "the phrase test sits beside the acceptance tests"
 )]
 fn dictation_of_two_phrases_before_a_surrounding_update_spaces_them() {

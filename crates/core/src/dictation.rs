@@ -42,11 +42,13 @@ pub fn typed(phrase: &str, field: DictationField, marks: ContextMarks) -> String
         return format!("{phrase} ");
     }
     let single_line = match (field.lines, field.kind) {
-        (FieldLines::Multiple | FieldLines::Unhinted, _) => false,
-        (FieldLines::Single, _) | (FieldLines::Unknown, FieldKind::Url | FieldKind::Email) => true,
-        (FieldLines::Unknown, FieldKind::Normal | FieldKind::Password | FieldKind::Terminal) => {
-            marks.single_line
-        }
+        (FieldLines::Multiple, _) => false,
+        (FieldLines::Single, _)
+        | (FieldLines::Unknown | FieldLines::Unhinted, FieldKind::Url | FieldKind::Email) => true,
+        (
+            FieldLines::Unknown | FieldLines::Unhinted,
+            FieldKind::Normal | FieldKind::Password | FieldKind::Terminal,
+        ) => marks.single_line,
     };
     let body = if single_line {
         let dropped = phrase.trim_end().trim_end_matches(FINAL_PUNCTUATION);
