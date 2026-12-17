@@ -118,6 +118,21 @@ class CatalogueGoldTests(unittest.TestCase):
             self.assertIn("measurement failed", run.stderr)
             self.assertEqual(count.read_text().splitlines(), ["call"])
 
+    def test_invalid_catalogue_input_stops_before_any_call(self):
+        cases = [{"app": "kate", "difficulty": "easy", "transcript": "save",
+                  "expected_action": "File > Save"},
+                 {"app": "kate", "difficulty": "easy", "transcript": "missing",
+                  "expected_action": "Invalid menu container"}]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cases.jsonl"
+            path.write_text("".join(json.dumps(case) + "\n" for case in cases))
+            marker = Path(tmp) / "called"
+            run = subprocess.run([sys.executable, str(HERE / "score.py"), "--cases", str(path),
+                                  "--ranker", f"touch {marker}"], capture_output=True, text=True)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("invalid catalogue input", run.stderr)
+            self.assertFalse(marker.exists())
+
     def test_probability_tail_retains_second_answer_but_run_gate_keeps_only_winner(self):
         cases = [{"app": "kate", "difficulty": "ambiguous", "transcript": text,
                   "expected_action": "File > Open…"} for text in ("uncertain", "certain", "floor")]
@@ -170,10 +185,13 @@ class CatalogueGoldTests(unittest.TestCase):
         import os
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
-            cli = directory / "claude"
-            cli.write_text('#!/usr/bin/env python3\nimport json\n'
-                'print(json.dumps({"structured_output":{"probabilities":{"File > Save":0.9,"__none__":0.1}},'
-                '"modelUsage":{"test":{}}}))\n')
+            cli = directory / "codex"
+            cli.write_text('#!/usr/bin/env python3\nimport json,sys\n'
+                'from pathlib import Path\n'
+                'assert sys.stdin.read() == ""\n'
+                'Path(sys.argv[sys.argv.index("--output-last-message")+1]).write_text('
+                'json.dumps({"probabilities":{"File > Save":0.9,"__none__":0.1}}))\n'
+                'print(json.dumps({"type":"turn.completed","usage":{"input_tokens":10}}))\n')
             cli.chmod(0o755)
             ledger = directory / "run"
             env = {**os.environ, "PATH": tmp + os.pathsep + os.environ["PATH"],
@@ -182,13 +200,13 @@ class CatalogueGoldTests(unittest.TestCase):
             request = json.dumps({"app":"editor","transcript":"save","actions":["File > Save"]})
             run = subprocess.run(args, input=request, capture_output=True, text=True, env=env, check=True)
             self.assertEqual(json.loads(run.stdout)["ranked"], ["File > Save"])
-            self.assertTrue((ledger / "000.response.json").is_file())
+            self.assertTrue((ledger / "000.response.jsonl").is_file())
             for i in range(1, 100):
                 (ledger / f"{i:03d}.request.json").write_text(request)
             run = subprocess.run(args, input=request, capture_output=True, text=True, env=env)
             self.assertNotEqual(run.returncode, 0)
             self.assertIn("100-call budget", run.stderr)
-            self.assertEqual(len(list(ledger.glob("*.response.json"))), 1)
+            self.assertEqual(len(list(ledger.glob("*.response.jsonl"))), 1)
 
 
 if __name__ == "__main__":

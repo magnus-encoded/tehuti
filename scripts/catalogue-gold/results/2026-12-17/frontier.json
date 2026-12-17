@@ -1,8 +1,11 @@
 {
-  "status": "stopped_invalid_inputs",
-  "calls": 13,
+  "status": "stopped_failed_call",
+  "model": "gpt-6",
+  "calls": 1,
   "budget": 100,
-  "valid_corrected_catalogue_cases": 0,
-  "error": "Frontier launched before role-bearing catalogue validation; requests contained Zoom and other empty menu containers. Batch stopped by SIGTERM (exit 143). No retry.",
-  "adapter_error": null
+  "validated_cases": 100,
+  "completed_cases": 0,
+  "error": "The 'gpt-6' model is not supported when using Codex with a ChatGPT account.",
+  "cost_per_call_usd": null,
+  "cost_note": "No successful inference; CLI supplies no billed cost."
 }

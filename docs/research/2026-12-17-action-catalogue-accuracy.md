@@ -1,9 +1,10 @@
 # Focused app menu intent accuracy, 2026-12-17
 
-The spike has corrected catalogues and fresh baseline and Jev measurements.
-The frontier measurement is missing: the fresh run used invalid catalogue inputs
-and was stopped after thirteen calls. This does not meet the spike's full Done
-when in #963. Keep the PR draft and leave the issue open.
+The corrected catalogues have baseline and Jev measurements. The frontier batch
+passed validation for all 100 cases, then stopped on its first failed call:
+Codex rejected the explicitly selected `gpt-6` model for this ChatGPT account.
+There are no completed frontier cases. The PR remains draft because #963 requires
+frontier top-1 and kept-set accuracy on both apps.
 
 ## Inputs and coverage
 
@@ -123,21 +124,25 @@ controlled service-only latency comparisons or confidence intervals.
 | jev | kate | none | 11 | 100.0 | 100.0 | 100.0 | 967.9 | 1070.8 |
 
 The frontier layer is **not measured on either app at any difficulty**.
-The corrected structured-output adapter made thirteen calls from the fresh
-hundred-call budget before catalogue validation caught invalid inputs. The
-launcher had started before checking that the role-bearing builder actually
-removed Zoom; Qt reports it as a menu item under a popup menu. Those requests
-also contained empty submenu containers. The batch was stopped with SIGTERM
-(exit 143), without retrying. No adapter exception occurred; this was a launch
-and input-validation error. There are zero valid corrected-catalogue cases.
-The remaining eighty-seven calls were not used.
+`codex exec` received the prompt as an argument, stdin from `/dev/null`, and a
+JSON output schema, with model `gpt-6`. The first call failed because this account
+does not support that model. The sequential batch stopped without retrying, using
+one of the fresh 100 call slots. No latency or accuracy distribution exists.
+`frontier.json` records the model, validation count and exact error;
+`frontier.failed-call.jsonl.gz` preserves the request and CLI output.
 
-`frontier.json` records the error and counts. The thirteen raw requests and
-responses are retained in `frontier.invalid-inputs.jsonl.gz` for audit, excluded
-from every reported metric. The adapter reserves exclusive request files across
-processes and saves structured responses. Sequential scoring stops after its
-first failed call; a CLI regression verifies no later case runs. A complete
-frontier run on the corrected catalogues remains the missing spike requirement.
+All cases are validated before launching any ranker. Catalogue files must match
+the current role-bearing snapshot builder, and every expected and acceptable
+case path must belong to that catalogue. A CLI regression supplies a valid first
+case and an invalid second case and verifies that no ranker launches.
+The thirteen round-2 calls remain only in `frontier.invalid-inputs.jsonl.gz`,
+excluded from every metric.
+
+| Layer | Cost per call (USD) | Basis |
+|---|---:|---|
+| baseline | 0 service cost | Local word overlap; compute cost unmeasured |
+| Jev | unavailable | Saved responses contain no billed cost |
+| frontier (`gpt-6`) | unavailable | First call rejected; no billed cost returned |
 
 ## Implications for choice thresholds
 
@@ -171,6 +176,12 @@ unchanged and measure independent, state-varied cases before enabling execution.
 The editor's p95 exceeds the issue's sub-second aspiration; keeping a client
 alive may help startup overhead, but that optimization is not measured here.
 
+The baseline cannot support probability thresholds: it has no calibrated scores
+and retains only 12% of expected answers. Jev supports testing small choice sets,
+but the failed frontier run supplies no evidence for fallback gains, latency or
+cost. Comparing all three layers and selecting a fallback threshold therefore
+remains blocked on a successful frontier batch with an account-supported model.
+
 ## Commands and verification
 
 From this worktree, the following commands produced or replay every number above.
@@ -199,11 +210,11 @@ python3 -m unittest discover -s scripts -p 'test_catalogue_gold.py'
 python3 -m unittest discover -s scripts -p 'test_action_snapshot.py'
 ```
 
-The scorer suite passes seven tests; the snapshot suite passes six. The scorer
+The scorer suite passes eight tests; the snapshot suite passes six. The scorer
 CLI tests cover abstention, acceptable alternatives, difficulty grouping, retained
 recall and the run gate. Ranker CLI tests cover composing Jev probabilities and
 frontier structured output and budget exhaustion without network access.
 Self-review checked every case path against the rebuilt catalogue and regenerated
 the saved metrics from traces. Builder CLI fixtures cover empty top-level menus,
 Qt menu items under menu bars and popup menus, submenu owners and parent paths,
-while retaining real leaves. The missing frontier measurement remains explicit.
+while retaining real leaves. The frontier measurement remains blocked by the model rejection.

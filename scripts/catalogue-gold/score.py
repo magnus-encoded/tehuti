@@ -18,6 +18,9 @@ import sys
 import time
 from pathlib import Path
 
+from build_catalogue import leaf_paths
+from action_snapshot import read_snapshot
+
 HERE = Path(__file__).resolve().parent
 
 
@@ -104,6 +107,13 @@ def main():
     if not cases or args.jobs < 1:
         ap.error("need cases and positive jobs")
     cats = {c["app"]: (HERE / f"gold/{c['app']}.catalogue.txt").read_text().splitlines() for c in cases}
+    for app, catalogue in cats.items():
+        if catalogue != leaf_paths(read_snapshot(HERE / f"gold/{app}.snapshot.json")):
+            ap.error(f"invalid catalogue for {app}: differs from current snapshot leaves")
+    for case in cases:
+        paths = {case["expected_action"], *case.get("kept_ok", [])} - {None}
+        if not paths <= set(cats[case["app"]]):
+            ap.error(f"invalid catalogue input: {case['transcript']}")
     rows = []
     trace = open(args.trace, "w") if args.trace else None
     try:
@@ -130,6 +140,9 @@ def main():
           f"p95 {result['latency_ms_p95']:.1f} ms")
     for key, scores in result["per_difficulty"].items():
         print(f"  {key}: top-1 {scores['top1']:.3f}  kept-set {scores['kept_set']:.3f}")
+    models = sorted({r["response"]["model"] for r in rows if isinstance(r["response"].get("model"), str)})
+    if models:
+        result["models"] = models
     if args.out:
         Path(args.out).write_text(json.dumps(result, indent=2) + "\n")
 
