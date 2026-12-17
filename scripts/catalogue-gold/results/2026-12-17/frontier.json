@@ -1,0 +1,8 @@
+{
+  "status": "not measured",
+  "submitted_cases": 100,
+  "usable_cases": 0,
+  "cli_version": "2.1.348",
+  "requested_model": "opus",
+  "reason": "The initial adapter expected probabilities in the free-text result; the first collected result lacked that field (KeyError: probabilities). ThreadPoolExecutor submitted all 100 cases and waited for them on failure. Outputs were not saved. No retries remain within the 100-call cap. The structured-output adapter and request ledger are tested locally but have no live measurement."
+}

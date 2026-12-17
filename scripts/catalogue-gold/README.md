@@ -25,15 +25,51 @@ Difficulty is `easy` (direct wording), `paraphrase` (indirect wording or goals),
 `{"ranked": []}`. The scorer reports accuracy per app and per difficulty in
 both text and JSON (`per_app` and `per_difficulty`).
 
-Each app has 5 easy, 25 paraphrase, 10 ambiguous and 10 none cases. The fixed
-word-overlap baseline cannot abstain. Run the regression checks with:
+The catalogues contain leaf menu paths from fresh `LC_ALL=C` AT-SPI snapshots,
+committed beside the cases as `gold/<app>.snapshot.json`. Menu containers are
+excluded. Cases use those exact paths, including ellipses. `none` means no match
+in that snapshot; unopened dynamic menus and non-menu controls can expose more.
+The research note records the remapping and coverage limits.
 
-    python3 -m unittest discover -s scripts -p 'test_catalogue_gold.py'
+## Model rankers and retained options
 
-Both `gold/dolphin.catalogue.txt` and `gold/kate.catalogue.txt` are
-**unverified**: their menu paths were written from memory. They remain
-unverified until a real AT-SPI harvest checks the paths. Scores measure
-agreement with these provisional catalogues, not verified app behaviour.
+`jev.py` uses the installed `typesafe-sdk` and `TYPESAFE_API_KEY`. Set
+`TYPESAFE_MODEL` to select a model; the default is `jev-1.14.0`. It asks a Choice
+over menus (including no match) and conditional Choices within each menu in one
+request. An action's probability is its menu probability multiplied by its
+conditional probability. This keeps each Choice within the API's option limit.
+
+    TYPESAFE_API_KEY=... python3 score.py --ranker "python3 jev.py" --out jev.json --trace jev.jsonl
+
+`frontier.py` uses an installed, authenticated Claude CLI with tools disabled.
+It requests structured probabilities from the `opus` model alias. Set
+`FRONTIER_RUN_DIR` to a fresh directory: exclusive request files enforce a
+maximum of 100 CLI invocations across concurrent callers. Responses are saved
+there before parsing. Failed requests consume budget. Keep the directory when
+resuming a run. The adapter has CLI contract tests; its live measurement remains
+missing after the initial batch exhausted its budget with an incompatible response.
+
+    FRONTIER_RUN_DIR=/path/to/run python3 score.py --ranker "python3 frontier.py" --out frontier.json --trace frontier.jsonl
+
+Rankers may also return `probabilities`, keyed by exact menu paths plus
+`__none__`. The scorer validates their range and total mass. `--trace` records
+per-case responses, latency and retained options; `--jobs` controls concurrent
+calls (default one). Latency includes process and client startup.
+
+`kept_set` preserves the original metric: the first answer is the expected
+answer or an acceptable alternative. `retained_recall` measures whether the
+expected answer survives probability trimming. `retained_acceptable` also accepts
+any `kept_ok` alternative. The trimming mirrors `choice::confidence_decision`:
+a winner at probability 0.80 with margin 0.50 keeps only itself; otherwise keep
+descending options until mass 0.95 or the next option is below 0.05. If none
+survives, retain the whole list. No-match is a candidate representing abstention.
+Rankers without probabilities get a singleton retained set and no run candidate.
+This is an offline policy measurement; destructive actions still need confirmation.
+
+Saved measurements live in `results/<date>/`. Replay their metrics without
+network calls:
+
+    python3 scripts/catalogue-gold/report.py scripts/catalogue-gold/results/2026-12-17
 
 ## AT-SPI snapshots
 
@@ -74,3 +110,11 @@ Run the CLI regression checks with
 `python3 -m unittest discover -s scripts -p 'test_action_snapshot.py'`.
 AC2 also runs as the Rust integration test
 `snapshot_diff_reports_added_lost_and_renamed`, which drives the same CLI.
+
+For an isolated Xvfb session with fresh app homes and no live desktop access:
+
+    bash scripts/catalogue-gold/harvest-headless.sh .scratch/issue-963-harvest
+
+The script starts the installed file manager and editor, retries the fixed
+harvester until each app registers, and stops its recorded process IDs. It needs
+Xvfb, D-Bus, the apps and the AT-SPI dependencies already installed.

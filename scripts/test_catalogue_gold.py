@@ -28,8 +28,8 @@ class CatalogueGoldTests(unittest.TestCase):
             {"app": "kate", "difficulty": "paraphrase", "transcript": "persist",
              "expected_action": "File > Save"},
             {"app": "kate", "difficulty": "ambiguous", "transcript": "split",
-             "expected_action": "View > Split Vertical",
-             "kept_ok": ["View > Split Horizontal"]},
+             "expected_action": "View > Split View > Split Vertical",
+             "kept_ok": ["View > Split View > Split Horizontal"]},
             {"app": "kate", "difficulty": "none", "transcript": "compile",
              "expected_action": None},
         ]
@@ -38,8 +38,8 @@ class CatalogueGoldTests(unittest.TestCase):
             ranker.write_text(
                 'import json, sys\n'
                 'q = json.load(sys.stdin)\n'
-                'r = {"save": ["File > Save"], "persist": ["File > Open"], '
-                '"split": ["View > Split Horizontal"], "compile": []}\n'
+                'r = {"save": ["File > Save"], "persist": ["File > Open…"], '
+                '"split": ["View > Split View > Split Horizontal"], "compile": []}\n'
                 'json.dump({"ranked": r[q["transcript"]]}, sys.stdout)\n'
             )
             result, output = self.score(cases, f"{sys.executable} {ranker}")
@@ -50,7 +50,8 @@ class CatalogueGoldTests(unittest.TestCase):
             ("easy", 1, 1), ("paraphrase", 0, 0),
             ("ambiguous", 0, 1), ("none", 1, 1),
         ]:
-            self.assertEqual(result["per_difficulty"][difficulty],
+            self.assertEqual({k: result["per_difficulty"][difficulty][k]
+                              for k in ("cases", "top1", "kept_set")},
                              {"cases": 1, "top1": top1, "kept_set": kept})
             self.assertIn(f"{difficulty}: top-1 {top1:.3f}", output)
 
@@ -64,7 +65,8 @@ class CatalogueGoldTests(unittest.TestCase):
             catalogue = set((HERE / "gold" / f"{app}.catalogue.txt").read_text().splitlines())
             cases = [json.loads(line) for line in
                      (HERE / "gold" / f"{app}.cases.jsonl").read_text().splitlines()]
-            self.assertEqual(sum(c["difficulty"] == "none" for c in cases), 10)
+            self.assertEqual(sum(c["difficulty"] == "none" for c in cases),
+                             {"dolphin": 13, "kate": 11}[app])
             self.assertEqual(len({c["transcript"] for c in cases}), 50)
             self.assertEqual({c["difficulty"] for c in cases},
                              {"easy", "paraphrase", "ambiguous", "none"})
@@ -75,8 +77,82 @@ class CatalogueGoldTests(unittest.TestCase):
                 else:
                     self.assertIn(case["expected_action"], catalogue)
                     self.assertTrue(set(case.get("kept_ok", [])) <= catalogue)
-                if case["difficulty"] == "ambiguous":
-                    self.assertTrue(case["kept_ok"])
+            snapshot = json.loads((HERE / "gold" / f"{app}.snapshot.json").read_text())
+            paths = {" > ".join(a["menu_path"] + [a["label"]]) for a in snapshot}
+            self.assertEqual(catalogue, {p for p in paths if not any(
+                other.startswith(p + " > ") for other in paths)})
+
+    def test_probability_tail_retains_second_answer_but_run_gate_keeps_only_winner(self):
+        cases = [{"app": "kate", "difficulty": "ambiguous", "transcript": text,
+                  "expected_action": "File > Open…"} for text in ("uncertain", "certain", "floor")]
+        with tempfile.TemporaryDirectory() as tmp:
+            ranker = Path(tmp) / "ranker.py"
+            ranker.write_text(
+                'import json,sys\n'
+                'q=json.load(sys.stdin)\n'
+                'p={"uncertain": [0.6,0.35,0.05], "certain": [0.81,0.14,0.05], '
+                '"floor": [0.6,0.04,0.04]}[q["transcript"]]\n'
+                'probs=dict(zip(["File > Save","File > Open…","__none__"],p))\n'
+                'if q["transcript"]=="floor": probs.update({"File > Close":0.24,"File > Reload":0.04,"File > Quit":0.04})\n'
+                'json.dump({"ranked":["File > Save", "File > Open…"], "probabilities":probs},sys.stdout)\n')
+            result, _ = self.score(cases, f"{sys.executable} {ranker}")
+        self.assertEqual(result["top1"], 0)
+        self.assertEqual(result["kept_set"], 0)
+        self.assertAlmostEqual(result["retained_recall"], 1 / 3)
+        self.assertEqual(result["per_app_difficulty"]["kate"]["ambiguous"]["cases"], 3)
+
+    def test_jev_cli_ranks_joint_menu_probabilities_and_abstains(self):
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "typesafe_sdk.py").write_text(
+                'from types import SimpleNamespace as S\n'
+                'class Choice:\n'
+                ' def __init__(self, **kwargs): pass\n'
+                'class TypeSafeClient:\n'
+                ' def __init__(self, **kwargs): pass\n'
+                ' def __enter__(self): return self\n'
+                ' def __exit__(self, *args): pass\n'
+                ' def system_one(self, state, questions, model):\n'
+                '  p={"File":0.6,"Edit":0.3,"none":0.1} if state["transcript"]=="save" else '
+                '{"File":0.1,"Edit":0.1,"none":0.8}\n'
+                '  return S(model="test",answers={"menu":S(probabilities=p),'
+                '"File":S(probabilities={"0":0.4,"1":0.6}),'
+                '"Edit":S(probabilities={"0":1.0})})\n')
+            env = {**os.environ, "PYTHONPATH": tmp}
+            for transcript, expected in (("save", ["File > Save", "Edit > Undo", "File > Open"]),
+                                         ("missing", [])):
+                run = subprocess.run([sys.executable, str(HERE / "jev.py")],
+                    input=json.dumps({"app":"editor", "transcript":transcript,
+                                      "actions":["File > Open", "File > Save", "Edit > Undo"]}),
+                    capture_output=True, text=True, env=env, check=True)
+                response = json.loads(run.stdout)
+                self.assertEqual(response["ranked"], expected)
+                self.assertAlmostEqual(sum(response["probabilities"].values()), 1)
+                self.assertEqual(response["model"], "test")
+
+    def test_frontier_cli_reads_structured_output_and_caps_calls(self):
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            cli = directory / "claude"
+            cli.write_text('#!/usr/bin/env python3\nimport json\n'
+                'print(json.dumps({"structured_output":{"probabilities":{"File > Save":0.9,"__none__":0.1}},'
+                '"modelUsage":{"test":{}}}))\n')
+            cli.chmod(0o755)
+            ledger = directory / "run"
+            env = {**os.environ, "PATH": tmp + os.pathsep + os.environ["PATH"],
+                   "FRONTIER_RUN_DIR": str(ledger)}
+            args = [sys.executable, str(HERE / "frontier.py")]
+            request = json.dumps({"app":"editor","transcript":"save","actions":["File > Save"]})
+            run = subprocess.run(args, input=request, capture_output=True, text=True, env=env, check=True)
+            self.assertEqual(json.loads(run.stdout)["ranked"], ["File > Save"])
+            self.assertTrue((ledger / "000.response.json").is_file())
+            for i in range(1, 100):
+                (ledger / f"{i:03d}.request.json").write_text(request)
+            run = subprocess.run(args, input=request, capture_output=True, text=True, env=env)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("100-call budget", run.stderr)
+            self.assertEqual(len(list(ledger.glob("*.response.json"))), 1)
 
 
 if __name__ == "__main__":

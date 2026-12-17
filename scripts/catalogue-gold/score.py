@@ -9,6 +9,8 @@ best first. Latency is the wall time of that call.
 """
 import argparse
 import glob
+import math
+from concurrent.futures import ThreadPoolExecutor
 import json
 import shlex
 import subprocess
@@ -33,53 +35,103 @@ def load(paths):
     return cases
 
 
+def retained(probabilities):
+    ordered = sorted(probabilities, key=lambda path: -probabilities[path])
+    values = [probabilities[path] for path in ordered]
+    if values[0] >= 0.80 and values[0] - (values[1] if len(values) > 1 else 0) >= 0.50:
+        return ordered[:1], True
+    kept = []
+    mass = 0.0
+    for path in ordered:
+        if mass >= 0.95 or probabilities[path] < 0.05:
+            break
+        kept.append(path)
+        mass += probabilities[path]
+    return kept or ordered, False
+
+
+def evaluate(case, actions, ranker):
+    request = {"app": case["app"], "transcript": case["transcript"], "actions": actions}
+    start = time.perf_counter()
+    run = subprocess.run(shlex.split(ranker), input=json.dumps(request), capture_output=True,
+                         text=True, cwd=HERE, timeout=200)
+    ms = (time.perf_counter() - start) * 1000
+    if run.returncode:
+        raise ValueError(f"ranker failed: {run.stderr.strip()}")
+    response = json.loads(run.stdout)
+    ranked = response["ranked"]
+    if not isinstance(ranked, list) or len(set(ranked)) != len(ranked) or not set(ranked) <= set(actions):
+        raise ValueError("ranker returned invalid actions")
+    top = ranked[0] if ranked else None
+    probabilities = response.get("probabilities")
+    if probabilities is not None:
+        if (not probabilities or not set(probabilities) <= {*actions, "__none__"}
+                or any(not isinstance(p, (float, int)) or not math.isfinite(p) or not 0 <= p <= 1
+                       for p in probabilities.values())
+                or not math.isclose(sum(probabilities.values()), 1, abs_tol=0.01)):
+            raise ValueError("ranker returned invalid probabilities")
+        ordered = sorted(probabilities, key=lambda path: -probabilities[path])
+        if top != (None if ordered[0] == "__none__" else ordered[0]):
+            raise ValueError("ranking disagrees with probabilities")
+        paths, run_candidate = retained(probabilities)
+        kept = [None if path == "__none__" else path for path in paths]
+    else:
+        kept, run_candidate = [top], False
+    return {**case, "response": response, "top": top, "kept": kept,
+            "run_candidate": run_candidate, "latency_ms": ms}
+
+
+def summarize(rows):
+    n = len(rows)
+    return {"cases": n,
+            "top1": sum(r["top"] == r["expected_action"] for r in rows) / n,
+            "kept_set": sum(r["top"] in {r["expected_action"], *r.get("kept_ok", [])} for r in rows) / n,
+            "retained_recall": sum(r["expected_action"] in r["kept"] for r in rows) / n,
+            "retained_acceptable": sum(bool(set(r["kept"]) & {r["expected_action"], *r.get("kept_ok", [])}) for r in rows) / n,
+            "latency_ms_p50": pct([r["latency_ms"] for r in rows], 50),
+            "latency_ms_p95": pct([r["latency_ms"] for r in rows], 95)}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ranker", required=True)
     ap.add_argument("--cases", nargs="*", default=sorted(glob.glob(str(HERE / "gold/*.cases.jsonl"))))
     ap.add_argument("--out")
-    a = ap.parse_args()
-    cats = {}
-    cases = load(a.cases)
-    per = {}
-    difficulty = {}
-    lat = []
-    for c in cases:
-        app = c["app"]
-        if app not in cats:
-            cats[app] = (HERE / f"gold/{app}.catalogue.txt").read_text().splitlines()
-        req = json.dumps({"app": app, "transcript": c["transcript"], "actions": cats[app]})
-        t0 = time.perf_counter()
-        r = subprocess.run(shlex.split(a.ranker), input=req, capture_output=True, text=True, cwd=HERE)
-        ms = (time.perf_counter() - t0) * 1000
-        if r.returncode != 0:
-            sys.exit(f"ranker failed: {r.stderr.strip()}")
-        ranked = json.loads(r.stdout)["ranked"]
-        top = ranked[0] if ranked else None
-        ok = {c["expected_action"], *c.get("kept_ok", [])}
-        for groups, key in ((per, app), (difficulty, c["difficulty"])):
-            s = groups.setdefault(key, {"n": 0, "top1": 0, "kept": 0})
-            s["n"] += 1
-            s["top1"] += top == c["expected_action"]
-            s["kept"] += top in ok
-        lat.append(ms)
-    n = len(cases)
-    t1 = sum(s["top1"] for s in per.values())
-    kp = sum(s["kept"] for s in per.values())
-    res = {"cases": n, "top1": t1 / n, "kept_set": kp / n,
-           "latency_ms_p50": pct(lat, 50), "latency_ms_p95": pct(lat, 95),
-           "per_app": {k: {"cases": s["n"], "top1": s["top1"] / s["n"], "kept_set": s["kept"] / s["n"]}
-                       for k, s in per.items()},
-           "per_difficulty": {k: {"cases": s["n"], "top1": s["top1"] / s["n"], "kept_set": s["kept"] / s["n"]}
-                              for k, s in difficulty.items()}}
-    print(f"cases {n}  top-1 {res['top1']:.3f}  kept-set {res['kept_set']:.3f}  "
-          f"p50 {res['latency_ms_p50']:.1f} ms  p95 {res['latency_ms_p95']:.1f} ms")
-    for k, s in res["per_app"].items():
-        print(f"  {k}: top-1 {s['top1']:.3f}  kept-set {s['kept_set']:.3f}  ({s['cases']} cases)")
-    for k, s in res["per_difficulty"].items():
-        print(f"  {k}: top-1 {s['top1']:.3f}  kept-set {s['kept_set']:.3f}  ({s['cases']} cases)")
-    if a.out:
-        Path(a.out).write_text(json.dumps(res, indent=2) + "\n")
+    ap.add_argument("--trace")
+    ap.add_argument("--jobs", type=int, default=1)
+    args = ap.parse_args()
+    cases = load(args.cases)
+    if not cases or args.jobs < 1:
+        ap.error("need cases and positive jobs")
+    cats = {c["app"]: (HERE / f"gold/{c['app']}.catalogue.txt").read_text().splitlines() for c in cases}
+    rows = []
+    trace = open(args.trace, "w") if args.trace else None
+    try:
+        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            for row in pool.map(lambda c: evaluate(c, cats[c["app"]], args.ranker), cases):
+                rows.append(row)
+                if trace:
+                    trace.write(json.dumps(row, ensure_ascii=False) + "\n")
+                    trace.flush()
+    finally:
+        if trace:
+            trace.close()
+    result = summarize(rows)
+    for field in ("app", "difficulty"):
+        result["per_" + field] = {key: summarize([r for r in rows if r[field] == key])
+                                 for key in sorted({r[field] for r in rows})}
+    result["per_app_difficulty"] = {
+        app: {difficulty: summarize([r for r in rows if r["app"] == app and r["difficulty"] == difficulty])
+              for difficulty in sorted({r["difficulty"] for r in rows if r["app"] == app})}
+        for app in sorted(cats)}
+    print(f"cases {len(rows)}  top-1 {result['top1']:.3f}  kept-set {result['kept_set']:.3f}  "
+          f"retained {result['retained_recall']:.3f}  p50 {result['latency_ms_p50']:.1f} ms  "
+          f"p95 {result['latency_ms_p95']:.1f} ms")
+    for key, scores in result["per_difficulty"].items():
+        print(f"  {key}: top-1 {scores['top1']:.3f}  kept-set {scores['kept_set']:.3f}")
+    if args.out:
+        Path(args.out).write_text(json.dumps(result, indent=2) + "\n")
 
 
-main()
+if __name__ == "__main__":
+    main()

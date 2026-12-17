@@ -1,0 +1,145 @@
+{
+  "cases": 100,
+  "top1": 0.74,
+  "kept_set": 0.79,
+  "retained_recall": 0.99,
+  "retained_acceptable": 0.99,
+  "latency_ms_p50": 721.6785571072251,
+  "latency_ms_p95": 1278.8790529593825,
+  "per_app": {
+    "dolphin": {
+      "cases": 50,
+      "top1": 0.68,
+      "kept_set": 0.74,
+      "retained_recall": 1.0,
+      "retained_acceptable": 1.0,
+      "latency_ms_p50": 686.9424600154161,
+      "latency_ms_p95": 831.6363121848553
+    },
+    "kate": {
+      "cases": 50,
+      "top1": 0.8,
+      "kept_set": 0.84,
+      "retained_recall": 0.98,
+      "retained_acceptable": 0.98,
+      "latency_ms_p50": 804.4288659002632,
+      "latency_ms_p95": 1359.2736809514463
+    }
+  },
+  "per_difficulty": {
+    "ambiguous": {
+      "cases": 18,
+      "top1": 0.3333333333333333,
+      "kept_set": 0.6111111111111112,
+      "retained_recall": 0.9444444444444444,
+      "retained_acceptable": 0.9444444444444444,
+      "latency_ms_p50": 683.0661299172789,
+      "latency_ms_p95": 736.0791370738298
+    },
+    "easy": {
+      "cases": 9,
+      "top1": 1.0,
+      "kept_set": 1.0,
+      "retained_recall": 1.0,
+      "retained_acceptable": 1.0,
+      "latency_ms_p50": 800.5717359483242,
+      "latency_ms_p95": 1263.567057903856
+    },
+    "none": {
+      "cases": 24,
+      "top1": 0.9583333333333334,
+      "kept_set": 0.9583333333333334,
+      "retained_recall": 1.0,
+      "retained_acceptable": 1.0,
+      "latency_ms_p50": 721.6785571072251,
+      "latency_ms_p95": 850.4395310301334
+    },
+    "paraphrase": {
+      "cases": 49,
+      "top1": 0.7346938775510204,
+      "kept_set": 0.7346938775510204,
+      "retained_recall": 1.0,
+      "retained_acceptable": 1.0,
+      "latency_ms_p50": 748.0701149906963,
+      "latency_ms_p95": 1359.2736809514463
+    }
+  },
+  "per_app_difficulty": {
+    "dolphin": {
+      "ambiguous": {
+        "cases": 9,
+        "top1": 0.3333333333333333,
+        "kept_set": 0.6666666666666666,
+        "retained_recall": 1.0,
+        "retained_acceptable": 1.0,
+        "latency_ms_p50": 683.31972300075,
+        "latency_ms_p95": 736.0791370738298
+      },
+      "easy": {
+        "cases": 4,
+        "top1": 1.0,
+        "kept_set": 1.0,
+        "retained_recall": 1.0,
+        "retained_acceptable": 1.0,
+        "latency_ms_p50": 732.0774369873106,
+        "latency_ms_p95": 800.5717359483242
+      },
+      "none": {
+        "cases": 13,
+        "top1": 0.9230769230769231,
+        "kept_set": 0.9230769230769231,
+        "retained_recall": 1.0,
+        "retained_acceptable": 1.0,
+        "latency_ms_p50": 718.1185251101851,
+        "latency_ms_p95": 850.4395310301334
+      },
+      "paraphrase": {
+        "cases": 24,
+        "top1": 0.625,
+        "kept_set": 0.625,
+        "retained_recall": 1.0,
+        "retained_acceptable": 1.0,
+        "latency_ms_p50": 685.3962282184511,
+        "latency_ms_p95": 749.7598980553448
+      }
+    },
+    "kate": {
+      "ambiguous": {
+        "cases": 9,
+        "top1": 0.3333333333333333,
+        "kept_set": 0.5555555555555556,
+        "retained_recall": 0.8888888888888888,
+        "retained_acceptable": 0.8888888888888888,
+        "latency_ms_p50": 683.0661299172789,
+        "latency_ms_p95": 812.4994738027453
+      },
+      "easy": {
+        "cases": 5,
+        "top1": 1.0,
+        "kept_set": 1.0,
+        "retained_recall": 1.0,
+        "retained_acceptable": 1.0,
+        "latency_ms_p50": 806.1867509968579,
+        "latency_ms_p95": 1263.567057903856
+      },
+      "none": {
+        "cases": 11,
+        "top1": 1.0,
+        "kept_set": 1.0,
+        "retained_recall": 1.0,
+        "retained_acceptable": 1.0,
+        "latency_ms_p50": 760.3281899355352,
+        "latency_ms_p95": 813.6909429449588
+      },
+      "paraphrase": {
+        "cases": 25,
+        "top1": 0.84,
+        "kept_set": 0.84,
+        "retained_recall": 1.0,
+        "retained_acceptable": 1.0,
+        "latency_ms_p50": 1003.2919680234045,
+        "latency_ms_p95": 1386.815780075267
+      }
+    }
+  }
+}
