@@ -44,7 +44,6 @@ File > Open Folder...
 File > Open Recent > Clear List
 File > Open Recent > No Entries
 File > Open Recent > document.txt [~/document.txt]
-File > Open With
 File > Open…
 File > Print/Export > Export as HTML…
 File > Print/Export > Print Preview
@@ -54,7 +53,6 @@ File > Reload
 File > Reload All
 File > Save
 File > Save All
-File > Save As with Encoding…
 File > Save As…
 File > Save Copy As…
 Go > Bookmarks > Clear All Bookmarks
@@ -84,7 +82,6 @@ Help > Report Bug…
 Help > Welcome Page
 Help > What's This?
 LSP Client > Close All Dynamic Reference Tabs
-LSP Client > Code Action
 LSP Client > Expand Macro
 LSP Client > Expand Selection
 LSP Client > Find Implementations
@@ -142,10 +139,8 @@ Selection > Format Indentation
 Selection > Join Lines
 Selection > Select All
 Selection > Toggle Comment
-Sessions > All Sessions
 Sessions > Manage Sessions...
 Sessions > New Session
-Sessions > Recent Sessions
 Sessions > Save Session
 Sessions > Save Session As...
 Settings > Application Style > Breeze
@@ -184,7 +179,6 @@ Tools > Diagnostics View > Next Item
 Tools > Diagnostics View > Previous Item
 Tools > Diagnostics View > Quick Fix
 Tools > Diagnostics View > Show Hover Info
-Tools > Encoding
 Tools > End of Line > Macintosh
 Tools > End of Line > UNIX
 Tools > End of Line > Windows/DOS
@@ -209,10 +203,7 @@ Tools > External Tools > Tools > Search Qt API
 Tools > External Tools > Tools > XML Format Full File
 Tools > Filter Through Command...
 Tools > Focus Terminal Panel
-Tools > Highlighting
-Tools > Indentation
 Tools > Invoke Code Completion
-Tools > Mode
 Tools > New Terminal Tab
 Tools > Pipe to Terminal
 Tools > Run Current Document
@@ -284,7 +275,6 @@ View > Code Folding > Show Folding Markers
 View > Code Folding > Toggle Contained Nodes
 View > Code Folding > Toggle Current Node
 View > Code Folding > Unfold Toplevel Nodes
-View > Editor Color Theme
 View > Enlarge Font
 View > Focus Toolview > Focus Diagnostics
 View > Focus Toolview > Focus Documents
@@ -339,7 +329,6 @@ View > Tool Views > Show Search
 View > Tool Views > Show Sidebars
 View > Tool Views > Show Symbol Outline
 View > Tool Views > Show Terminal
-View > Windows
 View > Word Wrap > Dynamic Word Wrap
 View > Word Wrap > Dynamic Word Wrap Indicators > Always On
 View > Word Wrap > Dynamic Word Wrap Indicators > Follow Line Numbers

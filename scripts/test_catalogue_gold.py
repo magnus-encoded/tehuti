@@ -78,9 +78,45 @@ class CatalogueGoldTests(unittest.TestCase):
                     self.assertIn(case["expected_action"], catalogue)
                     self.assertTrue(set(case.get("kept_ok", [])) <= catalogue)
             snapshot = json.loads((HERE / "gold" / f"{app}.snapshot.json").read_text())
-            paths = {" > ".join(a["menu_path"] + [a["label"]]) for a in snapshot}
-            self.assertEqual(catalogue, {p for p in paths if not any(
-                other.startswith(p + " > ") for other in paths)})
+            run = subprocess.run([sys.executable, str(HERE / "build_catalogue.py"),
+                                  str(HERE / "gold" / f"{app}.snapshot.json")],
+                                 capture_output=True, text=True, check=True)
+            self.assertEqual(catalogue, set(run.stdout.splitlines()))
+
+    def test_catalogue_excludes_empty_top_level_menus_and_parents(self):
+        entries = [
+            {"menu_path": [], "label": "Zoom", "role": "menu"},
+            {"menu_path": [], "label": "Magnify", "role": "menu item", "has_submenu": True},
+            {"menu_path": [], "label": "Scale", "role": "menu item", "parent_role": "menu bar"},
+            {"menu_path": [], "label": "Size", "role": "menu item", "parent_role": "popup menu"},
+            {"menu_path": [], "label": "Save", "role": "menu item"},
+            {"menu_path": ["View"], "label": "Scale", "role": "menu item"},
+            {"menu_path": ["View", "Scale"], "label": "Larger", "role": "menu item"},
+            {"menu_path": ["View"], "label": "Empty", "role": "menu"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            snapshot = Path(tmp) / "snapshot.json"
+            snapshot.write_text(json.dumps([
+                {"app": "editor", "destructive": False, **item} for item in entries]))
+            run = subprocess.run([sys.executable, str(HERE / "build_catalogue.py"), str(snapshot)],
+                                 capture_output=True, text=True, check=True)
+        self.assertEqual(run.stdout.splitlines(), ["Save", "View > Empty", "View > Scale > Larger"])
+
+    def test_sequential_scoring_stops_after_first_failed_call(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            count = Path(tmp) / "calls"
+            ranker = Path(tmp) / "fail.py"
+            ranker.write_text(
+                'from pathlib import Path\n'
+                f'p=Path({str(count)!r})\n'
+                'p.write_text(p.read_text()+"call\\n" if p.exists() else "call\\n")\n'
+                'raise SystemExit("measurement failed")\n')
+            run = subprocess.run([sys.executable, str(HERE / "score.py"),
+                                  "--ranker", f"{sys.executable} {ranker}"],
+                                 capture_output=True, text=True)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("measurement failed", run.stderr)
+            self.assertEqual(count.read_text().splitlines(), ["call"])
 
     def test_probability_tail_retains_second_answer_but_run_gate_keeps_only_winner(self):
         cases = [{"app": "kate", "difficulty": "ambiguous", "transcript": text,

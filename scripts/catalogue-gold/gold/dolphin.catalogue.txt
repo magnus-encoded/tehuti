@@ -13,7 +13,6 @@ Edit > Select Files and Folders
 Edit > Undo
 File > Add to Places
 File > Close Tab
-File > Create New
 File > Delete…
 File > Duplicate Here…
 File > Move to Trash…
@@ -59,11 +58,9 @@ Settings > Window Color Scheme > Iridescent Lightly
 Settings > Window Color Scheme > Iridescent Lightly 2
 Settings > Window Color Scheme > Iridescent Lightly 3
 Tools > Compare Files
-Tools > Manage Disk Space Usage
 Tools > Open Preferred Search Tool
 Tools > Open Terminal
 Tools > Open Terminal Here
-Tools > Select Remote Charset
 View > Act as Administrator
 View > Adjust View Display Style…
 View > Change View Mode > Columns
@@ -242,4 +239,3 @@ View > Stash
 View > Stop
 View > Zoom In
 View > Zoom Out
-Zoom

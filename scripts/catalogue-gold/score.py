@@ -108,7 +108,8 @@ def main():
     trace = open(args.trace, "w") if args.trace else None
     try:
         with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            for row in pool.map(lambda c: evaluate(c, cats[c["app"]], args.ranker), cases):
+            mapper = map if args.jobs == 1 else pool.map
+            for row in mapper(lambda c: evaluate(c, cats[c["app"]], args.ranker), cases):
                 rows.append(row)
                 if trace:
                     trace.write(json.dumps(row, ensure_ascii=False) + "\n")

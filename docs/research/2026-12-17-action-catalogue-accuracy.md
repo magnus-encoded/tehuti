@@ -1,9 +1,9 @@
 # Focused app menu intent accuracy, 2026-12-17
 
-The spike has fresh catalogues and baseline and Jev measurements. The frontier
-measurement is missing: its initial adapter failed to parse the CLI response,
-and the submitted batch consumed the call budget. This does not meet the spike's
-full Done when in #963. Keep the PR draft and leave the issue open.
+The spike has corrected catalogues and fresh baseline and Jev measurements.
+The frontier measurement is missing: the fresh run used invalid catalogue inputs
+and was stopped after thirteen calls. This does not meet the spike's full Done
+when in #963. Keep the PR draft and leave the issue open.
 
 ## Inputs and coverage
 
@@ -11,17 +11,25 @@ The file manager and editor both expose menus through AT-SPI. These are installe
 26.12.0 releases, launched in fresh private homes on an isolated Xvfb display and
 D-Bus session, with `LC_ALL=C` and Qt accessibility enabled. The recipe invokes
 the fixed `action_snapshot.py`; it neither opens menus nor invokes actions.
-A second fresh run matched both committed snapshots byte for byte.
+The role-bearing harvest matches the previous app, path, label, shortcut and
+destructive fields; roles and submenu flags provide container evidence.
 
 | App | Harvested entries including containers | Leaf paths in catalogue | Entries exposing shortcuts |
 |---|---:|---:|---:|
-| File manager (`dolphin`) | 276 | 245 | 0 |
-| Editor (`kate`) | 393 | 348 | 0 |
+| File manager (`dolphin`) | 276 | 241 | 0 |
+| Editor (`kate`) | 393 | 337 | 0 |
 
 The catalogues and full snapshots are in
 [`scripts/catalogue-gold/gold/`](../../scripts/catalogue-gold/gold/).
-Catalogue paths retain exact labels and exclude every path that prefixes another
-path. Both apps expose nested menus, including editor scripts and language tools.
+Catalogue paths retain exact labels and exclude every path that parents another
+path, every entry owning a menu or popup submenu, and empty-path menus or items
+directly under a menu bar or popup menu. Qt reports every harvested entry as
+`menu item`, including containers. The raw role, parent role and submenu flag
+are recorded, rather than inferring a leaf from the absence of harvested children.
+There are 241 file-manager entries and 337 editor entries after filtering.
+Four file-manager containers and eleven editor containers are excluded beyond the
+path-parent filter, including Zoom and Create New. No case expected or acceptable
+answer referenced these fifteen entries, so no further case remapping is needed. Both apps expose nested menus, including editor scripts and language tools.
 An accessible menu container is insufficient evidence that its dynamic children
 are present: the file manager exposes Create New without Folder or Text File.
 There is no independent inventory of all app actions, so these counts do not
@@ -83,48 +91,53 @@ controlled service-only latency comparisons or confidence intervals.
 
 | Layer | App | Difficulty | N | Top-1 % | Acceptable first % | Retained recall % | p50 ms | p95 ms |
 |---|---|---|---:|---:|---:|---:|---:|---:|
-| baseline | all | all | 100 | 12.0 | 12.0 | 12.0 | 22.4 | 23.3 |
-| baseline | all | easy | 9 | 88.9 | 88.9 | 88.9 | 22.5 | 22.8 |
-| baseline | all | paraphrase | 49 | 4.1 | 4.1 | 4.1 | 22.4 | 23.3 |
-| baseline | all | ambiguous | 18 | 11.1 | 11.1 | 11.1 | 22.4 | 22.9 |
-| baseline | all | none | 24 | 0.0 | 0.0 | 0.0 | 22.5 | 23.5 |
-| baseline | dolphin | all | 50 | 12.0 | 12.0 | 12.0 | 22.2 | 23.1 |
-| baseline | dolphin | easy | 4 | 100.0 | 100.0 | 100.0 | 22.4 | 22.6 |
-| baseline | dolphin | paraphrase | 24 | 4.2 | 4.2 | 4.2 | 22.2 | 22.6 |
-| baseline | dolphin | ambiguous | 9 | 11.1 | 11.1 | 11.1 | 22.2 | 23.2 |
-| baseline | dolphin | none | 13 | 0.0 | 0.0 | 0.0 | 22.2 | 23.1 |
-| baseline | kate | all | 50 | 12.0 | 12.0 | 12.0 | 22.6 | 23.4 |
-| baseline | kate | easy | 5 | 80.0 | 80.0 | 80.0 | 22.5 | 22.8 |
-| baseline | kate | paraphrase | 25 | 4.0 | 4.0 | 4.0 | 22.6 | 23.4 |
-| baseline | kate | ambiguous | 9 | 11.1 | 11.1 | 11.1 | 22.8 | 22.9 |
-| baseline | kate | none | 11 | 0.0 | 0.0 | 0.0 | 22.6 | 25.0 |
-| jev | all | all | 100 | 74.0 | 79.0 | 99.0 | 721.7 | 1278.9 |
-| jev | all | easy | 9 | 100.0 | 100.0 | 100.0 | 800.6 | 1263.6 |
-| jev | all | paraphrase | 49 | 73.5 | 73.5 | 100.0 | 748.1 | 1359.3 |
-| jev | all | ambiguous | 18 | 33.3 | 61.1 | 94.4 | 683.1 | 736.1 |
-| jev | all | none | 24 | 95.8 | 95.8 | 100.0 | 721.7 | 850.4 |
-| jev | dolphin | all | 50 | 68.0 | 74.0 | 100.0 | 686.9 | 831.6 |
-| jev | dolphin | easy | 4 | 100.0 | 100.0 | 100.0 | 732.1 | 800.6 |
-| jev | dolphin | paraphrase | 24 | 62.5 | 62.5 | 100.0 | 685.4 | 749.8 |
-| jev | dolphin | ambiguous | 9 | 33.3 | 66.7 | 100.0 | 683.3 | 736.1 |
-| jev | dolphin | none | 13 | 92.3 | 92.3 | 100.0 | 718.1 | 850.4 |
-| jev | kate | all | 50 | 80.0 | 84.0 | 98.0 | 804.4 | 1359.3 |
-| jev | kate | easy | 5 | 100.0 | 100.0 | 100.0 | 806.2 | 1263.6 |
-| jev | kate | paraphrase | 25 | 84.0 | 84.0 | 100.0 | 1003.3 | 1386.8 |
-| jev | kate | ambiguous | 9 | 33.3 | 55.6 | 88.9 | 683.1 | 812.5 |
-| jev | kate | none | 11 | 100.0 | 100.0 | 100.0 | 760.3 | 813.7 |
+| baseline | all | all | 100 | 12.0 | 12.0 | 12.0 | 22.4 | 24.7 |
+| baseline | all | easy | 9 | 88.9 | 88.9 | 88.9 | 22.4 | 22.8 |
+| baseline | all | paraphrase | 49 | 4.1 | 4.1 | 4.1 | 22.5 | 24.9 |
+| baseline | all | ambiguous | 18 | 11.1 | 11.1 | 11.1 | 22.2 | 22.8 |
+| baseline | all | none | 24 | 0.0 | 0.0 | 0.0 | 22.4 | 23.6 |
+| baseline | dolphin | all | 50 | 12.0 | 12.0 | 12.0 | 22.1 | 24.9 |
+| baseline | dolphin | easy | 4 | 100.0 | 100.0 | 100.0 | 22.7 | 22.8 |
+| baseline | dolphin | paraphrase | 24 | 4.2 | 4.2 | 4.2 | 22.1 | 24.9 |
+| baseline | dolphin | ambiguous | 9 | 11.1 | 11.1 | 11.1 | 22.1 | 23.4 |
+| baseline | dolphin | none | 13 | 0.0 | 0.0 | 0.0 | 22.1 | 22.5 |
+| baseline | kate | all | 50 | 12.0 | 12.0 | 12.0 | 22.5 | 23.1 |
+| baseline | kate | easy | 5 | 80.0 | 80.0 | 80.0 | 22.4 | 22.6 |
+| baseline | kate | paraphrase | 25 | 4.0 | 4.0 | 4.0 | 22.6 | 23.1 |
+| baseline | kate | ambiguous | 9 | 11.1 | 11.1 | 11.1 | 22.2 | 22.8 |
+| baseline | kate | none | 11 | 0.0 | 0.0 | 0.0 | 22.5 | 23.6 |
+| jev | all | all | 100 | 79.0 | 83.0 | 98.0 | 716.6 | 1002.1 |
+| jev | all | easy | 9 | 100.0 | 100.0 | 100.0 | 678.2 | 813.6 |
+| jev | all | paraphrase | 49 | 77.6 | 77.6 | 98.0 | 755.8 | 992.0 |
+| jev | all | ambiguous | 18 | 44.4 | 66.7 | 94.4 | 677.0 | 882.4 |
+| jev | all | none | 24 | 100.0 | 100.0 | 100.0 | 706.9 | 1015.7 |
+| jev | dolphin | all | 50 | 74.0 | 78.0 | 98.0 | 676.9 | 911.0 |
+| jev | dolphin | easy | 4 | 100.0 | 100.0 | 100.0 | 664.7 | 676.9 |
+| jev | dolphin | paraphrase | 24 | 66.7 | 66.7 | 95.8 | 806.2 | 911.0 |
+| jev | dolphin | ambiguous | 9 | 44.4 | 66.7 | 100.0 | 626.1 | 677.0 |
+| jev | dolphin | none | 13 | 100.0 | 100.0 | 100.0 | 654.4 | 837.7 |
+| jev | kate | all | 50 | 84.0 | 88.0 | 98.0 | 755.8 | 1026.3 |
+| jev | kate | easy | 5 | 100.0 | 100.0 | 100.0 | 709.0 | 813.6 |
+| jev | kate | paraphrase | 25 | 88.0 | 88.0 | 100.0 | 750.2 | 1026.3 |
+| jev | kate | ambiguous | 9 | 44.4 | 66.7 | 88.9 | 756.4 | 904.3 |
+| jev | kate | none | 11 | 100.0 | 100.0 | 100.0 | 967.9 | 1070.8 |
 
-The frontier layer is **not measured on either app at any difficulty**. The
-installed authenticated Claude CLI was available (version 2.1.348, model alias
-`opus`). The initial adapter asked for JSON in free text and expected a
-`probabilities` field; the first collected result lacked it and raised
-`KeyError: probabilities`. All one hundred case invocations had been submitted
-to the executor, which waited for the batch on failure. Their outputs were not
-saved, so neither usable accuracy nor latency can be recovered. No live retry was
-made. The final adapter uses the CLI's structured-output envelope and reserves
-exclusive request files before invocation, enforcing the cap across concurrent
-processes and retaining raw responses. Its contract tests pass; it has no live
-result. `frontier.json` records this failure rather than inventing measurements.
+The frontier layer is **not measured on either app at any difficulty**.
+The corrected structured-output adapter made thirteen calls from the fresh
+hundred-call budget before catalogue validation caught invalid inputs. The
+launcher had started before checking that the role-bearing builder actually
+removed Zoom; Qt reports it as a menu item under a popup menu. Those requests
+also contained empty submenu containers. The batch was stopped with SIGTERM
+(exit 143), without retrying. No adapter exception occurred; this was a launch
+and input-validation error. There are zero valid corrected-catalogue cases.
+The remaining eighty-seven calls were not used.
+
+`frontier.json` records the error and counts. The thirteen raw requests and
+responses are retained in `frontier.invalid-inputs.jsonl.gz` for audit, excluded
+from every reported metric. The adapter reserves exclusive request files across
+processes and saves structured responses. Sequential scoring stops after its
+first failed call; a CLI regression verifies no later case runs. A complete
+frontier run on the corrected catalogues remains the missing spike requirement.
 
 ## Implications for choice thresholds
 
@@ -134,27 +147,28 @@ result. `frontier.json` records this failure rather than inventing measurements.
 the margin. It measures candidates for run or confirmation; destructive or unknown
 safety status still requires confirmation.
 
-Jev retains the expected answer on 99 of 100 cases, versus 74 correct first
-answers. Mean retained size is 2.06: 2.22 for the file manager and 1.90 for the
-editor. The largest set has six options. Thus these distributions support a
-small choice UI on this seed set. The cumulative target is a useful starting
-point, not a measured guarantee of calibration or universal recall.
+Jev retains the expected answer on 98 of 100 cases, versus 79 correct first
+answers. Mean retained size is 1.90: 1.94 for the file manager and 1.86 for the
+editor. The largest set has six options. These distributions support a small
+choice UI on this seed set. The cumulative target is a starting point, not a
+measured guarantee of calibration or universal recall.
 
-The single miss is “tidy these rows.” The expected Sort Selected Text
-Alphabetically has probability 0.0231, below the option floor. Clean Indentation,
-no-match, and Remove Trailing and Leading Spaces survive instead. Raising only
-`KEPT_PROBABILITY_TARGET` cannot recover an option excluded by the floor. Review
-that floor jointly with ambiguity labels on a held-out set before choosing new
-values; this command also admits plausible interpretations absent from `kept_ok`.
+Two expected answers fall below the option floor. For “where did I come from,”
+Go > Back has probability 0.0295; no-match and Help > About Dolphin survive.
+For “tidy these rows,” Sort Selected Text Alphabetically has probability 0.0300;
+Clean Indentation, no-match, and Remove Trailing and Leading Spaces survive.
+Raising only `KEPT_PROBABILITY_TARGET` cannot recover an option excluded by the
+floor. Review that floor jointly with ambiguity labels on a held-out set before
+choosing new values; both commands admit interpretations absent from `kept_ok`.
 
-Fifty-one cases meet both run thresholds, all with correct first answers:
-twenty-four file manager and twenty-seven editor cases. Fifteen are confident
-abstentions; thirty-six are action candidates (fifteen file manager, twenty-one
-editor). This small seed gives no evidence to lower `RUN_PROBABILITY` or
+Fifty-seven cases meet both run thresholds, all with correct first answers:
+twenty-eight file-manager and twenty-nine editor cases. Eighteen are confident
+abstentions; thirty-nine are action candidates (seventeen file manager,
+twenty-two editor). This seed gives no evidence to lower `RUN_PROBABILITY` or
 `RUN_MARGIN`. It does not establish an acceptable error rate for automatic
 execution, particularly with heuristic destructive metadata. Leave the constants
 unchanged and measure independent, state-varied cases before enabling execution.
-The editor's p95 also exceeds the issue's sub-second aspiration; keeping a client
+The editor's p95 exceeds the issue's sub-second aspiration; keeping a client
 alive may help startup overhead, but that optimization is not measured here.
 
 ## Commands and verification
@@ -167,24 +181,17 @@ The model calls send only the generic menu catalogue and authored command to the
 requested services. The repository is public.
 
 ```sh
-bash scripts/catalogue-gold/harvest-headless.sh .scratch/issue-963-final
-# Each prints its harvested count. These compare the second fresh run to the inputs.
-cmp .scratch/issue-963-final/dolphin.snapshot.json scripts/catalogue-gold/gold/dolphin.snapshot.json
-cmp .scratch/issue-963-final/kate.snapshot.json scripts/catalogue-gold/gold/kate.snapshot.json
-env LC_ALL=C QT_QPA_PLATFORM=offscreen HOME="$PWD/.scratch/issue-963/home" dolphin --version
-env LC_ALL=C QT_QPA_PLATFORM=offscreen HOME="$PWD/.scratch/issue-963/home" kate --version
-
+bash scripts/catalogue-gold/harvest-headless.sh .scratch/963h2
+for app in dolphin kate; do
+  cp ".scratch/963h2/$app.snapshot.json" "scripts/catalogue-gold/gold/$app.snapshot.json"
+  python3 scripts/catalogue-gold/build_catalogue.py "scripts/catalogue-gold/gold/$app.snapshot.json" > "scripts/catalogue-gold/gold/$app.catalogue.txt"
+done
 MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 SDK_PYTHON="$MAIN/.tools/.venv/bin/python"
 python3 scripts/catalogue-gold/score.py --ranker 'python3 baseline.py' \
-  --out .scratch/issue-963/baseline.json --trace .scratch/issue-963/baseline.jsonl
+  --out .scratch/issue-963-fix/baseline.json --trace .scratch/issue-963-fix/baseline.jsonl
 "$SDK_PYTHON" scripts/catalogue-gold/score.py --ranker "$SDK_PYTHON jev.py" \
-  --jobs 4 --out .scratch/issue-963/jev.json --trace .scratch/issue-963/jev.jsonl
-
-claude --version
-# Historical failed batch with the initial free-text adapter; do not repeat within this budget.
-python3 scripts/catalogue-gold/score.py --ranker 'python3 frontier.py' --jobs 4 \
-  --out .scratch/issue-963/frontier.json --trace .scratch/issue-963/frontier.jsonl
+  --jobs 4 --out .scratch/issue-963-fix/jev.json --trace .scratch/issue-963-fix/jev.jsonl
 
 python3 scripts/catalogue-gold/report.py scripts/catalogue-gold/results/2026-12-17
 rg 'pub const (KEPT_PROBABILITY_TARGET|MIN_OPTION_PROBABILITY|RUN_PROBABILITY|RUN_MARGIN)' crates/core/src/choice/mod.rs
@@ -192,10 +199,11 @@ python3 -m unittest discover -s scripts -p 'test_catalogue_gold.py'
 python3 -m unittest discover -s scripts -p 'test_action_snapshot.py'
 ```
 
-The scorer suite passes five tests; the snapshot suite passes six. The scorer
+The scorer suite passes seven tests; the snapshot suite passes six. The scorer
 CLI tests cover abstention, acceptable alternatives, difficulty grouping, retained
 recall and the run gate. Ranker CLI tests cover composing Jev probabilities and
 frontier structured output and budget exhaustion without network access.
-Self-review checked every case path against the harvested leaves, regenerated the
-saved metrics from traces, and compared the second fresh harvest to the committed
-snapshots. The missing frontier measurement is the remaining spike requirement.
+Self-review checked every case path against the rebuilt catalogue and regenerated
+the saved metrics from traces. Builder CLI fixtures cover empty top-level menus,
+Qt menu items under menu bars and popup menus, submenu owners and parent paths,
+while retaining real leaves. The missing frontier measurement remains explicit.

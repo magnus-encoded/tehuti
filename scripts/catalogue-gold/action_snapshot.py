@@ -20,7 +20,7 @@ def read_snapshot(path):
     if not isinstance(actions, list):
         raise ValueError('snapshot must be a list')
     for item in actions:
-        if not isinstance(item, dict) or set(item) - {'app', 'menu_path', 'label', 'shortcut', 'destructive'}:
+        if not isinstance(item, dict) or set(item) - {'app', 'menu_path', 'label', 'shortcut', 'destructive', 'role', 'parent_role', 'has_submenu'}:
             raise ValueError('invalid action fields')
         if not all(isinstance(item.get(key), str) and item[key] for key in ('app', 'label')):
             raise ValueError('app and label must be nonempty strings')
@@ -28,6 +28,12 @@ def read_snapshot(path):
             raise ValueError('menu_path must contain nonempty strings')
         if type(item.get('destructive')) is not bool or ('shortcut' in item and not isinstance(item['shortcut'], str)):
             raise ValueError('invalid destructive or shortcut')
+        if 'role' in item and item['role'] not in ('menu', 'menu item', 'check menu item', 'radio menu item'):
+            raise ValueError('invalid menu role')
+        if 'has_submenu' in item and type(item['has_submenu']) is not bool:
+            raise ValueError('invalid submenu flag')
+        if 'parent_role' in item and not isinstance(item['parent_role'], str):
+            raise ValueError('invalid parent role')
     if len({json.dumps(item, sort_keys=True) for item in actions}) != len(actions):
         raise ValueError('duplicate actions')
     return ordered(actions)
@@ -99,7 +105,12 @@ def harvest(app_name):
             continue
         label = node.get_name()
         path = [parent.get_name() for parent in ancestors if parent.get_role() in menu_roles and parent.get_name()]
-        item = {'app': app_name, 'menu_path': path, 'label': label, 'destructive': destructive(label)}
+        item = {'app': app_name, 'menu_path': path, 'label': label, 'destructive': destructive(label), 'role': node.get_role_name()}
+        item['has_submenu'] = any(child.get_role() in {Atspi.Role.MENU, Atspi.Role.POPUP_MENU}
+                                  for index in range(node.get_child_count())
+                                  if (child := node.get_child_at_index(index)) is not None)
+        if ancestors:
+            item['parent_role'] = ancestors[-1].get_role_name()
         shortcuts = sorted({shortcut for index in range(action.get_n_actions())
                             if (shortcut := accelerator(action.get_key_binding(index)))})
         if shortcuts:

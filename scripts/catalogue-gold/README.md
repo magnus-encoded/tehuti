@@ -45,9 +45,10 @@ conditional probability. This keeps each Choice within the API's option limit.
 It requests structured probabilities from the `opus` model alias. Set
 `FRONTIER_RUN_DIR` to a fresh directory: exclusive request files enforce a
 maximum of 100 CLI invocations across concurrent callers. Responses are saved
-there before parsing. Failed requests consume budget. Keep the directory when
-resuming a run. The adapter has CLI contract tests; its live measurement remains
-missing after the initial batch exhausted its budget with an incompatible response.
+there before parsing. Failed requests consume budget. Run sequentially (the
+default) to stop on the first failure. Keep the directory when resuming a run. The adapter has CLI contract tests; its live measurement remains
+missing after the fresh run was stopped for invalid catalogue inputs; the
+research note records its thirteen consumed calls.
 
     FRONTIER_RUN_DIR=/path/to/run python3 score.py --ranker "python3 frontier.py" --out frontier.json --trace frontier.jsonl
 
@@ -78,7 +79,13 @@ registered application's menu actions. It needs PyGObject and the Atspi 2.0
 typelib. `python3 action_snapshot.py diff before.json after.json` reports
 `added`, `lost` and `renamed` actions. Diff needs only the Python standard library.
 
-A snapshot is a sorted JSON list of `{app, menu_path, label, shortcut?, destructive}`.
+A snapshot is a sorted JSON list of
+`{app, menu_path, label, shortcut?, destructive, role?, parent_role?, has_submenu?}`.
+The harvester records AT-SPI roles and whether an entry owns a menu or popup menu.
+Qt exposes containers as menu items too. The catalogue builder excludes parent
+paths, entries owning submenus, and empty-path menus or items directly under
+menu bars or popup menus. Build each catalogue with
+`python3 build_catalogue.py gold/APP.snapshot.json > gold/APP.catalogue.txt`.
 `menu_path` contains the ancestor menu labels; `label` names the action itself.
 The optional shortcut uses only the third field of an AT-SPI Action key
 binding (`mnemonic;full key path;accelerator`). Empty accelerators and bindings
