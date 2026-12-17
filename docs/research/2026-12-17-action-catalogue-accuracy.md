@@ -123,6 +123,8 @@ controlled service-only latency comparisons or confidence intervals.
 | jev | kate | ambiguous | 9 | 44.4 | 66.7 | 88.9 | 756.4 | 904.3 |
 | jev | kate | none | 11 | 100.0 | 100.0 | 100.0 | 967.9 | 1070.8 |
 
+| Layer | App | Difficulty | N | Top-1 % | Acceptable first % | Retained recall % | p50 ms | p95 ms |
+|---|---|---|---:|---:|---:|---:|---:|---:|
 | frontier | all | all | 100 | 91.0 | 96.0 | 96.0 | 5331.8 | 6994.2 |
 | frontier | all | easy | 9 | 100.0 | 100.0 | 100.0 | 5008.9 | 7293.6 |
 | frontier | all | paraphrase | 49 | 98.0 | 98.0 | 98.0 | 5210.7 | 6521.4 |
