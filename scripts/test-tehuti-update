@@ -76,4 +76,94 @@ cmp "$lib/tehuti" "$work/pkg/tehuti"
 cmp "$lib/tehuti.prev" "$work/same_version_tryout"
 grep -q '^https://h/tehuti-x86_64-linux.tar.gz$' "$work/web/requests"
 grep -q 'channel latest: installed v1' "$work/out4"
+
+echo v0.163.0 > "$lib/tehuti.version"
+printf '#!/bin/sh\necho "new-bin"\n' > "$lib/tehuti"
+chmod +x "$lib/tehuti"
+cp "$lib/tehuti" "$work/keep.orig"
+echo newer-sidecar > "$lib/sidecars/speech/speech.py"
+cat > "$work/web/release.json" <<'J'
+{"tag_name":"v0.156.0","draft":false,"body":"","assets":[{"name":"tehuti-x86_64-linux.tar.gz","browser_download_url":"https://h/tehuti-x86_64-linux.tar.gz"},{"name":"SHA256SUMS","browser_download_url":"https://h/SHA256SUMS"}]}
+J
+: > "$work/web/requests"
+WEB=$work/web PATH=$work/bin:$PATH "$repo/scripts/tehuti-update" > "$work/out_downgrade_latest" 2>&1
+grep -q 'channel latest: kept v0.163.0 (newest on this channel is v0.156.0)' "$work/out_downgrade_latest" || { echo 'downgrade latest message missing' >&2; cat "$work/out_downgrade_latest"; exit 1; }
+[ "$(cat "$lib/tehuti.version")" = v0.163.0 ]
+cmp "$lib/tehuti" "$work/keep.orig"
+[ "$(cat "$lib/sidecars/speech/speech.py")" = newer-sidecar ]
+! grep -q '^https://h/' "$work/web/requests" || { echo 'downgrade on latest downloaded assets' >&2; exit 1; }
+
+echo v0.10.0 > "$lib/tehuti.version"
+cat > "$work/web/release.json" <<'J'
+{"tag_name":"v0.9.0","draft":false,"body":"","assets":[{"name":"tehuti-x86_64-linux.tar.gz","browser_download_url":"https://h/tehuti-x86_64-linux.tar.gz"},{"name":"SHA256SUMS","browser_download_url":"https://h/SHA256SUMS"}]}
+J
+: > "$work/web/requests"
+WEB=$work/web PATH=$work/bin:$PATH "$repo/scripts/tehuti-update" > "$work/out_numeric_keep" 2>&1
+grep -q 'channel latest: kept v0.10.0 (newest on this channel is v0.9.0)' "$work/out_numeric_keep" || { echo 'numeric keep message missing' >&2; cat "$work/out_numeric_keep"; exit 1; }
+[ "$(cat "$lib/tehuti.version")" = v0.10.0 ]
+! grep -q '^https://h/' "$work/web/requests"
+
+echo v0.9.0 > "$lib/tehuti.version"
+cat > "$work/web/release.json" <<'J'
+{"tag_name":"v0.10.0","draft":false,"body":"","assets":[{"name":"tehuti-x86_64-linux.tar.gz","browser_download_url":"https://h/tehuti-x86_64-linux.tar.gz"},{"name":"SHA256SUMS","browser_download_url":"https://h/SHA256SUMS"}]}
+J
+: > "$work/web/requests"
+WEB=$work/web PATH=$work/bin:$PATH "$repo/scripts/tehuti-update" > "$work/out_numeric_upgrade" 2>&1
+[ "$(cat "$lib/tehuti.version")" = v0.10.0 ]
+grep -q '^https://h/tehuti-x86_64-linux.tar.gz$' "$work/web/requests"
+
+echo v0.164.0 > "$lib/tehuti.version"
+cp "$lib/tehuti" "$work/keep_pre.orig"
+cat > "$work/web/releases.json" <<'J'
+[{"tag_name":"v0.163.0","draft":false,"prerelease":true,"assets":[{"name":"tehuti-x86_64-linux.tar.gz","browser_download_url":"https://h/tehuti-x86_64-linux.tar.gz"},{"name":"SHA256SUMS","browser_download_url":"https://h/SHA256SUMS"}]}]
+J
+: > "$work/web/requests"
+TEHUTI_CHANNEL=prerelease WEB=$work/web PATH=$work/bin:$PATH "$repo/scripts/tehuti-update" > "$work/out_downgrade_pre" 2>&1
+grep -q 'channel prerelease: kept v0.164.0 (newest on this channel is v0.163.0)' "$work/out_downgrade_pre" || { echo 'downgrade prerelease message missing' >&2; cat "$work/out_downgrade_pre"; exit 1; }
+[ "$(cat "$lib/tehuti.version")" = v0.164.0 ]
+cmp "$lib/tehuti" "$work/keep_pre.orig"
+! grep -q '^https://h/' "$work/web/requests" || { echo 'downgrade on prerelease downloaded assets' >&2; exit 1; }
+
+assert_bad_arg() {
+    : > "$work/web/requests"
+    set +e
+    XDG_STATE_HOME="$work/untouched-state" WEB=$work/web PATH=$work/bin:$PATH "$repo/scripts/tehuti-update" "$@" > "$work/bad_arg_out" 2> "$work/bad_arg_err"
+    rc=$?
+    set -e
+    [ "$rc" -eq 2 ] || { echo "expected exit 2 for '$*', got $rc" >&2; exit 1; }
+    [ ! -s "$work/web/requests" ] || { echo "bad arg '$*' made network request" >&2; cat "$work/web/requests" >&2; exit 1; }
+    [ ! -e "$work/untouched-state" ] || { echo "bad arg '$*' created state dir" >&2; exit 1; }
+    grep -q 'tehuti-update --check' "$work/bad_arg_err" || { echo "bad arg '$*' missing usage" >&2; cat "$work/bad_arg_err" >&2; exit 1; }
+    grep -q 'tehuti-update --rollback' "$work/bad_arg_err"
+}
+assert_bad_arg --help
+assert_bad_arg --unknown
+assert_bad_arg --check --rollback
+assert_bad_arg ""
+[ "$(cat "$lib/tehuti.version")" = v0.164.0 ]
+
+printf '#!/bin/sh\necho v2\n' > "$lib/tehuti"
+printf '#!/bin/sh\necho v1\n' > "$lib/tehuti.prev"
+chmod +x "$lib/tehuti" "$lib/tehuti.prev"
+echo v0.2.0 > "$lib/tehuti.version"
+echo v0.1.0 > "$lib/tehuti.prev.version"
+rm -rf "$lib/sidecars" "$lib/sidecars.prev"
+mkdir -p "$lib/sidecars/speech" "$lib/sidecars.prev/speech"
+echo v2-sidecar > "$lib/sidecars/speech/speech.py"
+echo v1-sidecar > "$lib/sidecars.prev/speech/speech.py"
+WEB=$work/web PATH=$work/bin:$PATH "$repo/scripts/tehuti-update" --rollback > "$work/out_rollback" 2>&1
+[ "$(cat "$lib/tehuti.version")" = v0.1.0 ]
+[ "$(cat "$lib/tehuti.prev.version")" = v0.2.0 ]
+[ "$(cat "$lib/tehuti.skip")" = v0.2.0 ]
+[ "$("$lib/tehuti")" = v1 ]
+[ "$("$lib/tehuti.prev")" = v2 ]
+[ "$(cat "$lib/sidecars/speech/speech.py")" = v1-sidecar ] || { echo 'rollback did not restore sidecars' >&2; exit 1; }
+[ "$(cat "$lib/sidecars.prev/speech/speech.py")" = v2-sidecar ] || { echo 'rollback did not save replaced sidecars' >&2; exit 1; }
+
+rm -rf "$lib/sidecars.prev"
+WEB=$work/web PATH=$work/bin:$PATH "$repo/scripts/tehuti-update" --rollback > "$work/out_rollback_no_prev_sidecars" 2>&1
+[ "$(cat "$lib/tehuti.version")" = v0.2.0 ]
+[ "$(cat "$lib/sidecars/speech/speech.py")" = v1-sidecar ]
+[ ! -e "$lib/sidecars.prev" ]
+
 echo 'tehuti-update tests passed'
