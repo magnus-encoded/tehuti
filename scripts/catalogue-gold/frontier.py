@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 
-MODEL = "gpt-6"
+MODEL = "gpt-6.1-sol"
 
 INSTRUCTIONS = '''Rank the focused app's real menu actions for the spoken transcript.
 Return only a JSON object with probabilities: a map from exact menu paths to probabilities.

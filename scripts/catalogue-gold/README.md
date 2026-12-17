@@ -41,14 +41,14 @@ conditional probability. This keeps each Choice within the API's option limit.
 
     TYPESAFE_API_KEY=... python3 score.py --ranker "python3 jev.py" --out jev.json --trace jev.jsonl
 
-`frontier.py` uses an installed, authenticated Claude CLI with tools disabled.
-It requests structured probabilities from the `opus` model alias. Set
-`FRONTIER_RUN_DIR` to a fresh directory: exclusive request files enforce a
-maximum of 100 CLI invocations across concurrent callers. Responses are saved
-there before parsing. Failed requests consume budget. Run sequentially (the
-default) to stop on the first failure. Keep the directory when resuming a run. The adapter has CLI contract tests; its live measurement remains
-missing after the fresh run was stopped for invalid catalogue inputs; the
-research note records its thirteen consumed calls.
+`frontier.py` uses an installed, authenticated Codex CLI with model
+`gpt-6.1-sol` and structured output. Set `FRONTIER_RUN_DIR` to a fresh directory:
+exclusive request files enforce a maximum of 100 CLI invocations across concurrent
+callers. Responses are saved before parsing. Failed requests consume budget.
+Run a separate smoke call before allocating a fresh batch directory. Run
+sequentially (the default) to stop on the first failure. Keep the directory when
+resuming a run. The live smoke call fails schema validation; the research note
+records the exact error. No batch measurement is available.
 
     FRONTIER_RUN_DIR=/path/to/run python3 score.py --ranker "python3 frontier.py" --out frontier.json --trace frontier.jsonl
 

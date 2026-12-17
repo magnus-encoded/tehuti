@@ -1,10 +1,9 @@
 # Focused app menu intent accuracy, 2026-12-17
 
-The corrected catalogues have baseline and Jev measurements. The frontier batch
-passed validation for all 100 cases, then stopped on its first failed call:
-Codex rejected the explicitly selected `gpt-6` model for this ChatGPT account.
-There are no completed frontier cases. The PR remains draft because #963 requires
-frontier top-1 and kept-set accuracy on both apps.
+The corrected catalogues have baseline and Jev measurements. A separate smoke
+call with `gpt-6.1-sol` failed schema validation (HTTP 400). The fresh 100-call
+batch was not launched. There are no completed frontier cases; #963 remains
+blocked on frontier top-1 and kept-set accuracy on both apps.
 
 ## Inputs and coverage
 
@@ -125,16 +124,22 @@ controlled service-only latency comparisons or confidence intervals.
 
 The frontier layer is **not measured on either app at any difficulty**.
 `codex exec` received the prompt as an argument, stdin from `/dev/null`, and a
-JSON output schema, with model `gpt-6`. The first call failed because this account
-does not support that model. The sequential batch stopped without retrying, using
-one of the fresh 100 call slots. No latency or accuracy distribution exists.
-`frontier.json` records the model, validation count and exact error;
-`frontier.failed-call.jsonl.gz` preserves the request and CLI output.
+JSON output schema, with model `gpt-6.1-sol`. The separate smoke call failed:
+
+```text
+Invalid schema for response_format 'codex_output_schema': 'schema.properties.probabilities.properties' is required for object schemas.
+```
+
+The service returned HTTP 400 with code `invalid_json_schema`. No batch calls
+were launched and no retry was made. `frontier.json` records the failure;
+`frontier.smoke-failed.jsonl.gz` preserves the request, response and stderr.
+No frontier latency, accuracy distribution or billed cost is available.
 
 All cases are validated before launching any ranker. Catalogue files must match
 the current role-bearing snapshot builder, and every expected and acceptable
 case path must belong to that catalogue. A CLI regression supplies a valid first
-case and an invalid second case and verifies that no ranker launches.
+case (`File > Save`, present in the editor catalogue) and an invalid second
+case and verifies that no ranker launches.
 The thirteen round-2 calls remain only in `frontier.invalid-inputs.jsonl.gz`,
 excluded from every metric.
 
@@ -142,7 +147,7 @@ excluded from every metric.
 |---|---:|---|
 | baseline | 0 service cost | Local word overlap; compute cost unmeasured |
 | Jev | unavailable | Saved responses contain no billed cost |
-| frontier (`gpt-6`) | unavailable | First call rejected; no billed cost returned |
+| frontier (`gpt-6.1-sol`) | unavailable | Smoke schema rejected; no billed cost returned |
 
 ## Implications for choice thresholds
 
@@ -180,7 +185,7 @@ The baseline cannot support probability thresholds: it has no calibrated scores
 and retains only 12% of expected answers. Jev supports testing small choice sets,
 but the failed frontier run supplies no evidence for fallback gains, latency or
 cost. Comparing all three layers and selecting a fallback threshold therefore
-remains blocked on a successful frontier batch with an account-supported model.
+remains blocked on a successful frontier batch with a service-compatible output schema.
 
 ## Commands and verification
 
@@ -217,4 +222,4 @@ frontier structured output and budget exhaustion without network access.
 Self-review checked every case path against the rebuilt catalogue and regenerated
 the saved metrics from traces. Builder CLI fixtures cover empty top-level menus,
 Qt menu items under menu bars and popup menus, submenu owners and parent paths,
-while retaining real leaves. The frontier measurement remains blocked by the model rejection.
+while retaining real leaves. The frontier measurement remains blocked by the smoke schema rejection.

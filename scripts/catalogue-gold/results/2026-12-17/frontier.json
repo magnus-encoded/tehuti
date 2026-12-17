@@ -1,11 +1,13 @@
 {
-  "status": "stopped_failed_call",
-  "model": "gpt-6",
-  "calls": 1,
+  "status": "stopped_failed_smoke",
+  "model": "gpt-6.1-sol",
+  "smoke_calls": 1,
+  "calls": 0,
   "budget": 100,
-  "validated_cases": 100,
   "completed_cases": 0,
-  "error": "The 'gpt-6' model is not supported when using Codex with a ChatGPT account.",
+  "error": "Invalid schema for response_format 'codex_output_schema': 'schema.properties.probabilities.properties' is required for object schemas.",
+  "error_code": "invalid_json_schema",
+  "http_status": 400,
   "cost_per_call_usd": null,
   "cost_note": "No successful inference; CLI supplies no billed cost."
 }
