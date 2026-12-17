@@ -25,15 +25,53 @@ Difficulty is `easy` (direct wording), `paraphrase` (indirect wording or goals),
 `{"ranked": []}`. The scorer reports accuracy per app and per difficulty in
 both text and JSON (`per_app` and `per_difficulty`).
 
-Each app has 5 easy, 25 paraphrase, 10 ambiguous and 10 none cases. The fixed
-word-overlap baseline cannot abstain. Run the regression checks with:
+The catalogues contain leaf menu paths from fresh `LC_ALL=C` AT-SPI snapshots,
+committed beside the cases as `gold/<app>.snapshot.json`. Menu containers are
+excluded. Cases use those exact paths, including ellipses. `none` means no match
+in that snapshot; unopened dynamic menus and non-menu controls can expose more.
+The research note records the remapping and coverage limits.
 
-    python3 -m unittest discover -s scripts -p 'test_catalogue_gold.py'
+## Model rankers and retained options
 
-Both `gold/dolphin.catalogue.txt` and `gold/kate.catalogue.txt` are
-**unverified**: their menu paths were written from memory. They remain
-unverified until a real AT-SPI harvest checks the paths. Scores measure
-agreement with these provisional catalogues, not verified app behaviour.
+`jev.py` uses the installed `typesafe-sdk` and `TYPESAFE_API_KEY`. Set
+`TYPESAFE_MODEL` to select a model; the default is `jev-1.14.0`. It asks a Choice
+over menus (including no match) and conditional Choices within each menu in one
+request. An action's probability is its menu probability multiplied by its
+conditional probability. This keeps each Choice within the API's option limit.
+
+    TYPESAFE_API_KEY=... python3 score.py --ranker "python3 jev.py" --out jev.json --trace jev.jsonl
+
+`frontier.py` uses an installed, authenticated Codex CLI with model
+`gpt-6.1-sol` and structured output. Set `FRONTIER_RUN_DIR` to a fresh directory:
+exclusive request files enforce a maximum of 100 CLI invocations across concurrent
+callers. Responses are saved before parsing. Failed requests consume budget.
+Run a smoke call and the batch in the same directory so both consume the same
+budget. A successful smoke on a gold case can count toward the measurement. Run
+sequentially (the default) to stop on the first failure. Keep the directory when
+resuming a run. Structured output uses an options list with path and probability
+fields; the adapter converts it to the scorer's probabilities map.
+
+    FRONTIER_RUN_DIR=/path/to/run python3 score.py --ranker "python3 frontier.py" --out frontier.json --trace frontier.jsonl
+
+Rankers may also return `probabilities`, keyed by exact menu paths plus
+`__none__`. The scorer validates their range and total mass. `--trace` records
+per-case responses, latency and retained options; `--jobs` controls concurrent
+calls (default one). Latency includes process and client startup.
+
+`kept_set` preserves the original metric: the first answer is the expected
+answer or an acceptable alternative. `retained_recall` measures whether the
+expected answer survives probability trimming. `retained_acceptable` also accepts
+any `kept_ok` alternative. The trimming mirrors `choice::confidence_decision`:
+a winner at probability 0.80 with margin 0.50 keeps only itself; otherwise keep
+descending options until mass 0.95 or the next option is below 0.05. If none
+survives, retain the whole list. No-match is a candidate representing abstention.
+Rankers without probabilities get a singleton retained set and no run candidate.
+This is an offline policy measurement; destructive actions still need confirmation.
+
+Saved measurements live in `results/<date>/`. Replay their metrics without
+network calls:
+
+    python3 scripts/catalogue-gold/report.py scripts/catalogue-gold/results/2026-12-17
 
 ## AT-SPI snapshots
 
@@ -42,7 +80,13 @@ registered application's menu actions. It needs PyGObject and the Atspi 2.0
 typelib. `python3 action_snapshot.py diff before.json after.json` reports
 `added`, `lost` and `renamed` actions. Diff needs only the Python standard library.
 
-A snapshot is a sorted JSON list of `{app, menu_path, label, shortcut?, destructive}`.
+A snapshot is a sorted JSON list of
+`{app, menu_path, label, shortcut?, destructive, role?, parent_role?, has_submenu?}`.
+The harvester records AT-SPI roles and whether an entry owns a menu or popup menu.
+Qt exposes containers as menu items too. The catalogue builder excludes parent
+paths, entries owning submenus, and empty-path menus or items directly under
+menu bars or popup menus. Build each catalogue with
+`python3 build_catalogue.py gold/APP.snapshot.json > gold/APP.catalogue.txt`.
 `menu_path` contains the ancestor menu labels; `label` names the action itself.
 The optional shortcut uses only the third field of an AT-SPI Action key
 binding (`mnemonic;full key path;accelerator`). Empty accelerators and bindings
@@ -74,3 +118,11 @@ Run the CLI regression checks with
 `python3 -m unittest discover -s scripts -p 'test_action_snapshot.py'`.
 AC2 also runs as the Rust integration test
 `snapshot_diff_reports_added_lost_and_renamed`, which drives the same CLI.
+
+For an isolated Xvfb session with fresh app homes and no live desktop access:
+
+    bash scripts/catalogue-gold/harvest-headless.sh .scratch/issue-963-harvest
+
+The script starts the installed file manager and editor, retries the fixed
+harvester until each app registers, and stops its recorded process IDs. It needs
+Xvfb, D-Bus, the apps and the AT-SPI dependencies already installed.
