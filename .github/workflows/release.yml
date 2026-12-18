@@ -87,7 +87,7 @@ jobs:
           find package -type d -name __pycache__ -prune -exec rm -rf {} +
           git rev-parse HEAD > package/VERSION
           tar -czf "tehuti-${TAG#v}-$ARCH-linux.tar.gz" -C package .
-          tar -tzf "tehuti-${TAG#v}-$ARCH-linux.tar.gz" | grep -Fxq './tehuti-update'
+          tar -tzf "tehuti-${TAG#v}-$ARCH-linux.tar.gz" ./tehuti-update > /dev/null
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.arch }}
@@ -156,7 +156,7 @@ jobs:
           path: smoke
       - run: |
           for archive in tehuti-*.tar.gz; do
-            tar -tzf "$archive" | grep -Fxq './tehuti-update'
+            tar -tzf "$archive" ./tehuti-update > /dev/null
           done
           sha256sum tehuti-*.tar.gz > SHA256SUMS
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes --prerelease --latest=false
