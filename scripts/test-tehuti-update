@@ -166,4 +166,49 @@ WEB=$work/web PATH=$work/bin:$PATH "$repo/scripts/tehuti-update" --rollback > "$
 [ "$(cat "$lib/sidecars/speech/speech.py")" = v1-sidecar ]
 [ ! -e "$lib/sidecars.prev" ]
 
+rm -f "$lib/tehuti.skip" "$lib/tehuti-update.prev"
+cp "$repo/scripts/tehuti-update" "$HOME/.local/bin/tehuti-update"
+chmod 755 "$HOME/.local/bin/tehuti-update"
+cp "$HOME/.local/bin/tehuti-update" "$work/updater.orig"
+printf '#!/bin/sh\necho old-bin\n' > "$lib/tehuti"
+chmod +x "$lib/tehuti"
+echo v0.2.0 > "$lib/tehuti.version"
+rm -rf "$work/pkg_upd"
+mkdir -p "$work/pkg_upd"
+cp /bin/sh "$work/pkg_upd/tehuti"
+printf '#!/bin/sh\necho newer-updater\n' > "$work/pkg_upd/tehuti-update"
+tar -czf "$work/web/tehuti-0.3.0-x86_64-linux.tar.gz" -C "$work/pkg_upd" .
+(cd "$work/web"; sha256sum tehuti-0.3.0-x86_64-linux.tar.gz > SHA256SUMS)
+cat > "$work/web/release.json" <<'J'
+{"tag_name":"v0.3.0","draft":false,"body":"","assets":[{"name":"tehuti-0.3.0-x86_64-linux.tar.gz","browser_download_url":"https://h/tehuti-0.3.0-x86_64-linux.tar.gz"},{"name":"SHA256SUMS","browser_download_url":"https://h/SHA256SUMS"}]}
+J
+WEB=$work/web PATH=$work/bin:$PATH "$HOME/.local/bin/tehuti-update" > "$work/out_self_update" 2>&1 || { cat "$work/out_self_update"; exit 1; }
+[ -x "$HOME/.local/bin/tehuti-update" ] || { echo 'installed updater is not executable' >&2; exit 1; }
+[ "$("$HOME/.local/bin/tehuti-update")" = newer-updater ] || { echo 'updater not replaced on update' >&2; exit 1; }
+cmp "$lib/tehuti-update.prev" "$work/updater.orig" || { echo 'previous updater not backed up' >&2; exit 1; }
+
+WEB=$work/web PATH=$work/bin:$PATH "$repo/scripts/tehuti-update" --rollback > "$work/out_rb_updater" 2>&1 || { cat "$work/out_rb_updater"; exit 1; }
+[ -x "$HOME/.local/bin/tehuti-update" ] || { echo 'rolled-back updater is not executable' >&2; exit 1; }
+cmp "$HOME/.local/bin/tehuti-update" "$work/updater.orig" || { echo 'rollback did not restore updater' >&2; exit 1; }
+[ "$("$lib/tehuti-update.prev")" = newer-updater ] || { echo 'rollback did not save replaced updater' >&2; exit 1; }
+
+WEB=$work/web PATH=$work/bin:$PATH "$HOME/.local/bin/tehuti-update" --rollback > "$work/out_self_rb" 2>&1 || { cat "$work/out_self_rb"; exit 1; }
+[ "$("$HOME/.local/bin/tehuti-update")" = newer-updater ] || { echo 'self-rollback did not swap updater back' >&2; exit 1; }
+cmp "$lib/tehuti-update.prev" "$work/updater.orig" || { echo 'self-rollback did not retain previous updater' >&2; exit 1; }
+
+rm -f "$lib/tehuti.skip"
+cp "$repo/scripts/tehuti-update" "$HOME/.local/bin/tehuti-update"
+chmod 755 "$HOME/.local/bin/tehuti-update"
+cp "$HOME/.local/bin/tehuti-update" "$work/updater.fail_orig"
+echo v0.3.0 > "$lib/tehuti.version"
+cp "$work/web/tehuti-0.3.0-x86_64-linux.tar.gz" "$work/web/tehuti-0.4.0-x86_64-linux.tar.gz"
+echo '0000000000000000000000000000000000000000000000000000000000000000  tehuti-0.4.0-x86_64-linux.tar.gz' > "$work/web/SHA256SUMS"
+cat > "$work/web/release.json" <<'J'
+{"tag_name":"v0.4.0","draft":false,"body":"","assets":[{"name":"tehuti-0.4.0-x86_64-linux.tar.gz","browser_download_url":"https://h/tehuti-0.4.0-x86_64-linux.tar.gz"},{"name":"SHA256SUMS","browser_download_url":"https://h/SHA256SUMS"}]}
+J
+if WEB=$work/web PATH=$work/bin:$PATH "$HOME/.local/bin/tehuti-update" > "$work/out_bad_sum" 2>&1; then
+    echo 'checksum mismatch accepted' >&2; exit 1
+fi
+cmp "$HOME/.local/bin/tehuti-update" "$work/updater.fail_orig" || { echo 'failed install replaced updater' >&2; exit 1; }
+
 echo 'tehuti-update tests passed'

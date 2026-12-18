@@ -21,6 +21,7 @@ case $# in
 esac
 repo=${TEHUTI_REPO:-magnus-encoded/tehuti}
 lib=${TEHUTI_LIB:-"$HOME/.local/lib/tehuti"}
+updater=$HOME/.local/bin/tehuti-update
 log=${XDG_STATE_HOME:-"$HOME/.local/state"}/tehuti/update.log
 case $(uname -m) in
     x86_64) arch=x86_64; elf='x86-64' ;;
@@ -52,6 +53,21 @@ if [ "$mode" = rollback ]; then
     fi
     echo "$good" > "$lib/tehuti.version"; echo "$bad" > "$lib/tehuti.prev.version"
     echo "$bad" > "$lib/tehuti.skip"
+    if [ -e "$lib/tehuti-update.prev" ] || [ -L "$lib/tehuti-update.prev" ]; then
+        updater_dir=$(dirname "$updater")
+        mkdir -p "$updater_dir"
+        rm -f "$lib/tehuti-update.rollback"
+        if [ -e "$updater" ] || [ -L "$updater" ]; then
+            cp -pP "$updater" "$lib/tehuti-update.rollback"
+        fi
+        cp -pP "$lib/tehuti-update.prev" "$updater_dir/.tehuti-update.new"
+        mv -Tf "$updater_dir/.tehuti-update.new" "$updater"
+        if [ -e "$lib/tehuti-update.rollback" ] || [ -L "$lib/tehuti-update.rollback" ]; then
+            mv -f "$lib/tehuti-update.rollback" "$lib/tehuti-update.prev"
+        else
+            rm -f "$lib/tehuti-update.prev"
+        fi
+    fi
     say "rolled back from $bad to $good; $bad will not be installed again. Restart Tehuti to use it."
     exit 0
 fi
@@ -167,6 +183,21 @@ if [ -f "$work/x/wallpapers.pak" ]; then
     mkdir -p "$data"
     cp "$work/x/wallpapers.pak" "$data/wallpapers.pak.new"
     mv -f "$data/wallpapers.pak.new" "$data/wallpapers.pak"
+fi
+if [ -f "$work/x/tehuti-update" ]; then
+    updater_dir=$(dirname "$updater")
+    mkdir -p "$updater_dir"
+    cp "$work/x/tehuti-update" "$updater_dir/.tehuti-update.new"
+    chmod 755 "$updater_dir/.tehuti-update.new"
+    if [ -e "$updater" ] || [ -L "$updater" ]; then
+        cp -pP "$updater" "$lib/tehuti-update.prev.new"
+        mv -Tf "$lib/tehuti-update.prev.new" "$lib/tehuti-update.prev"
+    else
+        rm -f "$lib/tehuti-update.prev"
+    fi
+    mv -Tf "$updater_dir/.tehuti-update.new" "$updater"
+else
+    rm -f "$lib/tehuti-update.prev"
 fi
 say "channel $channel: installed $latest (was $installed); fallback is $(tag_of tehuti.prev). Restart Tehuti to use it."
 hint
