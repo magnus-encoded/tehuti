@@ -133,6 +133,7 @@ mod synthetic_pad {
         commit_lengths: Vec<usize>,
         suppress_enable: bool,
         content_purpose: Option<zwp_text_input_v3::ContentPurpose>,
+        multiline: bool,
         surrounding: Option<(String, i32, i32)>,
         deletions: Vec<(u32, u32)>,
         pending_deletion: (u32, u32),
@@ -625,7 +626,14 @@ mod synthetic_pad {
                     if !app.suppress_enable {
                         input.enable();
                         if let Some(purpose) = app.content_purpose {
-                            input.set_content_type(zwp_text_input_v3::ContentHint::empty(), purpose);
+                            input.set_content_type(
+                                if app.multiline {
+                                    zwp_text_input_v3::ContentHint::Multiline
+                                } else {
+                                    zwp_text_input_v3::ContentHint::empty()
+                                },
+                                purpose,
+                            );
                         }
                         if let Some((text, cursor, anchor)) = &app.surrounding {
                             input.set_surrounding_text(text.clone(), *cursor, *anchor);
@@ -1855,6 +1863,26 @@ mod synthetic_pad {
         ready: &crate::harness::Notifier<()>,
         parent_app_id: Option<&str>,
     ) -> App {
+        run_client_with_title(
+            stream,
+            app_id,
+            initial_app_id,
+            text_state,
+            ready,
+            parent_app_id,
+            "Synthetic-window-title-1234567890",
+        )
+    }
+
+    fn run_client_with_title(
+        stream: UnixStream,
+        app_id: &str,
+        initial_app_id: &str,
+        text_state: ClientTextState,
+        ready: &crate::harness::Notifier<()>,
+        parent_app_id: Option<&str>,
+        title: &str,
+    ) -> App {
         let connection = Connection::from_socket(stream).unwrap();
         let (globals, mut queue) = registry_queue_init::<App>(&connection).unwrap();
         let handle = queue.handle();
@@ -1880,7 +1908,7 @@ mod synthetic_pad {
         if let Some((_, _, parent)) = &parent {
             toplevel.set_parent(Some(parent));
         }
-        toplevel.set_title("Synthetic-window-title-1234567890".into());
+        toplevel.set_title(title.into());
         toplevel.set_app_id(initial_app_id.into());
         surface.commit();
         let mut app = text_state.app();
@@ -3055,6 +3083,7 @@ mod synthetic_pad {
         UnicodeSurrounding,
         InvalidSurrounding,
         Purpose(zwp_text_input_v3::ContentPurpose),
+        Multiline(zwp_text_input_v3::ContentPurpose),
         Enabled,
         Absent,
         Disabled,
@@ -3070,7 +3099,11 @@ mod synthetic_pad {
                     .or_else(|| matches!(self, Self::ReversedSelection).then(|| ("hello world".into(), 0, 5)))
                     .or_else(|| matches!(self, Self::Selected).then(|| ("hello world".into(), 5, 0)))
                     .or_else(|| matches!(self, Self::InvalidSurrounding).then(|| ("é".into(), 1, 1))),
-                content_purpose: if let Self::Purpose(purpose) | Self::Surrounding(purpose) = self {
+                multiline: matches!(self, Self::Multiline(_)),
+                content_purpose: if let Self::Purpose(purpose)
+                | Self::Surrounding(purpose)
+                | Self::Multiline(purpose) = self
+                {
                     Some(purpose)
                 } else {
                     None
@@ -3543,6 +3576,146 @@ else:
             worker.has_ended()
         });
         worker.join()
+    }
+
+    fn neovim_input(input: Event) -> App {
+        neovim_action(move |compositor| {
+            if let Event::Speech { text } = input {
+                use tehuti_core::speech::SpeechInput;
+                compositor.speech_input(SpeechInput::Available);
+                compositor.speech_input(SpeechInput::Press);
+                compositor.speech_input(SpeechInput::Release);
+                compositor.speech_input(SpeechInput::Transcript { session: 0, text });
+            } else {
+                let mut pad = SyntheticPad::default();
+                if let Event::Button { name, .. } = input {
+                    pad.push(Event::Button {
+                        name,
+                        state: ButtonState::Pressed,
+                    });
+                    pad.push(Event::Button {
+                        name,
+                        state: ButtonState::Released,
+                    });
+                    if name == ButtonName::Select {
+                        pad.push(Event::Tick {
+                            elapsed: Duration::from_millis(301),
+                        });
+                    }
+                }
+                route(compositor, &mut pad).unwrap();
+            }
+        })
+    }
+
+    fn neovim_action(action: impl FnOnce(&mut Compositor)) -> App {
+        let mut display: Display<Compositor> = Display::new().unwrap();
+        let mut compositor = instant_compositor(&display);
+        compositor.set_contexts(vec![
+            tehuti_protocol::parse_context(include_str!("../../../examples/neovim/context.toml")).unwrap(),
+        ]);
+        let (server, client) = UnixStream::pair().unwrap();
+        let _client = display
+            .handle()
+            .insert_client(server, Arc::new(ClientState::default()))
+            .unwrap();
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let worker = harness.client(move || {
+            run_client_with_title(
+                client,
+                "foot",
+                "foot",
+                ClientTextState::Absent,
+                &sender,
+                None,
+                "notes.md (~/docs) - Nvim",
+            )
+        });
+        let mut action = Some(action);
+        harness.serve_turns(&mut display, &mut compositor, |compositor| {
+            if receiver.try_recv().is_ok() {
+                action.take().unwrap()(compositor);
+            }
+            worker.has_ended()
+        });
+        worker.join()
+    }
+
+    #[test]
+    fn neovim_save_phrase_returns_to_normal_mode_then_writes() {
+        let app = neovim_input(Event::Speech {
+            text: tehuti_protocol::Text::new("save".into()).unwrap(),
+        });
+        assert_eq!(app.keyboard_text, "\u{1b}:w\r");
+        assert_eq!(app.keys.first(), Some(&(1, KeyState::Pressed)));
+        assert_eq!(app.keys.last(), Some(&(28, KeyState::Released)));
+        assert_eq!(app.modifiers, (0, 0, 0));
+    }
+
+    #[test]
+    fn neovim_shoulder_cycles_buffers() {
+        let app = neovim_input(Event::Button {
+            name: ButtonName::RightBumper,
+            state: ButtonState::Pressed,
+        });
+        assert_eq!(app.keyboard_text, "\u{1b}:bnext\r");
+        assert_eq!(app.keys.first(), Some(&(1, KeyState::Pressed)));
+        assert_eq!(app.keys.last(), Some(&(28, KeyState::Released)));
+        assert_eq!(app.modifiers, (0, 0, 0));
+    }
+
+    #[test]
+    fn neovim_destinations_return_to_normal_mode_before_their_commands() {
+        for (phrase, expected) in [
+            ("save and quit", "\u{1b}:wq\r"),
+            ("find file", "\u{1b}:find "),
+            ("go to line 40", "\u{1b}40G"),
+            ("split right", "\u{1b}:rightbelow vsplit\r"),
+            ("split below", "\u{1b}:belowright split\r"),
+        ] {
+            let app = neovim_input(Event::Speech {
+                text: tehuti_protocol::Text::new(phrase.into()).unwrap(),
+            });
+            assert_eq!(app.keyboard_text, expected, "{phrase}");
+            assert_eq!(app.modifiers, (0, 0, 0), "{phrase}");
+        }
+    }
+
+    #[test]
+    fn neovim_pad_steps_return_to_normal_mode_before_moving() {
+        for (name, expected) in [
+            (ButtonName::LeftBumper, "\u{1b}:bprevious\r"),
+            (ButtonName::DpadUp, "\u{1b}\u{17}k"),
+            (ButtonName::DpadDown, "\u{1b}\u{17}j"),
+            (ButtonName::DpadLeft, "\u{1b}\u{17}h"),
+            (ButtonName::DpadRight, "\u{1b}\u{17}l"),
+            (ButtonName::South, "\u{1b}n"),
+            (ButtonName::West, "\u{1b}N"),
+            (ButtonName::East, "\u{1b}u"),
+            (ButtonName::Select, "\u{1b}"),
+        ] {
+            let app = neovim_input(Event::Button {
+                name,
+                state: ButtonState::Pressed,
+            });
+            assert_eq!(app.keyboard_text, expected, "{name:?}");
+            assert_eq!(app.modifiers, (0, 0, 0), "{name:?}");
+        }
+        for (y, expected) in [(-1000, "\u{1b}\u{19}"), (1000, "\u{1b}\u{5}")] {
+            let app = neovim_action(|compositor| {
+                compositor.sample_sticks(tehuti_core::dispatch::Sticks {
+                    left: (0, 0),
+                    right: (0, y),
+                });
+                compositor.handle(&Event::Tick {
+                    elapsed: Duration::from_millis(10),
+                });
+                compositor.sample_sticks(tehuti_core::dispatch::Sticks::default());
+            });
+            assert_eq!(app.keyboard_text, expected);
+            assert_eq!(app.modifiers, (0, 0, 0));
+        }
     }
 
     fn run_shortcut_layout_variants() -> bool {
@@ -4158,6 +4331,122 @@ else:
     fn host_tap(compositor: &mut Compositor, keycode: smithay::input::keyboard::Keycode) {
         compositor.host_key(keycode, true);
         compositor.host_key(keycode, false);
+    }
+
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one client observes navigation across menu lifetimes"
+    )]
+    fn menu_host_keys_navigate_confirm_and_never_reach_the_client() {
+        use smithay::input::keyboard::Keycode;
+        use tehuti_core::dispatch::{Category, Page};
+        let mut display: Display<Compositor> = Display::new().unwrap();
+        let mut compositor = instant_compositor(&display);
+        compositor.configure_display_modes(vec!["1920x1080@60".into(), "1920x1080@120".into()], 0);
+        let mut event_loop = smithay::reexports::calloop::EventLoop::<Compositor>::try_new().unwrap();
+        let (server_end, client_end) = UnixStream::pair().unwrap();
+        let _client = display
+            .handle()
+            .insert_client(server_end, Arc::new(ClientState::default()))
+            .unwrap();
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client = harness.client(move || {
+            run_client_with_app_id(client_end, "test", "test", ClientTextState::Enabled, &sender)
+        });
+        await_ready(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &receiver,
+        );
+        let tap = |target: &mut Compositor, code: u32| host_tap(target, Keycode::new(code + 8));
+        tap(&mut compositor, 108);
+        tap(&mut compositor, 28);
+        compositor.handle(&Event::Speech {
+            text: tehuti_protocol::Text::new("pop the hood".into()).unwrap(),
+        });
+        assert!(compositor.settings().open);
+        tap(&mut compositor, 106);
+        assert_eq!(compositor.settings().category, Category::Input);
+        tap(&mut compositor, 105);
+        assert_eq!(compositor.settings().category, Category::Display);
+        tap(&mut compositor, 108);
+        tap(&mut compositor, 103);
+        tap(&mut compositor, 96);
+        assert_eq!(compositor.settings().page, Page::Display);
+        let before = compositor.settings().display_focus;
+        tap(&mut compositor, 108);
+        assert_ne!(compositor.settings().display_focus, before);
+        let lower = compositor.settings().display_focus;
+        tap(&mut compositor, 103);
+        assert!(compositor.settings().display_focus.row < lower.row);
+        tap(&mut compositor, 28);
+        compositor.host_key(Keycode::new(29 + 8), true);
+        tap(&mut compositor, 106);
+        compositor.host_key(Keycode::new(29 + 8), false);
+        compositor.handle(&Event::Speech {
+            text: tehuti_protocol::Text::new("pop the hood".into()).unwrap(),
+        });
+        compositor.handle(&Event::Button {
+            name: ButtonName::Guide,
+            state: ButtonState::Pressed,
+        });
+        compositor.handle(&Event::Tick {
+            elapsed: Duration::from_millis(500),
+        });
+        compositor.handle(&Event::Button {
+            name: ButtonName::Guide,
+            state: ButtonState::Released,
+        });
+        tap(&mut compositor, 108);
+        assert!(
+            compositor
+                .visible_notice_text()
+                .unwrap()
+                .contains("RESTART TEHUTI")
+        );
+        compositor.host_key(Keycode::new(96 + 8), true);
+        assert!(!compositor.quit_requested());
+        compositor.host_key(Keycode::new(96 + 8), true);
+        assert!(
+            !compositor.quit_requested(),
+            "repeat cannot approve a confirmation"
+        );
+        compositor.host_key(Keycode::new(96 + 8), false);
+        tap(&mut compositor, 28);
+        assert!(compositor.restart_requested());
+        assert!(compositor.visible_notice_text().is_none());
+        await_finished(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &client,
+        );
+        let trace: Vec<_> = client
+            .join()
+            .keyboard_trace
+            .into_iter()
+            .skip_while(|event| !matches!(event, Trace::Key(..)))
+            .collect();
+        assert_eq!(
+            trace,
+            vec![
+                Trace::Key(108, KeyState::Pressed),
+                Trace::Key(108, KeyState::Released),
+                Trace::Key(28, KeyState::Pressed),
+                Trace::Key(28, KeyState::Released),
+                Trace::Key(29, KeyState::Pressed),
+                Trace::Mods(4),
+                Trace::Key(106, KeyState::Pressed),
+                Trace::Key(106, KeyState::Released),
+                Trace::Key(29, KeyState::Released),
+                Trace::Mods(0),
+            ]
+        );
     }
 
     #[test]
@@ -5173,5 +5462,107 @@ for line in sys.stdin:
     fn context_text_delivers_characters_outside_the_keymap() {
         assert_text("héllo ✓");
         assert_text(&"🦀é".repeat(2000));
+    }
+
+    #[test]
+    fn text_input_commit_reaches_a_client_without_surrounding_text() {
+        let app = exchange_with_text_state("test", Some("photos"), ClientTextState::Enabled);
+        assert_eq!(app.text, "photos");
+        assert_eq!(app.pending_text, "");
+        assert_eq!(app.surrounding, None);
+        assert_eq!(app.keyboard_text, "\r");
+    }
+
+    #[test]
+    fn single_line_dictation_without_surrounding_text_has_no_trailing_space() {
+        assert_dictation_without_surrounding_text(
+            ClientTextState::Purpose(zwp_text_input_v3::ContentPurpose::Normal),
+            "photos",
+            "photos",
+        );
+    }
+
+    #[test]
+    fn normal_dictation_without_surrounding_text_keeps_final_punctuation() {
+        assert_dictation_without_surrounding_text(
+            ClientTextState::Purpose(zwp_text_input_v3::ContentPurpose::Normal),
+            "Hello.",
+            "Hello.",
+        );
+    }
+
+    #[test]
+    fn terminal_dictation_without_surrounding_text_keeps_final_punctuation() {
+        assert_dictation_without_surrounding_text(
+            ClientTextState::Purpose(zwp_text_input_v3::ContentPurpose::Terminal),
+            "Hello.",
+            "Hello. ",
+        );
+    }
+
+    #[test]
+    fn multiline_dictation_without_surrounding_text_keeps_final_punctuation() {
+        for purpose in [
+            zwp_text_input_v3::ContentPurpose::Normal,
+            zwp_text_input_v3::ContentPurpose::Terminal,
+            zwp_text_input_v3::ContentPurpose::Number,
+        ] {
+            assert_dictation_without_surrounding_text(
+                ClientTextState::Multiline(purpose),
+                "Hello.",
+                "Hello. ",
+            );
+        }
+    }
+
+    fn assert_dictation_without_surrounding_text(
+        text_state: ClientTextState,
+        transcript: &str,
+        expected: &str,
+    ) {
+        let mut display: Display<Compositor> = Display::new().unwrap();
+        let mut compositor = instant_compositor(&display);
+        compositor.set_contexts(vec![
+            tehuti_protocol::parse_context("app_id = 'test'\nunmatched_speech = 'type'\n[buttons]").unwrap(),
+        ]);
+        let mut event_loop = smithay::reexports::calloop::EventLoop::<Compositor>::try_new().unwrap();
+        let (server, client) = UnixStream::pair().unwrap();
+        let _client = display
+            .handle()
+            .insert_client(server, Arc::new(ClientState::default()))
+            .unwrap();
+        let mut harness = crate::harness::Harness::new();
+        let (sender, receiver) = harness.channel();
+        let client = harness.client(move || run_client(client, "test", text_state, &sender));
+        await_ready(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &receiver,
+        );
+        let mut pad = SyntheticPad::default();
+        pad.push(Event::Speech {
+            text: tehuti_protocol::Text::new(transcript.into()).unwrap(),
+        });
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            pad.push(Event::Button {
+                name: ButtonName::South,
+                state,
+            });
+        }
+        route(&mut compositor, &mut pad).unwrap();
+        await_finished(
+            &mut harness,
+            &mut display,
+            &mut event_loop,
+            &mut compositor,
+            &client,
+        );
+        let app = client.join();
+        assert_eq!(app.text, expected);
+        assert_eq!(app.pending_text, "");
+        assert_eq!(app.surrounding, None);
+        assert_eq!(app.keyboard_text, "\r");
     }
 }

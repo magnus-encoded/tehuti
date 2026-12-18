@@ -60,6 +60,7 @@ mod tests {
                     | Effect::ReadVolume
                     | Effect::ReadWindowSize(_)
                     | Effect::SetWindowSize { .. }
+                    | Effect::LayoutCommand(_)
                     | Effect::SetVolume(_)
                     | Effect::SetMute(_)
                     | Effect::ToggleMute
@@ -74,6 +75,7 @@ mod tests {
                     | Effect::PersistMode(_)
                     | Effect::SettingsScale(_)
                     | Effect::SettingsBarFont(_)
+                    | Effect::SetUpdateChannel(_)
                     | Effect::SettingsModalityLog(_)
                     | Effect::WallpaperPreview(_)
                     | Effect::WallpaperSave(_)
@@ -109,6 +111,7 @@ mod tests {
                     | Effect::DismissInfo
                     | Effect::ApplyUpdate
                     | Effect::ApplyRollback
+                    | Effect::RestartIntoUpdate
                     | Effect::UpdateNotice(_)
                     | Effect::SpeechRouted { .. } => {}
                 }

@@ -8,7 +8,7 @@ git init -q -b main .
 git config user.email t@example.com
 git config user.name t
 mkdir -p crates/demo/src scripts .githooks
-cp "$repo/scripts/check" "$repo/scripts/prose-lint" "$repo/scripts/comment-lint" scripts/
+cp "$repo/scripts/check" "$repo/scripts/check-obligation-gaps" "$repo/scripts/prose-lint" "$repo/scripts/comment-lint" scripts/
 cp "$repo/.githooks/pre-push" .githooks/pre-push
 printf '[workspace]\nmembers = ["crates/demo"]\nresolver = "2"\n' > Cargo.toml
 printf '[package]\nname = "demo"\nversion = "0.0.0"\nedition = "2021"\n' > crates/demo/Cargo.toml

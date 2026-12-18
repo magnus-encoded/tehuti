@@ -7,6 +7,27 @@ mod config_check {
     use tehuti::config_check::{Severity, check};
 
     #[test]
+    fn check_config_rejects_an_empty_title_pattern() {
+        let directory = tempfile::tempdir().unwrap();
+        write(
+            directory.path(),
+            "console/context.toml",
+            "app_id = 'console'\ntitle = ''\n[buttons]\n",
+        );
+        let output = Command::new(env!("CARGO_BIN_EXE_tehuti"))
+            .args(["--check-config".as_ref(), directory.path().as_os_str()])
+            .env_clear()
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{output:?}");
+        assert!(
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .contains("title must not be empty")
+        );
+    }
+
+    #[test]
     fn legacy_favourites_load_with_a_warning() {
         for entries in ["[]", "['browser.desktop']"] {
             let directory = tempfile::tempdir().unwrap();
@@ -165,6 +186,27 @@ order = 1
                 mapping.phrase
             );
         }
+    }
+
+    #[test]
+    fn neovim_example_context_passes_check_config() {
+        let directory = tempfile::tempdir().unwrap();
+        write(
+            directory.path(),
+            "neovim/context.toml",
+            include_str!("../../../examples/neovim/context.toml"),
+        );
+        let output = Command::new(env!("CARGO_BIN_EXE_tehuti"))
+            .args(["--check-config".as_ref(), directory.path().as_os_str()])
+            .env_clear()
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            stdout.ends_with("1 files checked, 0 errors, 0 warnings\n"),
+            "{stdout}"
+        );
     }
 
     #[test]
@@ -591,4 +633,108 @@ order = 1
             "{report}"
         );
     }
+}
+
+const TAKEN_FIRST: [&str; 4] = [
+    "start recording",
+    "mute",
+    "brightness maximum",
+    "previous version",
+];
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance check runs it by its exact top-level name"
+)]
+fn check_config_warns_on_context_phrases_the_core_takes_first() {
+    let directory = tempfile::tempdir().unwrap();
+    let speech = TAKEN_FIRST
+        .iter()
+        .map(|phrase| format!("'{phrase}' = {{ key = 'a' }}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(
+        directory.path().join("context.toml"),
+        format!("app_id = 'editor'\n[buttons]\n[speech]\n{speech}"),
+    )
+    .unwrap();
+    let report = tehuti::config_check::check(directory.path());
+    assert!(!report.has_errors(), "{report}");
+    assert_eq!(report.findings.len(), TAKEN_FIRST.len(), "{report}");
+    for (phrase, kind) in TAKEN_FIRST
+        .iter()
+        .zip(["recording", "sound", "brightness", "rollback"])
+    {
+        let matching: Vec<_> = report
+            .findings
+            .iter()
+            .filter(|finding| finding.message.contains(&format!("{phrase:?} never fires")))
+            .collect();
+        assert_eq!(matching.len(), 1, "{phrase}: {report}");
+        assert_eq!(
+            matching[0].severity,
+            tehuti::config_check::Severity::Warning,
+            "{report}"
+        );
+        assert!(
+            matching[0]
+                .message
+                .contains(&format!("core takes this {kind} phrase before any context")),
+            "{phrase}: {report}"
+        );
+    }
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_tehuti"))
+        .args(["--check-config".as_ref(), directory.path().as_os_str()])
+        .env_clear()
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("4 warnings"), "{stdout}");
+    for phrase in TAKEN_FIRST {
+        assert!(stdout.contains(phrase), "{phrase}: {stdout}");
+    }
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance check runs it by its exact top-level name"
+)]
+fn check_config_stays_quiet_for_context_phrases_that_reach_contexts() {
+    let phrases = [
+        "save file",
+        "next tab",
+        "mute tab",
+        "brightness of the page",
+        "recording",
+    ];
+    for phrase in phrases {
+        assert!(tehuti_core::phrase_reaches_contexts(phrase), "{phrase}");
+    }
+    for phrase in phrases
+        .iter()
+        .chain(&TAKEN_FIRST)
+        .chain(&["scratch that", "open notes"])
+    {
+        assert_eq!(
+            tehuti::contexts::unreachable_phrase(phrase).is_none(),
+            tehuti_core::phrase_reaches_contexts(phrase),
+            "the warning agrees with the core for {phrase:?}"
+        );
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let speech = phrases
+        .iter()
+        .map(|phrase| format!("'{phrase}' = {{ key = 'a' }}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(
+        directory.path().join("context.toml"),
+        format!("app_id = 'editor'\n[buttons]\n[speech]\n{speech}"),
+    )
+    .unwrap();
+    let report = tehuti::config_check::check(directory.path());
+    assert!(report.findings.is_empty(), "{report}");
 }

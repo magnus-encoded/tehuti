@@ -1,0 +1,60 @@
+{
+  "added": [
+    {
+      "app": "editor",
+      "menu_path": [
+        "Help"
+      ],
+      "label": "Added",
+      "destructive": false
+    }
+  ],
+  "lost": [
+    {
+      "app": "editor",
+      "menu_path": [
+        "View"
+      ],
+      "label": "Lost",
+      "destructive": false
+    }
+  ],
+  "renamed": [
+    {
+      "before": {
+        "app": "editor",
+        "menu_path": [
+          "Edit"
+        ],
+        "label": "Move",
+        "destructive": false
+      },
+      "after": {
+        "app": "editor",
+        "menu_path": [
+          "Tools"
+        ],
+        "label": "Move",
+        "destructive": false
+      }
+    },
+    {
+      "before": {
+        "app": "editor",
+        "menu_path": [
+          "File"
+        ],
+        "label": "Old",
+        "destructive": false
+      },
+      "after": {
+        "app": "editor",
+        "menu_path": [
+          "File"
+        ],
+        "label": "New",
+        "destructive": false
+      }
+    }
+  ]
+}

@@ -29,7 +29,7 @@ type Key = (
     i32,
     Option<(std::sync::Arc<[ticker::Entry]>, usize)>,
     tehuti_core::bar::Font,
-    Option<usize>,
+    bool,
 );
 
 #[derive(Debug, Default)]
@@ -90,14 +90,7 @@ impl Buffer {
         let segments = bar.segments();
         let unit = usize::try_from(scale).ok()?;
         let width = usize::try_from(mode.size.w).ok()?;
-        let focused_update = bar.update_focused().then(|| bar.update_segment()).flatten();
-        let layout = Layout::new(
-            &segments,
-            width,
-            unit,
-            bar.level(),
-            focused_update.or_else(|| bar.focused_window_segment()),
-        );
+        let layout = Layout::new(&segments, width, unit, bar.level(), bar.focused_window_segment());
         let ticker = self.ticker_key(bar, &layout, unit);
         let key = (
             segments,
@@ -108,7 +101,7 @@ impl Buffer {
             height,
             ticker,
             self.font,
-            focused_update,
+            bar.update_marker(),
         );
         if self.key.as_ref() != Some(&key) {
             self.image = raster(
@@ -297,7 +290,7 @@ fn raster(
     height: i32,
     strip: Option<&crate::ticker_strip::Strip>,
 ) -> Option<MemoryRenderBuffer> {
-    let (segments, _, clock, width, scale, _, ticker, font, focused_update) = key;
+    let (segments, _, clock, width, scale, _, ticker, font, update_marker) = key;
     let height_usize = usize::try_from(height).ok()?;
     let mut canvas = Canvas {
         font: *font,
@@ -316,18 +309,18 @@ fn raster(
         layout.width,
         unit,
     );
+    if *update_marker {
+        canvas.dot(
+            layout.clock_start.saturating_add(8usize.saturating_mul(unit)),
+            3usize.saturating_mul(unit),
+        );
+    }
     if let (Some((_, offset)), Some(strip)) = (ticker, strip) {
         canvas.ticker(strip, *offset, layout.ticker, unit);
     }
     for (index, start, end) in layout.chips.iter().rev() {
         if let Some(segment) = segments.get(*index) {
-            canvas.segment_chip(
-                key.1,
-                layout,
-                (*start, *end),
-                segment,
-                *focused_update == Some(*index),
-            );
+            canvas.segment_chip(key.1, layout, (*start, *end), segment);
         }
     }
     Some(MemoryRenderBuffer::from_slice(
@@ -354,7 +347,6 @@ impl Canvas {
         layout: &Layout,
         span: (usize, usize),
         segment: &Segment,
-        focused: bool,
     ) {
         let (start, end) = span;
         let unit = layout.unit;
@@ -364,9 +356,6 @@ impl Canvas {
             let draw_start = start.saturating_sub(layout.scroll).min(layout.clock_start);
             let draw_end = clipped_end.saturating_sub(layout.scroll);
             self.rectangle(draw_start, draw_end, colour(segment.tone));
-            if focused {
-                self.focus_border(draw_start, draw_end, unit);
-            }
             self.scrolled_text(
                 &segment.text,
                 (
@@ -378,9 +367,6 @@ impl Canvas {
             );
         } else {
             self.chip(start, end, segment, layout.arrow, layout.clock_start, unit);
-            if focused {
-                self.focus_border(start, end, unit);
-            }
         }
     }
     fn chip(&mut self, start: usize, end: usize, segment: &Segment, arrow: usize, limit: usize, unit: usize) {
@@ -417,26 +403,28 @@ impl Canvas {
         }
     }
 
-    fn rectangle(&mut self, start: usize, end: usize, colour: [u8; 4]) {
-        for row in 0..self.height {
-            for column in start..end {
-                self.pixel(column, row, colour);
+    fn dot(&mut self, centre_x: usize, radius: usize) {
+        let centre_y = self.height / 2;
+        let reach = radius.saturating_mul(radius);
+        for row in centre_y.saturating_sub(radius)..=centre_y.saturating_add(radius) {
+            for column in centre_x.saturating_sub(radius)..=centre_x.saturating_add(radius) {
+                let across = column.abs_diff(centre_x);
+                let down = row.abs_diff(centre_y);
+                if across
+                    .saturating_mul(across)
+                    .saturating_add(down.saturating_mul(down))
+                    <= reach
+                {
+                    self.pixel(column, row, [56, 184, 255, 255]);
+                }
             }
         }
     }
 
-    /// Highlights a D-pad-focused bar chip with a cyan border matching Settings focus.
-    fn focus_border(&mut self, start: usize, end: usize, unit: usize) {
-        const FOCUS_CYAN: [u8; 4] = [240, 218, 64, 255];
-        let thickness = 2usize.saturating_mul(unit).min(self.height / 2).max(1);
-        for row in 0..thickness {
+    fn rectangle(&mut self, start: usize, end: usize, colour: [u8; 4]) {
+        for row in 0..self.height {
             for column in start..end {
-                self.pixel(column, row, FOCUS_CYAN);
-                self.pixel(
-                    column,
-                    self.height.saturating_sub(1).saturating_sub(row),
-                    FOCUS_CYAN,
-                );
+                self.pixel(column, row, colour);
             }
         }
     }

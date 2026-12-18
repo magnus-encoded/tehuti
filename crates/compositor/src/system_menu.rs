@@ -111,7 +111,9 @@ impl Config {
             | Command::StopRecording
             | Command::ToggleRecording
             | Command::Screenshot
+            | Command::ScreenshotWindow
             | Command::Settings
+            | Command::WhatCanISay
             | Command::CloseHolder
             | Command::Custom(_) => None,
         }
@@ -152,8 +154,10 @@ impl Config {
             | Command::StopRecording
             | Command::ToggleRecording
             | Command::Screenshot
+            | Command::ScreenshotWindow
             | Command::CloseHolder
-            | Command::Settings => command.label().into(),
+            | Command::Settings
+            | Command::WhatCanISay => command.label().into(),
         }
     }
 
@@ -170,8 +174,10 @@ impl Config {
             | Command::StopRecording
             | Command::ToggleRecording
             | Command::Screenshot
+            | Command::ScreenshotWindow
             | Command::CloseHolder
-            | Command::Settings => self.commands.get(command.key()),
+            | Command::Settings
+            | Command::WhatCanISay => self.commands.get(command.key()),
         };
         configured.and_then(|argv| argv.split_first())
     }

@@ -1,0 +1,145 @@
+{
+  "cases": 100,
+  "top1": 0.12,
+  "kept_set": 0.12,
+  "retained_recall": 0.12,
+  "retained_acceptable": 0.12,
+  "latency_ms_p50": 22.409491939470172,
+  "latency_ms_p95": 24.74437700584531,
+  "per_app": {
+    "dolphin": {
+      "cases": 50,
+      "top1": 0.12,
+      "kept_set": 0.12,
+      "retained_recall": 0.12,
+      "retained_acceptable": 0.12,
+      "latency_ms_p50": 22.112125996500254,
+      "latency_ms_p95": 24.897863855585456
+    },
+    "kate": {
+      "cases": 50,
+      "top1": 0.12,
+      "kept_set": 0.12,
+      "retained_recall": 0.12,
+      "retained_acceptable": 0.12,
+      "latency_ms_p50": 22.483782144263387,
+      "latency_ms_p95": 23.107090033590794
+    }
+  },
+  "per_difficulty": {
+    "ambiguous": {
+      "cases": 18,
+      "top1": 0.1111111111111111,
+      "kept_set": 0.1111111111111111,
+      "retained_recall": 0.1111111111111111,
+      "retained_acceptable": 0.1111111111111111,
+      "latency_ms_p50": 22.217727033421397,
+      "latency_ms_p95": 22.844759048894048
+    },
+    "easy": {
+      "cases": 9,
+      "top1": 0.8888888888888888,
+      "kept_set": 0.8888888888888888,
+      "retained_recall": 0.8888888888888888,
+      "retained_acceptable": 0.8888888888888888,
+      "latency_ms_p50": 22.410855861380696,
+      "latency_ms_p95": 22.825079038739204
+    },
+    "none": {
+      "cases": 24,
+      "top1": 0.0,
+      "kept_set": 0.0,
+      "retained_recall": 0.0,
+      "retained_acceptable": 0.0,
+      "latency_ms_p50": 22.371286060661077,
+      "latency_ms_p95": 23.626085137948394
+    },
+    "paraphrase": {
+      "cases": 49,
+      "top1": 0.04081632653061224,
+      "kept_set": 0.04081632653061224,
+      "retained_recall": 0.04081632653061224,
+      "retained_acceptable": 0.04081632653061224,
+      "latency_ms_p50": 22.461130982264876,
+      "latency_ms_p95": 24.891008157283068
+    }
+  },
+  "per_app_difficulty": {
+    "dolphin": {
+      "ambiguous": {
+        "cases": 9,
+        "top1": 0.1111111111111111,
+        "kept_set": 0.1111111111111111,
+        "retained_recall": 0.1111111111111111,
+        "retained_acceptable": 0.1111111111111111,
+        "latency_ms_p50": 22.121727000921965,
+        "latency_ms_p95": 23.407289991155267
+      },
+      "easy": {
+        "cases": 4,
+        "top1": 1.0,
+        "kept_set": 1.0,
+        "retained_recall": 1.0,
+        "retained_acceptable": 1.0,
+        "latency_ms_p50": 22.659203968942165,
+        "latency_ms_p95": 22.825079038739204
+      },
+      "none": {
+        "cases": 13,
+        "top1": 0.0,
+        "kept_set": 0.0,
+        "retained_recall": 0.0,
+        "retained_acceptable": 0.0,
+        "latency_ms_p50": 22.106643998995423,
+        "latency_ms_p95": 22.45350694283843
+      },
+      "paraphrase": {
+        "cases": 24,
+        "top1": 0.041666666666666664,
+        "kept_set": 0.041666666666666664,
+        "retained_recall": 0.041666666666666664,
+        "retained_acceptable": 0.041666666666666664,
+        "latency_ms_p50": 22.117462009191513,
+        "latency_ms_p95": 24.897863855585456
+      }
+    },
+    "kate": {
+      "ambiguous": {
+        "cases": 9,
+        "top1": 0.1111111111111111,
+        "kept_set": 0.1111111111111111,
+        "retained_recall": 0.1111111111111111,
+        "retained_acceptable": 0.1111111111111111,
+        "latency_ms_p50": 22.248100023716688,
+        "latency_ms_p95": 22.780979052186012
+      },
+      "easy": {
+        "cases": 5,
+        "top1": 0.8,
+        "kept_set": 0.8,
+        "retained_recall": 0.8,
+        "retained_acceptable": 0.8,
+        "latency_ms_p50": 22.410855861380696,
+        "latency_ms_p95": 22.629683138802648
+      },
+      "none": {
+        "cases": 11,
+        "top1": 0.0,
+        "kept_set": 0.0,
+        "retained_recall": 0.0,
+        "retained_acceptable": 0.0,
+        "latency_ms_p50": 22.51405012793839,
+        "latency_ms_p95": 23.626085137948394
+      },
+      "paraphrase": {
+        "cases": 25,
+        "top1": 0.04,
+        "kept_set": 0.04,
+        "retained_recall": 0.04,
+        "retained_acceptable": 0.04,
+        "latency_ms_p50": 22.578275995329022,
+        "latency_ms_p95": 23.107090033590794
+      }
+    }
+  }
+}

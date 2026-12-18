@@ -1,0 +1,3334 @@
+[
+  {
+    "app": "dolphin",
+    "menu_path": [],
+    "label": "Edit",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "menu bar"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [],
+    "label": "File",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "menu bar"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [],
+    "label": "Go",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "menu bar"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [],
+    "label": "Help",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "menu bar"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [],
+    "label": "Settings",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "menu bar"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [],
+    "label": "Tools",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "menu bar"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [],
+    "label": "View",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "menu bar"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [],
+    "label": "Zoom",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Copy Location…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Copy to Other View…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Copy…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Cut…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Filter…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Invert Selection",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Move to Other View…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Paste",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Redo",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Search…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Select All",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Select Files and Folders",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Undo",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Add to Places",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Close Tab",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Create New",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Delete…",
+    "destructive": true,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Duplicate Here…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Move to Trash…",
+    "destructive": true,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "File"
+    ],
+    "label": "New Tab",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "File"
+    ],
+    "label": "New Window",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Properties",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Quit",
+    "destructive": true,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Rename…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Show Target",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Undo close tab",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Back",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Bookmarks",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Forward",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Home",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Recently Closed Tabs",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Up",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Go",
+      "Bookmarks"
+    ],
+    "label": "Add Bookmark",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Go",
+      "Bookmarks"
+    ],
+    "label": "Bookmark Tabs as Folder…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Go",
+      "Bookmarks"
+    ],
+    "label": "New Bookmark Folder…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Go",
+      "Recently Closed Tabs"
+    ],
+    "label": "Empty Recently Closed Tabs",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Help"
+    ],
+    "label": "About Dolphin",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Help"
+    ],
+    "label": "About KDE",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Help"
+    ],
+    "label": "Dolphin Handbook",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Help"
+    ],
+    "label": "Donate",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Help"
+    ],
+    "label": "Find Action…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Help"
+    ],
+    "label": "Report Bug…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Help"
+    ],
+    "label": "What's This?",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings"
+    ],
+    "label": "Configure Dolphin…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings"
+    ],
+    "label": "Configure Keyboard Shortcuts…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings"
+    ],
+    "label": "Configure Language…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings"
+    ],
+    "label": "Configure Toolbars…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings"
+    ],
+    "label": "Show Menubar",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings"
+    ],
+    "label": "Show Toolbar",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings"
+    ],
+    "label": "Window Color Scheme",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "Breeze Classic",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "Breeze Dark",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "Breeze Light",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "CachyOSNord",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "CachyOSNordLightly",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "Default",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "Emerald",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "EmeraldDark",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "EmeraldLight",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "EmeraldSmooth",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "Iridescent Lightly",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "Iridescent Lightly 2",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "Iridescent Lightly 3",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Compare Files",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Manage Disk Space Usage",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Open Preferred Search Tool",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Open Terminal",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Open Terminal Here",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Select Remote Charset",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Act as Administrator",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Adjust View Display Style…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Change View Mode",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Focus Other View",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Group By",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Location Bar",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Pop out",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Refresh",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Reset Zoom Level",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Restore to Defaults",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Show Additional Information",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Show Hidden Files",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Show Panels",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Show Previews",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Sort By",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Split",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Split View To Tabs",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Stash",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Stop",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Zoom In",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Zoom Out",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Change View Mode"
+    ],
+    "label": "Columns",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Change View Mode"
+    ],
+    "label": "Compact",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Change View Mode"
+    ],
+    "label": "Details",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Change View Mode"
+    ],
+    "label": "Icons",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By"
+    ],
+    "label": "Accessed",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By"
+    ],
+    "label": "Audio",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By"
+    ],
+    "label": "Comment",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By"
+    ],
+    "label": "Created",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By"
+    ],
+    "label": "Document",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By"
+    ],
+    "label": "Image",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By"
+    ],
+    "label": "Modified",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By"
+    ],
+    "label": "Name",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By"
+    ],
+    "label": "None",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By"
+    ],
+    "label": "Other",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By"
+    ],
+    "label": "Rating",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By"
+    ],
+    "label": "Same as Sort",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By"
+    ],
+    "label": "Size",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By"
+    ],
+    "label": "Tags",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By"
+    ],
+    "label": "Type",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By"
+    ],
+    "label": "Video",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Audio"
+    ],
+    "label": "Album",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Audio"
+    ],
+    "label": "Artist",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Audio"
+    ],
+    "label": "Audio Codec",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Audio"
+    ],
+    "label": "Bitrate",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Audio"
+    ],
+    "label": "Duration",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Audio"
+    ],
+    "label": "Genre",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Audio"
+    ],
+    "label": "Release Year",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Audio"
+    ],
+    "label": "Track",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Document"
+    ],
+    "label": "Author",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Document"
+    ],
+    "label": "Line Count",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Document"
+    ],
+    "label": "Page Count",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Document"
+    ],
+    "label": "Publisher",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Document"
+    ],
+    "label": "Title",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Document"
+    ],
+    "label": "Word Count",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Image"
+    ],
+    "label": "Date Photographed",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Image"
+    ],
+    "label": "Dimensions",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Image"
+    ],
+    "label": "Height",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Image"
+    ],
+    "label": "Orientation",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Image"
+    ],
+    "label": "Width",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Other"
+    ],
+    "label": "Deletion Time",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Other"
+    ],
+    "label": "Downloaded From",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Other"
+    ],
+    "label": "File Extension",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Other"
+    ],
+    "label": "Folder Name",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Other"
+    ],
+    "label": "Link Destination",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Other"
+    ],
+    "label": "Owner",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Other"
+    ],
+    "label": "Path",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Other"
+    ],
+    "label": "Permissions",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Other"
+    ],
+    "label": "User Group",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Video"
+    ],
+    "label": "Aspect Ratio",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Video"
+    ],
+    "label": "Audio Codec",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Video"
+    ],
+    "label": "Bitrate",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Video"
+    ],
+    "label": "Color Space",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Video"
+    ],
+    "label": "Dimensions",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Video"
+    ],
+    "label": "Duration",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Video"
+    ],
+    "label": "Frame Rate",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Video"
+    ],
+    "label": "Height",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Video"
+    ],
+    "label": "Pixel Format",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Video"
+    ],
+    "label": "Video Codec",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Group By",
+      "Video"
+    ],
+    "label": "Width",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Location Bar"
+    ],
+    "label": "Editable Location",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Location Bar"
+    ],
+    "label": "Replace Location",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information"
+    ],
+    "label": "Accessed",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information"
+    ],
+    "label": "Audio",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information"
+    ],
+    "label": "Comment",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information"
+    ],
+    "label": "Created",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information"
+    ],
+    "label": "Document",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information"
+    ],
+    "label": "Image",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information"
+    ],
+    "label": "Modified",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information"
+    ],
+    "label": "Other",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information"
+    ],
+    "label": "Rating",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information"
+    ],
+    "label": "Size",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information"
+    ],
+    "label": "Tags",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information"
+    ],
+    "label": "Type",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information"
+    ],
+    "label": "Video",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Audio"
+    ],
+    "label": "Album",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Audio"
+    ],
+    "label": "Artist",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Audio"
+    ],
+    "label": "Audio Codec",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Audio"
+    ],
+    "label": "Bitrate",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Audio"
+    ],
+    "label": "Duration",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Audio"
+    ],
+    "label": "Genre",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Audio"
+    ],
+    "label": "Release Year",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Audio"
+    ],
+    "label": "Track",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Document"
+    ],
+    "label": "Author",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Document"
+    ],
+    "label": "Line Count",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Document"
+    ],
+    "label": "Page Count",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Document"
+    ],
+    "label": "Publisher",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Document"
+    ],
+    "label": "Title",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Document"
+    ],
+    "label": "Word Count",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Image"
+    ],
+    "label": "Date Photographed",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Image"
+    ],
+    "label": "Dimensions",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Image"
+    ],
+    "label": "Height",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Image"
+    ],
+    "label": "Orientation",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Image"
+    ],
+    "label": "Width",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Other"
+    ],
+    "label": "Deletion Time",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Other"
+    ],
+    "label": "Downloaded From",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Other"
+    ],
+    "label": "File Extension",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Other"
+    ],
+    "label": "Folder Name",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Other"
+    ],
+    "label": "Link Destination",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Other"
+    ],
+    "label": "Owner",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Other"
+    ],
+    "label": "Path",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Other"
+    ],
+    "label": "Permissions",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Other"
+    ],
+    "label": "User Group",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Video"
+    ],
+    "label": "Aspect Ratio",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Video"
+    ],
+    "label": "Audio Codec",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Video"
+    ],
+    "label": "Bitrate",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Video"
+    ],
+    "label": "Color Space",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Video"
+    ],
+    "label": "Dimensions",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Video"
+    ],
+    "label": "Duration",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Video"
+    ],
+    "label": "Frame Rate",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Video"
+    ],
+    "label": "Height",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Video"
+    ],
+    "label": "Pixel Format",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Video"
+    ],
+    "label": "Video Codec",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Additional Information",
+      "Video"
+    ],
+    "label": "Width",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Panels"
+    ],
+    "label": "Focus Places Panel",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Panels"
+    ],
+    "label": "Focus Terminal Panel",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Panels"
+    ],
+    "label": "Folders",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Panels"
+    ],
+    "label": "Information",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Panels"
+    ],
+    "label": "Places",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Panels"
+    ],
+    "label": "Show Hidden Places",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Panels"
+    ],
+    "label": "Terminal",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Show Panels"
+    ],
+    "label": "Unlock Panels",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By"
+    ],
+    "label": "A-Z",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By"
+    ],
+    "label": "Accessed",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By"
+    ],
+    "label": "Audio",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By"
+    ],
+    "label": "Comment",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By"
+    ],
+    "label": "Created",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By"
+    ],
+    "label": "Document",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By"
+    ],
+    "label": "Folders First",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By"
+    ],
+    "label": "Hidden Files Last",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By"
+    ],
+    "label": "Image",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By"
+    ],
+    "label": "Modified",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By"
+    ],
+    "label": "Name",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By"
+    ],
+    "label": "Other",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By"
+    ],
+    "label": "Rating",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By"
+    ],
+    "label": "Size",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By"
+    ],
+    "label": "Tags",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By"
+    ],
+    "label": "Type",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By"
+    ],
+    "label": "Video",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By"
+    ],
+    "label": "Z-A",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Audio"
+    ],
+    "label": "Album",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Audio"
+    ],
+    "label": "Artist",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Audio"
+    ],
+    "label": "Audio Codec",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Audio"
+    ],
+    "label": "Bitrate",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Audio"
+    ],
+    "label": "Duration",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Audio"
+    ],
+    "label": "Genre",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Audio"
+    ],
+    "label": "Release Year",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Audio"
+    ],
+    "label": "Track",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Document"
+    ],
+    "label": "Author",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Document"
+    ],
+    "label": "Line Count",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Document"
+    ],
+    "label": "Page Count",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Document"
+    ],
+    "label": "Publisher",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Document"
+    ],
+    "label": "Title",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Document"
+    ],
+    "label": "Word Count",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Image"
+    ],
+    "label": "Date Photographed",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Image"
+    ],
+    "label": "Dimensions",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Image"
+    ],
+    "label": "Height",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Image"
+    ],
+    "label": "Orientation",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Image"
+    ],
+    "label": "Width",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Other"
+    ],
+    "label": "Deletion Time",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Other"
+    ],
+    "label": "Downloaded From",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Other"
+    ],
+    "label": "File Extension",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Other"
+    ],
+    "label": "Folder Name",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Other"
+    ],
+    "label": "Link Destination",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Other"
+    ],
+    "label": "Owner",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Other"
+    ],
+    "label": "Path",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Other"
+    ],
+    "label": "Permissions",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Other"
+    ],
+    "label": "User Group",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Video"
+    ],
+    "label": "Aspect Ratio",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Video"
+    ],
+    "label": "Audio Codec",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Video"
+    ],
+    "label": "Bitrate",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Video"
+    ],
+    "label": "Color Space",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Video"
+    ],
+    "label": "Dimensions",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Video"
+    ],
+    "label": "Duration",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Video"
+    ],
+    "label": "Frame Rate",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Video"
+    ],
+    "label": "Height",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Video"
+    ],
+    "label": "Pixel Format",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Video"
+    ],
+    "label": "Video Codec",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "dolphin",
+    "menu_path": [
+      "View",
+      "Sort By",
+      "Video"
+    ],
+    "label": "Width",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  }
+]

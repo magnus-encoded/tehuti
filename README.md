@@ -56,6 +56,13 @@ paste it.
   "speaker <name>". Guide+West toggles speaker mute, Guide+North toggles microphone
   mute and Guide+East selects the next speaker. Bumpers stay free for layout
   chords; stick clicks have no sound chord.
+- **Capture.** Say "screenshot", "screenshot window", "start recording" or
+  "stop recording" to run the system menu's capture commands; no context can map
+  these phrases. During keyboard dictation, the screenshot phrases type text.
+  Guide+South opens a choice of screen, window or recording: the right stick
+  or d-pad steps, A confirms and B cancels. The recording entry says
+  "Start recording" when idle and "Stop recording" while recording. The bar
+  shows RECORDING while a recording runs.
 - **Contexts.** A `context.toml` per application maps buttons and spoken
   phrases to keys, text and commands. Contexts reload when you save them.
 - **Plugins.** Programs in any language speak JSON-RPC over stdio. See
@@ -288,3 +295,13 @@ Records contain input kind, key class and app id, never typed text or transcript
 with the dates and session hours the log covers and each situation's rate per hour.
 Nothing leaves the machine by default. OTLP export is separate work in #916
 and stays off until configured.
+
+Writing `on` to the same switch file, or turning the tile on, also records
+each speech take in `speech.jsonl` beside the modality log: the focused app
+and context, the pad state, what the take did (including the matched phrase
+for a verb), its transcript and the
+corrections that followed it within ten seconds. Only you can read the file. A take said while a password field has focus keeps a
+skip reason instead of its transcript. Takes are kept for 7 days, checked at startup and hourly while takes are logged; write
+another whole number of days to `~/.config/tehuti/modality-log-retention-days`
+to change that. `tehuti --speech-report [log-file]` ranks the most corrected
+takes within each context.

@@ -289,6 +289,8 @@ pub struct KeyboardConfig {
     pub button: Option<ButtonName>,
     /// Marks the application as a terminal, for apps that never report a terminal field.
     pub terminal: Option<bool>,
+    /// Marks the application's fields single-line for dictation, as docs/contexts.md states.
+    pub single_line: Option<bool>,
     /// Legacy option, accepted without opening on level changes.
     pub open_on_app_level: Option<bool>,
     /// Left-stick push depth, in thousandths (500 to 1000), from which a held stick keeps picking words (default 800).
@@ -530,11 +532,70 @@ pub struct SpeechMapping<'context> {
     pub icon: Option<&'context str>,
 }
 
+/// Title constraints follow `docs/contexts.md`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TitleMatch {
+    None,
+    Exact(String),
+    Pattern(TitlePattern),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TitlePattern {
+    source: String,
+    parts: Vec<String>,
+}
+
+impl TitleMatch {
+    fn parse(title: Option<String>) -> Self {
+        match title {
+            None => Self::None,
+            Some(source) if source.contains('*') => Self::Pattern(TitlePattern {
+                parts: source.split('*').map(str::to_owned).collect(),
+                source,
+            }),
+            Some(title) => Self::Exact(title),
+        }
+    }
+
+    #[must_use]
+    pub const fn is_none(&self) -> bool {
+        matches!(self, Self::None)
+    }
+
+    #[must_use]
+    pub fn source(&self) -> Option<&str> {
+        match self {
+            Self::None => None,
+            Self::Exact(title) => Some(title),
+            Self::Pattern(pattern) => Some(&pattern.source),
+        }
+    }
+
+    /// Match precedence follows `docs/contexts.md`.
+    #[must_use]
+    pub fn priority(&self, title: &str) -> Option<u8> {
+        match self {
+            Self::None => Some(0),
+            Self::Exact(exact) => (exact == title).then_some(2),
+            Self::Pattern(pattern) => {
+                let (first, rest) = pattern.parts.split_first()?;
+                let (last, middle) = rest.split_last()?;
+                let mut remaining = title.strip_prefix(first)?;
+                for part in middle {
+                    remaining = remaining.split_once(part.as_str())?.1;
+                }
+                remaining.ends_with(last).then_some(1)
+            }
+        }
+    }
+}
+
 /// An exact application-id match and its pressed-button mappings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Context {
     app_id: String,
-    title: Option<String>,
+    title: TitleMatch,
     label: Option<String>,
     buttons: std::collections::HashMap<ButtonName, MappingAction>,
     sticks: Vec<StickMapping>,
@@ -905,10 +966,14 @@ impl Context {
         &self.app_id
     }
 
-    /// The exact window title this context also requires, if any.
     #[must_use]
     pub fn title(&self) -> Option<&str> {
-        self.title.as_deref()
+        self.title.source()
+    }
+
+    #[must_use]
+    pub const fn title_match(&self) -> &TitleMatch {
+        &self.title
     }
 
     /// The `[speech] hotwords` that prime recognition while this context is focused.
@@ -937,6 +1002,12 @@ impl Context {
     /// (`none = true`) or nothing follows the key, otherwise the rest typed.
     #[must_use]
     pub fn prefix_speech_action(&self, phrase: &str) -> Option<Option<Action>> {
+        self.prefix_speech_match(phrase)
+            .map(|matched| matched.map(|(_, action)| action))
+    }
+
+    #[must_use]
+    pub fn prefix_speech_match(&self, phrase: &str) -> Option<Option<(String, Action)>> {
         let normalized = normalize_phrase(phrase);
         let (key, enabled) = self.text_prefixes.iter().find(|(key, _)| {
             normalized
@@ -962,26 +1033,43 @@ impl Context {
         Some(
             Text::new(format!("{rest} "))
                 .ok()
-                .map(|text| Action::Text { text }),
+                .map(|text| (key.clone(), Action::Text { text })),
         )
     }
 
     /// The action of a mapped phrase only, ignoring `unmatched_speech`.
     #[must_use]
     pub fn mapped_speech_action(&self, phrase: &str) -> Option<Action> {
+        self.mapped_speech_match(phrase).map(|(_, action)| action)
+    }
+
+    #[must_use]
+    pub fn mapped_speech_match(&self, phrase: &str) -> Option<(String, Action)> {
         if phrase.trim().is_empty() {
             return None;
         }
         self.speech
             .get(&normalize_phrase(phrase))
             .filter(|entry| !entry.is_template())
-            .map(|entry| entry.action.action())
+            .map(|entry| {
+                (
+                    entry.phrase.trim_end_matches(['.', '!', '?']).to_lowercase(),
+                    entry.action.action(),
+                )
+            })
             .or_else(|| {
                 let mut matches = self.speech.values().filter_map(|entry| {
-                    speech_templates::expand(&entry.phrase, &entry.action, phrase, &self.projects)
+                    speech_templates::expand(&entry.phrase, &entry.action, phrase, &self.projects).map(
+                        |action| {
+                            (
+                                entry.phrase.trim_end_matches(['.', '!', '?']).to_lowercase(),
+                                action,
+                            )
+                        },
+                    )
                 });
                 let first = matches.next()?;
-                matches.all(|action| action == first).then_some(first)
+                matches.all(|(_, action)| action == first.1).then_some(first)
             })
     }
 
@@ -1002,8 +1090,17 @@ impl Context {
     /// fold; callers try it only once no exact phrase matched anywhere.
     #[must_use]
     pub fn folded_speech_action(&self, phrase: &str) -> Option<Action> {
-        self.variant_lookup(&speech_variant_key(phrase))
-            .map(|entry| entry.action.action())
+        self.folded_speech_match(phrase).map(|(_, action)| action)
+    }
+
+    #[must_use]
+    pub fn folded_speech_match(&self, phrase: &str) -> Option<(String, Action)> {
+        self.variant_lookup(&speech_variant_key(phrase)).map(|entry| {
+            (
+                entry.phrase.trim_end_matches(['.', '!', '?']).to_lowercase(),
+                entry.action.action(),
+            )
+        })
     }
 
     fn variant_lookup(&self, variant: &str) -> Option<&SpeechEntry> {
@@ -1018,6 +1115,11 @@ impl Context {
     /// callers try it only once no exact or folded phrase matched anywhere.
     #[must_use]
     pub fn plural_speech_action(&self, phrase: &str) -> Option<Action> {
+        self.plural_speech_match(phrase).map(|(_, action)| action)
+    }
+
+    #[must_use]
+    pub fn plural_speech_match(&self, phrase: &str) -> Option<(String, Action)> {
         const SHORTEST: usize = 4;
         let long_enough =
             |word: &str| word.chars().filter(|character| character.is_alphabetic()).count() >= SHORTEST;
@@ -1032,7 +1134,12 @@ impl Context {
                     .then(|| self.variant_lookup(&format!("{before}{last}s")))
                     .flatten()
             })
-            .map(|entry| entry.action.action())
+            .map(|entry| {
+                (
+                    entry.phrase.trim_end_matches(['.', '!', '?']).to_lowercase(),
+                    entry.action.action(),
+                )
+            })
     }
 
     /// Supplies discovered project names and absolute paths for `<project>` templates.
@@ -1536,7 +1643,7 @@ pub fn parse_context(source: &str) -> Result<Context, String> {
     }
     Ok(Context {
         app_id: context.app_id,
-        title: context.title,
+        title: TitleMatch::parse(context.title),
         label: parse_label(context.label)?,
         buttons: context.buttons,
         sticks: sticks::parse_sticks(context.sticks)?,

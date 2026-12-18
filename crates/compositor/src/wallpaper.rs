@@ -42,6 +42,12 @@ struct Prepared {
 }
 
 #[derive(Debug)]
+enum Source {
+    File(PathBuf),
+    Collection,
+}
+
+#[derive(Debug)]
 pub struct Wallpaper {
     image: Option<image::DynamicImage>,
     buffers: std::collections::HashMap<(i32, i32), MemoryRenderBuffer>,
@@ -59,6 +65,13 @@ impl Wallpaper {
         };
         Self {
             image,
+            buffers: std::collections::HashMap::new(),
+        }
+    }
+
+    fn empty() -> Self {
+        Self {
+            image: None,
             buffers: std::collections::HashMap::new(),
         }
     }
@@ -359,11 +372,14 @@ pub struct WallpaperCache {
 }
 
 fn prepare_wallpapers(
-    path: &Path,
+    source: &Source,
     sizes: &std::sync::mpsc::Receiver<Request>,
     prepared: &std::sync::mpsc::Sender<Prepared>,
 ) {
-    let mut wallpaper = Wallpaper::load(path);
+    let mut wallpaper = match source {
+        Source::File(path) => Wallpaper::load(path),
+        Source::Collection => Wallpaper::empty(),
+    };
     let mut worker_generation = u64::MAX;
     while let Ok(Request {
         size,
@@ -403,11 +419,20 @@ fn prepare_wallpapers(
 impl WallpaperCache {
     #[must_use]
     pub fn new(path: std::path::PathBuf) -> Self {
+        Self::with_source(Source::File(path), None)
+    }
+
+    #[must_use]
+    pub fn from_collection(collection: Collection) -> Self {
+        Self::with_source(Source::Collection, Some(collection))
+    }
+
+    fn with_source(source: Source, collection: Option<Collection>) -> Self {
         let (requests, sizes) = std::sync::mpsc::sync_channel::<Request>(1);
         let (prepared, buffers) = std::sync::mpsc::channel();
         if let Err(error) = std::thread::Builder::new()
             .name("wallpaper".into())
-            .spawn(move || prepare_wallpapers(&path, &sizes, &prepared))
+            .spawn(move || prepare_wallpapers(&source, &sizes, &prepared))
         {
             tracing::warn!(%error, "wallpaper worker unavailable; using black");
         }
@@ -417,17 +442,10 @@ impl WallpaperCache {
             buffers,
             ready: std::collections::HashMap::new(),
             pending: std::collections::HashSet::new(),
-            collection: None,
+            collection,
             generation: 0,
             fresh: std::collections::HashSet::new(),
         }
-    }
-
-    #[must_use]
-    pub fn from_collection(collection: Collection) -> Self {
-        let mut cache = Self::new(PathBuf::from("/nonexistent/tehuti/wallpaper.png"));
-        cache.collection = Some(collection);
-        cache
     }
 
     #[must_use]

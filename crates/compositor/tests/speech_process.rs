@@ -193,6 +193,41 @@ for line in sys.stdin:
     }
 
     #[test]
+    fn update_voice_hint_reaches_sidecar_without_a_newer_release() {
+        use smithay::reexports::wayland_server::Display;
+        use tehuti::state::Compositor;
+        let directory = tempfile::tempdir().unwrap();
+        let marker = directory.path().join("vocabulary");
+        let source = format!(
+            r"import sys,json,pathlib
+print(json.dumps({{'ready':True}}),flush=True)
+for line in sys.stdin:
+ c=json.loads(line)
+ if 'vocabulary' in c:
+  pathlib.Path({:?}).write_text(json.dumps(c['vocabulary']))
+",
+            marker.to_str().unwrap()
+        );
+        let display: Display<Compositor> = Display::new().unwrap();
+        let mut compositor = Compositor::new(&display.handle()).unwrap();
+        compositor.set_speech(child(&source));
+        let deadline = Instant::now().checked_add(Duration::from_secs(3)).unwrap();
+        let words = loop {
+            if let Ok(text) = std::fs::read_to_string(&marker)
+                && let Ok(received) = serde_json::from_str::<Vec<String>>(&text)
+            {
+                break received;
+            }
+            compositor.handle(&Event::Tick {
+                elapsed: Duration::from_millis(10),
+            });
+            assert!(Instant::now() < deadline, "sidecar did not receive vocabulary");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert!(words.iter().any(|word| word == "update"));
+    }
+
+    #[test]
     fn context_reload_delivers_the_new_phrases_to_the_sidecar() {
         use smithay::reexports::wayland_server::Display;
         use tehuti::{contexts, state::Compositor};

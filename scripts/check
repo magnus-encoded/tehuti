@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # The full gate CI runs: format, lints, tests, prose rules.
 set -euo pipefail
+export PYTHONDONTWRITEBYTECODE=1
 cd "$(dirname "$0")/.."
+scripts/check-obligation-gaps
 if [ "${1:-}" = --quick ]; then
     # Pre-push floor: fmt plus clippy on crates changed against origin/main. Not a substitute for the full gate.
     cargo fmt --all --check
@@ -27,6 +29,7 @@ scripts/forbidden-paths
 scripts/prose-lint
 scripts/comment-lint
 scripts/test-forbidden-paths
+scripts/test-check-obligation-gaps
 scripts/test-check-red-test
 if [ -n "$(find crates -name Cargo.toml 2>/dev/null)" ]; then
     cargo fmt --all --check

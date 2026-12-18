@@ -107,13 +107,13 @@ mod recording {
             .with_status("Build passing".into())
             .with_recording(true);
         let texts: Vec<_> = bar.segments().into_iter().map(|segment| segment.text).collect();
-        assert!(texts.contains(&"REC".into()));
+        assert!(texts.contains(&"RECORDING".into()));
         assert!(texts.contains(&"Build passing".into()));
         assert!(
             !bar.with_recording(false)
                 .segments()
                 .iter()
-                .any(|segment| segment.text == "REC")
+                .any(|segment| segment.text == "RECORDING")
         );
     }
 }

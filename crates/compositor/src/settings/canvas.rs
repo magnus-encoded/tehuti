@@ -84,18 +84,58 @@ impl Canvas {
         runs: &[(&str, [u8; 4])],
         size: usize,
     ) {
+        let pixels = size as f32 * self.scale.1;
+        let mut pen = bounds.0 as f32 * self.scale.0;
+        let mut text_runs: Vec<(&str, [u8; 4])> = Vec::new();
+        for (text, colour) in runs {
+            let mut rest: &str = text;
+            while let Some((index, symbol)) = rest
+                .char_indices()
+                .find(|(_, character)| self.symbol(*character).is_some())
+            {
+                let (before, after) = rest.split_at(index);
+                if !before.is_empty() {
+                    text_runs.push((before, *colour));
+                }
+                pen = self.font_runs(bounds, &text_runs, pixels, pen);
+                text_runs.clear();
+                if let Some(glyph) = self.symbol(symbol) {
+                    pen = self.key_symbol(bounds, glyph, *colour, pixels, pen);
+                }
+                rest = after.get(symbol.len_utf8()..).unwrap_or_default();
+            }
+            if !rest.is_empty() {
+                text_runs.push((rest, *colour));
+            }
+        }
+        let _end = self.font_runs(bounds, &text_runs, pixels, pen);
+    }
+
+    fn symbol(&self, character: char) -> Option<[u8; 8]> {
+        (self.font.lookup_glyph_index(character) == 0)
+            .then(|| crate::key_symbols::glyph(character))
+            .flatten()
+    }
+
+    fn font_runs(
+        &mut self,
+        bounds: (usize, usize, usize, usize),
+        runs: &[(&str, [u8; 4])],
+        pixels: f32,
+        pen: f32,
+    ) -> f32 {
+        if runs.is_empty() {
+            return pen;
+        }
         let (left, top, width, height) = bounds;
         let mut layout = Layout::new(CoordinateSystem::PositiveYDown);
         layout.reset(&LayoutSettings {
-            x: left as f32 * self.scale.0,
+            x: pen,
             y: top as f32 * self.scale.1,
             ..LayoutSettings::default()
         });
         for (text, colour) in runs {
-            layout.append(
-                &[self.font],
-                &TextStyle::with_user_data(text, size as f32 * self.scale.1, 0, *colour),
-            );
+            layout.append(&[self.font], &TextStyle::with_user_data(text, pixels, 0, *colour));
         }
         for glyph in layout.glyphs() {
             let (_, coverage) = self.font.rasterize_config(glyph.key);
@@ -113,6 +153,52 @@ impl Canvas {
                 }
             }
         }
+        pen + runs
+            .iter()
+            .flat_map(|(text, _)| text.chars())
+            .map(|character| self.font.metrics(character, pixels).advance_width)
+            .sum::<f32>()
+    }
+
+    fn key_symbol(
+        &mut self,
+        bounds: (usize, usize, usize, usize),
+        glyph: [u8; 8],
+        colour: [u8; 4],
+        pixels: f32,
+        pen: f32,
+    ) -> f32 {
+        let (left, top, width, height) = bounds;
+        let block = symbol_block(pixels);
+        let ascent = self
+            .font
+            .horizontal_line_metrics(pixels)
+            .map_or(pixels * 0.9, |metrics| metrics.ascent);
+        let cell_top = block.mul_add(-7.0, (top as f32).mul_add(self.scale.1, ascent));
+        let clip = (
+            (left as f32 * self.scale.0) as usize,
+            (left.saturating_add(width) as f32 * self.scale.0) as usize,
+            (top as f32 * self.scale.1) as usize,
+            (top.saturating_add(height) as f32 * self.scale.1) as usize,
+        );
+        let edge = |origin: f32, cell: usize| block.mul_add(cell as f32, origin).round().max(0.0) as usize;
+        for (column, row) in crate::pictograms::lit(glyph) {
+            let column = column.saturating_add(1);
+            let (left_edge, right_edge) = (edge(pen, column), edge(pen, column.saturating_add(1)));
+            let (top_edge, bottom_edge) = (edge(cell_top, row), edge(cell_top, row.saturating_add(1)));
+            for y in top_edge.max(clip.2)..bottom_edge.min(clip.3) {
+                for x in left_edge.max(clip.0)..right_edge.min(clip.1) {
+                    self.blend(x, y, colour, 1.0);
+                }
+            }
+        }
+        pen + symbol_advance(pixels)
+    }
+
+    pub(crate) fn covers(character: char) -> bool {
+        FONT.as_ref()
+            .is_some_and(|font| font.lookup_glyph_index(character) != 0)
+            || crate::key_symbols::glyph(character).is_some()
     }
 
     pub(crate) fn ellipsized_line(
@@ -131,14 +217,21 @@ impl Canvas {
         'runs: for (text, colour) in runs {
             for character in text.chars() {
                 let character = if character.is_control() { ' ' } else { character };
-                let metrics = self.font.metrics(character, pixels);
-                let right =
-                    advance + (metrics.xmin as f32 + metrics.width as f32).max(metrics.advance_width.ceil());
+                let (extent, step) = if self.symbol(character).is_some() {
+                    (symbol_advance(pixels), symbol_advance(pixels).ceil())
+                } else {
+                    let metrics = self.font.metrics(character, pixels);
+                    (
+                        metrics.xmin as f32 + metrics.width as f32,
+                        metrics.advance_width.ceil(),
+                    )
+                };
+                let right = advance + extent.max(step);
                 if right > width {
                     overflow = true;
                     break 'runs;
                 }
-                advance += metrics.advance_width.ceil();
+                advance += step;
                 characters.push((character.to_string(), *colour));
                 if right.max(advance) + ellipsis <= width {
                     prefix = characters.len();
@@ -561,6 +654,22 @@ impl Canvas {
             }
         }
     }
+}
+
+#[expect(
+    clippy::float_arithmetic,
+    reason = "glyph cells are fractional physical pixels"
+)]
+fn symbol_block(pixels: f32) -> f32 {
+    pixels / 10.0
+}
+
+#[expect(
+    clippy::float_arithmetic,
+    reason = "glyph cells are fractional physical pixels"
+)]
+fn symbol_advance(pixels: f32) -> f32 {
+    symbol_block(pixels) * 10.0
 }
 
 #[expect(

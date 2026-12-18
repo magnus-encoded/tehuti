@@ -12,8 +12,10 @@ pub enum Command {
     ShutDown,
     TaskMonitor,
     Settings,
+    WhatCanISay,
     CloseHolder,
     Screenshot,
+    ScreenshotWindow,
     StartRecording,
     StopRecording,
     ToggleRecording,
@@ -40,8 +42,10 @@ impl Command {
             Self::ShutDown => ("shut_down", "SHUT DOWN"),
             Self::TaskMonitor => ("task_monitor", "TASK MONITOR"),
             Self::Settings => ("settings", "SETTINGS"),
+            Self::WhatCanISay => ("what_can_i_say", "WHAT CAN I SAY"),
             Self::CloseHolder => ("close_holder", "CLOSE DISPLAY HOLDER"),
             Self::Screenshot => ("screenshot", "SCREENSHOT"),
+            Self::ScreenshotWindow => ("screenshot_window", "SCREENSHOT WINDOW"),
             Self::StartRecording => ("start_recording", "START RECORDING"),
             Self::ToggleRecording => ("toggle_recording", "START RECORDING"),
             Self::StopRecording => ("stop_recording", "STOP RECORDING"),
@@ -50,7 +54,7 @@ impl Command {
     }
 }
 
-pub const ITEMS: [Command; 10] = [
+pub const ITEMS: [Command; 11] = [
     Command::LogOut,
     Command::Restart,
     Command::Plasma,
@@ -60,10 +64,32 @@ pub const ITEMS: [Command; 10] = [
     Command::Settings,
     Command::CloseHolder,
     Command::Screenshot,
+    Command::WhatCanISay,
     Command::ToggleRecording,
 ];
 
+pub const CAPTURE_CHOICES: [Command; 3] = [
+    Command::Screenshot,
+    Command::ScreenshotWindow,
+    Command::ToggleRecording,
+];
+
+#[must_use]
+pub fn capture_command(phrase: &str) -> Option<Command> {
+    match tehuti_protocol::normalize_phrase(phrase).as_str() {
+        "screenshot" => Some(Command::Screenshot),
+        "screenshot window" => Some(Command::ScreenshotWindow),
+        "start recording" => Some(Command::StartRecording),
+        "stop recording" => Some(Command::StopRecording),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the recording label, confirmation, held Confirm and the settings marker are independent"
+)]
 pub struct Menu {
     recording: bool,
     pad_family: PadFamily,
@@ -72,6 +98,7 @@ pub struct Menu {
     selected: usize,
     confirming: bool,
     confirm_held: bool,
+    settings_marker: bool,
 }
 
 impl Menu {
@@ -124,6 +151,20 @@ impl Menu {
         self
     }
 
+    #[must_use]
+    pub const fn with_settings_marker(mut self, marked: bool) -> Self {
+        self.settings_marker = marked;
+        self
+    }
+
+    #[must_use]
+    pub fn settings_marker_line(&self) -> Option<usize> {
+        (self.settings_marker && !self.confirming)
+            .then(|| self.items().position(|item| item == Command::Settings))
+            .flatten()
+            .map(|row| row.saturating_add(1))
+    }
+
     fn item_label(&self, item: Command) -> &'static str {
         if item == Command::ToggleRecording && self.recording {
             "STOP RECORDING"
@@ -163,7 +204,9 @@ impl Menu {
                 command,
                 Command::TaskMonitor
                     | Command::Settings
+                    | Command::WhatCanISay
                     | Command::Screenshot
+                    | Command::ScreenshotWindow
                     | Command::StartRecording
                     | Command::StopRecording
                     | Command::ToggleRecording

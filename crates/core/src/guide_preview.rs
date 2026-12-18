@@ -26,10 +26,16 @@ pub const fn is_face_button(button: ButtonName) -> bool {
     )
 }
 
+#[must_use]
+pub const fn is_capture_button(button: ButtonName) -> bool {
+    matches!(button, ButtonName::South)
+}
+
 /// What a filled slot runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChordAction {
     Sound(SoundStep),
+    Capture,
 }
 
 /// The symbol drawn in a slot; the renderer picks the glyph.
@@ -40,6 +46,7 @@ pub enum ChordSymbol {
     Microphone,
     MicrophoneMuted,
     NextSpeaker,
+    Camera,
 }
 
 /// One filled slot of a chord set: the action, its symbol with live state applied, and a short label.
@@ -64,6 +71,9 @@ impl ChordSet {
         Self {
             modifier: ButtonName::Guide,
             slots: FACE_BUTTONS.map(|button| {
+                if is_capture_button(button) {
+                    return Some(CAPTURE_SLOT);
+                }
                 SoundStep::from_chord_button(button).map(|step| sound_slot(step, muted, mic_muted))
             }),
         }
@@ -78,6 +88,12 @@ impl ChordSet {
             .find_map(|(face, slot)| (*face == button).then_some(slot.as_ref()).flatten())
     }
 }
+
+const CAPTURE_SLOT: ChordSlot = ChordSlot {
+    action: ChordAction::Capture,
+    symbol: ChordSymbol::Camera,
+    label: "Screenshot",
+};
 
 const fn sound_slot(step: SoundStep, muted: bool, mic_muted: bool) -> ChordSlot {
     let (symbol, label) = match step {
@@ -170,7 +186,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_guide_set_puts_mute_west_mic_north_speakers_east_and_leaves_south_empty() {
+    fn the_guide_set_puts_mute_west_mic_north_speakers_east_and_screenshot_south() {
         let set = ChordSet::guide(false, false);
         assert_eq!(set.modifier, ButtonName::Guide);
         assert_eq!(set.slot(ButtonName::West).map(|slot| slot.label), Some("Mute"));
@@ -182,7 +198,10 @@ mod tests {
             set.slot(ButtonName::East).map(|slot| slot.label),
             Some("Speakers")
         );
-        assert_eq!(set.slot(ButtonName::South), None);
+        assert_eq!(
+            set.slot(ButtonName::South).map(|slot| (slot.label, slot.action)),
+            Some(("Screenshot", ChordAction::Capture))
+        );
     }
 
     #[test]

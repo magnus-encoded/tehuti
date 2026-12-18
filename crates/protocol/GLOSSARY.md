@@ -5,7 +5,7 @@
 | Event | Input that reaches the core, such as `button` (name, pressed or released) and `focus` (application id and title). |
 | Action | What the core asks its edges to do, such as `key` (a key tap to the focused client). |
 | Button name | A controller button named by position: South, East, North, West for the face buttons. South is A on an Xbox pad. LeftTrigger and RightTrigger are the analogue triggers, pressed past a threshold. Paddle1 to Paddle4 are back paddles, written `paddle_1` to `paddle_4`; only some pads have them. |
-| Context | A set of input mappings for one application id, optionally narrowed to one exact window title. |
+| Context | A set of input mappings for one application id, optionally narrowed by an exact window title or a title pattern. |
 | Active context | The context selected for the focused window's application id, or none when no context matches. |
 | Fallback | The final routing layer, which discards input that earlier layers do not consume. |
 | Global layer | The fixed first routing layer, which consumes South presses and sends Enter in every application, unless the active context maps South. |
@@ -16,7 +16,7 @@
 | Speech | Validated transcription text routed to the focused context or subscribed plugin. |
 | Record | The Share button, KEY_RECORD, the default push-to-talk button. An app can choose other buttons with `push_to_talk`. Its `pad.record_action` requires `force = true` and an explicit alternative without Record; Record then taps the action once per press. The press keeps its owner across focus changes. |
 | Notice | A core action displaying unmatched speech feedback without changing focus. |
-| Unmatched speech | A transcript with no phrase mapping. A context may opt into typing it with a trailing space through `unmatched_speech = "type"`. |
+| Unmatched speech | A transcript with no phrase mapping. A context may opt into typing it through `unmatched_speech = "type"`, spaced and punctuated to suit the focused field. |
 | Fuzzy speech match | An opt-in match by a folded Norwegian spelling key when no exact phrase matches, with a unique action above the similarity threshold. |
 | Folded phrase match | A match tried once no exact phrase matches anywhere: numbers 0 to 20 written as digits count as their words (not with a leading zero), digits glued to letters split off, and word breaks and hyphens drop, so "bay-3", "bay3" and "Bay three" agree. |
 | Plural phrase match | A match tried after every folded match: a trailing plural "s" on the last word of the transcript is added or removed, when that word's shorter form has at least four letters and every word before it is equal after folding. |

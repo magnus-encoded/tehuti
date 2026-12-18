@@ -41,6 +41,24 @@ mod tests {
     }
 
     #[test]
+    fn title_pattern_labels_follow_context_precedence_after_retitle() {
+        let state = labelled(&[
+            "app_id = 'console'\nlabel = 'Console'\nbuttons = {}",
+            "app_id = 'console'\ntitle = '*Editor*'\nlabel = 'Editor'\nbuttons = {}",
+            "app_id = 'console'\ntitle = 'a - Editor'\nlabel = 'Exact'\nbuttons = {}",
+            "app_id = 'console'\ntitle = 'quiet - Editor'\nbuttons = {}",
+        ]);
+        let state = focus_titled(state, "console", "a - Editor");
+        assert_eq!(state.bar().segments()[0].text, "Exact");
+        let state = focus_titled(state, "console", "b - Editor");
+        assert_eq!(state.bar().segments()[0].text, "Editor");
+        let state = focus_titled(state, "console", "quiet - Editor");
+        assert_eq!(state.bar().segments()[0].text, "Console");
+        let state = focus_titled(state, "console", "shell");
+        assert_eq!(state.bar().segments()[0].text, "Console");
+    }
+
+    #[test]
     fn app_level_shows_the_full_title_beside_the_context() {
         let state = focus_titled(
             labelled(&["app_id = 'editor'\nlabel = 'Editor'\nbuttons = {}"]),

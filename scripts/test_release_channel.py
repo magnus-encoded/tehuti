@@ -36,3 +36,12 @@ esac
             subprocess.run(['bash', str(ROOT / 'scripts/promote-release'), 'v1.0.0'],
                            env={**os.environ, 'PATH': directory + ':' + os.environ['PATH']}, check=True)
             self.assertEqual(log.read_text(), 'release edit v1.0.0 --prerelease=false --latest')
+
+
+class ReleaseArchive(unittest.TestCase):
+    def test_release_workflow_packages_and_verifies_tehuti_update_for_both_arches(self):
+        workflow = (ROOT / '.github/workflows/release.yml').read_text()
+        self.assertIn('arch: [x86_64, i686]', workflow)
+        self.assertIn('install -m 755 scripts/tehuti-update package/tehuti-update', workflow)
+        self.assertIn('tar -tzf "tehuti-${TAG#v}-$ARCH-linux.tar.gz" | grep -Fxq \'./tehuti-update\'', workflow)
+        self.assertIn('tar -tzf "$archive" | grep -Fxq \'./tehuti-update\'', workflow)

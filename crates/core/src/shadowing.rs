@@ -96,11 +96,9 @@ pub fn shadowed_for_pad(contexts: &[Context], pad: crate::pad::PadFamily) -> Vec
     let global = contexts.iter().find(|context| context.app_id() == GLOBAL_APP_ID);
     let mut found = Vec::new();
     for (index, context) in contexts.iter().enumerate() {
-        if let Some(earlier) = contexts
-            .iter()
-            .take(index)
-            .position(|other| other.app_id() == context.app_id() && other.title() == context.title())
-        {
+        if let Some(earlier) = contexts.iter().take(index).position(|other| {
+            other.app_id() == context.app_id() && other.title_match() == context.title_match()
+        }) {
             found.push(Shadowing::Context {
                 context: index,
                 earlier,

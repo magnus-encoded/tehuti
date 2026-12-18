@@ -12,7 +12,7 @@ impl Compositor {
         match command {
             Command::Status => {
                 return Ok(
-                    json!({"pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "id": self.placement.focused_destination(), "focused": self.placement.focused_destination().is_some(), "app_id": self.focused_window_label().0, "restart_requested": self.restart_requested}),
+                    json!({"pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "id": self.placement.focused_destination(), "focused": self.placement.focused_destination().is_some(), "app_id": self.focused_window_label().0, "restart_requested": self.restart_requested()}),
                 );
             }
             Command::Windows => return Ok(self.control_windows()),
@@ -69,7 +69,8 @@ impl Compositor {
                                 | crate::destinations::Target::Window(_)
                                 | crate::destinations::Target::Application(_)
                                 | crate::destinations::Target::Menu(_)
-                                | crate::destinations::Target::Workspace(_) => None,
+                                | crate::destinations::Target::Workspace(_)
+                                | crate::destinations::Target::Aspect(_) => None,
                             })
                     })
                     .ok_or("unknown desktop application; raw commands require --command")?;
@@ -297,6 +298,7 @@ impl Compositor {
 
     pub(crate) fn finish_control_keyboard(&mut self) {
         for summary in self.dispatch.take_keyboard_summaries() {
+            self.correct_speech_take_by_osk(summary.character_edits, summary.word_edits);
             let sequence = self.next_control_sequence();
             let mut inputs = summary.inputs;
             for layer in ["letters", "capitals", "symbols"] {
