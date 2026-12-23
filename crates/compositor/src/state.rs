@@ -3027,7 +3027,7 @@ impl Compositor {
             relay: None,
         };
         match fixture {
-            Fixture::Display {} => {
+            Fixture::Display => {
                 let modes = [
                     "1920x1080@60",
                     "1920x1080@144",
@@ -3038,7 +3038,7 @@ impl Compositor {
                 ];
                 self.configure_display_modes(modes.map(str::to_owned).to_vec(), 0);
             }
-            Fixture::Input {} => {
+            Fixture::Input => {
                 // The real listing must not answer over the invented sources.
                 self.microphone_listing = None;
                 self.configure_controllers(vec![

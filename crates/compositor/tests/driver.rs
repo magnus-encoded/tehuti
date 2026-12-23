@@ -150,8 +150,8 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
     #[test]
     fn fixture_parse_validates_names_and_update_versions() {
         use tehuti::driver::{Fixture, ReleaseVersion};
-        assert_eq!(Fixture::parse("display", None), Ok(Fixture::Display {}));
-        assert_eq!(Fixture::parse("input", None), Ok(Fixture::Input {}));
+        assert_eq!(Fixture::parse("display", None), Ok(Fixture::Display));
+        assert_eq!(Fixture::parse("input", None), Ok(Fixture::Input));
         assert_eq!(
             Fixture::parse("update", Some("9.9.9".into())),
             Ok(Fixture::Update {

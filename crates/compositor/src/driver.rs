@@ -63,11 +63,26 @@ impl From<ReleaseVersion> for String {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "name", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(tag = "name", rename_all = "snake_case", try_from = "FixtureFields")]
 pub enum Fixture {
-    Display {},
-    Input {},
+    Display,
+    Input,
     Update { version: ReleaseVersion },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FixtureFields {
+    name: String,
+    version: Option<String>,
+}
+
+impl TryFrom<FixtureFields> for Fixture {
+    type Error = String;
+
+    fn try_from(fields: FixtureFields) -> Result<Self, Self::Error> {
+        Self::parse(&fields.name, fields.version)
+    }
 }
 
 impl Fixture {
@@ -75,8 +90,8 @@ impl Fixture {
     /// Rejects unknown fixtures, missing update versions, unexpected versions and invalid tokens.
     pub fn parse(name: &str, version: Option<String>) -> Result<Self, String> {
         match (name, version) {
-            ("display", None) => Ok(Self::Display {}),
-            ("input", None) => Ok(Self::Input {}),
+            ("display", None) => Ok(Self::Display),
+            ("input", None) => Ok(Self::Input),
             ("display" | "input", Some(_)) => Err(format!("fixture {name} takes no version")),
             ("update", Some(raw)) => Ok(Self::Update {
                 version: ReleaseVersion::new(raw)?,
