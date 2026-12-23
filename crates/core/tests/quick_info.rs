@@ -30,6 +30,7 @@ mod quick_info {
             | Effect::ReadVolume
             | Effect::ReadWindowSize(_)
             | Effect::SetWindowSize { .. }
+            | Effect::LayoutCommand(_)
             | Effect::SetVolume(_)
             | Effect::PasswordSpeechIgnored
             | Effect::ShowInfo(_)
@@ -39,6 +40,7 @@ mod quick_info {
             | Effect::PersistMode(_)
             | Effect::SettingsScale(_)
             | Effect::SettingsBarFont(_)
+            | Effect::SetUpdateChannel(_)
             | Effect::SettingsModalityLog(_)
             | Effect::WallpaperPreview(_)
             | Effect::WallpaperSave(_)
@@ -79,6 +81,7 @@ mod quick_info {
             | Effect::SelectAudioOutput(_)
             | Effect::ApplyUpdate
             | Effect::ApplyRollback
+            | Effect::RestartIntoUpdate
             | Effect::UpdateNotice(_)
             | Effect::SpeechRouted { .. } => None,
         }

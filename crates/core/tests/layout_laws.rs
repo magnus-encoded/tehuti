@@ -81,6 +81,79 @@ mod layout_laws {
         }
     }
 
+    #[test]
+    fn consume_from_left_at_first_column_changes_nothing() -> Result<(), LayoutError> {
+        let mut world = World::single(LayoutConfig::default(), geometry_at(0.0, 0.0, 1200.0, 800.0, 0.0))?;
+        world.open_many(2)?;
+        world.focus_column(0);
+        let before = world.snap();
+        world.apply(Command::ConsumeWindowFromLeftIntoColumn);
+        assert_eq!(world.snap(), before);
+        Ok(())
+    }
+
+    #[test]
+    fn consume_from_left_removes_single_tile_column_and_keeps_pulling_focus() -> Result<(), LayoutError> {
+        let mut world = World::single(LayoutConfig::default(), geometry_at(0.0, 0.0, 1200.0, 800.0, 0.0))?;
+        let pulled = world.open()?;
+        let pulling = world.open()?;
+        world.apply(Command::ConsumeWindowFromLeftIntoColumn);
+        let snap = world.snap();
+        let workspace = focused_workspace(&snap).unwrap();
+        assert_eq!(workspace.columns.len(), 1);
+        assert_eq!(workspace.focused_column, Some(0));
+        assert_eq!(snap.focused_window, Some(pulling));
+        let column = workspace.columns.first().unwrap();
+        assert_eq!(
+            column.tiles.iter().map(|tile| tile.window).collect::<Vec<_>>(),
+            vec![pulling, pulled]
+        );
+        assert_eq!(column.focused_tile, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn consume_from_left_keeps_remaining_tiles_and_valid_focus() -> Result<(), LayoutError> {
+        for count in [2, 3, 4] {
+            for focus in 0..count {
+                let mut world =
+                    World::single(LayoutConfig::default(), geometry_at(0.0, 0.0, 1200.0, 800.0, 0.0))?;
+                world.stack(count)?;
+                world.apply_times(Command::FocusWindowDown, focus);
+                let left_before = focused_column(&world.snap()).unwrap().clone();
+                let pulling = world.open()?;
+                world.apply(Command::ConsumeWindowFromLeftIntoColumn);
+                let snap = world.snap();
+                let workspace = focused_workspace(&snap).unwrap();
+                assert_eq!(workspace.columns.len(), 2);
+                assert_eq!(snap.focused_window, Some(pulling));
+                let left = workspace.columns.first().unwrap();
+                assert_eq!(
+                    left.tiles.iter().map(|tile| tile.window).collect::<Vec<_>>(),
+                    left_before
+                        .tiles
+                        .iter()
+                        .skip(1)
+                        .map(|tile| tile.window)
+                        .collect::<Vec<_>>()
+                );
+                assert_eq!(left.focused_tile, focus.saturating_sub(1));
+                assert!(left.tiles.get(left.focused_tile).is_some());
+                let host = focused_column(&snap).unwrap();
+                assert_eq!(
+                    host.tiles.iter().map(|tile| tile.window).collect::<Vec<_>>(),
+                    vec![pulling, WindowId(0)]
+                );
+                world.apply(Command::FocusColumnLeft);
+                assert_eq!(
+                    world.snap().focused_window,
+                    left.tiles.get(left.focused_tile).map(|tile| tile.window)
+                );
+            }
+        }
+        Ok(())
+    }
+
     const EPSILON: f64 = 1e-6;
 
     fn near(left: f64, right: f64) -> bool {

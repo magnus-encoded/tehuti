@@ -98,6 +98,7 @@ impl World {
                     | Effect::ReadBrightness
                     | Effect::ReadWindowSize(_)
                     | Effect::SetWindowSize { .. }
+                    | Effect::LayoutCommand(_)
                     | Effect::SetVolume(_)
                     | Effect::SetMute(_)
                     | Effect::ToggleMute
@@ -110,6 +111,7 @@ impl World {
                     | Effect::SettingsMode(_)
                     | Effect::PersistMode(_)
                     | Effect::SettingsBarFont(_)
+                    | Effect::SetUpdateChannel(_)
                     | Effect::SettingsModalityLog(_)
                     | Effect::SettingsScale(_)
                     | Effect::WallpaperPreview(_)
@@ -147,6 +149,7 @@ impl World {
                     | Effect::SpeechRouted { .. }
                     | Effect::ApplyUpdate
                     | Effect::ApplyRollback
+                    | Effect::RestartIntoUpdate
                     | Effect::UpdateNotice(_) => {}
                 }
             }
@@ -353,7 +356,12 @@ fn dispatch_and_step(
         }
         // Dispatch opens the launcher for an unmapped "new <words>" phrase and never steps core.
         let consumed = matches!(&event, Event::Speech { text }
-            if crate::unit_verbs::new_request(text.as_str()).is_some() && !reference.context_maps_speech(text.as_str()));
+            if crate::unit_verbs::new_request(text.as_str()).is_some() && !reference.context_maps_speech(text.as_str()))
+            || (!matches!(event, Event::Tick { .. } | Event::Focus { .. })
+                && !event_is(&event, ButtonName::Guide)
+                && !event_is(&event, ButtonName::Start)
+                && !matches!(&event, Event::Button { name, state: ButtonState::Released } if reference.in_chord(*name))
+                && state.choice().is_some_and(crate::choice::Open::is_open));
         if !record && !consumed {
             let (next, mut actions) = crate::step(reference, &event);
             reference = next;
@@ -407,6 +415,133 @@ fn release(name: ButtonName) -> Event {
 
 fn plain_context() -> Vec<tehuti_protocol::Context> {
     vec![tehuti_protocol::parse_context("app_id = 'a'\n[buttons]\n[speech]\n").unwrap()]
+}
+
+#[test]
+fn speech_after_capture_choice_and_guide_hold_applies_the_steps_notice() {
+    let contexts = vec![tehuti_protocol::parse_context("app_id = 'a'\npush_to_talk = ['record']\n").unwrap()];
+    let events = vec![
+        press(ButtonName::Guide),
+        release(ButtonName::Guide),
+        press(ButtonName::South),
+        press(ButtonName::Start),
+        press(ButtonName::South),
+        press(ButtonName::Guide),
+        Event::Tick {
+            elapsed: Duration::from_millis(484),
+        },
+        Event::Speech {
+            text: Text::new("a".into()).unwrap(),
+        },
+    ];
+    let mut fresh_pick = events.clone();
+    fresh_pick.insert(3, release(ButtonName::South));
+    let (applied, expected) = dispatch_and_step(contexts.clone(), events);
+    assert_eq!(applied, expected);
+    let (fresh_applied, fresh_expected) = dispatch_and_step(contexts, fresh_pick);
+    assert_eq!(
+        fresh_expected,
+        vec![Action::Notice {
+            text: Text::new("NO SPEECH MAPPING".into()).unwrap()
+        }]
+    );
+    assert_eq!(fresh_applied, fresh_expected);
+}
+
+#[test]
+fn a_capture_choice_leaves_a_mapped_start_press_to_the_step() {
+    let contexts =
+        vec![tehuti_protocol::parse_context("app_id = 'a'\n[buttons]\nstart = { key = 'enter' }\n").unwrap()];
+    let (applied, expected) = dispatch_and_step(
+        contexts,
+        vec![
+            press(ButtonName::Guide),
+            release(ButtonName::Guide),
+            press(ButtonName::South),
+            press(ButtonName::Start),
+        ],
+    );
+    assert_eq!(applied, expected);
+}
+
+#[test]
+fn a_choice_consuming_a_chord_release_leaves_the_next_press_to_the_step() {
+    let (applied, expected) = dispatch_and_step(
+        plain_context(),
+        vec![
+            press(ButtonName::Guide),
+            press(ButtonName::South),
+            press(ButtonName::South),
+            release(ButtonName::South),
+            release(ButtonName::Guide),
+            press(ButtonName::South),
+        ],
+    );
+    assert_eq!(applied, expected);
+
+    assert_eq!(
+        applied,
+        vec![Action::Key {
+            key: KeyName::Enter,
+            mods: Vec::new()
+        }]
+    );
+}
+
+#[test]
+fn a_held_guide_chord_cannot_also_close_the_system_menu() {
+    let (applied, expected) = dispatch_and_step(
+        plain_context(),
+        vec![
+            press(ButtonName::Guide),
+            release(ButtonName::East),
+            release(ButtonName::South),
+            press(ButtonName::East),
+            release(ButtonName::Guide),
+            press(ButtonName::Guide),
+            Event::Tick {
+                elapsed: Duration::from_millis(484),
+            },
+            press(ButtonName::East),
+            Event::Speech {
+                text: Text::new("a".into()).unwrap(),
+            },
+        ],
+    );
+    assert_eq!(applied, expected);
+}
+
+#[test]
+fn a_start_held_through_a_choice_prevents_the_guide_menu_until_released() {
+    let mut world = World::default();
+    let mut state = configured(plain_context(), "a");
+    state = world.run(
+        state,
+        Input::Choice(Box::new(crate::choice::Choice::yes_no(
+            "Continue?",
+            crate::choice::Entry::new("Yes"),
+            crate::choice::Entry::new("No"),
+        ))),
+    );
+    state = world.event(state, press(ButtonName::Start));
+    state = world.event(state, press(ButtonName::Guide));
+    state = world.event(
+        state,
+        Event::Tick {
+            elapsed: Duration::from_millis(500),
+        },
+    );
+    assert!(state.core().menu().is_none());
+    state = world.event(state, release(ButtonName::Guide));
+    state = world.event(state, release(ButtonName::Start));
+    state = world.event(state, press(ButtonName::Guide));
+    state = world.event(
+        state,
+        Event::Tick {
+            elapsed: Duration::from_millis(500),
+        },
+    );
+    assert!(state.core().menu().is_some());
 }
 
 #[test]
@@ -1222,6 +1357,11 @@ proptest! {
         if state.core().menu().is_some() {
             state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Pressed));
             state = world.run(state, pad_button(ButtonName::Guide, ButtonState::Released));
+        }
+        if state.choice().is_some_and(crate::choice::Open::is_open) {
+            state = world.run(state, Input::Tick { elapsed: crate::guide_preview::GUIDE_PREVIEW_WINDOW });
+            state = world.run(state, pad_button(ButtonName::East, ButtonState::Released));
+            state = tap_button(&mut world, state, ButtonName::East);
         }
         let state = world.run(state, speech_event("keyboard"));
         prop_assert!(state.keyboard().is_open());
@@ -2162,6 +2302,7 @@ fn settings_navigation_is_bounded_and_consumes_client_input() {
                 | Effect::SettingsMode(_)
                 | Effect::SettingsScale(_)
                 | Effect::SettingsBarFont(_)
+                | Effect::SetUpdateChannel(_)
                 | Effect::SettingsModalityLog(_)
         )),
         "moving applies nothing"
@@ -2479,7 +2620,7 @@ fn settings_button_hints_name_a_and_b_through_navigation_and_confirmation() {
 proptest! {
     #[test]
     fn settings_keeps_speech_commands_and_transcript_mapping(plugin_active in prop::bool::ANY) {
-        let context = tehuti_protocol::parse_context("app_id = 'voice-test'\n[buttons]\n[speech.screenshot]\nnotify = 'capture'").unwrap();
+        let context = tehuti_protocol::parse_context("app_id = 'voice-test'\n[buttons]\n[speech.snapshot]\nnotify = 'capture'").unwrap();
         let mut world = World { plugin_active, ..World::default() };
         let state = configured(vec![context], "voice-test");
         let state = settings_event(&mut world, state, Event::Speech { text: Text::new("pop the hood".into()).unwrap() });
@@ -2488,12 +2629,12 @@ proptest! {
         let state = world.run(state, pad_button(ButtonName::Record, ButtonState::Released));
         prop_assert!(world.trace.contains(&Effect::SpeechCommand(SpeechEffect::Stop { session: 0, transcribe: true })), "record transcribes while settings is open");
         world.trace.clear();
-        let text = Text::new("Screenshot.".into()).unwrap();
+        let text = Text::new("Snapshot.".into()).unwrap();
         let state = world.run(state, Input::Speech(SpeechInput::Transcript { session: 0, text: text.clone() }));
         let expected = Action::Notice { text: Text::new("capture".into()).unwrap() };
         prop_assert!(state.settings().open);
         prop_assert!(world.trace.contains(&Effect::TranscriptReceived { session: 0, text: text.clone(), admitted: true }), "transcript is admitted");
-        prop_assert!(world.trace.contains(&Effect::SpeechRouted { text, first: Some(expected.clone()), plugin: plugin_active, fuzzy: None }), "transcript is mapped while settings is open");
+        prop_assert!(world.trace.contains(&Effect::SpeechRouted { text, matched: Some("snapshot".into()), first: Some(expected.clone()), plugin: plugin_active, fuzzy: None }), "transcript is mapped while settings is open");
         prop_assert!(world.trace.contains(&Effect::Apply(expected)));
     }
 }
@@ -2665,7 +2806,7 @@ fn south_held_before_opening_cannot_enter_display_until_released() {
 fn open_settings_takes_only_its_voice_phrase_from_contexts_and_plugins() {
     for plugin_active in [false, true] {
         let context = tehuti_protocol::parse_context(
-            "app_id = 'example-app'\n[buttons]\n[speech.screenshot]\nnotify = 'capture'",
+            "app_id = 'example-app'\n[buttons]\n[speech.snapshot]\nnotify = 'capture'",
         )
         .unwrap();
         let mut world = World {
@@ -2688,7 +2829,7 @@ fn open_settings_takes_only_its_voice_phrase_from_contexts_and_plugins() {
                 .any(|effect| matches!(effect, Effect::SpeechRouted { .. }))
         );
         world.trace.clear();
-        let text = Text::new("Screenshot.".into()).unwrap();
+        let text = Text::new("Snapshot.".into()).unwrap();
         let state = settings_event(&mut world, state, Event::Speech { text: text.clone() });
         let expected = Action::Notice {
             text: Text::new("capture".into()).unwrap(),
@@ -2696,6 +2837,7 @@ fn open_settings_takes_only_its_voice_phrase_from_contexts_and_plugins() {
         assert!(state.settings().open);
         assert!(world.trace.contains(&Effect::SpeechRouted {
             text,
+            matched: Some("snapshot".into()),
             first: Some(expected.clone()),
             plugin: plugin_active,
             fuzzy: None,
@@ -5120,6 +5262,7 @@ fn fuzzy_route_reports_the_phrase_and_score_for_logging() {
     };
     assert!(world.trace.contains(&Effect::SpeechRouted {
         text,
+        matched: Some("start bærekraft".into()),
         first: Some(action.clone()),
         plugin: false,
         fuzzy: Some(tehuti_protocol::FuzzyMatch {
@@ -5648,6 +5791,163 @@ fn east_restores_the_exact_original_window_size() {
     assert_eq!(
         last_window_size(&world),
         Some((crate::adjuster::SizeAxis::Width, 400_000))
+    );
+}
+
+fn stack_steps(world: &World) -> Vec<crate::adjuster::StackStep> {
+    world
+        .trace
+        .iter()
+        .filter_map(|effect| {
+            if let Effect::LayoutCommand(step) = effect {
+                Some(*step)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn stack_dpad_steps_and_closes_on_confirm_or_back() {
+    use crate::adjuster::StackStep;
+    let mut world = World::default();
+    let state = world.run(State::default(), speech_event("stack"));
+    assert!(
+        state.adjuster().is_some_and(crate::adjuster::Gauge::is_stack),
+        "saying stack opens stack mode"
+    );
+    let state = tap_button(&mut world, state, ButtonName::DpadLeft);
+    let state = tap_button(&mut world, state, ButtonName::DpadRight);
+    let state = tap_button(&mut world, state, ButtonName::DpadUp);
+    let state = tap_button(&mut world, state, ButtonName::DpadDown);
+    assert_eq!(
+        stack_steps(&world),
+        vec![
+            StackStep::Left,
+            StackStep::Right,
+            StackStep::Upward,
+            StackStep::Downward,
+        ],
+        "D-pad drives stack commands"
+    );
+    let state = tap_button(&mut world, state, ButtonName::South);
+    assert!(state.adjuster().is_none(), "confirm closes stack mode");
+    let state = world.run(state, speech_event("stack"));
+    assert!(state.adjuster().is_some_and(crate::adjuster::Gauge::is_stack));
+    let state = tap_button(&mut world, state, ButtonName::East);
+    assert!(state.adjuster().is_none(), "back closes stack mode");
+}
+
+#[test]
+fn stack_diagonal_flicks_rearm_after_centring() {
+    use crate::adjuster::StackStep;
+    for (left, right, expected) in [
+        ((800, -700), (0, 0), StackStep::Right),
+        ((-800, 700), (0, 0), StackStep::Left),
+        ((700, -800), (0, 0), StackStep::Upward),
+        ((-700, 800), (0, 0), StackStep::Downward),
+        ((0, 0), (800, -700), StackStep::PullFromLeft),
+        ((0, 0), (-800, 700), StackStep::PullFromRight),
+    ] {
+        let mut world = World::default();
+        let mut state = world.run(State::default(), speech_event("stack"));
+        state = world.run(state, Input::Sticks(Sticks { left, right }));
+        assert_eq!(stack_steps(&world), vec![expected]);
+        state = world.run(state, Input::Sticks(Sticks { left, right }));
+        assert_eq!(stack_steps(&world), vec![expected]);
+        state = world.run(state, Input::Sticks(Sticks::default()));
+        let cardinal = if left == (0, 0) {
+            Sticks {
+                left: (0, 0),
+                right: (800, 0),
+            }
+        } else {
+            Sticks {
+                left: (800, 0),
+                right: (0, 0),
+            }
+        };
+        state = world.run(state, Input::Sticks(cardinal));
+        let _state = world.run(state, Input::Sticks(cardinal));
+        let next = if left == (0, 0) {
+            StackStep::PullFromLeft
+        } else {
+            StackStep::Right
+        };
+        assert_eq!(stack_steps(&world), vec![expected, next]);
+    }
+}
+
+#[test]
+fn stack_right_vertical_flick_does_not_latch() {
+    use crate::adjuster::StackStep;
+    for vertical in [(0, -900), (0, 900), (700, -800), (-700, 800)] {
+        let mut world = World::default();
+        let mut state = world.run(State::default(), speech_event("stack"));
+        state = world.run(
+            state,
+            Input::Sticks(Sticks {
+                left: (0, 0),
+                right: vertical,
+            }),
+        );
+        assert_eq!(stack_steps(&world), Vec::<StackStep>::new());
+        let horizontal = Sticks {
+            left: (0, 0),
+            right: (-900, 0),
+        };
+        state = world.run(state, Input::Sticks(horizontal));
+        let _state = world.run(state, Input::Sticks(horizontal));
+        assert_eq!(stack_steps(&world), vec![StackStep::PullFromRight]);
+    }
+}
+
+#[test]
+fn stack_left_and_right_sticks_set_column_precedence() {
+    use crate::adjuster::StackStep;
+    let mut world = World::default();
+    let mut state = world.run(State::default(), speech_event("stack"));
+    for sample in [
+        Sticks {
+            left: (-800, 0),
+            right: (0, 0),
+        },
+        Sticks {
+            left: (-900, 0),
+            right: (0, 0),
+        },
+        Sticks::default(),
+        Sticks {
+            left: (800, 0),
+            right: (0, 0),
+        },
+        Sticks::default(),
+        Sticks {
+            left: (0, 0),
+            right: (-800, 0),
+        },
+        Sticks {
+            left: (0, 0),
+            right: (-900, 0),
+        },
+        Sticks::default(),
+        Sticks {
+            left: (0, 0),
+            right: (800, 0),
+        },
+    ] {
+        state = world.run(state, Input::Sticks(sample));
+    }
+    assert_eq!(
+        stack_steps(&world),
+        vec![
+            StackStep::Left,
+            StackStep::Right,
+            StackStep::PullFromRight,
+            StackStep::PullFromLeft,
+        ],
+        "left stick moves focused window into neighbour; right stick pulls neighbour into focused column"
     );
 }
 
@@ -6978,23 +7278,14 @@ fn restoring_clears_what_the_saved_files_no_longer_hold() {
     assert!(state.settings().input.pads.is_empty());
 }
 
-fn has_update_chip(state: &State) -> bool {
-    state
-        .core()
-        .bar()
-        .segments()
-        .iter()
-        .any(|segment| segment.text == crate::update::BAR_CHIP_LABEL)
-}
-
 #[test]
-fn update_chip_appears_for_newer_release_and_disappears_after_update() {
+fn update_marker_appears_for_newer_release_and_clears_after_update() {
     use crate::update::{Outcome, ReleaseInfo};
     let mut world = World::default();
     let state = State::default();
     assert!(
-        !has_update_chip(&state),
-        "no update chip before a newer release is known"
+        !state.core().bar().update_marker(),
+        "no marker before a newer release is known"
     );
     let state = world.run(
         state,
@@ -7004,23 +7295,34 @@ fn update_chip_appears_for_newer_release_and_disappears_after_update() {
             available: Some("v0.149.0".into()),
         }),
     );
-    assert!(has_update_chip(&state), "update chip shows the spoken unit name");
+    assert!(
+        state.core().bar().update_marker(),
+        "a newer release marks the bar"
+    );
+    assert!(state.settings().updates.marked(), "and the Updates tab");
     let state = world.run(state, speech_event("Update"));
+    assert_eq!(state.settings().page, crate::dispatch::Page::Updates);
+    assert_eq!(state.settings().updates.row, crate::dispatch::UpdatesRow::Install);
+    assert!(
+        state.update_confirmation_text().is_none(),
+        "the phrase opens the page, not a confirmation"
+    );
+    let state = tap_button(&mut world, state, ButtonName::South);
     let prompt = state
         .update_confirmation_text()
-        .expect("voice Update opens confirmation");
+        .expect("Install opens confirmation");
     assert!(
         prompt.contains("UPDATE TO V0.149.0?"),
         "confirmation names the target release: {prompt}"
     );
     assert!(
         !world.trace.contains(&Effect::ApplyUpdate),
-        "voice alone never applies an update without confirmation"
+        "the press that opened confirmation never applies the update"
     );
     let state = tap_button(&mut world, state, ButtonName::South);
     assert!(
         world.trace.contains(&Effect::ApplyUpdate),
-        "Confirm applies the update"
+        "a fresh Confirm applies the update"
     );
     let state = world.run(
         state,
@@ -7029,12 +7331,36 @@ fn update_chip_appears_for_newer_release_and_disappears_after_update() {
             previous: Some("v0.148.2".into()),
         }),
     );
-    assert!(!has_update_chip(&state), "chip disappears after update");
-    assert_eq!(state.settings().previous_version.as_deref(), Some("v0.148.2"));
+    assert!(!state.core().bar().update_marker(), "marker clears after update");
+    assert_eq!(state.settings().updates.previous.as_deref(), Some("v0.148.2"));
+    assert!(
+        state.settings().updates.restart_ready,
+        "the new binary waits for a restart"
+    );
 }
 
 #[test]
-fn back_cancels_voice_update_confirmation() {
+fn confirming_update_never_sends_enter_to_the_focused_app() {
+    let mut world = World::default();
+    let state = configured(Vec::new(), "app");
+    let state = world.run(
+        state,
+        Input::ReleaseInfo(crate::update::ReleaseInfo {
+            installed: Some("v0.148.2".into()),
+            previous: None,
+            available: Some("v0.149.0".into()),
+        }),
+    );
+    let state = world.run(state, speech_event("update"));
+    let state = tap_button(&mut world, state, ButtonName::South);
+    world.trace.clear();
+    let _state = tap_button(&mut world, state, ButtonName::South);
+    assert!(world.trace.contains(&Effect::ApplyUpdate));
+    assert!(!world.trace.contains(&enter()));
+}
+
+#[test]
+fn back_cancels_update_confirmation() {
     use crate::update::ReleaseInfo;
     let mut world = World::default();
     let state = world.run(
@@ -7046,9 +7372,10 @@ fn back_cancels_voice_update_confirmation() {
         }),
     );
     let state = world.run(state, speech_event("Update"));
+    let state = tap_button(&mut world, state, ButtonName::South);
     assert!(
         state.update_confirmation_text().is_some(),
-        "voice Update opens confirmation"
+        "Install opens confirmation"
     );
     world.trace.clear();
     let state = tap_button(&mut world, state, ButtonName::East);
@@ -7060,50 +7387,10 @@ fn back_cancels_voice_update_confirmation() {
         !world.trace.contains(&Effect::ApplyUpdate),
         "cancelling never applies an update"
     );
-}
-
-#[test]
-fn dpad_focuses_update_chip_and_confirm_requires_fresh_press() {
-    use crate::update::ReleaseInfo;
-    let mut world = World::default();
-    let state = world.run(
-        State::default(),
-        Input::ReleaseInfo(ReleaseInfo {
-            installed: Some("v0.148.2".into()),
-            previous: None,
-            available: Some("v0.149.0".into()),
-        }),
-    );
-    let state = tap_button(&mut world, state, ButtonName::Guide);
-    assert_eq!(state.core().level(), crate::Level::Columns);
-    let state = tap_button(&mut world, state, ButtonName::DpadDown);
-    assert!(state.core().bar().update_focused(), "D-pad focuses bar chip");
-    let state = tap_button(&mut world, state, ButtonName::East);
-    assert!(!state.core().bar().update_focused(), "Back cancels chip focus");
-
-    let state = tap_button(&mut world, state, ButtonName::DpadDown);
-    world.trace.clear();
-    let state = world.run(state, pad_button(ButtonName::South, ButtonState::Pressed));
+    let state = tap_button(&mut world, state, ButtonName::South);
     assert!(
-        state.update_confirmation_text().is_some() && !world.trace.contains(&Effect::ApplyUpdate),
-        "Confirm on the focused chip opens confirmation without running immediately"
-    );
-    let state = world.run(state, pad_button(ButtonName::South, ButtonState::Released));
-    assert!(
-        !world.trace.contains(&Effect::ApplyUpdate),
-        "releasing Confirm does not trigger the update"
-    );
-    let _state = tap_button(&mut world, state, ButtonName::South);
-    assert!(
-        world.trace.contains(&Effect::ApplyUpdate),
-        "fresh Confirm starts the update"
-    );
-    assert!(
-        !world.trace.contains(&Effect::Apply(Action::Key {
-            key: KeyName::Enter,
-            mods: Vec::new(),
-        })),
-        "confirmed bar update never leaks Enter to the focused app"
+        state.update_confirmation_text().is_some(),
+        "the first A after cancel opens Install again"
     );
 }
 
@@ -7126,12 +7413,10 @@ fn voice_previous_version_cannot_be_shadowed_and_requires_confirmation() {
     );
     world.trace.clear();
     let state = world.run(state, speech_event("previous version"));
-    let prompt = state
-        .update_confirmation_text()
-        .expect("voice previous version opens rollback confirmation");
-    assert!(
-        prompt.contains("PREVIOUS VERSION V0.148.1?"),
-        "rollback prompt names the spoken unit and version: {prompt}"
+    assert_eq!(
+        state.settings().updates.row,
+        crate::dispatch::UpdatesRow::PreviousVersion,
+        "voice previous version opens the Updates page on its row"
     );
     assert!(
         !world
@@ -7142,8 +7427,13 @@ fn voice_previous_version_cannot_be_shadowed_and_requires_confirmation() {
     );
     let state = tap_button(&mut world, state, ButtonName::South);
     assert!(
+        !world.trace.contains(&Effect::ApplyRollback),
+        "rollback waits for a second Confirm"
+    );
+    let state = tap_button(&mut world, state, ButtonName::South);
+    assert!(
         world.trace.contains(&Effect::ApplyRollback),
-        "Confirm starts rollback"
+        "second Confirm starts rollback"
     );
 
     world.trace.clear();
@@ -7157,7 +7447,7 @@ fn voice_previous_version_cannot_be_shadowed_and_requires_confirmation() {
 }
 
 #[test]
-fn settings_previous_version_row_steps_and_requires_confirmation() {
+fn settings_updates_previous_version_row_requires_confirmation() {
     use crate::update::ReleaseInfo;
     let mut world = World::default();
     let state = settings_event(
@@ -7167,15 +7457,6 @@ fn settings_previous_version_row_steps_and_requires_confirmation() {
             text: Text::new("Pop the hood.".into()).unwrap(),
         },
     );
-    let state = settings_button(&mut world, state, ButtonName::DpadDown);
-    let state = settings_button(&mut world, state, ButtonName::DpadDown);
-    let state = settings_button(&mut world, state, ButtonName::DpadDown);
-    assert_eq!(
-        state.settings().category,
-        Category::Wallpaper,
-        "without a previous version stepping stops at Wallpaper"
-    );
-
     let state = world.run(
         state,
         Input::ReleaseInfo(ReleaseInfo {
@@ -7184,12 +7465,27 @@ fn settings_previous_version_row_steps_and_requires_confirmation() {
             available: None,
         }),
     );
-    let state = settings_button(&mut world, state, ButtonName::DpadDown);
-    assert_eq!(state.settings().category, Category::PreviousVersion);
+    let mut state = state;
+    for _ in 0..4 {
+        state = settings_button(&mut world, state, ButtonName::DpadDown);
+    }
+    assert_eq!(
+        state.settings().category,
+        Category::Updates,
+        "stepping stops at Updates"
+    );
+    let mut state = settings_button(&mut world, state, ButtonName::South);
+    for _ in 0..4 {
+        state = settings_button(&mut world, state, ButtonName::DpadDown);
+    }
+    assert_eq!(
+        state.settings().updates.row,
+        crate::dispatch::UpdatesRow::PreviousVersion
+    );
     world.trace.clear();
     let state = settings_button(&mut world, state, ButtonName::South);
     assert!(
-        state.settings().pending_rollback,
+        state.settings().updates.pending.is_some(),
         "first Confirm enters rollback confirmation"
     );
     assert!(
@@ -7198,7 +7494,7 @@ fn settings_previous_version_row_steps_and_requires_confirmation() {
     );
     let state = settings_button(&mut world, state, ButtonName::East);
     assert!(
-        !state.settings().pending_rollback && state.settings().open,
+        state.settings().updates.pending.is_none() && state.settings().open,
         "Back cancels rollback confirmation without closing Settings"
     );
     let state = settings_button(&mut world, state, ButtonName::South);
@@ -8169,5 +8465,202 @@ fn configure_owns_the_phrase_before_app_contexts_and_plugins() {
         )));
         assert!(!crate::speech_falls_through(state.core(), phrase));
         assert!(crate::unit_verbs::reserved_word(phrase).is_some());
+    }
+}
+
+fn ticker_context() -> State {
+    configured(
+        vec![tehuti_protocol::parse_context(
+        "app_id = 'org.example.Editor'\n[ticker]\nenabled = true\n[buttons]\nsouth = { key = 'space' }",
+    ).unwrap()],
+        "org.example.Editor",
+    )
+}
+
+fn ticker_entries(state: &State) -> Vec<crate::ticker::Entry> {
+    state
+        .core()
+        .bar()
+        .ticker()
+        .expect("ticker shown")
+        .entries
+        .to_vec()
+}
+
+fn adjuster_hint(trigger: crate::ticker::Piece, label: &str) -> crate::ticker::Entry {
+    crate::ticker::Entry {
+        trigger: vec![trigger],
+        result: vec![crate::ticker::Piece::Text(label.into())],
+    }
+}
+
+#[test]
+fn stack_ticker_leads_with_leave_and_merges_stick_entries() {
+    use crate::ticker::Piece;
+    let mut world = World::default();
+    let state = ticker_context();
+    let context = ticker_entries(&state);
+    let pad = state.core().pad_family();
+    let state = world.run(state, speech_event("stack"));
+    let mut expected = vec![
+        adjuster_hint(pad.piece(ButtonName::East), "Leave"),
+        adjuster_hint(pad.piece(ButtonName::South), "Accept"),
+    ];
+    for (button, stick, label) in [
+        (ButtonName::DpadLeft, "L←", "Merge or expel left"),
+        (ButtonName::DpadRight, "L→", "Merge or expel right"),
+        (ButtonName::DpadUp, "L↑", "Reorder up"),
+        (ButtonName::DpadDown, "L↓", "Reorder down"),
+    ] {
+        expected.push(crate::ticker::Entry {
+            trigger: vec![pad.piece(button), Piece::Chip(stick.into())],
+            result: vec![Piece::Text(label.into())],
+        });
+    }
+    expected.push(adjuster_hint(Piece::Chip("R←".into()), "Pull from right"));
+    expected.push(adjuster_hint(Piece::Chip("R→".into()), "Pull from left"));
+    assert_eq!(ticker_entries(&state), expected);
+    let state = tap_button(&mut world, state, ButtonName::East);
+    assert_eq!(ticker_entries(&state), context);
+}
+
+#[test]
+fn ticker_restores_context_entries_after_adjuster_exit_during_focus_change() {
+    let mut world = World::default();
+    let state = ticker_context();
+    let context = ticker_entries(&state);
+    let state = world.run(state, speech_event("stack"));
+    let state = tap_button(&mut world, state, ButtonName::DpadLeft);
+    assert!(state.adjuster().is_some());
+    let state = world.run(state, Input::FocusedWindowClosed);
+    assert!(state.adjuster().is_none());
+    assert_eq!(ticker_entries(&state), context);
+}
+
+#[test]
+fn ticker_shows_value_controls_for_each_value_adjuster() {
+    use crate::ticker::Piece;
+    for (phrase, reply) in [
+        ("width", Input::WindowSize(Some(500_000))),
+        ("height", Input::WindowSize(Some(500_000))),
+        ("volume", Input::Volume(Some(50))),
+        ("brightness", Input::Brightness(Some(50))),
+    ] {
+        let mut world = World::default();
+        let state = ticker_context();
+        let context = ticker_entries(&state);
+        let pad = state.core().pad_family();
+        let state = world.run(state, speech_event(phrase));
+        let state = world.run(state, reply);
+        let mut expected = vec![
+            adjuster_hint(pad.piece(pad.button(crate::pad::Role::Back)), "Revert and leave"),
+            adjuster_hint(pad.piece(pad.button(crate::pad::Role::Confirm)), "Accept"),
+        ];
+        let (mut decrease, mut increase) = (Vec::new(), Vec::new());
+        if phrase != "volume" {
+            decrease.extend([pad.piece(ButtonName::DpadLeft), pad.piece(ButtonName::DpadDown)]);
+            increase.extend([pad.piece(ButtonName::DpadRight), pad.piece(ButtonName::DpadUp)]);
+        }
+        if phrase != "width" && phrase != "height" {
+            increase.push(Piece::Chip("L↑".into()));
+            decrease.push(Piece::Chip("L↓".into()));
+        }
+        let decrease = crate::ticker::Entry {
+            trigger: decrease,
+            result: vec![Piece::Text("Decrease".into())],
+        };
+        let increase = crate::ticker::Entry {
+            trigger: increase,
+            result: vec![Piece::Text("Increase".into())],
+        };
+        if phrase == "volume" {
+            expected.extend([increase, decrease]);
+        } else {
+            expected.extend([decrease, increase]);
+        }
+        assert_eq!(ticker_entries(&state), expected, "{phrase}");
+        let state = tap_button(&mut world, state, pad.button(crate::pad::Role::Back));
+        assert_eq!(ticker_entries(&state), context, "{phrase}");
+    }
+}
+
+#[test]
+fn title_pattern_context_applies_while_the_title_changes() {
+    let contexts = [
+        "app_id = 'console'\n[buttons]\n[speech]\nmark = { text = 'fallback' }",
+        "app_id = 'console'\ntitle = '* - Nvim'\n[buttons]\n[speech]\nmark = { text = 'pattern' }",
+    ]
+    .map(|source| tehuti_protocol::parse_context(source).unwrap())
+    .to_vec();
+    let mut state = State::new(crate::State::with_contexts(contexts));
+    let mut world = World::default();
+    for title in ["a.md (~/docs) - Nvim", "b.md (~/docs) - Nvim"] {
+        state = world.event(
+            state,
+            Event::Focus {
+                app_id: Some("console".into()),
+                title: title.into(),
+            },
+        );
+        world.trace.clear();
+        state = world.run(state, speech_event("mark"));
+        assert!(world.trace.contains(&Effect::Apply(Action::Text {
+            text: Text::new("pattern".into()).unwrap()
+        })));
+    }
+}
+
+#[test]
+fn exact_title_context_wins_over_a_pattern() {
+    for titles in [
+        ["* - Nvim", "a.md (~/docs) - Nvim"],
+        ["a.md (~/docs) - Nvim", "* - Nvim"],
+    ] {
+        let contexts = titles
+            .map(|title| {
+                tehuti_protocol::parse_context(&format!(
+            "app_id = 'console'\ntitle = '{title}'\n[buttons]\n[speech]\nmark = {{ text = '{title}' }}"
+        )).unwrap()
+            })
+            .to_vec();
+        let mut world = World::default();
+        let state = world.event(
+            State::new(crate::State::with_contexts(contexts)),
+            Event::Focus {
+                app_id: Some("console".into()),
+                title: "a.md (~/docs) - Nvim".into(),
+            },
+        );
+        world.trace.clear();
+        let _state = world.run(state, speech_event("mark"));
+        assert!(world.trace.contains(&Effect::Apply(Action::Text {
+            text: Text::new("a.md (~/docs) - Nvim".into()).unwrap()
+        })));
+    }
+}
+
+#[test]
+fn first_loaded_matching_title_pattern_wins() {
+    for titles in [["*Editor*", "notes*"], ["notes*", "*Editor*"]] {
+        let contexts = titles
+            .map(|title| {
+                tehuti_protocol::parse_context(&format!(
+                "app_id = 'console'\ntitle = '{title}'\n[buttons]\n[speech]\nmark = {{ text = '{title}' }}"
+            )).unwrap()
+            })
+            .to_vec();
+        let mut world = World::default();
+        let state = world.event(
+            State::new(crate::State::with_contexts(contexts)),
+            Event::Focus {
+                app_id: Some("console".into()),
+                title: "notes - Editor".into(),
+            },
+        );
+        world.trace.clear();
+        let _state = world.run(state, speech_event("mark"));
+        assert!(world.trace.contains(&Effect::Apply(Action::Text {
+            text: Text::new(titles.into_iter().next().unwrap().into()).unwrap(),
+        })));
     }
 }

@@ -1,47 +1,337 @@
-File > New
-File > Open
-File > Open Recent
-File > Save
-File > Save As
-File > Save All
-File > Reload
-File > Print
+Edit > Clipboard History Paste
+Edit > Copy
+Edit > Copy File Location
+Edit > Copy as HTML
+Edit > Cut
+Edit > Find Variants > Find Next
+Edit > Find Variants > Find Previous
+Edit > Find Variants > Find Selected
+Edit > Find Variants > Find Selected Backwards
+Edit > Find in Files
+Edit > Find in Files Variants > Copy Matching Lines
+Edit > Find in Files Variants > Cut Matching Lines
+Edit > Find in Files Variants > Find in Files (in a New Tab)
+Edit > Find in Files Variants > Go to Next Match
+Edit > Find in Files Variants > Go to Previous Match
+Edit > Find…
+Edit > Input Modes > Normal
+Edit > Input Modes > Switch to Next Input Mode
+Edit > Input Modes > vi-mode
+Edit > Overwrite Mode
+Edit > Paste
+Edit > Paste From File
+Edit > Paste Selection
+Edit > Read Only Mode
+Edit > Redo
+Edit > Replace…
+Edit > Swap with Clipboard Contents
+Edit > Undo
 File > Close
 File > Close All
+File > Close Orphaned
+File > Close Other
+File > Close Window
+File > File Actions > Compare
+File > File Actions > Copy Filename
+File > File Actions > Copy Location
+File > File Actions > Delete
+File > File Actions > Open Containing Folder
+File > File Actions > Properties
+File > File Actions > Rename...
+File > New
+File > New Window
+File > Open Folder...
+File > Open Recent > Clear List
+File > Open Recent > No Entries
+File > Open Recent > document.txt [~/document.txt]
+File > Open…
+File > Print/Export > Export as HTML…
+File > Print/Export > Print Preview
+File > Print/Export > Print…
 File > Quit
-Edit > Undo
-Edit > Redo
-Edit > Cut
-Edit > Copy
-Edit > Paste
-Edit > Select All
-Edit > Find
-Edit > Find Next
-Edit > Find Previous
-Edit > Replace
-Edit > Go to Line
-Edit > Comment
-Edit > Uncomment
-Edit > Indent
-Edit > Unindent
-Edit > Delete Line
-Edit > Duplicate Line
-Edit > Join Lines
-Edit > Uppercase
-Edit > Lowercase
-View > Zoom In
-View > Zoom Out
-View > Word Wrap
-View > Show Line Numbers
-View > Show Minimap
-View > Full Screen Mode
-View > Split Vertical
-View > Split Horizontal
-View > Close Current View
-Bookmarks > Set Bookmark
-Bookmarks > Next Bookmark
-Tools > Spelling
-Tools > Sort
-Settings > Configure Kate
-Settings > Show Menu Bar
+File > Reload
+File > Reload All
+File > Save
+File > Save All
+File > Save As…
+File > Save Copy As…
+Go > Bookmarks > Clear All Bookmarks
+Go > Bookmarks > Toggle Bookmark
+Go > Go to Line…
+Go > Go to Matching Bracket
+Go > Go to Next Editing Location
+Go > Go to Next Location
+Go > Go to Next Modified Line
+Go > Go to Previous Editing Location
+Go > Go to Previous Location
+Go > Go to Previous Modified Line
+Go > Last Used Views
+Go > Next Document
+Go > Next Tab
+Go > Previous Document
+Go > Previous Tab
+Go > Quick Open
+Go > Select to Matching Bracket
+Go > Show Active Document
+Help > About KDE
 Help > About Kate
+Help > Donate
+Help > Find Action…
+Help > Kate Handbook
+Help > Report Bug…
+Help > Welcome Page
+Help > What's This?
+LSP Client > Close All Dynamic Reference Tabs
+LSP Client > Expand Macro
+LSP Client > Expand Selection
+LSP Client > Find Implementations
+LSP Client > Find References
+LSP Client > Format
+LSP Client > Go to Declaration
+LSP Client > Go to Definition
+LSP Client > Go to Type Definition
+LSP Client > Highlight
+LSP Client > More Options > Add parentheses upon function completion
+LSP Client > More Options > Enable signature help with auto completion
+LSP Client > More Options > Format on save
+LSP Client > More Options > Format on typing
+LSP Client > More Options > Highlight goto location
+LSP Client > More Options > Include declaration in references
+LSP Client > More Options > Incremental document synchronization
+LSP Client > More Options > Server Memory Usage
+LSP Client > More Options > Show Diagnostics Notifications
+LSP Client > More Options > Show Messages
+LSP Client > More Options > Show hover information
+LSP Client > More Options > Show selected completion documentation
+LSP Client > Rename
+LSP Client > Restart All LSP Servers
+LSP Client > Restart LSP Server
+LSP Client > Search and Go to Symbol
+LSP Client > Shrink Selection
+LSP Client > Suspend All
+LSP Client > Switch Source Header
+LSP Client > Symbol Info
+Projects > Activate Next Project
+Projects > Activate Previous Project
+Projects > Close All Projects
+Projects > Close Orphaned Projects
+Projects > Close Project
+Projects > Go To…
+Projects > Lookup
+Projects > Project TODOs
+Projects > Reload All Projects
+Selection > Add Caret above Cursor
+Selection > Add Caret below Cursor
+Selection > Add Cursors to Line Ends
+Selection > Align On…
+Selection > Apply Word Wrap
+Selection > Block Selection Mode
+Selection > Capitalization > Capitalize
+Selection > Capitalization > Lowercase
+Selection > Capitalization > Uppercase
+Selection > Clean Indentation
+Selection > Convert Indentation to Spaces
+Selection > Convert Indentation to Tabs
+Selection > Deselect
+Selection > Find and Select All Occurrences
+Selection > Find and Select Next Occurrence
+Selection > Format Indentation
+Selection > Join Lines
+Selection > Select All
+Selection > Toggle Comment
+Sessions > Manage Sessions...
+Sessions > New Session
+Sessions > Save Session
+Sessions > Save Session As...
+Settings > Application Style > Breeze
+Settings > Application Style > Default
+Settings > Application Style > Fusion
+Settings > Application Style > Union
+Settings > Application Style > Windows
+Settings > Configure Kate…
+Settings > Configure Keyboard Shortcuts…
+Settings > Configure Language…
+Settings > Configure Toolbars…
+Settings > Show Menubar
+Settings > Show Navigation Bar
+Settings > Show Path in Titlebar
+Settings > Show Statusbar
+Settings > Show Tabs
+Settings > Toolbars Shown > Hamburger Menu Toolbar
+Settings > Toolbars Shown > Main Toolbar
+Settings > Toolbars Shown > Project Plugin
+Settings > Window Color Scheme > Breeze Classic
+Settings > Window Color Scheme > Breeze Dark
+Settings > Window Color Scheme > Breeze Light
+Settings > Window Color Scheme > CachyOSNord
+Settings > Window Color Scheme > CachyOSNordLightly
+Settings > Window Color Scheme > Default
+Settings > Window Color Scheme > Emerald
+Settings > Window Color Scheme > EmeraldDark
+Settings > Window Color Scheme > EmeraldLight
+Settings > Window Color Scheme > EmeraldSmooth
+Settings > Window Color Scheme > Iridescent Lightly
+Settings > Window Color Scheme > Iridescent Lightly 2
+Settings > Window Color Scheme > Iridescent Lightly 3
+Tools > Add Byte Order Mark (BOM)
+Tools > Diagnostics View > Clear Diagnostics Filter
+Tools > Diagnostics View > Next Item
+Tools > Diagnostics View > Previous Item
+Tools > Diagnostics View > Quick Fix
+Tools > Diagnostics View > Show Hover Info
+Tools > End of Line > Macintosh
+Tools > End of Line > UNIX
+Tools > End of Line > Windows/DOS
+Tools > External Tools > Configure...
+Tools > External Tools > Git > git blame
+Tools > External Tools > Git > git-cola
+Tools > External Tools > Git > gitk
+Tools > External Tools > Go > Go Fmt Full File
+Tools > External Tools > Go > GoImports Full File
+Tools > External Tools > Qt > Qt Quick 2 Preview
+Tools > External Tools > Tools > Clang Format Full File
+Tools > External Tools > Tools > Clang Format Selected Text
+Tools > External Tools > Tools > Compile and Run cpp
+Tools > External Tools > Tools > Google Selected Text
+Tools > External Tools > Tools > Insert UUID
+Tools > External Tools > Tools > JSON Format Full File
+Tools > External Tools > Tools > Prettier Format Current File
+Tools > External Tools > Tools > Run Shell Script
+Tools > External Tools > Tools > Rust Fmt Full File
+Tools > External Tools > Tools > Search KDE API
+Tools > External Tools > Tools > Search Qt API
+Tools > External Tools > Tools > XML Format Full File
+Tools > Filter Through Command...
+Tools > Focus Terminal Panel
+Tools > Invoke Code Completion
+Tools > New Terminal Tab
+Tools > Pipe to Terminal
+Tools > Run Current Document
+Tools > Scripts > Editing > Duplicate Selected Lines Down
+Tools > Scripts > Editing > Duplicate Selected Lines Up
+Tools > Scripts > Editing > Duplicate selected text
+Tools > Scripts > Editing > Join Lines
+Tools > Scripts > Editing > Move Lines Down
+Tools > Scripts > Editing > Move Lines Up
+Tools > Scripts > Editing > Remove Duplicate Lines
+Tools > Scripts > Editing > Remove Duplicates and Sort Text Alphabetically
+Tools > Scripts > Editing > Remove Empty Lines
+Tools > Scripts > Editing > Remove Leading Spaces
+Tools > Scripts > Editing > Remove Trailing Spaces
+Tools > Scripts > Editing > Remove Trailing and Leading Spaces
+Tools > Scripts > Editing > Sort Selected Text Alphabetically
+Tools > Scripts > Editing > Sort Text Naturally
+Tools > Scripts > Editing > URI-decode Selected Text
+Tools > Scripts > Editing > URI-encode Selected Text
+Tools > Scripts > Emmet > Decrement Number by 0.1
+Tools > Scripts > Emmet > Decrement Number by 1
+Tools > Scripts > Emmet > Decrement Number by 10
+Tools > Scripts > Emmet > Delete Tag Under Cursor
+Tools > Scripts > Emmet > Evaluate a Simple Math Expression
+Tools > Scripts > Emmet > Expand Abbreviation
+Tools > Scripts > Emmet > Go to Next Edit Point
+Tools > Scripts > Emmet > Go to Previous Edit Point
+Tools > Scripts > Emmet > Increment Number by 0.1
+Tools > Scripts > Emmet > Increment Number by 1
+Tools > Scripts > Emmet > Increment Number by 10
+Tools > Scripts > Emmet > Move Cursor to Matching Tag
+Tools > Scripts > Emmet > Select HTML/XML Tag Contents Inwards
+Tools > Scripts > Emmet > Select HTML/XML Tag Contents Outwards
+Tools > Scripts > Emmet > Select Next Edit Point
+Tools > Scripts > Emmet > Select Previous Edit Point
+Tools > Scripts > Emmet > Split or Join a Tag
+Tools > Scripts > Emmet > Toggle Comment
+Tools > Scripts > Emmet > Wrap with Tag
+Tools > Scripts > Navigation > Go to Next Paragraph
+Tools > Scripts > Navigation > Go to Previous Paragraph
+Tools > Scripts > Navigation > Move Cursor to Next Blank Line
+Tools > Scripts > Navigation > Move Cursor to Next Matching Indent
+Tools > Scripts > Navigation > Move Cursor to Previous Blank Line
+Tools > Scripts > Navigation > Move Cursor to Previous Matching Indent
+Tools > Show Terminal Panel
+Tools > Spelling > Automatic Spell Checking
+Tools > Spelling > Change Dictionary…
+Tools > Spelling > Clear Dictionary Ranges
+Tools > Spelling > Spelling (from Cursor)…
+Tools > Spelling > Spelling…
+Tools > Split Terminal Horizontally
+Tools > Split Terminal Vertically
+Tools > Switch to Command Line
+Tools > Synchronize Terminal with Current Document
+Tools > Text to Speech > Pause current output
+Tools > Text to Speech > Resume current output
+Tools > Text to Speech > Say current selection or document
+Tools > Text to Speech > Stop current output
+Tools > Word Completion > Reuse Word Above
+Tools > Word Completion > Reuse Word Below
+Tools > Word Completion > Shell Completion
+View > Auto Reload Document
+View > Borders > Show Icon Border
+View > Borders > Show Line Numbers
+View > Borders > Show Scrollbar Marks
+View > Borders > Show Scrollbar Mini-Map
+View > Code Folding > Fold Toplevel Nodes
+View > Code Folding > Show Folding Markers
+View > Code Folding > Toggle Contained Nodes
+View > Code Folding > Toggle Current Node
+View > Code Folding > Unfold Toplevel Nodes
+View > Enlarge Font
+View > Focus Toolview > Focus Diagnostics
+View > Focus Toolview > Focus Documents
+View > Focus Toolview > Focus Git
+View > Focus Toolview > Focus Output
+View > Focus Toolview > Focus Project
+View > Focus Toolview > Focus Projects
+View > Focus Toolview > Focus Search
+View > Focus Toolview > Focus Symbol Outline
+View > Focus Toolview > Focus Terminal
+View > Force RTL Direction
+View > Full Screen Mode
+View > Reset Font Size
+View > Show Non-Printable Spaces
+View > Shrink Font
+View > Sidebar Buttons > Show Diagnostics Button
+View > Sidebar Buttons > Show Documents Button
+View > Sidebar Buttons > Show Git Button
+View > Sidebar Buttons > Show Output Button
+View > Sidebar Buttons > Show Project Button
+View > Sidebar Buttons > Show Projects Button
+View > Sidebar Buttons > Show Search Button
+View > Sidebar Buttons > Show Symbol Outline Button
+View > Sidebar Buttons > Show Terminal Button
+View > Split View > Close Current View
+View > Split View > Close Inactive Views
+View > Split View > Downward Split View
+View > Split View > Hide Inactive Views
+View > Split View > Left Split View
+View > Split View > Move Document to New Horizontal Split
+View > Split View > Move Document to New Vertical Split
+View > Split View > Move Splitter Down
+View > Split View > Move Splitter Left
+View > Split View > Move Splitter Right
+View > Split View > Move Splitter Up
+View > Split View > Next Split View
+View > Split View > Previous Split View
+View > Split View > Right Split View
+View > Split View > Split Horizontal
+View > Split View > Split Vertical
+View > Split View > Toggle Orientation
+View > Split View > Toggle Scroll Synchronization
+View > Split View > Upward Split View
+View > Tool Views > Hide All Tool Views
+View > Tool Views > Show Diagnostics
+View > Tool Views > Show Documents
+View > Tool Views > Show Git
+View > Tool Views > Show Output
+View > Tool Views > Show Project
+View > Tool Views > Show Projects
+View > Tool Views > Show Search
+View > Tool Views > Show Sidebars
+View > Tool Views > Show Symbol Outline
+View > Tool Views > Show Terminal
+View > Word Wrap > Dynamic Word Wrap
+View > Word Wrap > Dynamic Word Wrap Indicators > Always On
+View > Word Wrap > Dynamic Word Wrap Indicators > Follow Line Numbers
+View > Word Wrap > Dynamic Word Wrap Indicators > Off
+View > Word Wrap > Show Static Word Wrap Marker
+View > Word Wrap > Static Word Wrap

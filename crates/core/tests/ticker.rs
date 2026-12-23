@@ -627,6 +627,89 @@ backspace = "Action"
     }
 
     #[test]
+    fn neovim_title_selects_its_pad_and_voice_names_in_the_ticker() {
+        let source = include_str!("../../../examples/neovim/context.toml");
+        let configured = || State::with_contexts(contexts(&[source]));
+        for (app_id, title) in [("foot", "shell"), ("other", "nvim"), ("foot", "file - nvim")] {
+            let (state, _) = step(
+                configured(),
+                &Event::Focus {
+                    app_id: Some(app_id.into()),
+                    title: title.into(),
+                },
+            );
+            assert!(state.bar().ticker().is_none());
+        }
+        let (state, _) = step(
+            configured(),
+            &Event::Focus {
+                app_id: Some("foot".into()),
+                title: "notes.md (~/docs) - Nvim".into(),
+            },
+        );
+        let entries = texts(&state.bar().ticker().unwrap().entries);
+        for expected in [
+            "LB -> Previous buffer",
+            "RB -> Next buffer",
+            "Up -> Split up",
+            "Down -> Split down",
+            "Left -> Split left",
+            "Right -> Split right",
+            "A -> Next match",
+            "X -> Previous match",
+            "B -> Undo",
+            "View -> Normal mode",
+            "R↑ -> [Esc] [Ctrl] + [Y]",
+            "R↓ -> [Esc] [Ctrl] + [E]",
+            "\"Find file\" -> \u{1f4c2}",
+            "\"Save\" -> \u{1f4be}",
+        ] {
+            assert!(
+                entries.contains(&expected.to_owned()),
+                "missing {expected}: {entries:#?}"
+            );
+        }
+    }
+
+    #[test]
+    fn neovim_ticker_speech_words_read_true_and_omit_uniconed_phrases() {
+        let source = include_str!("../../../examples/neovim/context.toml");
+        let (state, _) = step(
+            State::with_contexts(contexts(&[source])),
+            &Event::Focus {
+                app_id: Some("foot".into()),
+                title: "notes.md (~/docs) - Nvim".into(),
+            },
+        );
+        let ticker_entries = state.bar().ticker().unwrap().entries;
+        let entries = texts(&ticker_entries);
+        let fallback: Vec<String> = ticker_entries.iter().map(|entry| entry.text(|_| false)).collect();
+        for expected in ["\"Find file\" -> Open", "\"Save\" -> Save"] {
+            assert!(
+                fallback.contains(&expected.to_owned()),
+                "missing {expected}: {fallback:#?}"
+            );
+        }
+        for omitted in [
+            "\"Save and quit\"",
+            "\"Go to line <number>\"",
+            "\"Split right\"",
+            "\"Split below\"",
+        ] {
+            assert!(
+                !entries.iter().any(|entry| entry.starts_with(omitted)),
+                "unexpected {omitted} in {entries:#?}"
+            );
+        }
+        for wrong_word in ["Close", "Restart", "Load"] {
+            assert!(
+                !fallback.iter().any(|entry| entry.contains(wrong_word)),
+                "unexpected {wrong_word} in {fallback:#?}"
+            );
+        }
+    }
+
+    #[test]
     fn text_that_fits_stays_still() {
         for step in [0, 1, 99] {
             assert_eq!(ticker::scroll_offset(step, 100, 100, 6, 48), 0);
@@ -634,10 +717,26 @@ backspace = "Action"
     }
 
     #[test]
-    fn longer_text_moves_one_step_width_per_step() {
-        assert_eq!(ticker::scroll_offset(0, 500, 100, 6, 48), 0);
-        assert_eq!(ticker::scroll_offset(1, 500, 100, 6, 48), 6);
-        assert_eq!(ticker::scroll_offset(10, 500, 100, 6, 48), 60);
+    fn ticker_holds_still_before_scrolling() {
+        for step in 0..ticker::DWELL_STEPS {
+            assert_eq!(ticker::scroll_offset(step, 500, 100, 6, 48), 0);
+        }
+        assert_eq!(ticker::scroll_offset(ticker::DWELL_STEPS, 500, 100, 6, 48), 6);
+        assert_eq!(ticker::scroll_offset(18, 500, 100, 6, 48), 66);
+    }
+
+    #[test]
+    fn ticker_holds_again_after_each_wrap() {
+        assert_eq!(ticker::scroll_offset(98, 500, 100, 6, 48), 546);
+        for period_start in [99u64, 198, 297] {
+            for step in period_start..period_start.saturating_add(ticker::DWELL_STEPS) {
+                assert_eq!(ticker::scroll_offset(step, 500, 100, 6, 48), 0);
+            }
+            assert_eq!(
+                ticker::scroll_offset(period_start.saturating_add(ticker::DWELL_STEPS), 500, 100, 6, 48),
+                6
+            );
+        }
     }
 
     proptest! {
@@ -650,21 +749,40 @@ backspace = "Action"
             gap in 0..200usize,
         ) {
             let offset = ticker::scroll_offset(step, content, viewport, pixels, gap);
-            prop_assert!(offset < content.saturating_add(gap), "{offset} wraps after {content} + {gap}");
+            prop_assert!(offset < content.saturating_add(gap).max(pixels.saturating_add(1)), "{offset} wraps after {content} + {gap}");
         }
 
         #[test]
-        fn the_offset_repeats_after_one_period_of_steps(
-            step in 0..1_000_000u64,
-            content in 200..5_000usize,
-            pixels in 1..16usize,
+        fn every_hold_lasts_exactly_the_dwell_then_moves_by_one_step(
+            viewport in 1..2_000usize,
+            extra_width in 1..3_000usize,
             gap in 0..200usize,
         ) {
-            let period = u64::try_from(content.saturating_add(gap)).unwrap();
-            prop_assert_eq!(
-                ticker::scroll_offset(step, content, 100, pixels, gap),
-                ticker::scroll_offset(step.saturating_add(period), content, 100, pixels, gap)
-            );
+            let content = viewport.saturating_add(extra_width);
+            let mut held_steps = 1u64;
+            let mut previous = 0;
+            let mut wraps = 0u64;
+            let observation_steps = u64::try_from(content.saturating_add(gap)).unwrap()
+                .saturating_add(ticker::DWELL_STEPS)
+                .saturating_mul(3);
+            for step in 1..observation_steps {
+                let offset = ticker::scroll_offset(step, content, viewport, ticker::STEP_PIXELS, gap);
+                if offset == 0 {
+                    if previous > 0 {
+                        wraps = wraps.saturating_add(1);
+                        held_steps = 0;
+                    }
+                    held_steps = held_steps.saturating_add(1);
+                    prop_assert!(held_steps <= ticker::DWELL_STEPS);
+                } else if previous == 0 {
+                    prop_assert_eq!(held_steps, ticker::DWELL_STEPS);
+                    prop_assert_eq!(offset, ticker::STEP_PIXELS);
+                } else {
+                    prop_assert_eq!(offset.checked_sub(previous), Some(ticker::STEP_PIXELS));
+                }
+                previous = offset;
+            }
+            prop_assert!(wraps >= 3);
         }
     }
 }

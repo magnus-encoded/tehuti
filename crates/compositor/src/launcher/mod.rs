@@ -43,11 +43,12 @@ pub fn destinations(
                     .context
                     .as_deref()
                     .is_some_and(|context| Some(context) == focused),
-                safety: if route
-                    .steps
-                    .iter()
-                    .any(|step| matches!(step.target, Target::Action(_) | Target::Menu(_)))
-                {
+                safety: if route.steps.iter().any(|step| {
+                    matches!(
+                        step.target,
+                        Target::Action(_) | Target::Menu(_) | Target::Aspect(_)
+                    )
+                }) {
                     tehuti_core::launcher::Safety::Changes
                 } else if open {
                     tehuti_core::launcher::Safety::Focus
@@ -70,7 +71,8 @@ fn describe(route: &Route, name: &str) -> String {
             Target::Desktop(value)
             | Target::Url(value)
             | Target::Application(value)
-            | Target::Menu(value) => format!("{}: {value}", step.icon),
+            | Target::Menu(value)
+            | Target::Aspect(value) => format!("{}: {value}", step.icon),
             Target::Workspace(_) => format!("{}: workspace", step.icon),
             Target::Window(_) => format!("{}: open window", step.icon),
             Target::Action(_) => format!("{}: {name}", step.icon),
@@ -167,6 +169,7 @@ impl Session {
             &self.windows,
         )?;
         table.add_menu(hidden);
+        table.add_aspects();
         table.update_workspaces(snapshot);
         self.table = table;
         Ok(self.table.app_names())

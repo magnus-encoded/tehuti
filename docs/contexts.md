@@ -125,15 +125,18 @@ buttons and keys are rejected. The `[buttons]` table is optional: a context
 may hold only `[speech]`. Application ids must contain a non-whitespace
 character.
 
-An optional top-level `title = "World of Warcraft"` narrows a context to
-windows whose title equals it exactly. Among contexts for the focused
-application id, one whose title matches wins over one without a title, so an
-untitled context stays the fallback for the application's other windows. A
-titled context never matches other titles and is not inherited by child
-windows. Title changes re-select the context while the window has focus.
+An optional top-level `title = "Editor"` narrows a context to windows whose
+title equals it exactly. A `*` matches any run of characters, including an empty
+run; nothing else is special. For example, `title = "* - Nvim"` matches
+`notes.md (~/docs) - Nvim`. Matching is case-sensitive and covers the whole title.
+Among contexts for the focused application id, an exact title wins over a
+pattern, and a pattern wins over a context without a title. Among matches of
+the same kind, the first loaded context wins. An untitled context stays the
+fallback for the application's other windows. Titled contexts are not inherited
+by child windows. Title changes re-select the context while the window has focus.
 Titles must contain a non-whitespace character; the `*` context cannot have
-one. Two contexts with the same
-application id and title make `--check-config` warn.
+one. Two contexts with the same application id and title make `--check-config`
+warn.
 
 An optional top-level `label = "Emulator"` names the application's windows on
 the voice bar. At Columns level it replaces the window title; on the focus
@@ -190,8 +193,21 @@ or singular of a last word of four or more letters matches. A phrase matched by
 fold or plural takes the utterance before spoken keys do, as exact phrases already do.
 The first initialized plugin subscribed to speech whose `app_ids` contain the focused application id replaces these mappings; it need not subscribe to buttons.
 Set top-level `unmatched_speech = "type"` (the only accepted value) before any TOML table to type unmatched
-speech into the focused window, followed by one space. Mapped phrases still win.
-The transcript keeps its original casing and punctuation. Empty or whitespace-only
+speech into the focused window. Mapped phrases still win.
+A field that reports its surrounding text gets no trailing space, and a leading
+space when the cursor sits right after a non-space character. A field that
+reports no surrounding text gets one trailing space unless it is single-line.
+After a key Tehuti types,
+such as Enter or a Backspace, the field counts as reporting no surrounding text
+until it reports again; undoing a phrase restores the spacing from before it.
+The transcript keeps its original casing and punctuation, except that a field
+known to be single-line drops the phrase's final punctuation. A field is
+single-line when it reports a known content purpose without the `multiline`
+content hint, or when the context sets `single_line = true` in
+`[keyboard]`. A field with the `multiline` content hint keeps its punctuation
+whatever the context says. A terminal field, or a context with
+`terminal = true` in `[keyboard]`, takes the transcript with its punctuation and
+one trailing space. Empty or whitespace-only
 transcripts do nothing. The option applies only to the focused window's context.
 Without the option, unmatched speech shows “No speech mapping” for three
 seconds above the client without changing focus. Record (Share) controls push-to-talk
@@ -276,10 +292,12 @@ app_id = "org.example.Files"
 "Go to drafts" = { sequence = [{ key = "l", mods = ["ctrl"] }, { text = "/home/example/drafts" }, { key = "enter" }] }
 ```
 
-When a separate key action changes focus inside a window, text sent in the same
-instant can be lost before the client enables text input for the new field
-(issue #1035). Putting the focus-changing key, the text and the confirming key
-into one `sequence` is the current workaround.
+A separate key action works the same way. Dictated text that arrives while a
+key tap such as Ctrl+L is still down waits until its key and modifiers come up,
+then reaches the newly focused field through text input, or as plain key presses
+when the field has no text input. Keys that follow the waiting text wait behind
+it. When focus moves to another window first, Tehuti drops the waiting text and
+keys, and undoing dictation then has no phrase to delete.
 
 ## Shared sections
 

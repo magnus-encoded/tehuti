@@ -2,7 +2,16 @@
 
 use core::ops::{Div, Mul};
 use core::time::Duration;
-use tehuti_protocol::ButtonName;
+use tehuti_protocol::{ButtonName, StickDirection};
+
+/// Spoken names and launcher labels for built-in sessions (<https://github.com/magnus-encoded/tehuti/issues/1103>).
+pub const BUILT_IN_ASPECTS: &[(&str, &str)] = &[
+    ("stack", "Stack"),
+    ("width", "Width"),
+    ("height", "Height"),
+    ("volume", "Volume"),
+    ("brightness", "Brightness"),
+];
 
 /// Minimum hardware brightness percentage, kept above zero so panels stay lit.
 pub const BRIGHTNESS_MIN: u8 = 1;
@@ -214,11 +223,153 @@ struct SizeStepper {
     changed: bool,
 }
 
+/// One window move or neighbour pull in stack mode (<https://github.com/magnus-encoded/tehuti/issues/1103>).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StackStep {
+    Left,
+    Right,
+    Upward,
+    Downward,
+    PullFromRight,
+    PullFromLeft,
+}
+
+impl StackStep {
+    #[must_use]
+    pub const fn command(self) -> crate::layout::Command {
+        use crate::layout::Command;
+        match self {
+            Self::Left => Command::ConsumeOrExpelWindowLeft,
+            Self::Right => Command::ConsumeOrExpelWindowRight,
+            Self::Upward => Command::MoveWindowUp,
+            Self::Downward => Command::MoveWindowDown,
+            Self::PullFromRight => Command::ConsumeWindowIntoColumn,
+            Self::PullFromLeft => Command::ConsumeWindowFromLeftIntoColumn,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ControlInput {
+    Button(ButtonName),
+    Role(crate::pad::Role),
+    Stick(tehuti_protocol::Stick, StickDirection),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ControlAction {
+    Stack(StackStep),
+    Value(i32),
+    Leave,
+    Accept,
+}
+
+impl ControlAction {
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Stack(StackStep::Left) => "Merge or expel left",
+            Self::Stack(StackStep::Right) => "Merge or expel right",
+            Self::Stack(StackStep::Upward) => "Reorder up",
+            Self::Stack(StackStep::Downward) => "Reorder down",
+            Self::Stack(StackStep::PullFromRight) => "Pull from right",
+            Self::Stack(StackStep::PullFromLeft) => "Pull from left",
+            Self::Value(delta) if delta > 0 => "Increase",
+            Self::Value(_) => "Decrease",
+            Self::Leave => "Leave",
+            Self::Accept => "Accept",
+        }
+    }
+}
+
+const STACK_CONTROLS: &[(ControlInput, ControlAction)] = &[
+    (
+        ControlInput::Button(ButtonName::DpadLeft),
+        ControlAction::Stack(StackStep::Left),
+    ),
+    (
+        ControlInput::Button(ButtonName::DpadRight),
+        ControlAction::Stack(StackStep::Right),
+    ),
+    (
+        ControlInput::Button(ButtonName::DpadUp),
+        ControlAction::Stack(StackStep::Upward),
+    ),
+    (
+        ControlInput::Button(ButtonName::DpadDown),
+        ControlAction::Stack(StackStep::Downward),
+    ),
+    (
+        ControlInput::Stick(tehuti_protocol::Stick::Left, StickDirection::Left),
+        ControlAction::Stack(StackStep::Left),
+    ),
+    (
+        ControlInput::Stick(tehuti_protocol::Stick::Left, StickDirection::Right),
+        ControlAction::Stack(StackStep::Right),
+    ),
+    (
+        ControlInput::Stick(tehuti_protocol::Stick::Left, StickDirection::Up),
+        ControlAction::Stack(StackStep::Upward),
+    ),
+    (
+        ControlInput::Stick(tehuti_protocol::Stick::Left, StickDirection::Down),
+        ControlAction::Stack(StackStep::Downward),
+    ),
+    (
+        ControlInput::Stick(tehuti_protocol::Stick::Right, StickDirection::Left),
+        ControlAction::Stack(StackStep::PullFromRight),
+    ),
+    (
+        ControlInput::Stick(tehuti_protocol::Stick::Right, StickDirection::Right),
+        ControlAction::Stack(StackStep::PullFromLeft),
+    ),
+    (ControlInput::Role(crate::pad::Role::Back), ControlAction::Leave),
+    (
+        ControlInput::Role(crate::pad::Role::Confirm),
+        ControlAction::Accept,
+    ),
+];
+
+const VALUE_CONTROLS: &[(ControlInput, ControlAction)] = &[
+    (
+        ControlInput::Button(ButtonName::DpadLeft),
+        ControlAction::Value(-1),
+    ),
+    (
+        ControlInput::Button(ButtonName::DpadRight),
+        ControlAction::Value(1),
+    ),
+    (ControlInput::Button(ButtonName::DpadUp), ControlAction::Value(1)),
+    (
+        ControlInput::Button(ButtonName::DpadDown),
+        ControlAction::Value(-1),
+    ),
+    (
+        ControlInput::Stick(tehuti_protocol::Stick::Left, StickDirection::Up),
+        ControlAction::Value(1),
+    ),
+    (
+        ControlInput::Stick(tehuti_protocol::Stick::Left, StickDirection::Down),
+        ControlAction::Value(-1),
+    ),
+    (ControlInput::Role(crate::pad::Role::Back), ControlAction::Leave),
+    (
+        ControlInput::Role(crate::pad::Role::Confirm),
+        ControlAction::Accept,
+    ),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StackStepper {
+    left_stick_engaged: bool,
+    right_stick_engaged: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Volume,
     Brightness,
     Size(SizeStepper),
+    Stack(StackStepper),
     Plugin(usize),
 }
 
@@ -304,14 +455,14 @@ impl Gauge {
                 brightness_unit_name(level)
             }
             Kind::Volume | Kind::Plugin(_) => format!("{} {}", self.name, self.value),
-            Kind::Size(_) => self.name.clone(),
+            Kind::Size(_) | Kind::Stack(_) => self.name.clone(),
         }
     }
 
     /// True when the gauge accepts D-pad step nudges (brightness and size steppers).
     #[must_use]
     pub const fn supports_steps(&self) -> bool {
-        matches!(self.kind, Kind::Brightness | Kind::Size(_))
+        matches!(self.kind, Kind::Brightness | Kind::Size(_) | Kind::Stack(_))
     }
 
     /// True when this gauge controls hardware brightness.
@@ -320,11 +471,125 @@ impl Gauge {
         matches!(self.kind, Kind::Brightness)
     }
 
+    /// True when this gauge controls window stacking (<https://github.com/magnus-encoded/tehuti/issues/1103>).
+    #[must_use]
+    pub const fn is_stack(&self) -> bool {
+        matches!(self.kind, Kind::Stack(_))
+    }
+
     pub(crate) const fn plugin_id(&self) -> Option<usize> {
         match self.kind {
             Kind::Plugin(plugin) => Some(plugin),
-            Kind::Volume | Kind::Brightness | Kind::Size(_) => None,
+            Kind::Volume | Kind::Brightness | Kind::Size(_) | Kind::Stack(_) => None,
         }
+    }
+
+    pub(crate) fn stack() -> Self {
+        Self::with_kind(
+            Kind::Stack(StackStepper {
+                left_stick_engaged: false,
+                right_stick_engaged: false,
+            }),
+            "stack".into(),
+            0,
+            0,
+            0,
+        )
+    }
+
+    pub(crate) fn controls(&self) -> impl Iterator<Item = &'static (ControlInput, ControlAction)> + '_ {
+        let controls = if self.is_stack() {
+            STACK_CONTROLS
+        } else {
+            VALUE_CONTROLS
+        };
+        controls.iter().filter(|(input, _)| match input {
+            ControlInput::Stick(_, _) => !matches!(self.kind, Kind::Size(_)),
+            ControlInput::Button(_) => self.supports_steps(),
+            ControlInput::Role(_) => true,
+        })
+    }
+
+    pub(crate) fn control(&self, input: ControlInput) -> Option<ControlAction> {
+        self.controls()
+            .find(|(known, _)| *known == input)
+            .map(|(_, action)| *action)
+    }
+
+    pub(crate) fn button_control(
+        &self,
+        button: ButtonName,
+        pad: crate::pad::PadFamily,
+    ) -> Option<ControlAction> {
+        self.controls()
+            .find(|(input, _)| match input {
+                ControlInput::Button(known) => *known == button,
+                ControlInput::Role(role) => pad.button(*role) == button,
+                ControlInput::Stick(_, _) => false,
+            })
+            .map(|(_, action)| *action)
+    }
+
+    pub(crate) fn stack_button(&self, button: ButtonName) -> Option<StackStep> {
+        match self.control(ControlInput::Button(button))? {
+            ControlAction::Stack(step) => Some(step),
+            ControlAction::Value(_) | ControlAction::Leave | ControlAction::Accept => None,
+        }
+    }
+
+    pub(crate) fn stack_sticks(&mut self, left: (i16, i16), right: (i16, i16)) -> [Option<StackStep>; 2] {
+        use crate::stick_actions::{FIRE_DEFLECTION, RELEASE_DEFLECTION, deflection, sector};
+        let Kind::Stack(stack) = &mut self.kind else {
+            return [None, None];
+        };
+        let left_step = {
+            let travel = deflection(left.0, left.1);
+            if travel < RELEASE_DEFLECTION {
+                stack.left_stick_engaged = false;
+                None
+            } else if stack.left_stick_engaged || travel < FIRE_DEFLECTION {
+                None
+            } else {
+                stack.left_stick_engaged = true;
+                let (_, cardinal) = sector(left.0, left.1);
+                STACK_CONTROLS.iter().find_map(|(input, action)| match action {
+                    ControlAction::Stack(step)
+                        if *input == ControlInput::Stick(tehuti_protocol::Stick::Left, cardinal) =>
+                    {
+                        Some(*step)
+                    }
+                    ControlAction::Stack(_)
+                    | ControlAction::Value(_)
+                    | ControlAction::Leave
+                    | ControlAction::Accept => None,
+                })
+            }
+        };
+        let right_step = {
+            let travel = deflection(right.0, right.1);
+            if travel < RELEASE_DEFLECTION {
+                stack.right_stick_engaged = false;
+                None
+            } else if stack.right_stick_engaged || travel < FIRE_DEFLECTION {
+                None
+            } else {
+                let (_, cardinal) = sector(right.0, right.1);
+                let step = STACK_CONTROLS.iter().find_map(|(input, action)| match action {
+                    ControlAction::Stack(step)
+                        if *input == ControlInput::Stick(tehuti_protocol::Stick::Right, cardinal) =>
+                    {
+                        Some(*step)
+                    }
+                    ControlAction::Stack(_)
+                    | ControlAction::Value(_)
+                    | ControlAction::Leave
+                    | ControlAction::Accept => None,
+                });
+                stack.right_stick_engaged = step.is_some();
+                step
+            }
+        };
+        [left_step, right_step]
     }
 
     /// A stepper over [`SIZE_STEPS`], starting at the step nearest `current` millionths.
@@ -369,7 +634,7 @@ impl Gauge {
                 self.idle = Duration::ZERO;
                 self.step_brightness(delta)
             }
-            Kind::Volume | Kind::Plugin(_) => false,
+            Kind::Volume | Kind::Plugin(_) | Kind::Stack(_) => false,
         }
     }
 
@@ -416,7 +681,7 @@ impl Gauge {
     /// True for the discrete size stepper rather than a continuous gauge.
     #[must_use]
     pub const fn is_stepper(&self) -> bool {
-        matches!(self.kind, Kind::Size(_))
+        matches!(self.kind, Kind::Size(_) | Kind::Stack(_))
     }
 
     pub(crate) fn volume(value: u8) -> Self {
@@ -462,7 +727,19 @@ impl Gauge {
         if self.is_stepper() {
             return;
         }
-        self.direction = vertical.clamp(-1000, 1000).saturating_neg();
+        let direction = if vertical < 0 {
+            StickDirection::Up
+        } else {
+            StickDirection::Down
+        };
+        let delta = match self.control(ControlInput::Stick(tehuti_protocol::Stick::Left, direction)) {
+            Some(ControlAction::Value(delta)) => delta,
+            _ => 0,
+        };
+        self.direction = vertical
+            .clamp(-1000, 1000)
+            .abs()
+            .saturating_mul(i16::try_from(delta).unwrap_or_default());
         self.moved |= self.direction != 0;
         if self.direction != 0 {
             self.idle = Duration::ZERO;

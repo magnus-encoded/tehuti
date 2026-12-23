@@ -1,0 +1,4579 @@
+[
+  {
+    "app": "kate",
+    "menu_path": [],
+    "label": "Edit",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "menu bar"
+  },
+  {
+    "app": "kate",
+    "menu_path": [],
+    "label": "File",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "menu bar"
+  },
+  {
+    "app": "kate",
+    "menu_path": [],
+    "label": "Go",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "menu bar"
+  },
+  {
+    "app": "kate",
+    "menu_path": [],
+    "label": "Help",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "menu bar"
+  },
+  {
+    "app": "kate",
+    "menu_path": [],
+    "label": "LSP Client",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "menu bar"
+  },
+  {
+    "app": "kate",
+    "menu_path": [],
+    "label": "Projects",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "menu bar"
+  },
+  {
+    "app": "kate",
+    "menu_path": [],
+    "label": "Selection",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "menu bar"
+  },
+  {
+    "app": "kate",
+    "menu_path": [],
+    "label": "Sessions",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "menu bar"
+  },
+  {
+    "app": "kate",
+    "menu_path": [],
+    "label": "Settings",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "menu bar"
+  },
+  {
+    "app": "kate",
+    "menu_path": [],
+    "label": "Tools",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "menu bar"
+  },
+  {
+    "app": "kate",
+    "menu_path": [],
+    "label": "View",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "menu bar"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Clipboard History Paste",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Copy",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Copy File Location",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Copy as HTML",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Cut",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Find Variants",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Find in Files",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Find in Files Variants",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Find…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Input Modes",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Overwrite Mode",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Paste",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Paste From File",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Paste Selection",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Read Only Mode",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Redo",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Replace…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Swap with Clipboard Contents",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Undo",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit",
+      "Find Variants"
+    ],
+    "label": "Find Next",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit",
+      "Find Variants"
+    ],
+    "label": "Find Previous",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit",
+      "Find Variants"
+    ],
+    "label": "Find Selected",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit",
+      "Find Variants"
+    ],
+    "label": "Find Selected Backwards",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit",
+      "Find in Files Variants"
+    ],
+    "label": "Copy Matching Lines",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit",
+      "Find in Files Variants"
+    ],
+    "label": "Cut Matching Lines",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit",
+      "Find in Files Variants"
+    ],
+    "label": "Find in Files (in a New Tab)",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit",
+      "Find in Files Variants"
+    ],
+    "label": "Go to Next Match",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit",
+      "Find in Files Variants"
+    ],
+    "label": "Go to Previous Match",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit",
+      "Input Modes"
+    ],
+    "label": "Normal",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit",
+      "Input Modes"
+    ],
+    "label": "Switch to Next Input Mode",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Edit",
+      "Input Modes"
+    ],
+    "label": "vi-mode",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Close",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Close All",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Close Orphaned",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Close Other",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Close Window",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "File Actions",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "New",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "New Window",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Open Folder...",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Open Recent",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Open With",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Open…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Print/Export",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Quit",
+    "destructive": true,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Reload",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Reload All",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Save",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Save All",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Save As with Encoding…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Save As…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Save Copy As…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File",
+      "File Actions"
+    ],
+    "label": "Compare",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File",
+      "File Actions"
+    ],
+    "label": "Copy Filename",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File",
+      "File Actions"
+    ],
+    "label": "Copy Location",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File",
+      "File Actions"
+    ],
+    "label": "Delete",
+    "destructive": true,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File",
+      "File Actions"
+    ],
+    "label": "Open Containing Folder",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File",
+      "File Actions"
+    ],
+    "label": "Properties",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File",
+      "File Actions"
+    ],
+    "label": "Rename...",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File",
+      "Open Recent"
+    ],
+    "label": "Clear List",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File",
+      "Open Recent"
+    ],
+    "label": "No Entries",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File",
+      "Open Recent"
+    ],
+    "label": "document.txt [~/document.txt]",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File",
+      "Print/Export"
+    ],
+    "label": "Export as HTML…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File",
+      "Print/Export"
+    ],
+    "label": "Print Preview",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "File",
+      "Print/Export"
+    ],
+    "label": "Print…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Bookmarks",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Go to Line…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Go to Matching Bracket",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Go to Next Editing Location",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Go to Next Location",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Go to Next Modified Line",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Go to Previous Editing Location",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Go to Previous Location",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Go to Previous Modified Line",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Last Used Views",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Next Document",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Next Tab",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Previous Document",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Previous Tab",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Quick Open",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Select to Matching Bracket",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Go"
+    ],
+    "label": "Show Active Document",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Go",
+      "Bookmarks"
+    ],
+    "label": "Clear All Bookmarks",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Go",
+      "Bookmarks"
+    ],
+    "label": "Toggle Bookmark",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Help"
+    ],
+    "label": "About KDE",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Help"
+    ],
+    "label": "About Kate",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Help"
+    ],
+    "label": "Donate",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Help"
+    ],
+    "label": "Find Action…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Help"
+    ],
+    "label": "Kate Handbook",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Help"
+    ],
+    "label": "Report Bug…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Help"
+    ],
+    "label": "Welcome Page",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Help"
+    ],
+    "label": "What's This?",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "Close All Dynamic Reference Tabs",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "Code Action",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "Expand Macro",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "Expand Selection",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "Find Implementations",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "Find References",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "Format",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "Go to Declaration",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "Go to Definition",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "Go to Type Definition",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "Highlight",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "More Options",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "Rename",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "Restart All LSP Servers",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "Restart LSP Server",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "Search and Go to Symbol",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "Shrink Selection",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "Suspend All",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "Switch Source Header",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client"
+    ],
+    "label": "Symbol Info",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client",
+      "More Options"
+    ],
+    "label": "Add parentheses upon function completion",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client",
+      "More Options"
+    ],
+    "label": "Enable signature help with auto completion",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client",
+      "More Options"
+    ],
+    "label": "Format on save",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client",
+      "More Options"
+    ],
+    "label": "Format on typing",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client",
+      "More Options"
+    ],
+    "label": "Highlight goto location",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client",
+      "More Options"
+    ],
+    "label": "Include declaration in references",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client",
+      "More Options"
+    ],
+    "label": "Incremental document synchronization",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client",
+      "More Options"
+    ],
+    "label": "Server Memory Usage",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client",
+      "More Options"
+    ],
+    "label": "Show Diagnostics Notifications",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client",
+      "More Options"
+    ],
+    "label": "Show Messages",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client",
+      "More Options"
+    ],
+    "label": "Show hover information",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "LSP Client",
+      "More Options"
+    ],
+    "label": "Show selected completion documentation",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Projects"
+    ],
+    "label": "Activate Next Project",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Projects"
+    ],
+    "label": "Activate Previous Project",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Projects"
+    ],
+    "label": "Close All Projects",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Projects"
+    ],
+    "label": "Close Orphaned Projects",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Projects"
+    ],
+    "label": "Close Project",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Projects"
+    ],
+    "label": "Go To…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Projects"
+    ],
+    "label": "Lookup",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Projects"
+    ],
+    "label": "Project TODOs",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Projects"
+    ],
+    "label": "Reload All Projects",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection"
+    ],
+    "label": "Add Caret above Cursor",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection"
+    ],
+    "label": "Add Caret below Cursor",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection"
+    ],
+    "label": "Add Cursors to Line Ends",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection"
+    ],
+    "label": "Align On…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection"
+    ],
+    "label": "Apply Word Wrap",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection"
+    ],
+    "label": "Block Selection Mode",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection"
+    ],
+    "label": "Capitalization",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection"
+    ],
+    "label": "Clean Indentation",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection"
+    ],
+    "label": "Convert Indentation to Spaces",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection"
+    ],
+    "label": "Convert Indentation to Tabs",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection"
+    ],
+    "label": "Deselect",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection"
+    ],
+    "label": "Find and Select All Occurrences",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection"
+    ],
+    "label": "Find and Select Next Occurrence",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection"
+    ],
+    "label": "Format Indentation",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection"
+    ],
+    "label": "Join Lines",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection"
+    ],
+    "label": "Select All",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection"
+    ],
+    "label": "Toggle Comment",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection",
+      "Capitalization"
+    ],
+    "label": "Capitalize",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection",
+      "Capitalization"
+    ],
+    "label": "Lowercase",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Selection",
+      "Capitalization"
+    ],
+    "label": "Uppercase",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Sessions"
+    ],
+    "label": "All Sessions",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Sessions"
+    ],
+    "label": "Manage Sessions...",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Sessions"
+    ],
+    "label": "New Session",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Sessions"
+    ],
+    "label": "Recent Sessions",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Sessions"
+    ],
+    "label": "Save Session",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Sessions"
+    ],
+    "label": "Save Session As...",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings"
+    ],
+    "label": "Application Style",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings"
+    ],
+    "label": "Configure Kate…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings"
+    ],
+    "label": "Configure Keyboard Shortcuts…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings"
+    ],
+    "label": "Configure Language…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings"
+    ],
+    "label": "Configure Toolbars…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings"
+    ],
+    "label": "Show Menubar",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings"
+    ],
+    "label": "Show Navigation Bar",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings"
+    ],
+    "label": "Show Path in Titlebar",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings"
+    ],
+    "label": "Show Statusbar",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings"
+    ],
+    "label": "Show Tabs",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings"
+    ],
+    "label": "Toolbars Shown",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings"
+    ],
+    "label": "Window Color Scheme",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Application Style"
+    ],
+    "label": "Breeze",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Application Style"
+    ],
+    "label": "Default",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Application Style"
+    ],
+    "label": "Fusion",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Application Style"
+    ],
+    "label": "Union",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Application Style"
+    ],
+    "label": "Windows",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Toolbars Shown"
+    ],
+    "label": "Hamburger Menu Toolbar",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Toolbars Shown"
+    ],
+    "label": "Main Toolbar",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Toolbars Shown"
+    ],
+    "label": "Project Plugin",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "Breeze Classic",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "Breeze Dark",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "Breeze Light",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "CachyOSNord",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "CachyOSNordLightly",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "Default",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "Emerald",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "EmeraldDark",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "EmeraldLight",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "EmeraldSmooth",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "Iridescent Lightly",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "Iridescent Lightly 2",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Settings",
+      "Window Color Scheme"
+    ],
+    "label": "Iridescent Lightly 3",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Add Byte Order Mark (BOM)",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Diagnostics View",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Encoding",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "End of Line",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "External Tools",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Filter Through Command...",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Focus Terminal Panel",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Highlighting",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Indentation",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Invoke Code Completion",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Mode",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "New Terminal Tab",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Pipe to Terminal",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Run Current Document",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Scripts",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Show Terminal Panel",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Spelling",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Split Terminal Horizontally",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Split Terminal Vertically",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Switch to Command Line",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Synchronize Terminal with Current Document",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Text to Speech",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools"
+    ],
+    "label": "Word Completion",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Diagnostics View"
+    ],
+    "label": "Clear Diagnostics Filter",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Diagnostics View"
+    ],
+    "label": "Next Item",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Diagnostics View"
+    ],
+    "label": "Previous Item",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Diagnostics View"
+    ],
+    "label": "Quick Fix",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Diagnostics View"
+    ],
+    "label": "Show Hover Info",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "End of Line"
+    ],
+    "label": "Macintosh",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "End of Line"
+    ],
+    "label": "UNIX",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "End of Line"
+    ],
+    "label": "Windows/DOS",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools"
+    ],
+    "label": "Configure...",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools"
+    ],
+    "label": "Git",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools"
+    ],
+    "label": "Go",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools"
+    ],
+    "label": "Qt",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools"
+    ],
+    "label": "Tools",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools",
+      "Git"
+    ],
+    "label": "git blame",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools",
+      "Git"
+    ],
+    "label": "git-cola",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools",
+      "Git"
+    ],
+    "label": "gitk",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools",
+      "Go"
+    ],
+    "label": "Go Fmt Full File",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools",
+      "Go"
+    ],
+    "label": "GoImports Full File",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools",
+      "Qt"
+    ],
+    "label": "Qt Quick 2 Preview",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools",
+      "Tools"
+    ],
+    "label": "Clang Format Full File",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools",
+      "Tools"
+    ],
+    "label": "Clang Format Selected Text",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools",
+      "Tools"
+    ],
+    "label": "Compile and Run cpp",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools",
+      "Tools"
+    ],
+    "label": "Google Selected Text",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools",
+      "Tools"
+    ],
+    "label": "Insert UUID",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools",
+      "Tools"
+    ],
+    "label": "JSON Format Full File",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools",
+      "Tools"
+    ],
+    "label": "Prettier Format Current File",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools",
+      "Tools"
+    ],
+    "label": "Run Shell Script",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools",
+      "Tools"
+    ],
+    "label": "Rust Fmt Full File",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools",
+      "Tools"
+    ],
+    "label": "Search KDE API",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools",
+      "Tools"
+    ],
+    "label": "Search Qt API",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "External Tools",
+      "Tools"
+    ],
+    "label": "XML Format Full File",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts"
+    ],
+    "label": "Editing",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts"
+    ],
+    "label": "Emmet",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts"
+    ],
+    "label": "Navigation",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Editing"
+    ],
+    "label": "Duplicate Selected Lines Down",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Editing"
+    ],
+    "label": "Duplicate Selected Lines Up",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Editing"
+    ],
+    "label": "Duplicate selected text",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Editing"
+    ],
+    "label": "Join Lines",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Editing"
+    ],
+    "label": "Move Lines Down",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Editing"
+    ],
+    "label": "Move Lines Up",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Editing"
+    ],
+    "label": "Remove Duplicate Lines",
+    "destructive": true,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Editing"
+    ],
+    "label": "Remove Duplicates and Sort Text Alphabetically",
+    "destructive": true,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Editing"
+    ],
+    "label": "Remove Empty Lines",
+    "destructive": true,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Editing"
+    ],
+    "label": "Remove Leading Spaces",
+    "destructive": true,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Editing"
+    ],
+    "label": "Remove Trailing Spaces",
+    "destructive": true,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Editing"
+    ],
+    "label": "Remove Trailing and Leading Spaces",
+    "destructive": true,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Editing"
+    ],
+    "label": "Sort Selected Text Alphabetically",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Editing"
+    ],
+    "label": "Sort Text Naturally",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Editing"
+    ],
+    "label": "URI-decode Selected Text",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Editing"
+    ],
+    "label": "URI-encode Selected Text",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Emmet"
+    ],
+    "label": "Decrement Number by 0.1",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Emmet"
+    ],
+    "label": "Decrement Number by 1",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Emmet"
+    ],
+    "label": "Decrement Number by 10",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Emmet"
+    ],
+    "label": "Delete Tag Under Cursor",
+    "destructive": true,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Emmet"
+    ],
+    "label": "Evaluate a Simple Math Expression",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Emmet"
+    ],
+    "label": "Expand Abbreviation",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Emmet"
+    ],
+    "label": "Go to Next Edit Point",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Emmet"
+    ],
+    "label": "Go to Previous Edit Point",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Emmet"
+    ],
+    "label": "Increment Number by 0.1",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Emmet"
+    ],
+    "label": "Increment Number by 1",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Emmet"
+    ],
+    "label": "Increment Number by 10",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Emmet"
+    ],
+    "label": "Move Cursor to Matching Tag",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Emmet"
+    ],
+    "label": "Select HTML/XML Tag Contents Inwards",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Emmet"
+    ],
+    "label": "Select HTML/XML Tag Contents Outwards",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Emmet"
+    ],
+    "label": "Select Next Edit Point",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Emmet"
+    ],
+    "label": "Select Previous Edit Point",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Emmet"
+    ],
+    "label": "Split or Join a Tag",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Emmet"
+    ],
+    "label": "Toggle Comment",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Emmet"
+    ],
+    "label": "Wrap with Tag",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Navigation"
+    ],
+    "label": "Go to Next Paragraph",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Navigation"
+    ],
+    "label": "Go to Previous Paragraph",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Navigation"
+    ],
+    "label": "Move Cursor to Next Blank Line",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Navigation"
+    ],
+    "label": "Move Cursor to Next Matching Indent",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Navigation"
+    ],
+    "label": "Move Cursor to Previous Blank Line",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Scripts",
+      "Navigation"
+    ],
+    "label": "Move Cursor to Previous Matching Indent",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Spelling"
+    ],
+    "label": "Automatic Spell Checking",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Spelling"
+    ],
+    "label": "Change Dictionary…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Spelling"
+    ],
+    "label": "Clear Dictionary Ranges",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Spelling"
+    ],
+    "label": "Spelling (from Cursor)…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Spelling"
+    ],
+    "label": "Spelling…",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Text to Speech"
+    ],
+    "label": "Pause current output",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Text to Speech"
+    ],
+    "label": "Resume current output",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Text to Speech"
+    ],
+    "label": "Say current selection or document",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Text to Speech"
+    ],
+    "label": "Stop current output",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Word Completion"
+    ],
+    "label": "Reuse Word Above",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Word Completion"
+    ],
+    "label": "Reuse Word Below",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "Tools",
+      "Word Completion"
+    ],
+    "label": "Shell Completion",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Auto Reload Document",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Borders",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Code Folding",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Editor Color Theme",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Enlarge Font",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Focus Toolview",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Force RTL Direction",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Full Screen Mode",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Reset Font Size",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Show Non-Printable Spaces",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Shrink Font",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Sidebar Buttons",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Split View",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Tool Views",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Windows",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Word Wrap",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Borders"
+    ],
+    "label": "Show Icon Border",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Borders"
+    ],
+    "label": "Show Line Numbers",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Borders"
+    ],
+    "label": "Show Scrollbar Marks",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Borders"
+    ],
+    "label": "Show Scrollbar Mini-Map",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Code Folding"
+    ],
+    "label": "Fold Toplevel Nodes",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Code Folding"
+    ],
+    "label": "Show Folding Markers",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Code Folding"
+    ],
+    "label": "Toggle Contained Nodes",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Code Folding"
+    ],
+    "label": "Toggle Current Node",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Code Folding"
+    ],
+    "label": "Unfold Toplevel Nodes",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Focus Toolview"
+    ],
+    "label": "Focus Diagnostics",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Focus Toolview"
+    ],
+    "label": "Focus Documents",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Focus Toolview"
+    ],
+    "label": "Focus Git",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Focus Toolview"
+    ],
+    "label": "Focus Output",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Focus Toolview"
+    ],
+    "label": "Focus Project",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Focus Toolview"
+    ],
+    "label": "Focus Projects",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Focus Toolview"
+    ],
+    "label": "Focus Search",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Focus Toolview"
+    ],
+    "label": "Focus Symbol Outline",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Focus Toolview"
+    ],
+    "label": "Focus Terminal",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Sidebar Buttons"
+    ],
+    "label": "Show Diagnostics Button",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Sidebar Buttons"
+    ],
+    "label": "Show Documents Button",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Sidebar Buttons"
+    ],
+    "label": "Show Git Button",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Sidebar Buttons"
+    ],
+    "label": "Show Output Button",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Sidebar Buttons"
+    ],
+    "label": "Show Project Button",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Sidebar Buttons"
+    ],
+    "label": "Show Projects Button",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Sidebar Buttons"
+    ],
+    "label": "Show Search Button",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Sidebar Buttons"
+    ],
+    "label": "Show Symbol Outline Button",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Sidebar Buttons"
+    ],
+    "label": "Show Terminal Button",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Split View"
+    ],
+    "label": "Close Current View",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Split View"
+    ],
+    "label": "Close Inactive Views",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Split View"
+    ],
+    "label": "Downward Split View",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Split View"
+    ],
+    "label": "Hide Inactive Views",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Split View"
+    ],
+    "label": "Left Split View",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Split View"
+    ],
+    "label": "Move Document to New Horizontal Split",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Split View"
+    ],
+    "label": "Move Document to New Vertical Split",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Split View"
+    ],
+    "label": "Move Splitter Down",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Split View"
+    ],
+    "label": "Move Splitter Left",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Split View"
+    ],
+    "label": "Move Splitter Right",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Split View"
+    ],
+    "label": "Move Splitter Up",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Split View"
+    ],
+    "label": "Next Split View",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Split View"
+    ],
+    "label": "Previous Split View",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Split View"
+    ],
+    "label": "Right Split View",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Split View"
+    ],
+    "label": "Split Horizontal",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Split View"
+    ],
+    "label": "Split Vertical",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Split View"
+    ],
+    "label": "Toggle Orientation",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Split View"
+    ],
+    "label": "Toggle Scroll Synchronization",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Split View"
+    ],
+    "label": "Upward Split View",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Tool Views"
+    ],
+    "label": "Hide All Tool Views",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Tool Views"
+    ],
+    "label": "Show Diagnostics",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Tool Views"
+    ],
+    "label": "Show Documents",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Tool Views"
+    ],
+    "label": "Show Git",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Tool Views"
+    ],
+    "label": "Show Output",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Tool Views"
+    ],
+    "label": "Show Project",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Tool Views"
+    ],
+    "label": "Show Projects",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Tool Views"
+    ],
+    "label": "Show Search",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Tool Views"
+    ],
+    "label": "Show Sidebars",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Tool Views"
+    ],
+    "label": "Show Symbol Outline",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Tool Views"
+    ],
+    "label": "Show Terminal",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Word Wrap"
+    ],
+    "label": "Dynamic Word Wrap",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Word Wrap"
+    ],
+    "label": "Dynamic Word Wrap Indicators",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": true,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Word Wrap"
+    ],
+    "label": "Show Static Word Wrap Marker",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Word Wrap"
+    ],
+    "label": "Static Word Wrap",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Word Wrap",
+      "Dynamic Word Wrap Indicators"
+    ],
+    "label": "Always On",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Word Wrap",
+      "Dynamic Word Wrap Indicators"
+    ],
+    "label": "Follow Line Numbers",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  },
+  {
+    "app": "kate",
+    "menu_path": [
+      "View",
+      "Word Wrap",
+      "Dynamic Word Wrap Indicators"
+    ],
+    "label": "Off",
+    "destructive": false,
+    "role": "menu item",
+    "has_submenu": false,
+    "parent_role": "popup menu"
+  }
+]

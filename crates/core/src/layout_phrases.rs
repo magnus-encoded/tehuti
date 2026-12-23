@@ -71,3 +71,26 @@ pub fn parse(phrase: &str) -> Option<LayoutAction> {
     }
     None
 }
+
+#[must_use]
+pub const fn voice_name(action: LayoutAction) -> Option<&'static str> {
+    match action {
+        LayoutAction::ToggleFullscreen => Some("full screen"),
+        LayoutAction::MaximizeColumn => Some("full width"),
+        LayoutAction::MoveColumnLeft => Some("move left"),
+        LayoutAction::MoveColumnRight => Some("move right"),
+        LayoutAction::FocusColumnLeft
+        | LayoutAction::FocusColumnRight
+        | LayoutAction::FocusWindowUp
+        | LayoutAction::FocusWindowDown
+        | LayoutAction::SwitchPresetColumnWidth
+        | LayoutAction::SwitchPresetColumnWidthBack
+        | LayoutAction::FocusWorkspaceDown
+        | LayoutAction::FocusWorkspaceUp
+        | LayoutAction::FocusWorkspace(_)
+        | LayoutAction::MoveColumnToWorkspaceDown
+        | LayoutAction::MoveColumnToWorkspaceUp
+        | LayoutAction::MoveColumnToWorkspace(_)
+        | LayoutAction::MoveColumnToWorkspaceStay(_) => None,
+    }
+}

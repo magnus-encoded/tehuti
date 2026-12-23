@@ -35,7 +35,6 @@ pub struct Config {
     pub lib_dir: PathBuf,
     /// State directory holding `start-attempts` and `rollback-offer`.
     pub state_dir: PathBuf,
-    /// Optional explicit release channel (`latest` or `prerelease`); `None` inherits `TEHUTI_CHANNEL`.
     pub channel: Option<String>,
     /// Delay between background checks.
     pub check_interval: Duration,
@@ -58,11 +57,18 @@ pub enum ActionResult {
     Failed { action: &'static str, reason: String },
 }
 
+#[derive(Debug)]
+struct RunningCheck {
+    channel: Option<String>,
+    receiver: Receiver<ReleaseInfo>,
+}
+
 /// Manages release checks, update/rollback execution and failed-start markers off the compositor loop.
 #[derive(Debug)]
 pub struct Manager {
     config: Config,
-    check_rx: Option<Receiver<ReleaseInfo>>,
+    channel: tehuti_core::update::Channel,
+    check: Option<RunningCheck>,
     action_rx: Option<Receiver<ActionResult>>,
     healthy_marked: bool,
 }
@@ -82,7 +88,8 @@ impl Manager {
         let script = discover_script(&home);
         let channel = std::env::var("TEHUTI_CHANNEL")
             .ok()
-            .filter(|value| !value.trim().is_empty());
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
         Some(Self::new(Config {
             script,
             lib_dir,
@@ -94,10 +101,21 @@ impl Manager {
 
     /// Builds a manager with explicit paths and script location.
     #[must_use]
-    pub const fn new(config: Config) -> Self {
+    pub fn new(mut config: Config) -> Self {
+        let channel = config
+            .channel
+            .as_deref()
+            .map_or_else(tehuti_core::update::Channel::default, |value| {
+                tehuti_core::update::Channel::parse(value).unwrap_or_else(|| {
+                    tracing::warn!(value, "unknown release channel; using latest");
+                    tehuti_core::update::Channel::default()
+                })
+            });
+        config.channel = Some(channel.name().to_owned());
         Self {
             config,
-            check_rx: None,
+            channel,
+            check: None,
             action_rx: None,
             healthy_marked: false,
         }
@@ -133,9 +151,25 @@ impl Manager {
         }
     }
 
+    #[must_use]
+    pub const fn channel(&self) -> Option<tehuti_core::update::Channel> {
+        Some(self.channel)
+    }
+
+    pub fn switch_channel(&mut self, channel: tehuti_core::update::Channel) -> bool {
+        if self.channel == channel {
+            return false;
+        }
+        self.channel = channel;
+        self.config.channel = Some(channel.name().to_owned());
+        self.check = None;
+        self.start_check();
+        true
+    }
+
     /// Launches `tehuti-update --check` in the background when no check is already running.
     pub fn start_check(&mut self) {
-        if self.check_rx.is_some() {
+        if self.check.is_some() {
             return;
         }
         let Some(script) = self.config.script.clone() else {
@@ -144,7 +178,10 @@ impl Manager {
         let lib_dir = self.config.lib_dir.clone();
         let channel = self.config.channel.clone();
         let (sender, receiver) = mpsc::channel();
-        self.check_rx = Some(receiver);
+        self.check = Some(RunningCheck {
+            channel: channel.clone(),
+            receiver,
+        });
         let _worker = std::thread::spawn(move || {
             let mut command = Command::new(&script);
             let _arg = command.arg("--check");
@@ -210,17 +247,19 @@ impl Manager {
 
     /// Returns a completed background release check, if one arrived.
     pub fn poll_check(&mut self) -> Option<ReleaseInfo> {
-        let receiver = self.check_rx.as_ref()?;
-        match receiver.try_recv() {
-            Ok(info) => {
-                self.check_rx = None;
-                Some(info)
-            }
-            Err(mpsc::TryRecvError::Disconnected) => {
-                self.check_rx = None;
-                None
-            }
-            Err(mpsc::TryRecvError::Empty) => None,
+        let check = self.check.as_ref()?;
+        let received = match check.receiver.try_recv() {
+            Ok(info) => Some(info),
+            Err(mpsc::TryRecvError::Disconnected) => None,
+            Err(mpsc::TryRecvError::Empty) => return None,
+        };
+        let for_current_channel = check.channel == self.config.channel;
+        self.check = None;
+        if for_current_channel {
+            received
+        } else {
+            self.start_check();
+            None
         }
     }
 

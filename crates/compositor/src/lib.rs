@@ -10,6 +10,7 @@ pub mod config_check;
 pub mod controller;
 pub mod input;
 pub mod instance;
+mod pending_sequence;
 pub mod session_registration;
 pub mod skill_install;
 pub mod state;
@@ -64,6 +65,7 @@ pub mod ticker_strip;
 mod workspace_feedback;
 
 pub mod frame;
+pub mod key_symbols;
 pub mod osk;
 pub mod overlays;
 pub mod pacing;
@@ -84,6 +86,7 @@ pub mod desktop_hints;
 
 pub mod choice;
 pub mod choice_list;
+pub mod command_overlay;
 
 pub mod window_context;
 pub mod xwayland;
@@ -103,6 +106,7 @@ pub mod applications_watch;
 pub mod brightness;
 pub mod driver;
 mod driver_shot;
+pub mod key_release;
 pub mod menu_watch;
 pub mod volume;
 
@@ -117,3 +121,4 @@ pub mod ctl;
 pub mod ctl_cli;
 pub mod modality_log;
 pub mod output_mode;
+pub mod speech_log;

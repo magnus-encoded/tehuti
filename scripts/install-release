@@ -119,6 +119,11 @@ for entry in tehuti tehuti-speech; do
     ln -s "$target" "$HOME/.local/bin/.$entry-$$"
     mv -Tf "$HOME/.local/bin/.$entry-$$" "$HOME/.local/bin/$entry"
 done
+if [ -f "$build/tehuti-update" ]; then
+    cp "$build/tehuti-update" "$HOME/.local/bin/.tehuti-update-$$"
+    chmod 755 "$HOME/.local/bin/.tehuti-update-$$"
+    mv -Tf "$HOME/.local/bin/.tehuti-update-$$" "$HOME/.local/bin/tehuti-update"
+fi
 ln -s "$build/tehuti" "$root/.tehuti-$$"
 mv -Tf "$root/.tehuti-$$" "$root/tehuti"
 printf 'Installed %s. Running sessions keep running.\n' "$sha"

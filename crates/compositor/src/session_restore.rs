@@ -297,6 +297,14 @@ impl Saved {
     }
 }
 
+fn state_root() -> io::Result<PathBuf> {
+    std::env::var_os("XDG_STATE_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "state directory unavailable"))
+}
+
 /// The session file, replaced atomically.
 #[derive(Debug)]
 pub struct Store {
@@ -314,12 +322,13 @@ impl Store {
     /// # Errors
     /// Neither the state directory nor home is available.
     pub fn from_env() -> io::Result<Self> {
-        let root = std::env::var_os("XDG_STATE_HOME")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "state directory unavailable"))?;
-        Ok(Self::new(root.join("tehuti/session.json")))
+        Ok(Self::new(state_root()?.join("tehuti/session.json")))
+    }
+
+    /// # Errors
+    /// Neither the state directory nor home is available.
+    pub fn for_restart_from_env() -> io::Result<Self> {
+        Ok(Self::new(state_root()?.join("tehuti/restart-session.json")))
     }
 
     /// An empty session is not written, so it never replaces an earlier good one.
@@ -384,6 +393,30 @@ impl Store {
         if let Err(error) = std::fs::remove_file(&self.path) {
             tracing::warn!(%error, "session file not removed");
         }
+    }
+}
+
+/// # Errors
+/// The regular session could not be opened or parsed.
+pub fn take_for_start(
+    restart: io::Result<Store>,
+    regular: io::Result<Store>,
+    enabled: bool,
+) -> Result<Option<Saved>, String> {
+    match restart
+        .map_err(|error| error.to_string())
+        .and_then(|store| store.take().map_err(|error| error.to_string()))
+    {
+        Ok(Some(saved)) => return Ok(Some(saved)),
+        Ok(None) => {}
+        Err(error) => tracing::warn!(%error, "restart session skipped"),
+    }
+    if enabled {
+        regular
+            .map_err(|error| error.to_string())
+            .and_then(|store| store.take().map_err(|error| error.to_string()))
+    } else {
+        Ok(None)
     }
 }
 
@@ -611,6 +644,11 @@ impl<K: Clone> Placements<K> {
 #[must_use]
 pub const fn save_due(loop_ok: bool, quit_requested: bool, enabled: bool) -> bool {
     loop_ok && quit_requested && enabled
+}
+
+#[must_use]
+pub const fn restart_save_due(loop_ok: bool, quit_requested: bool, update_restart_requested: bool) -> bool {
+    loop_ok && quit_requested && update_restart_requested
 }
 
 /// Reads `restore_session = true | false` from the text of `session.toml`.

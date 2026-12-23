@@ -6,6 +6,7 @@ use tehuti_protocol::{Action, Event};
 use crate::speech::{SpeechEffect, SpeechFailure, SpeechInput};
 
 pub const HEIGHT: i32 = 32;
+pub const RECORDING_LABEL: &str = "RECORDING";
 pub const RESULT_LIFETIME: Duration = Duration::from_secs(3);
 /// How long "Transcribing…" or "Resolving…" may wait for its turn before the bar drops it.
 pub const WAIT_LIFETIME: Duration = Duration::from_secs(10);
@@ -47,19 +48,22 @@ pub struct Segment {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "recording, speaker mute, microphone mute and the update marker are independent indicators"
+)]
 pub struct Bar {
     pub font: Font,
     context: Option<String>,
     focus: Option<(Option<String>, String)>,
     labels: Vec<(String, String)>,
-    /// Labels of titled contexts, keyed by application id and exact window title.
-    titled_labels: Vec<((String, String), String)>,
+    titled_labels: Vec<((String, tehuti_protocol::TitleMatch), Option<String>)>,
     agents: Vec<String>,
     windows: Vec<(String, bool)>,
     feedback: Option<Segment>,
     status: Option<String>,
     recording: bool,
-    update_focus: Option<bool>,
+    update_marker: bool,
     muted: bool,
     mic_muted: bool,
     adjuster: Option<Segment>,
@@ -148,7 +152,7 @@ impl Bar {
             feedback: None,
             status: None,
             recording: false,
-            update_focus: None,
+            update_marker: false,
             muted: false,
             mic_muted: false,
             adjuster: None,
@@ -206,7 +210,7 @@ impl Bar {
     pub(crate) fn set_labels(
         &mut self,
         labels: Vec<(String, String)>,
-        titled_labels: Vec<((String, String), String)>,
+        titled_labels: Vec<((String, tehuti_protocol::TitleMatch), Option<String>)>,
     ) {
         if labels != self.labels || titled_labels != self.titled_labels {
             self.labels = labels;
@@ -222,14 +226,17 @@ impl Bar {
         }
     }
 
-    /// A titled context's own label for this exact window title, else the application's label.
     fn label(&self, app_id: Option<&str>, title: &str) -> Option<&str> {
         let app_id = app_id?;
-        self.titled_labels
-            .iter()
-            .find(|((labelled, named), _)| labelled == app_id && named == title)
-            .map(|(_, label)| label.as_str())
-            .or_else(|| self.app_label(app_id))
+        crate::select_title_match(
+            self.titled_labels
+                .iter()
+                .filter(|((labelled, _), _)| labelled == app_id)
+                .map(|((_, named), label)| (named, label)),
+            title,
+        )
+        .and_then(|label| label.as_deref())
+        .or_else(|| self.app_label(app_id))
     }
 
     fn app_label(&self, app_id: &str) -> Option<&str> {
@@ -280,14 +287,8 @@ impl Bar {
         }
         if self.recording {
             segments.push(Segment {
-                text: "REC".into(),
+                text: RECORDING_LABEL.into(),
                 tone: Tone::Error,
-            });
-        }
-        if self.update_focus.is_some() {
-            segments.push(Segment {
-                text: crate::update::BAR_CHIP_LABEL.into(),
-                tone: Tone::Live,
             });
         }
         if self.muted {
@@ -308,47 +309,19 @@ impl Bar {
         segments
     }
 
-    /// Shows or hides the bar's `Update` chip and its D-pad focus highlight.
-    pub const fn set_update(&mut self, available: bool, focused: bool) {
-        self.update_focus = if available { Some(focused) } else { None };
+    pub const fn set_update_marker(&mut self, marked: bool) {
+        self.update_marker = marked;
     }
 
-    /// Returns a copy with the `Update` chip visibility and focus highlight applied.
     #[must_use]
-    pub const fn with_update(mut self, available: bool, focused: bool) -> Self {
-        self.set_update(available, focused);
+    pub const fn with_update_marker(mut self, marked: bool) -> Self {
+        self.update_marker = marked;
         self
     }
 
-    /// True while the bar's `Update` chip is visible and focused by the D-pad.
     #[must_use]
-    pub const fn update_focused(&self) -> bool {
-        matches!(self.update_focus, Some(true))
-    }
-
-    /// The segment index of the `Update` chip, when it is visible.
-    #[must_use]
-    pub fn update_segment(&self) -> Option<usize> {
-        let _focused = self.update_focus?;
-        let mut index = if self.level == crate::Level::Columns && !self.windows.is_empty() {
-            self.windows.len()
-        } else {
-            1
-        };
-        if self.level == crate::Level::App
-            && let Some((_, title)) = &self.focus
-            && !title.is_empty()
-            && self.context.as_deref() != Some(title.as_str())
-        {
-            index = index.saturating_add(1);
-        }
-        if self.level == crate::Level::App && self.status.is_some() {
-            index = index.saturating_add(1);
-        }
-        if self.recording {
-            index = index.saturating_add(1);
-        }
-        Some(index)
+    pub const fn update_marker(&self) -> bool {
+        self.update_marker
     }
 
     /// Keeps the recording indicator visible at every navigation level.

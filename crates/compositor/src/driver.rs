@@ -235,6 +235,7 @@ impl Driver {
                 compositor.handle(&Event::Tick {
                     elapsed: Duration::from_millis(milliseconds),
                 });
+                compositor.release_due_keys();
             }
             Request::Shot { path } => crate::driver_shot::save(compositor, &path)?,
             Request::Fixture { name } => compositor.show_fixture(&name)?,

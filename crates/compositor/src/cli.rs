@@ -10,6 +10,7 @@ usage: tehuti <context-directory> [application] [arguments...]
        tehuti --check-config [config-directory]
        tehuti --install-skill [path]
        tehuti --keyboard-report [log-file]
+       tehuti --speech-report [log-file]
        tehuti ctl [--json] [--socket PATH] COMMAND
        tehuti config share <context> <section>... [--as <name>]
 ";
@@ -28,6 +29,7 @@ pub enum Invocation {
     InstallSkill(Option<OsString>),
     /// Print the keyboard report from the modality log at the given path, or the default one.
     KeyboardReport(Option<OsString>),
+    SpeechReport(Option<OsString>),
     /// Start the compositor with this context directory and optional first client.
     Session {
         context_directory: OsString,
@@ -58,6 +60,7 @@ enum Opt {
     CheckConfig,
     InstallSkill,
     KeyboardReport,
+    SpeechReport,
     /// Taken off by `main` before parsing; anywhere else it is unknown.
     TestDriver,
 }
@@ -69,6 +72,7 @@ const OPTIONS: &[(&str, Opt)] = &[
     ("check-config", Opt::CheckConfig),
     ("install-skill", Opt::InstallSkill),
     ("keyboard-report", Opt::KeyboardReport),
+    ("speech-report", Opt::SpeechReport),
     ("test-driver", Opt::TestDriver),
 ];
 
@@ -123,6 +127,7 @@ pub fn parse_with(
         Some(Opt::CheckConfig) => return Ok(Invocation::CheckConfig(arguments.collect())),
         Some(Opt::InstallSkill) => return Ok(Invocation::InstallSkill(arguments.next())),
         Some(Opt::KeyboardReport) => return Ok(Invocation::KeyboardReport(arguments.next())),
+        Some(Opt::SpeechReport) => return Ok(Invocation::SpeechReport(arguments.next())),
         Some(Opt::TestDriver) | None => {}
     }
     if first.as_encoded_bytes().starts_with(b"-") {
@@ -155,6 +160,7 @@ mod tests {
             "version",
             "install-skill",
             "keyboard-report",
+            "speech-report",
             "test-driver",
         ] {
             assert_eq!(

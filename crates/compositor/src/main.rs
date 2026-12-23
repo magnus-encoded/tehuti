@@ -52,6 +52,7 @@ pub(crate) struct LoopData {
     applications_watch: Option<tehuti::applications_watch::ApplicationsWatch>,
     menu_watch: Option<tehuti::menu_watch::MenuWatch>,
     driver: Option<tehuti::driver::Driver>,
+    key_release: tehuti::key_release::KeyRelease,
     control: Option<tehuti::ctl::Server>,
     control_directory: PathBuf,
     control_mode: tehuti::output_mode::Temporary<smithay::output::Mode>,
@@ -129,15 +130,11 @@ impl LoopData {
 }
 
 fn exit_code(log_out: bool, quit_requested: bool, restart_requested: bool) -> ExitCode {
-    ExitCode::from(if restart_requested {
-        75
-    } else if log_out {
-        21
-    } else if quit_requested {
-        20
-    } else {
-        0
-    })
+    ExitCode::from(tehuti::shutdown::session_exit_status(
+        log_out,
+        quit_requested,
+        restart_requested,
+    ))
 }
 
 fn initialize_tracing() {
@@ -265,12 +262,41 @@ fn keyboard_report(path: Option<std::ffi::OsString>) -> Result<ExitCode, Box<dyn
     Ok(ExitCode::SUCCESS)
 }
 
+const SPEECH_REPORT_TOP: usize = 10;
+
+fn speech_report(path: Option<std::ffi::OsString>) -> Result<ExitCode, Box<dyn Error>> {
+    use std::io::Write;
+    use tehuti::{
+        modality_log::report::read_log,
+        speech_log::{default_path, report},
+    };
+    let path = match path {
+        Some(path) => PathBuf::from(path),
+        None => default_path()?,
+    };
+    let (lines, skipped) = report::parse(&read_log(&path)?);
+    let text = report::render(&report::build(&lines, skipped), SPEECH_REPORT_TOP);
+    write!(std::io::stdout().lock(), "{text}")?;
+    Ok(ExitCode::SUCCESS)
+}
+
 /// Starts the modality log unless its switch file says `off`; a log that cannot open is skipped with a warning.
 fn start_modality_log(compositor: &mut Compositor) {
     use tehuti::modality_log::{default_path, switch_from_env};
     match switch_from_env().and_then(|store| default_path().map(|path| (store, path))) {
         Ok((store, path)) => compositor.load_modality_log(store, path),
         Err(error) => warn!(%error, "modality log not started"),
+    }
+    let speech = switch_from_env().and_then(|switch| {
+        let days = tehuti::speech_log::retention_from_env()
+            .map_or(tehuti::speech_log::DEFAULT_RETENTION_DAYS, |setting| {
+                tehuti::speech_log::retention_days(&setting)
+            });
+        tehuti::speech_log::default_path().map(|path| (switch, path, days))
+    });
+    match speech {
+        Ok((switch, path, days)) => compositor.load_speech_log(&switch, path, days),
+        Err(error) => warn!(%error, "speech take log not started"),
     }
 }
 
@@ -330,6 +356,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         Ok(tehuti::cli::Invocation::Config(rest)) => return config_command(&rest),
         Ok(tehuti::cli::Invocation::InstallSkill(path)) => return install_skill(path),
         Ok(tehuti::cli::Invocation::KeyboardReport(path)) => return keyboard_report(path),
+        Ok(tehuti::cli::Invocation::SpeechReport(path)) => return speech_report(path),
         Ok(tehuti::cli::Invocation::Session {
             context_directory,
             application,
@@ -566,6 +593,7 @@ fn start_session(
         control_directory: PathBuf::from(context_directory),
         control_mode: tehuti::output_mode::Temporary::default(),
         driver,
+        key_release: tehuti::key_release::KeyRelease::for_session(headless),
         frames: if headless {
             Frames::Headless
         } else {
@@ -573,6 +601,7 @@ fn start_session(
         },
         context_watch: insert_context_watch(&event_loop, std::path::Path::new(context_directory)),
     };
+    data.key_release.configure(&mut data.compositor);
     sync_controller_names(&mut data);
     data.compositor.advance_time();
     let result = run(&mut event_loop, &mut data, child);
@@ -586,14 +615,24 @@ fn start_session(
     {
         data.compositor.mark_session_healthy();
     }
-    if data.driver.is_none()
-        && tehuti::session_restore::save_due(
+    if data.driver.is_none() {
+        let quit_requested = data.compositor.quit_requested();
+        if tehuti::session_restore::restart_save_due(
             result.is_ok(),
-            data.compositor.quit_requested(),
+            quit_requested,
+            data.compositor.update_restart_requested(),
+        ) {
+            save_session(
+                &data.compositor,
+                tehuti::session_restore::Store::for_restart_from_env(),
+            );
+        } else if tehuti::session_restore::save_due(
+            result.is_ok(),
+            quit_requested,
             tehuti::session_restore::enabled(),
-        )
-    {
-        save_session(&data.compositor);
+        ) {
+            save_session(&data.compositor, tehuti::session_restore::Store::from_env());
+        }
     }
     shut_down(event_loop, data);
     result?;
@@ -602,12 +641,11 @@ fn start_session(
 
 fn restore_session(compositor: &mut tehuti::state::Compositor, event_loop: &EventLoop<LoopData>) {
     use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-    if !tehuti::session_restore::enabled() {
-        return;
-    }
-    let taken = tehuti::session_restore::Store::from_env()
-        .map_err(|error| error.to_string())
-        .and_then(|store| store.take().map_err(|error| error.to_string()));
+    let taken = tehuti::session_restore::take_for_start(
+        tehuti::session_restore::Store::for_restart_from_env(),
+        tehuti::session_restore::Store::from_env(),
+        tehuti::session_restore::enabled(),
+    );
     match taken {
         Ok(Some(saved)) => {
             compositor.begin_session_restore(&saved);
@@ -625,9 +663,12 @@ fn restore_session(compositor: &mut tehuti::state::Compositor, event_loop: &Even
     }
 }
 
-fn save_session(compositor: &tehuti::state::Compositor) {
+fn save_session(
+    compositor: &tehuti::state::Compositor,
+    store: std::io::Result<tehuti::session_restore::Store>,
+) {
     let saved = compositor.session_to_save();
-    let result = tehuti::session_restore::Store::from_env().and_then(|store| store.save(&saved));
+    let result = store.and_then(|store| store.save(&saved));
     if let Err(error) = result {
         warn!(%error, "session not saved");
     }
@@ -789,7 +830,8 @@ fn run(
             }
         }
         sync_pad_grab(data);
-        arm_key_release(data, &handle);
+        data.key_release
+            .arm(&mut data.compositor, &handle, loop_compositor);
         if work_due || input_arrived {
             redraw(data);
         }
@@ -809,22 +851,8 @@ fn run(
     Ok(())
 }
 
-/// Arms a one-shot timer that releases tapped keys after their hold time.
-fn arm_key_release(data: &mut LoopData, handle: &calloop::LoopHandle<'_, LoopData>) {
-    let Some(delay) = data.compositor.take_release_request() else {
-        return;
-    };
-    let timer = calloop::timer::Timer::from_duration(delay);
-    let armed = handle.insert_source(timer, |_, (), loop_data| {
-        loop_data.compositor.release_timer_fired().map_or(
-            calloop::timer::TimeoutAction::Drop,
-            calloop::timer::TimeoutAction::ToDuration,
-        )
-    });
-    if armed.is_err() {
-        warn!("key release timer failed; releasing now");
-        data.compositor.release_timer_failed();
-    }
+const fn loop_compositor(data: &mut LoopData) -> &mut tehuti::state::Compositor {
+    &mut data.compositor
 }
 
 /// Runs the backend's redraw, if it has one.
@@ -1471,6 +1499,14 @@ restart = { restart = true }",
         ]);
         compositor.say(Text::new("restart".into()).unwrap());
         assert!(compositor.quit_requested());
+        assert!(
+            !tehuti::session_restore::restart_save_due(
+                true,
+                compositor.quit_requested(),
+                compositor.update_restart_requested()
+            ),
+            "only the Updates page's restart saves the restart session"
+        );
         assert_eq!(
             exit_code(false, compositor.quit_requested(), compositor.restart_requested()),
             std::process::ExitCode::from(75)

@@ -11,6 +11,13 @@ pub struct SpeechState {
     pending: Option<u64>,
 }
 
+impl SpeechState {
+    #[must_use]
+    pub const fn awaits(&self, session: u64) -> bool {
+        matches!(self.pending, Some(pending) if pending == session)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SpeechInput {
     Press,

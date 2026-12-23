@@ -1,46 +1,241 @@
-File > New > Folder
-File > New > Text File
-File > New Window
-File > New Tab
-File > Open Terminal
-File > Close Tab
-File > Quit
-Edit > Undo
-Edit > Cut
-Edit > Copy
-Edit > Paste
-Edit > Select All
+Edit > Copy Location…
+Edit > Copy to Other View…
+Edit > Copy…
+Edit > Cut…
+Edit > Filter…
 Edit > Invert Selection
-Edit > Rename
-Edit > Move to Trash
-Edit > Delete
-Edit > Find
-Edit > Copy Location
-Edit > Show Hidden Files
-View > Zoom In
-View > Zoom Out
-View > Reload
-View > Split
-View > Icons
-View > Compact
-View > Details
-View > Preview
-View > Sort By > Name
-View > Sort By > Size
-View > Sort By > Modified
-View > Show Hidden Files
-View > Panels > Show Places
-View > Panels > Show Information
-View > Panels > Show Terminal
-View > Panels > Show Folders
-Go > Up
+Edit > Move to Other View…
+Edit > Paste
+Edit > Redo
+Edit > Search…
+Edit > Select All
+Edit > Select Files and Folders
+Edit > Undo
+File > Add to Places
+File > Close Tab
+File > Delete…
+File > Duplicate Here…
+File > Move to Trash…
+File > New Tab
+File > New Window
+File > Properties
+File > Quit
+File > Rename…
+File > Show Target
+File > Undo close tab
 Go > Back
+Go > Bookmarks > Add Bookmark
+Go > Bookmarks > Bookmark Tabs as Folder…
+Go > Bookmarks > New Bookmark Folder…
 Go > Forward
 Go > Home
-Go > Downloads
-Go > Trash
-Go > Recently Saved
-Tools > Open Terminal Here
-Settings > Configure Dolphin
-Settings > Configure Keyboard Shortcuts
+Go > Recently Closed Tabs > Empty Recently Closed Tabs
+Go > Up
 Help > About Dolphin
+Help > About KDE
+Help > Dolphin Handbook
+Help > Donate
+Help > Find Action…
+Help > Report Bug…
+Help > What's This?
+Settings > Configure Dolphin…
+Settings > Configure Keyboard Shortcuts…
+Settings > Configure Language…
+Settings > Configure Toolbars…
+Settings > Show Menubar
+Settings > Show Toolbar
+Settings > Window Color Scheme > Breeze Classic
+Settings > Window Color Scheme > Breeze Dark
+Settings > Window Color Scheme > Breeze Light
+Settings > Window Color Scheme > CachyOSNord
+Settings > Window Color Scheme > CachyOSNordLightly
+Settings > Window Color Scheme > Default
+Settings > Window Color Scheme > Emerald
+Settings > Window Color Scheme > EmeraldDark
+Settings > Window Color Scheme > EmeraldLight
+Settings > Window Color Scheme > EmeraldSmooth
+Settings > Window Color Scheme > Iridescent Lightly
+Settings > Window Color Scheme > Iridescent Lightly 2
+Settings > Window Color Scheme > Iridescent Lightly 3
+Tools > Compare Files
+Tools > Open Preferred Search Tool
+Tools > Open Terminal
+Tools > Open Terminal Here
+View > Act as Administrator
+View > Adjust View Display Style…
+View > Change View Mode > Columns
+View > Change View Mode > Compact
+View > Change View Mode > Details
+View > Change View Mode > Icons
+View > Focus Other View
+View > Group By > Accessed
+View > Group By > Audio > Album
+View > Group By > Audio > Artist
+View > Group By > Audio > Audio Codec
+View > Group By > Audio > Bitrate
+View > Group By > Audio > Duration
+View > Group By > Audio > Genre
+View > Group By > Audio > Release Year
+View > Group By > Audio > Track
+View > Group By > Comment
+View > Group By > Created
+View > Group By > Document > Author
+View > Group By > Document > Line Count
+View > Group By > Document > Page Count
+View > Group By > Document > Publisher
+View > Group By > Document > Title
+View > Group By > Document > Word Count
+View > Group By > Image > Date Photographed
+View > Group By > Image > Dimensions
+View > Group By > Image > Height
+View > Group By > Image > Orientation
+View > Group By > Image > Width
+View > Group By > Modified
+View > Group By > Name
+View > Group By > None
+View > Group By > Other > Deletion Time
+View > Group By > Other > Downloaded From
+View > Group By > Other > File Extension
+View > Group By > Other > Folder Name
+View > Group By > Other > Link Destination
+View > Group By > Other > Owner
+View > Group By > Other > Path
+View > Group By > Other > Permissions
+View > Group By > Other > User Group
+View > Group By > Rating
+View > Group By > Same as Sort
+View > Group By > Size
+View > Group By > Tags
+View > Group By > Type
+View > Group By > Video > Aspect Ratio
+View > Group By > Video > Audio Codec
+View > Group By > Video > Bitrate
+View > Group By > Video > Color Space
+View > Group By > Video > Dimensions
+View > Group By > Video > Duration
+View > Group By > Video > Frame Rate
+View > Group By > Video > Height
+View > Group By > Video > Pixel Format
+View > Group By > Video > Video Codec
+View > Group By > Video > Width
+View > Location Bar > Editable Location
+View > Location Bar > Replace Location
+View > Pop out
+View > Refresh
+View > Reset Zoom Level
+View > Restore to Defaults
+View > Show Additional Information > Accessed
+View > Show Additional Information > Audio > Album
+View > Show Additional Information > Audio > Artist
+View > Show Additional Information > Audio > Audio Codec
+View > Show Additional Information > Audio > Bitrate
+View > Show Additional Information > Audio > Duration
+View > Show Additional Information > Audio > Genre
+View > Show Additional Information > Audio > Release Year
+View > Show Additional Information > Audio > Track
+View > Show Additional Information > Comment
+View > Show Additional Information > Created
+View > Show Additional Information > Document > Author
+View > Show Additional Information > Document > Line Count
+View > Show Additional Information > Document > Page Count
+View > Show Additional Information > Document > Publisher
+View > Show Additional Information > Document > Title
+View > Show Additional Information > Document > Word Count
+View > Show Additional Information > Image > Date Photographed
+View > Show Additional Information > Image > Dimensions
+View > Show Additional Information > Image > Height
+View > Show Additional Information > Image > Orientation
+View > Show Additional Information > Image > Width
+View > Show Additional Information > Modified
+View > Show Additional Information > Other > Deletion Time
+View > Show Additional Information > Other > Downloaded From
+View > Show Additional Information > Other > File Extension
+View > Show Additional Information > Other > Folder Name
+View > Show Additional Information > Other > Link Destination
+View > Show Additional Information > Other > Owner
+View > Show Additional Information > Other > Path
+View > Show Additional Information > Other > Permissions
+View > Show Additional Information > Other > User Group
+View > Show Additional Information > Rating
+View > Show Additional Information > Size
+View > Show Additional Information > Tags
+View > Show Additional Information > Type
+View > Show Additional Information > Video > Aspect Ratio
+View > Show Additional Information > Video > Audio Codec
+View > Show Additional Information > Video > Bitrate
+View > Show Additional Information > Video > Color Space
+View > Show Additional Information > Video > Dimensions
+View > Show Additional Information > Video > Duration
+View > Show Additional Information > Video > Frame Rate
+View > Show Additional Information > Video > Height
+View > Show Additional Information > Video > Pixel Format
+View > Show Additional Information > Video > Video Codec
+View > Show Additional Information > Video > Width
+View > Show Hidden Files
+View > Show Panels > Focus Places Panel
+View > Show Panels > Focus Terminal Panel
+View > Show Panels > Folders
+View > Show Panels > Information
+View > Show Panels > Places
+View > Show Panels > Show Hidden Places
+View > Show Panels > Terminal
+View > Show Panels > Unlock Panels
+View > Show Previews
+View > Sort By > A-Z
+View > Sort By > Accessed
+View > Sort By > Audio > Album
+View > Sort By > Audio > Artist
+View > Sort By > Audio > Audio Codec
+View > Sort By > Audio > Bitrate
+View > Sort By > Audio > Duration
+View > Sort By > Audio > Genre
+View > Sort By > Audio > Release Year
+View > Sort By > Audio > Track
+View > Sort By > Comment
+View > Sort By > Created
+View > Sort By > Document > Author
+View > Sort By > Document > Line Count
+View > Sort By > Document > Page Count
+View > Sort By > Document > Publisher
+View > Sort By > Document > Title
+View > Sort By > Document > Word Count
+View > Sort By > Folders First
+View > Sort By > Hidden Files Last
+View > Sort By > Image > Date Photographed
+View > Sort By > Image > Dimensions
+View > Sort By > Image > Height
+View > Sort By > Image > Orientation
+View > Sort By > Image > Width
+View > Sort By > Modified
+View > Sort By > Name
+View > Sort By > Other > Deletion Time
+View > Sort By > Other > Downloaded From
+View > Sort By > Other > File Extension
+View > Sort By > Other > Folder Name
+View > Sort By > Other > Link Destination
+View > Sort By > Other > Owner
+View > Sort By > Other > Path
+View > Sort By > Other > Permissions
+View > Sort By > Other > User Group
+View > Sort By > Rating
+View > Sort By > Size
+View > Sort By > Tags
+View > Sort By > Type
+View > Sort By > Video > Aspect Ratio
+View > Sort By > Video > Audio Codec
+View > Sort By > Video > Bitrate
+View > Sort By > Video > Color Space
+View > Sort By > Video > Dimensions
+View > Sort By > Video > Duration
+View > Sort By > Video > Frame Rate
+View > Sort By > Video > Height
+View > Sort By > Video > Pixel Format
+View > Sort By > Video > Video Codec
+View > Sort By > Video > Width
+View > Sort By > Z-A
+View > Split
+View > Split View To Tabs
+View > Stash
+View > Stop
+View > Zoom In
+View > Zoom Out

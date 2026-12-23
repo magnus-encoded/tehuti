@@ -1,0 +1,34 @@
+[
+  {
+    "app": "editor",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Open",
+    "destructive": false
+  },
+  {
+    "app": "editor",
+    "menu_path": [
+      "File"
+    ],
+    "label": "Old",
+    "destructive": false
+  },
+  {
+    "app": "editor",
+    "menu_path": [
+      "Edit"
+    ],
+    "label": "Move",
+    "destructive": false
+  },
+  {
+    "app": "editor",
+    "menu_path": [
+      "View"
+    ],
+    "label": "Lost",
+    "destructive": false
+  }
+]

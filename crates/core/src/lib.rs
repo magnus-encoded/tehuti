@@ -66,9 +66,10 @@ pub struct State {
     plugin_invoke_words: Vec<(usize, Vec<String>)>,
     sticks: stick_actions::StickActions,
     /// Characters of the last dictated phrase, while nothing else was typed after it.
-    dictated: Option<usize>,
+    dictated: Option<(usize, Option<bool>)>,
     /// The button whose undo press is still held, so it repeats Backspace.
     undo_hold: Option<UndoHold>,
+    dictation_field: dictation::DictationField,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -91,7 +92,7 @@ const MAX_REPEATS_PER_TICK: usize = 64;
 
 impl State {
     /// Expands undo into backspaces and remembers what a spoken phrase typed, until anything else is typed.
-    fn track_dictation(&mut self, event: &Event, actions: Vec<Action>) -> Vec<Action> {
+    pub(crate) fn track_dictation(&mut self, event: &Event, actions: Vec<Action>) -> Vec<Action> {
         if matches!(event, Event::Focus { .. }) {
             self.dictated = None;
         }
@@ -99,15 +100,24 @@ impl State {
         for action in actions {
             match action {
                 Action::UndoDictation => {
-                    let count = self.dictated.take().unwrap_or(1);
+                    let (count, after_word) = self.dictated.take().unwrap_or((1, None));
+                    self.dictation_field.after_word = after_word;
                     tracked.extend((0..count).map(|_| Action::Key {
                         key: KeyName::Backspace,
                         mods: Vec::new(),
                     }));
                 }
                 Action::Text { ref text } => {
-                    self.dictated =
-                        matches!(event, Event::Speech { .. }).then(|| text.as_str().chars().count());
+                    let before = self.dictation_field.after_word;
+                    self.dictated = matches!(event, Event::Speech { .. })
+                        .then(|| (text.as_str().chars().count(), before));
+                    if self.dictation_field.after_word.is_some() {
+                        self.dictation_field.after_word = text
+                            .as_str()
+                            .chars()
+                            .next_back()
+                            .map(|last| !last.is_whitespace());
+                    }
                     tracked.push(action);
                 }
                 Action::Key { .. }
@@ -115,6 +125,7 @@ impl State {
                 | Action::Sequence { .. }
                 | Action::SecretRequest { .. } => {
                     self.dictated = None;
+                    self.dictation_field.after_word = None;
                     tracked.push(action);
                 }
                 Action::Launch { .. }
@@ -301,8 +312,8 @@ impl State {
         &self.bar
     }
 
-    pub(crate) const fn set_bar_update(&mut self, available: bool, focused: bool) {
-        self.bar.set_update(available, focused);
+    pub(crate) const fn set_bar_update_marker(&mut self, marked: bool) {
+        self.bar.set_update_marker(marked);
     }
 
     pub(crate) const fn bar_mut(&mut self) -> &mut bar::Bar {
@@ -381,10 +392,32 @@ impl State {
             sticks: stick_actions::StickActions::default(),
             dictated: None,
             undo_hold: None,
+            dictation_field: dictation::DictationField::default(),
         };
         state.refresh_ticker();
         state.refresh_labels();
         state
+    }
+
+    pub const fn set_dictation_field(&mut self, active: bool, kind: keyboard::FieldKind) {
+        self.dictation_field.kind = if active { kind } else { keyboard::FieldKind::Normal };
+        if !active {
+            self.dictation_field.lines = dictation::FieldLines::Unknown;
+            self.dictation_field.after_word = None;
+        }
+    }
+
+    pub const fn set_dictation_lines(&mut self, lines: dictation::FieldLines) {
+        self.dictation_field.lines = lines;
+    }
+
+    pub fn set_dictation_surrounding(&mut self, surrounding: Option<(&str, usize, usize)>) {
+        self.dictation_field.after_word =
+            surrounding.and_then(|(text, cursor, anchor)| dictation::after_word(text, cursor, anchor));
+    }
+
+    pub const fn forget_dictation(&mut self) {
+        self.dictated = None;
     }
 
     /// Supplies nearest-first launcher application ids for one focused window.
@@ -554,7 +587,7 @@ impl State {
         let app_id = app_id.filter(|app_id| *app_id != GLOBAL_APP_ID)?;
         self.contexts
             .iter()
-            .find(|context| context.app_id() == app_id && context.title().is_none())
+            .find(|context| context.app_id() == app_id && context.title_match().is_none())
             .and_then(Context::label)
             .or_else(|| {
                 self.app_names
@@ -576,12 +609,12 @@ impl State {
         let titled = self
             .contexts
             .iter()
-            .filter(|context| context.app_id() != GLOBAL_APP_ID)
-            .filter_map(|context| {
-                Some((
-                    (context.app_id().to_owned(), context.title()?.to_owned()),
-                    context.label()?.to_owned(),
-                ))
+            .filter(|context| context.app_id() != GLOBAL_APP_ID && !context.title_match().is_none())
+            .map(|context| {
+                (
+                    (context.app_id().to_owned(), context.title_match().clone()),
+                    context.label().map(str::to_owned),
+                )
             })
             .collect();
         self.bar.set_labels(labels, titled);
@@ -634,6 +667,20 @@ impl State {
             )
         });
         self.bar.set_ticker(entries);
+    }
+
+    #[must_use]
+    pub fn command_overlay_groups(&self) -> Vec<command_overlay::Group> {
+        let focused = focused_context(self);
+        let global = global_context(self);
+        command_overlay::build_groups(
+            focused,
+            global,
+            self.focused_app_id.as_deref(),
+            self.pad_family,
+            self.level,
+            self.sticks.active_modifier(),
+        )
     }
 
     /// Whether the focused context's `[sticks]` maps `stick`, which then leaves mouse mode.
@@ -784,8 +831,8 @@ pub fn step_with_plugin(mut state: State, event: &Event, plugin_active: bool) ->
         actions.insert(0, release);
     }
     let undone = actions.contains(&Action::UndoDictation);
-    actions = next.track_dictation(event, actions);
     actions.extend(next.repeat_undo(event, undone));
+    actions = next.track_dictation(event, actions);
     if matches!(event, Event::Focus { .. }) {
         next.bar.event(event);
     }
@@ -934,6 +981,7 @@ pub fn speech_falls_through(state: &State, phrase: &str) -> bool {
         || unit_verbs::settings_route(phrase, None).is_some()
         || update::is_reserved_phrase(phrase)
         || sound::is_reserved_phrase(phrase)
+        || command_overlay::is_open_phrase(phrase)
         || quick_info_default(state, phrase)
         || (update::parse_phrase(phrase).is_some() && !state.context_maps_speech(phrase))
     {
@@ -988,31 +1036,79 @@ pub fn unmatched_speech_commands(state: &State, phrase: &str) -> Option<Vec<Stri
 /// Exact matches, built-in close, folded matches, plurals, prefix rules and fuzzy matches
 /// precede default layout phrases and unmatched dictation.
 fn route_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &str) -> Option<Action> {
-    focused
-        .and_then(|context| context.mapped_speech_action(phrase))
-        .or_else(|| global.and_then(|context| context.mapped_speech_action(phrase)))
-        .or_else(|| (tehuti_protocol::normalize_phrase(phrase) == "close").then_some(Action::Close))
-        .or_else(|| focused.and_then(|context| context.folded_speech_action(phrase)))
-        .or_else(|| global.and_then(|context| context.folded_speech_action(phrase)))
-        .or_else(|| focused.and_then(|context| context.plural_speech_action(phrase)))
-        .or_else(|| global.and_then(|context| context.plural_speech_action(phrase)))
-        .or_else(|| prefix_speech_action(focused, global, phrase))
-        .or_else(|| fuzzy_speech_match(focused, global, phrase).map(|matched| matched.action))
-        .or_else(|| layout_phrases::parse(phrase).map(|action| Action::Layout { action }))
+    mapped_speech(focused, global, phrase)
         .or_else(|| focused.and_then(|context| context.unmatched_speech_action(phrase)))
         .or_else(|| global.and_then(|context| context.unmatched_speech_action(phrase)))
+        .or_else(no_mapping_notice)
+}
+
+fn route_dictated_speech(
+    focused: Option<&Context>,
+    global: Option<&Context>,
+    phrase: &str,
+    field: dictation::DictationField,
+) -> Option<Action> {
+    let marks = dictation::ContextMarks {
+        terminal: focused
+            .and_then(|context| context.keyboard().terminal)
+            .unwrap_or(false),
+        single_line: focused
+            .and_then(|context| context.keyboard().single_line)
+            .unwrap_or(false),
+    };
+    let dictate = |context: &Context| {
+        let _today = context.unmatched_speech_action(phrase)?;
+        tehuti_protocol::Text::new(dictation::typed(phrase, field, marks))
+            .ok()
+            .map(|text| Action::Text { text })
+    };
+    mapped_speech(focused, global, phrase)
+        .or_else(|| focused.and_then(dictate))
+        .or_else(|| global.and_then(dictate))
+        .or_else(no_mapping_notice)
+}
+
+fn mapped_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &str) -> Option<Action> {
+    mapped_speech_match(focused, global, phrase).map(|(_, action)| action)
+}
+
+fn mapped_speech_match(
+    focused: Option<&Context>,
+    global: Option<&Context>,
+    phrase: &str,
+) -> Option<(String, Action)> {
+    let builtin = |action| (tehuti_protocol::normalize_phrase(phrase), action);
+    focused
+        .and_then(|context| context.mapped_speech_match(phrase))
+        .or_else(|| global.and_then(|context| context.mapped_speech_match(phrase)))
+        .or_else(|| (tehuti_protocol::normalize_phrase(phrase) == "close").then(|| builtin(Action::Close)))
+        .or_else(|| focused.and_then(|context| context.folded_speech_match(phrase)))
+        .or_else(|| global.and_then(|context| context.folded_speech_match(phrase)))
+        .or_else(|| focused.and_then(|context| context.plural_speech_match(phrase)))
+        .or_else(|| global.and_then(|context| context.plural_speech_match(phrase)))
+        .or_else(|| prefix_speech_match(focused, global, phrase))
         .or_else(|| {
-            tehuti_protocol::Text::new(NO_MAPPING_NOTICE.into())
-                .ok()
-                .map(|notice| Action::Notice { text: notice })
+            fuzzy_speech_match(focused, global, phrase)
+                .map(|matched| (tehuti_protocol::normalize_phrase(&matched.phrase), matched.action))
         })
+        .or_else(|| layout_phrases::parse(phrase).map(|action| builtin(Action::Layout { action })))
+}
+
+fn no_mapping_notice() -> Option<Action> {
+    tehuti_protocol::Text::new(NO_MAPPING_NOTICE.into())
+        .ok()
+        .map(|notice| Action::Notice { text: notice })
 }
 
 /// The `text_after` rule of the focused context, else of the global one.
-fn prefix_speech_action(focused: Option<&Context>, global: Option<&Context>, phrase: &str) -> Option<Action> {
+fn prefix_speech_match(
+    focused: Option<&Context>,
+    global: Option<&Context>,
+    phrase: &str,
+) -> Option<(String, Action)> {
     focused
-        .and_then(|context| context.prefix_speech_action(phrase))
-        .or_else(|| global.and_then(|context| context.prefix_speech_action(phrase)))
+        .and_then(|context| context.prefix_speech_match(phrase))
+        .or_else(|| global.and_then(|context| context.prefix_speech_match(phrase)))
         .flatten()
 }
 
@@ -1156,11 +1252,9 @@ fn taken_before_contexts(phrase: &str) -> bool {
         || unit_verbs::settings_route(phrase, None).is_some()
         || update::is_reserved_phrase(phrase)
         || sound::is_reserved_phrase(phrase)
+        || command_overlay::is_open_phrase(phrase)
         || adjuster::parse_brightness_phrase(phrase).is_some()
-        || matches!(
-            tehuti_protocol::normalize_phrase(phrase).as_str(),
-            "start recording" | "stop recording"
-        )
+        || menu::capture_command(phrase).is_some()
 }
 
 #[must_use]
@@ -1205,7 +1299,7 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
         }
         let focused = focused_context(state);
         let global = global_context(state);
-        return route_speech(focused, global, phrase);
+        return route_dictated_speech(focused, global, phrase, state.dictation_field);
     }
     let Event::Button {
         name,
@@ -1252,22 +1346,30 @@ fn fuzzy_speech_match(
 /// App id of the global context, whose mappings apply wherever the focused context has none.
 pub const GLOBAL_APP_ID: &str = "*";
 
-/// The context a window of `app_id` titled `title` selects by itself, without launcher
-/// ancestry: an exact title match first, else the first untitled context for the app id.
+/// Window context selection follows `docs/contexts.md`.
 #[must_use]
 pub fn own_context<'contexts>(
     contexts: &'contexts [Context],
     app_id: &str,
     title: &str,
 ) -> Option<&'contexts Context> {
-    let candidates = || {
+    select_title_match(
         contexts
             .iter()
-            .filter(move |context| context.app_id() != GLOBAL_APP_ID && context.app_id() == app_id)
-    };
-    candidates()
-        .find(|context| context.title() == Some(title))
-        .or_else(|| candidates().find(|context| context.title().is_none()))
+            .filter(|context| context.app_id() != GLOBAL_APP_ID && context.app_id() == app_id)
+            .map(|context| (context.title_match(), context)),
+        title,
+    )
+}
+
+fn select_title_match<'a, T>(
+    candidates: impl Iterator<Item = (&'a tehuti_protocol::TitleMatch, T)>,
+    title: &str,
+) -> Option<T> {
+    candidates
+        .filter_map(|(matcher, value)| Some((value, matcher.priority(title)?)))
+        .min_by_key(|(_, priority)| core::cmp::Reverse(*priority))
+        .map(|(value, _)| value)
 }
 
 fn focused_context(state: &State) -> Option<&Context> {
@@ -1282,7 +1384,9 @@ fn focused_context(state: &State) -> Option<&Context> {
         }
         ancestors.iter().find_map(|ancestor| {
             state.contexts.iter().find(|context| {
-                context.app_id() != GLOBAL_APP_ID && context.app_id() == ancestor && context.title().is_none()
+                context.app_id() != GLOBAL_APP_ID
+                    && context.app_id() == ancestor
+                    && context.title_match().is_none()
             })
         })
     })
@@ -1549,6 +1653,7 @@ fn escape_chord(state: &mut State, event: &Event) -> Option<Vec<Action>> {
     }
 }
 
+pub mod dictation;
 pub mod invoke;
 pub mod secret;
 pub mod secret_flow;
@@ -1591,6 +1696,7 @@ pub mod menu;
 
 pub mod choice;
 pub mod choice_list;
+pub mod command_overlay;
 
 mod spoken_keys;
 

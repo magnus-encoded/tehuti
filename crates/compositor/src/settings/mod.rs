@@ -5,7 +5,7 @@ use smithay::{
     backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
     utils::Transform,
 };
-use tehuti_core::dispatch::{Category, Page, Settings};
+use tehuti_core::dispatch::{Category, Page, Settings, UpdatesPage, UpdatesRow};
 
 #[derive(Debug, Default)]
 pub(crate) struct Display {
@@ -37,8 +37,7 @@ struct View {
     wallpaper_current: usize,
     bar_font: tehuti_core::bar::Font,
     scale: core::num::NonZeroU32,
-    previous_version: Option<String>,
-    pending_rollback: bool,
+    updates: tehuti_core::dispatch::UpdatesPage,
     remaining: Option<Duration>,
     failed: bool,
 }
@@ -61,8 +60,7 @@ impl View {
             wallpaper_current: settings.wallpaper_current,
             bar_font: settings.bar_font,
             scale: settings.scale,
-            previous_version: settings.previous_version.clone(),
-            pending_rollback: settings.pending_rollback,
+            updates: settings.updates.clone(),
             remaining: settings.remaining.map(|remaining| {
                 Duration::from_millis(
                     u64::try_from(remaining.as_millis() / 100)
@@ -139,6 +137,7 @@ const HEIGHT: usize = 720;
 const CYAN: [u8; 4] = [240, 218, 64, 255];
 const AMBER: [u8; 4] = [56, 184, 255, 255];
 const WHITE: [u8; 4] = [244, 240, 225, 255];
+const DIM: [u8; 4] = [120, 116, 108, 255];
 
 pub(crate) mod canvas;
 mod input_icons;
@@ -153,6 +152,7 @@ impl Canvas {
             Page::Display => self.display(settings),
             Page::Input => self.input(settings, speech),
             Page::Wallpaper => self.wallpaper(settings),
+            Page::Updates => self.updates(&settings.updates),
         }
     }
 
@@ -163,46 +163,50 @@ impl Canvas {
 
     fn categories(&mut self, settings: &Settings) {
         let selected = settings.category;
-        for (row, category) in Category::visible(settings.previous_version.is_some())
-            .iter()
-            .copied()
-            .enumerate()
-        {
+        for (row, category) in Category::ALL.iter().copied().enumerate() {
             let y = 236usize.saturating_add(row.saturating_mul(96));
-            let confirming = category == Category::PreviousVersion && settings.pending_rollback;
             if category == selected {
                 self.highlight(y, 76);
-                if confirming {
-                    self.rectangle(72, y, 4, 76, AMBER);
-                }
             }
-            let (name, detail, detail_colour) = match category {
-                Category::Display => (
-                    "DISPLAY",
-                    "RESOLUTION / REFRESH / SCALE / BAR FONT".to_owned(),
-                    CYAN,
-                ),
-                Category::Input => ("INPUT", "CONTROLLER / MICROPHONE".to_owned(), CYAN),
-                Category::Wallpaper => ("WALLPAPER", "RELEASE COLLECTION".to_owned(), CYAN),
-                Category::PreviousVersion => {
-                    let version = settings
-                        .previous_version
-                        .as_deref()
-                        .unwrap_or("UNKNOWN")
-                        .to_uppercase();
-                    if confirming {
-                        (
-                            "PREVIOUS VERSION",
-                            format!("CONFIRM ROLL BACK TO {version}?"),
-                            AMBER,
-                        )
-                    } else {
-                        ("PREVIOUS VERSION", format!("ROLL BACK TO {version}"), CYAN)
-                    }
-                }
+            let (name, detail) = match category {
+                Category::Display => ("DISPLAY", "RESOLUTION / REFRESH / SCALE / BAR FONT"),
+                Category::Input => ("INPUT", "CONTROLLER / MICROPHONE"),
+                Category::Wallpaper => ("WALLPAPER", "RELEASE COLLECTION"),
+                Category::Updates => ("UPDATES", "CHANNEL / INSTALL / RESTART / ROLL BACK"),
             };
             self.text(96, y.saturating_add(20), name, 5, WHITE);
-            self.text(600, y.saturating_add(32), &detail, 3, detail_colour);
+            if category == Category::Updates && settings.updates.marked() {
+                self.circle((96 + 7 * 5 * 8 + 24, y.saturating_add(38)), 10, AMBER);
+            }
+            self.text(600, y.saturating_add(32), detail, 3, CYAN);
+        }
+    }
+
+    fn updates(&mut self, updates: &UpdatesPage) {
+        for (row, kind) in UpdatesRow::ALL.iter().copied().enumerate() {
+            let y = 220usize.saturating_add(row.saturating_mul(90));
+            let pending = updates.pending == Some(kind);
+            if kind == updates.row {
+                self.highlight(y, 72);
+                if pending {
+                    self.rectangle(72, y, 4, 72, AMBER);
+                }
+            }
+            let (name, detail, enabled) = updates_row(updates, kind);
+            self.text(
+                96,
+                y.saturating_add(18),
+                name,
+                4,
+                if enabled { WHITE } else { DIM },
+            );
+            self.text(
+                600,
+                y.saturating_add(26),
+                &detail,
+                3,
+                if pending { AMBER } else { CYAN },
+            );
         }
     }
 
@@ -268,6 +272,47 @@ impl Canvas {
     }
 }
 
+fn updates_row(updates: &UpdatesPage, kind: UpdatesRow) -> (&'static str, String, bool) {
+    let upper = |tag: Option<&String>| tag.map_or_else(|| "UNKNOWN".to_owned(), |tag| tag.to_uppercase());
+    let installed = upper(updates.installed.as_ref());
+    let pending = updates.pending == Some(kind);
+    match kind {
+        UpdatesRow::Channel => (
+            "CHANNEL",
+            format!("< {} >", updates.channel.name().to_uppercase()),
+            true,
+        ),
+        UpdatesRow::Install => (
+            "INSTALL",
+            updates.available.as_ref().map_or_else(
+                || format!("UP TO DATE / INSTALLED {installed}"),
+                |available| format!("{} / INSTALLED {installed}", available.to_uppercase()),
+            ),
+            updates.available.is_some(),
+        ),
+        UpdatesRow::Restart => (
+            "RESTART",
+            if pending {
+                format!("CONFIRM RESTART INTO {installed}?")
+            } else if updates.restart_ready {
+                format!("RUNNING {} / START {installed}", upper(updates.running.as_ref()))
+            } else {
+                format!("RUNNING {}", upper(updates.running.as_ref()))
+            },
+            updates.restart_ready,
+        ),
+        UpdatesRow::PreviousVersion => (
+            "PREVIOUS VERSION",
+            if pending {
+                format!("CONFIRM ROLL BACK TO {}?", upper(updates.previous.as_ref()))
+            } else {
+                upper(updates.previous.as_ref())
+            },
+            updates.previous.is_some(),
+        ),
+    }
+}
+
 /// The running version and short commit SHA, as `v0.134.1 · 1a2b3c4`.
 #[must_use]
 fn version_line(version: &str, commit: &str) -> String {
@@ -299,6 +344,7 @@ pub fn buffer(settings: &Settings, speech: &str, size: (i32, i32)) -> Option<Mem
             Page::Display => "DISPLAY",
             Page::Input => "INPUT",
             Page::Wallpaper => "WALLPAPER",
+            Page::Updates => "UPDATES",
         },
         6,
         WHITE,

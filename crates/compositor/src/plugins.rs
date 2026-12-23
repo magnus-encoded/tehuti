@@ -487,6 +487,16 @@ impl Plugins {
         owners
     }
 
+    pub(crate) fn plugin_id(&self, index: usize) -> Option<String> {
+        self.entries.get(index).map(|entry| {
+            entry
+                .manifest
+                .plugin_id
+                .clone()
+                .unwrap_or_else(|| entry.manifest.executable.clone())
+        })
+    }
+
     pub(crate) fn speech_verbs(&self) -> Vec<tehuti_protocol::Verb> {
         self.verb_owners()
             .into_iter()

@@ -87,3 +87,36 @@ fn close_resets_launching_during_the_grace() {
         InvitationView::Show
     );
 }
+
+#[test]
+fn rebuild_exposes_built_in_aspects_in_the_launcher() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let mut launcher = session();
+    launcher.configure(crate::destinations::Paths {
+        config: root.path().into(),
+        projects: root.path().join("projects"),
+        data: Vec::new(),
+    });
+    let layout = tehuti_core::layout::Layout::new(tehuti_core::layout::LayoutConfig::default());
+    let _app_names = launcher
+        .rebuild(&[], &[], &layout.snapshot())
+        .expect("rebuild succeeds");
+    let rows = launcher.rows(DestinationKind::Application, None);
+    for &(phrase, label) in tehuti_core::adjuster::BUILT_IN_ASPECTS {
+        let row_index = rows
+            .iter()
+            .position(|row| row.name == label)
+            .expect("built-in aspect present in launcher rows");
+        assert_eq!(
+            rows[row_index].safety,
+            tehuti_core::launcher::Safety::Changes,
+            "aspect routes require confirmation"
+        );
+        let route = launcher.route(row_index).expect("route exists for row");
+        assert_eq!(
+            route.steps[0].target,
+            Target::Aspect(phrase.into()),
+            "route must target the aspect phrase"
+        );
+    }
+}

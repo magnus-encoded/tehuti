@@ -137,4 +137,16 @@ if TEHUTI_NO_SPEECH=1 "$repo/scripts/install-release" > "$work/output" 2>&1; the
     echo 'Unsafe archive accepted' >&2; exit 1
 fi
 [ "$(readlink -f "$live")" = "$selected" ]
+rm -f "$work/package/escape"
+printf '#!/bin/sh\necho archive-updater-v1\n' > "$work/package/tehuti-update"
+printf '5555555555555555555555555555555555555555\n' > "$work/package/VERSION"
+package x86_64
+TEHUTI_NO_SPEECH=1 "$repo/scripts/install-release" > "$work/output"
+[ -x "$HOME/.local/bin/tehuti-update" ] || { echo 'install-release did not install executable tehuti-update' >&2; exit 1; }
+[ "$("$HOME/.local/bin/tehuti-update")" = archive-updater-v1 ] || { echo 'install-release did not install archive tehuti-update' >&2; exit 1; }
+printf '#!/bin/sh\necho archive-updater-v2\n' > "$work/package/tehuti-update"
+printf '6666666666666666666666666666666666666666\n' > "$work/package/VERSION"
+package x86_64
+TEHUTI_NO_SPEECH=1 "$repo/scripts/install-release" > "$work/output"
+[ "$("$HOME/.local/bin/tehuti-update")" = archive-updater-v2 ] || { echo 'install-release did not replace tehuti-update' >&2; exit 1; }
 printf '%s\n' 'install-release tests passed'
