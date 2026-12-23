@@ -20,7 +20,7 @@ key KEY                      Tap a protocol key name\n\
 text TEXT                    Type text into the focused client\n\
 say TEXT                     Deliver a final transcript\n\
 scene --json                 Inspect windows, focus, launcher, bar and notices\n\
-fixture NAME                 Fill the Display or Input page with invented hardware\n\
+fixture NAME [VERSION]       Fill Display/Input with invented hardware, or fake update VERSION\n\
 shot PATH                    Save a whole-output PNG\n\
 menu-select LABEL            Move the system menu selection to the entry with that label\n\
 wait-for POINTER JSON [MS]    Wait for a JSON pointer to equal a value (default 5000 ms)\n\
@@ -119,9 +119,11 @@ fn parse_action(
         "shot" => Request::Shot {
             path: next(arguments)?.into(),
         },
-        "fixture" => Request::Fixture {
-            name: next(arguments)?,
-        },
+        "fixture" => {
+            let name = next(arguments)?;
+            let version = (name == "update").then(|| next(arguments)).transpose()?;
+            Request::Fixture { name, version }
+        }
         "clock" => {
             if next(arguments)? != "advance" {
                 return Err("use clock advance MS".into());

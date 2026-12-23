@@ -24,20 +24,90 @@ pub(crate) enum Clock {
     Synthetic,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReleaseVersion(String);
+
+impl ReleaseVersion {
+    /// # Errors
+    /// Rejects empty versions and versions containing whitespace or control characters.
+    pub fn new(raw: String) -> Result<Self, String> {
+        if raw.is_empty()
+            || raw
+                .chars()
+                .any(|character| character.is_whitespace() || character.is_control())
+        {
+            return Err("update fixture version must be a non-empty single token".into());
+        }
+        Ok(Self(raw))
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fixture {
+    Display,
+    Input,
+    Update { version: ReleaseVersion },
+}
+
+impl Fixture {
+    /// # Errors
+    /// Rejects unknown fixtures, missing update versions, unexpected versions and invalid tokens.
+    pub fn parse(name: &str, version: Option<String>) -> Result<Self, String> {
+        match (name, version) {
+            ("display", None) => Ok(Self::Display),
+            ("input", None) => Ok(Self::Input),
+            ("display" | "input", Some(_)) => Err(format!("fixture {name} takes no version")),
+            ("update", Some(raw)) => Ok(Self::Update {
+                version: ReleaseVersion::new(raw)?,
+            }),
+            ("update", None) => Err("fixture update requires a version".into()),
+            _ => Err(format!("unknown fixture {name}")),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Scene,
-    Press { button: ButtonName },
-    Hold { button: ButtonName },
-    Release { button: ButtonName },
-    Stick { left: (i16, i16), right: (i16, i16) },
-    Key { key: KeyName },
-    Text { text: String },
-    Say { text: String },
-    Advance { milliseconds: u64 },
-    Shot { path: PathBuf },
-    Fixture { name: String },
+    Press {
+        button: ButtonName,
+    },
+    Hold {
+        button: ButtonName,
+    },
+    Release {
+        button: ButtonName,
+    },
+    Stick {
+        left: (i16, i16),
+        right: (i16, i16),
+    },
+    Key {
+        key: KeyName,
+    },
+    Text {
+        text: String,
+    },
+    Say {
+        text: String,
+    },
+    Advance {
+        milliseconds: u64,
+    },
+    Shot {
+        path: PathBuf,
+    },
+    Fixture {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<String>,
+    },
     Stop,
 }
 
@@ -238,7 +308,9 @@ impl Driver {
                 compositor.release_due_keys();
             }
             Request::Shot { path } => crate::driver_shot::save(compositor, &path)?,
-            Request::Fixture { name } => compositor.show_fixture(&name)?,
+            Request::Fixture { name, version } => {
+                compositor.apply_fixture(Fixture::parse(&name, version)?);
+            }
             Request::Stop => self.stopped = true,
         }
         Ok(json!({}))

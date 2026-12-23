@@ -1,5 +1,177 @@
+use serde_json::Value;
+use std::{
+    path::Path,
+    process::{Command, Output},
+};
+
+fn run_drive(socket: &Path, arguments: &[&str]) -> std::io::Result<Output> {
+    Command::new(env!("CARGO_BIN_EXE_tehuti-drive"))
+        .arg("--socket")
+        .arg(socket)
+        .args(arguments)
+        .output()
+}
+
+fn drive_ok(socket: &Path, arguments: &[&str]) -> Result<Output, Box<dyn core::error::Error>> {
+    let output = run_drive(socket, arguments)?;
+    if !output.status.success() {
+        return Err(format!(
+            "tehuti-drive {arguments:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    Ok(output)
+}
+
+fn scene_json(socket: &Path) -> Result<Value, Box<dyn core::error::Error>> {
+    let output = drive_ok(socket, &["scene", "--json"])?;
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+fn open_updates_and_trigger_install(socket: &Path) -> Result<Value, Box<dyn core::error::Error>> {
+    let steps: &[&[&str]] = &[
+        &["hold", "guide"],
+        &["clock", "advance", "500"],
+        &["release", "guide"],
+        &["wait-for", "/overlays/menu", "true"],
+        &["menu-select", "SETTINGS"],
+        &["press", "A"],
+        &["wait-for", "/overlays/settings", "true"],
+        &["press", "dpad_down"],
+        &["press", "dpad_down"],
+        &["press", "dpad_down"],
+        &["press", "A"],
+        &["press", "dpad_down"],
+        &["press", "A"],
+    ];
+    for step in steps {
+        let _output = drive_ok(socket, step)?;
+    }
+    scene_json(socket)
+}
+
+fn verify_install_confirmation_and_rejections(socket: &Path) -> Result<(), Box<dyn core::error::Error>> {
+    let confirming = open_updates_and_trigger_install(socket)?;
+    assert!(
+        confirming
+            .pointer("/update_confirmation")
+            .and_then(Value::as_str)
+            .is_some_and(|prompt| prompt.contains("UPDATE TO 9.9.9?")),
+        "expected update confirmation prompt: {confirming}"
+    );
+    let _cancelled = drive_ok(socket, &["press", "B"])?;
+    assert_eq!(
+        scene_json(socket)?.pointer("/update_confirmation"),
+        Some(&Value::Null),
+        "Back cancels the update confirmation prompt"
+    );
+
+    for bad in [
+        &["fixture", "update"][..],
+        &["fixture", "update", " "][..],
+        &["fixture", "display", "9.9.9"][..],
+    ] {
+        assert!(
+            !run_drive(socket, bad)?.status.success(),
+            "expected {bad:?} to fail"
+        );
+    }
+    Ok(())
+}
+
+fn exercise_update_fixture(socket: &Path, root: &Path) -> Result<(), Box<dyn core::error::Error>> {
+    let initial = scene_json(socket)?;
+    assert_eq!(
+        initial.pointer("/update/available"),
+        Some(&Value::Null),
+        "no release is available before the fixture"
+    );
+    assert_eq!(
+        initial.pointer("/update/marker"),
+        Some(&Value::Bool(false)),
+        "update marker starts off"
+    );
+    assert_eq!(
+        initial.pointer("/update/install_enabled"),
+        Some(&Value::Bool(false)),
+        "Install row starts disabled"
+    );
+
+    let before = root.join("before.png");
+    let _shot = drive_ok(socket, &["shot", before.to_str().ok_or("non-utf8 path")?])?;
+    let _applied = drive_ok(socket, &["fixture", "update", "9.9.9"])?;
+
+    let scene = scene_json(socket)?;
+    assert_eq!(
+        scene.pointer("/update/available"),
+        Some(&Value::String("9.9.9".into())),
+        "scene reports the available fixture version"
+    );
+    assert_eq!(
+        scene.pointer("/update/marker"),
+        Some(&Value::Bool(true)),
+        "update marker turns on after the fixture"
+    );
+    assert_eq!(
+        scene.pointer("/update/install_enabled"),
+        Some(&Value::Bool(true)),
+        "Install row is enabled after the fixture"
+    );
+    assert_eq!(
+        scene.pointer("/update/restart_ready"),
+        Some(&Value::Bool(false)),
+        "Restart row stays disabled"
+    );
+    assert_eq!(
+        scene.pointer("/update/previous"),
+        Some(&Value::Null),
+        "Previous version stays absent"
+    );
+
+    let after = root.join("after.png");
+    let _shot_after = drive_ok(socket, &["shot", after.to_str().ok_or("non-utf8 path")?])?;
+    assert_ne!(
+        std::fs::read(&before)?,
+        std::fs::read(&after)?,
+        "bar capture reflects the amber update marker"
+    );
+    verify_install_confirmation_and_rejections(socket)
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance check runs it by its exact top-level name"
+)]
+fn fixture_update_marks_a_release_available() -> Result<(), Box<dyn core::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let config = root.path().join("config");
+    std::fs::create_dir(&config)?;
+    let socket = root.path().join("runtime/tehuti-drive.sock");
+    let _started = drive_ok(
+        &socket,
+        &[
+            "start",
+            config.to_str().ok_or("non-utf8 config path")?,
+            "--headless",
+            "--size",
+            "1280x720",
+        ],
+    )?;
+    let result = std::panic::catch_unwind(|| exercise_update_fixture(&socket, root.path()));
+    let stop = drive_ok(&socket, &["stop"]);
+    match result {
+        Ok(inner) => inner?,
+        Err(panic) => std::panic::resume_unwind(panic),
+    }
+    let _stopped = stop?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
+    use super::run_drive;
     use serde_json::Value;
     use std::{
         path::Path,
@@ -7,12 +179,7 @@ mod tests {
     };
 
     fn drive(socket: &Path, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_tehuti-drive"))
-            .arg("--socket")
-            .arg(socket)
-            .args(arguments)
-            .output()
-            .unwrap()
+        run_drive(socket, arguments).unwrap()
     }
 
     fn malformed_clients_do_not_block_the_session(socket: &Path) {
