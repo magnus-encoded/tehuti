@@ -1,5 +1,226 @@
+use serde_json::Value;
+use std::{
+    path::Path,
+    process::{Command, Output},
+};
+
+fn run_drive(socket: &Path, arguments: &[&str]) -> std::io::Result<Output> {
+    Command::new(env!("CARGO_BIN_EXE_tehuti-drive"))
+        .arg("--socket")
+        .arg(socket)
+        .args(arguments)
+        .output()
+}
+
+fn drive_ok(socket: &Path, arguments: &[&str]) -> Result<Output, Box<dyn core::error::Error>> {
+    let output = run_drive(socket, arguments)?;
+    if !output.status.success() {
+        return Err(format!(
+            "tehuti-drive {arguments:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    Ok(output)
+}
+
+fn scene_json(socket: &Path) -> Result<Value, Box<dyn core::error::Error>> {
+    let output = drive_ok(socket, &["scene", "--json"])?;
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+fn open_updates_and_trigger_install(socket: &Path) -> Result<Value, Box<dyn core::error::Error>> {
+    for step in [
+        &["hold", "guide"][..],
+        &["clock", "advance", "500"][..],
+        &["release", "guide"][..],
+        &["wait-for", "/overlays/menu", "true"][..],
+    ] {
+        let _output = drive_ok(socket, step)?;
+    }
+    assert_eq!(
+        scene_json(socket)?.pointer("/update/menu_settings_marker"),
+        Some(&Value::Bool(true)),
+        "scene reports the system menu SETTINGS marker while the menu is open"
+    );
+    for step in [
+        &["menu-select", "SETTINGS"][..],
+        &["press", "A"][..],
+        &["wait-for", "/overlays/settings", "true"][..],
+    ] {
+        let _output = drive_ok(socket, step)?;
+    }
+    let settings_scene = scene_json(socket)?;
+    assert_eq!(
+        settings_scene.pointer("/update/menu_settings_marker"),
+        Some(&Value::Null),
+        "menu SETTINGS marker clears from the scene once the menu closes"
+    );
+    assert_eq!(
+        settings_scene.pointer("/update/updates_tab_marker"),
+        Some(&Value::Bool(true)),
+        "scene reports the Updates tab marker while Settings is open"
+    );
+    for step in [
+        &["press", "dpad_down"][..],
+        &["press", "dpad_down"][..],
+        &["press", "dpad_down"][..],
+        &["press", "A"][..],
+        &["press", "dpad_down"][..],
+        &["press", "A"][..],
+    ] {
+        let _output = drive_ok(socket, step)?;
+    }
+    scene_json(socket)
+}
+
+fn verify_install_confirmation_and_rejections(socket: &Path) -> Result<(), Box<dyn core::error::Error>> {
+    let confirming = open_updates_and_trigger_install(socket)?;
+    assert!(
+        confirming
+            .pointer("/update_confirmation")
+            .and_then(Value::as_str)
+            .is_some_and(|prompt| prompt.contains("UPDATE TO 9.9.9?")),
+        "expected update confirmation prompt: {confirming}"
+    );
+    let _cancelled = drive_ok(socket, &["press", "B"])?;
+    assert_eq!(
+        scene_json(socket)?.pointer("/update_confirmation"),
+        Some(&Value::Null),
+        "Back cancels the update confirmation prompt"
+    );
+
+    for bad in [
+        &["fixture", "update"][..],
+        &["fixture", "update", " "][..],
+        &["fixture", "display", "9.9.9"][..],
+    ] {
+        assert!(
+            !run_drive(socket, bad)?.status.success(),
+            "expected {bad:?} to fail"
+        );
+    }
+    Ok(())
+}
+
+fn assert_update_scene_before_fixture(initial: &Value) {
+    assert_eq!(
+        initial.pointer("/update/available"),
+        Some(&Value::Null),
+        "no release is available before the fixture"
+    );
+    assert_eq!(
+        initial.pointer("/update/bar_marker"),
+        Some(&Value::Bool(false)),
+        "bar update marker starts off"
+    );
+    assert_eq!(
+        initial.pointer("/update/menu_settings_marker"),
+        Some(&Value::Null),
+        "menu SETTINGS marker is absent while the menu is closed"
+    );
+    assert_eq!(
+        initial.pointer("/update/updates_tab_marker"),
+        Some(&Value::Bool(false)),
+        "Updates tab marker starts off"
+    );
+    assert_eq!(
+        initial.pointer("/update/install_enabled"),
+        Some(&Value::Bool(false)),
+        "Install row starts disabled"
+    );
+}
+
+fn assert_update_scene_after_fixture(scene: &Value) {
+    assert_eq!(
+        scene.pointer("/update/available"),
+        Some(&Value::String("9.9.9".into())),
+        "scene reports the available fixture version"
+    );
+    assert_eq!(
+        scene.pointer("/update/bar_marker"),
+        Some(&Value::Bool(true)),
+        "bar update marker turns on after the fixture"
+    );
+    assert_eq!(
+        scene.pointer("/update/menu_settings_marker"),
+        Some(&Value::Null),
+        "menu SETTINGS marker stays absent while the menu is closed"
+    );
+    assert_eq!(
+        scene.pointer("/update/updates_tab_marker"),
+        Some(&Value::Bool(true)),
+        "Updates tab marker turns on after the fixture"
+    );
+    assert_eq!(
+        scene.pointer("/update/install_enabled"),
+        Some(&Value::Bool(true)),
+        "Install row is enabled after the fixture"
+    );
+    assert_eq!(
+        scene.pointer("/update/restart_ready"),
+        Some(&Value::Bool(false)),
+        "Restart row stays disabled"
+    );
+    assert_eq!(
+        scene.pointer("/update/previous"),
+        Some(&Value::Null),
+        "Previous version stays absent"
+    );
+}
+
+fn exercise_update_fixture(socket: &Path, root: &Path) -> Result<(), Box<dyn core::error::Error>> {
+    assert_update_scene_before_fixture(&scene_json(socket)?);
+
+    let before = root.join("before.png");
+    let _shot = drive_ok(socket, &["shot", before.to_str().ok_or("non-utf8 path")?])?;
+    let _applied = drive_ok(socket, &["fixture", "update", "9.9.9"])?;
+
+    assert_update_scene_after_fixture(&scene_json(socket)?);
+
+    let after = root.join("after.png");
+    let _shot_after = drive_ok(socket, &["shot", after.to_str().ok_or("non-utf8 path")?])?;
+    assert_ne!(
+        std::fs::read(&before)?,
+        std::fs::read(&after)?,
+        "bar capture reflects the amber update marker"
+    );
+    verify_install_confirmation_and_rejections(socket)
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance check runs it by its exact top-level name"
+)]
+fn fixture_update_marks_a_release_available() -> Result<(), Box<dyn core::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let config = root.path().join("config");
+    std::fs::create_dir(&config)?;
+    let socket = root.path().join("runtime/tehuti-drive.sock");
+    let _started = drive_ok(
+        &socket,
+        &[
+            "start",
+            config.to_str().ok_or("non-utf8 config path")?,
+            "--headless",
+            "--size",
+            "1280x720",
+        ],
+    )?;
+    let result = std::panic::catch_unwind(|| exercise_update_fixture(&socket, root.path()));
+    let stop = drive_ok(&socket, &["stop"]);
+    match result {
+        Ok(inner) => inner?,
+        Err(panic) => std::panic::resume_unwind(panic),
+    }
+    let _stopped = stop?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
+    use super::run_drive;
     use serde_json::Value;
     use std::{
         path::Path,
@@ -7,12 +228,7 @@ mod tests {
     };
 
     fn drive(socket: &Path, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_tehuti-drive"))
-            .arg("--socket")
-            .arg(socket)
-            .args(arguments)
-            .output()
-            .unwrap()
+        run_drive(socket, arguments).unwrap()
     }
 
     fn malformed_clients_do_not_block_the_session(socket: &Path) {
@@ -21,19 +237,22 @@ mod tests {
             os::unix::net::UnixStream,
         };
         let _idle = UnixStream::connect(socket).unwrap();
-        let mut malformed = UnixStream::connect(socket).unwrap();
-        malformed
-            .set_read_timeout(Some(core::time::Duration::from_secs(2)))
-            .unwrap();
-        malformed.write_all(b"{\"action\":\"unknown\"}\n").unwrap();
-        let mut reply = String::new();
-        let _count = malformed.read_to_string(&mut reply).unwrap();
-        assert!(
-            serde_json::from_str::<Value>(&reply)
-                .unwrap()
-                .get("error")
-                .is_some()
-        );
+        for request in [
+            serde_json::json!({"action": "unknown"}),
+            serde_json::json!({"action": "fixture", "name": "unknown"}),
+            serde_json::json!({"action": "fixture", "name": "display", "version": "9.9.9"}),
+            serde_json::json!({"action": "fixture", "name": "update"}),
+        ] {
+            let mut malformed = UnixStream::connect(socket).unwrap();
+            malformed
+                .set_read_timeout(Some(core::time::Duration::from_secs(2)))
+                .unwrap();
+            writeln!(malformed, "{request}").unwrap();
+            let mut reply = String::new();
+            let _count = malformed.read_to_string(&mut reply).unwrap();
+            let reply = serde_json::from_str::<Value>(&reply).unwrap();
+            assert!(reply.get("error").is_some(), "{request}: {reply}");
+        }
         assert!(drive(socket, &["scene", "--json"]).status.success());
         assert!(!drive(socket, &["stick", "1001", "0", "0", "0"]).status.success());
         assert!(!drive(socket, &["key", "unknown"]).status.success());

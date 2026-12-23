@@ -170,6 +170,11 @@ impl UpdateState {
     }
 
     #[must_use]
+    pub const fn has_read_running_version(&self) -> bool {
+        !matches!(self.running_version, RunningVersion::Unread)
+    }
+
+    #[must_use]
     pub fn restart_ready(&self) -> bool {
         !self.running
             && self.info.installed.is_some()

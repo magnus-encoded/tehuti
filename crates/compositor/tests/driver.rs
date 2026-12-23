@@ -146,4 +146,120 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
             .unwrap();
         assert_eq!(compositor.visible_notice_text(), None);
     }
+
+    #[test]
+    fn fixture_parse_validates_names_and_update_versions() {
+        use tehuti::driver::{Fixture, ReleaseVersion};
+        assert_eq!(Fixture::parse("display", None), Ok(Fixture::Display));
+        assert_eq!(Fixture::parse("input", None), Ok(Fixture::Input));
+        assert_eq!(
+            Fixture::parse("update", Some("9.9.9".into())),
+            Ok(Fixture::Update {
+                version: ReleaseVersion::new("9.9.9".into()).unwrap(),
+            })
+        );
+        assert!(Fixture::parse("update", None).is_err());
+        assert!(Fixture::parse("display", Some("9.9.9".into())).is_err());
+        assert!(Fixture::parse("input", Some("9.9.9".into())).is_err());
+        assert!(Fixture::parse("update", Some(String::new())).is_err());
+        assert!(Fixture::parse("update", Some("9.9.9 beta".into())).is_err());
+        assert!(Fixture::parse("update", Some("9.9.9\n".into())).is_err());
+        assert!(Fixture::parse("unknown", None).is_err());
+    }
+
+    #[test]
+    fn fixture_requests_reject_invalid_names_and_versions() {
+        for request in [
+            serde_json::json!({"action": "fixture", "name": "unknown"}),
+            serde_json::json!({"action": "fixture", "name": "display", "version": "9.9.9"}),
+            serde_json::json!({"action": "fixture", "name": "input", "version": "9.9.9"}),
+            serde_json::json!({"action": "fixture", "name": "update"}),
+            serde_json::json!({"action": "fixture", "name": "update", "version": ""}),
+            serde_json::json!({"action": "fixture", "name": "update", "version": "9.9.9 beta"}),
+        ] {
+            assert!(serde_json::from_value::<Request>(request).is_err());
+        }
+        for name in ["display", "input"] {
+            let request = serde_json::json!({"action": "fixture", "name": name});
+            assert!(serde_json::from_value::<Request>(request).is_ok());
+        }
+    }
+
+    fn run_requests(
+        driver: &mut Driver,
+        compositor: &mut Compositor,
+        requests: impl IntoIterator<Item = Request>,
+    ) {
+        for request in requests {
+            let _reply = driver.execute(compositor, request).unwrap();
+        }
+    }
+
+    fn assert_menu_scene_markers(scene: &serde_json::Value) {
+        assert_eq!(
+            scene.pointer("/update/bar_marker"),
+            Some(&serde_json::Value::Bool(true))
+        );
+        assert_eq!(
+            scene.pointer("/update/menu_settings_marker"),
+            Some(&serde_json::Value::Bool(true))
+        );
+        assert_eq!(
+            scene.pointer("/update/updates_tab_marker"),
+            Some(&serde_json::Value::Bool(true))
+        );
+    }
+
+    #[test]
+    fn update_fixture_sets_markers_and_never_runs_an_update_script() {
+        use tehuti_protocol::ButtonName;
+        let directory = tempfile::tempdir().unwrap();
+        let display = Display::<Compositor>::new().unwrap();
+        let mut compositor = Compositor::new(&display.handle()).unwrap();
+        let mut driver = Driver::bind(directory.path(), tehuti::backend::Backend::Nested).unwrap();
+        let fixture = serde_json::from_value(serde_json::json!({
+            "action": "fixture", "name": "update", "version": "9.9.9"
+        }))
+        .unwrap();
+        let _applied = driver.execute(&mut compositor, fixture).unwrap();
+        assert!(compositor.voice_bar().update_marker());
+        assert!(compositor.settings().updates.marked());
+        assert!(!compositor.settings().updates.restart_ready);
+        assert_eq!(compositor.settings().updates.available.as_deref(), Some("9.9.9"));
+
+        let hold = Request::Hold {
+            button: ButtonName::Guide,
+        };
+        let advance = Request::Advance { milliseconds: 500 };
+        let release = Request::Release {
+            button: ButtonName::Guide,
+        };
+        run_requests(&mut driver, &mut compositor, [hold, advance, release]);
+        assert_menu_scene_markers(&driver.execute(&mut compositor, Request::Scene).unwrap());
+        assert!(
+            compositor
+                .system_menu()
+                .is_some_and(|menu| menu.settings_marker_line().is_some()),
+            "system menu SETTINGS row shows the update marker"
+        );
+        let back = Request::Press {
+            button: ButtonName::East,
+        };
+        let open_updates = Request::Say {
+            text: "update".into(),
+        };
+        let confirm = Request::Press {
+            button: ButtonName::South,
+        };
+        run_requests(
+            &mut driver,
+            &mut compositor,
+            [back, open_updates, confirm.clone(), confirm],
+        );
+        assert!(
+            compositor
+                .visible_notice_text()
+                .is_some_and(|text| text.contains("TEHUTI-UPDATE NOT CONFIGURED"))
+        );
+    }
 }

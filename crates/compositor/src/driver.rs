@@ -24,6 +24,84 @@ pub(crate) enum Clock {
     Synthetic,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ReleaseVersion(String);
+
+impl ReleaseVersion {
+    /// # Errors
+    /// Rejects empty versions and versions containing whitespace or control characters.
+    pub fn new(raw: String) -> Result<Self, String> {
+        if raw.is_empty()
+            || raw
+                .chars()
+                .any(|character| character.is_whitespace() || character.is_control())
+        {
+            return Err("update fixture version must be a non-empty single token".into());
+        }
+        Ok(Self(raw))
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for ReleaseVersion {
+    type Error = String;
+
+    fn try_from(raw: String) -> Result<Self, Self::Error> {
+        Self::new(raw)
+    }
+}
+
+impl From<ReleaseVersion> for String {
+    fn from(version: ReleaseVersion) -> Self {
+        version.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "name", rename_all = "snake_case", try_from = "FixtureFields")]
+pub enum Fixture {
+    Display,
+    Input,
+    Update { version: ReleaseVersion },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FixtureFields {
+    name: String,
+    version: Option<String>,
+}
+
+impl TryFrom<FixtureFields> for Fixture {
+    type Error = String;
+
+    fn try_from(fields: FixtureFields) -> Result<Self, Self::Error> {
+        Self::parse(&fields.name, fields.version)
+    }
+}
+
+impl Fixture {
+    /// # Errors
+    /// Rejects unknown fixtures, missing update versions, unexpected versions and invalid tokens.
+    pub fn parse(name: &str, version: Option<String>) -> Result<Self, String> {
+        match (name, version) {
+            ("display", None) => Ok(Self::Display),
+            ("input", None) => Ok(Self::Input),
+            ("display" | "input", Some(_)) => Err(format!("fixture {name} takes no version")),
+            ("update", Some(raw)) => Ok(Self::Update {
+                version: ReleaseVersion::new(raw)?,
+            }),
+            ("update", None) => Err("fixture update requires a version".into()),
+            _ => Err(format!("unknown fixture {name}")),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
@@ -37,7 +115,7 @@ pub enum Request {
     Say { text: String },
     Advance { milliseconds: u64 },
     Shot { path: PathBuf },
-    Fixture { name: String },
+    Fixture(Fixture),
     Stop,
 }
 
@@ -192,7 +270,7 @@ impl Driver {
     ) -> Result<Value, Box<dyn core::error::Error>> {
         if !matches!(
             request,
-            Request::Scene | Request::Shot { .. } | Request::Stop | Request::Fixture { .. }
+            Request::Scene | Request::Shot { .. } | Request::Stop | Request::Fixture(_)
         ) && compositor.secret_confirmation_text().is_some()
         {
             return Err("synthetic input cannot answer an approval prompt".into());
@@ -238,7 +316,7 @@ impl Driver {
                 compositor.release_due_keys();
             }
             Request::Shot { path } => crate::driver_shot::save(compositor, &path)?,
-            Request::Fixture { name } => compositor.show_fixture(&name)?,
+            Request::Fixture(fixture) => compositor.apply_fixture(fixture),
             Request::Stop => self.stopped = true,
         }
         Ok(json!({}))

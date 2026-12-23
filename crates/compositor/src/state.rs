@@ -620,8 +620,27 @@ impl Compositor {
             "keyboard": self.on_screen_keyboard().is_open(), "notice": self.visible_notice_text(), "bar": bar, "ticker": ticker,
             "menu_text": self.dispatch.core().menu().map(|menu| menu.clone().with_recording(self.recording_active()).text()),
             "notices": tehuti_core::overlay::STACK.into_iter().filter_map(|layer| self.overlay_notice(layer)).collect::<Vec<_>>(),
+            "update": self.update_scene(),
             "update_confirmation": self.dispatch.update_confirmation_text(),
             "recording": self.recording_active()})
+    }
+
+    fn update_scene(&self) -> serde_json::Value {
+        use serde_json::json;
+        let updates = &self.settings().updates;
+        let menu_settings_marker = self
+            .system_menu()
+            .map(|menu| menu.settings_marker_line().is_some());
+        json!({
+            "available": updates.available,
+            "installed": updates.installed,
+            "previous": updates.previous,
+            "bar_marker": self.voice_bar().update_marker(),
+            "menu_settings_marker": menu_settings_marker,
+            "updates_tab_marker": updates.marked(),
+            "install_enabled": crate::settings::updates_row(updates, tehuti_core::dispatch::UpdatesRow::Install).2,
+            "restart_ready": updates.restart_ready,
+        })
     }
 
     fn command_overlay_scene(&self) -> Option<serde_json::Value> {
@@ -743,7 +762,7 @@ impl Compositor {
         }
     }
 
-    /// Sets release metadata directly, for tests.
+    /// Sets release metadata for the update flow in `docs/releases.md`.
     pub fn set_release_info(&mut self, info: tehuti_core::update::ReleaseInfo) {
         let _rejection = self.dispatch(DispatchInput::ReleaseInfo(info));
         self.refresh_speech_vocabulary();
@@ -2979,11 +2998,18 @@ impl Compositor {
     ///
     /// # Errors
     /// Names the fixture when it is not known.
+    pub fn show_fixture(&mut self, name: &str) -> Result<(), String> {
+        let fixture = crate::driver::Fixture::parse(name, None)?;
+        self.apply_fixture(fixture);
+        Ok(())
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "each fixture lists its invented hardware inline"
     )]
-    pub fn show_fixture(&mut self, name: &str) -> Result<(), String> {
+    pub fn apply_fixture(&mut self, fixture: crate::driver::Fixture) {
+        use crate::driver::Fixture;
         use tehuti_core::dispatch::Origin;
         let pad = |label: &str, key: &str, origin| tehuti_core::dispatch::ControllerInfo {
             origin,
@@ -3000,8 +3026,8 @@ impl Compositor {
             description: description.to_owned(),
             relay: None,
         };
-        match name {
-            "display" => {
+        match fixture {
+            Fixture::Display => {
                 let modes = [
                     "1920x1080@60",
                     "1920x1080@144",
@@ -3012,7 +3038,7 @@ impl Compositor {
                 ];
                 self.configure_display_modes(modes.map(str::to_owned).to_vec(), 0);
             }
-            "input" => {
+            Fixture::Input => {
                 // The real listing must not answer over the invented sources.
                 self.microphone_listing = None;
                 self.configure_controllers(vec![
@@ -3046,9 +3072,24 @@ impl Compositor {
                     "laptop.tail1234.ts.net".to_owned(),
                 ]));
             }
-            _ => return Err(format!("unknown fixture {name}")),
+            Fixture::Update { version } => {
+                let current = self.update_state().info();
+                let installed = current.installed.clone().or_else(|| {
+                    (!self.update_state().has_read_running_version()).then(|| {
+                        format!(
+                            "v{}",
+                            option_env!("TEHUTI_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
+                        )
+                    })
+                });
+                let info = tehuti_core::update::ReleaseInfo {
+                    installed,
+                    previous: current.previous.clone(),
+                    available: Some(version.as_str().to_owned()),
+                };
+                self.set_release_info(info);
+            }
         }
-        Ok(())
     }
 
     pub fn configure_display_modes(&mut self, modes: Vec<String>, current: usize) {
