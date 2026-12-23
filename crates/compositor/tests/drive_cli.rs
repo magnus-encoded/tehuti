@@ -30,22 +30,45 @@ fn scene_json(socket: &Path) -> Result<Value, Box<dyn core::error::Error>> {
 }
 
 fn open_updates_and_trigger_install(socket: &Path) -> Result<Value, Box<dyn core::error::Error>> {
-    let steps: &[&[&str]] = &[
-        &["hold", "guide"],
-        &["clock", "advance", "500"],
-        &["release", "guide"],
-        &["wait-for", "/overlays/menu", "true"],
-        &["menu-select", "SETTINGS"],
-        &["press", "A"],
-        &["wait-for", "/overlays/settings", "true"],
-        &["press", "dpad_down"],
-        &["press", "dpad_down"],
-        &["press", "dpad_down"],
-        &["press", "A"],
-        &["press", "dpad_down"],
-        &["press", "A"],
-    ];
-    for step in steps {
+    for step in [
+        &["hold", "guide"][..],
+        &["clock", "advance", "500"][..],
+        &["release", "guide"][..],
+        &["wait-for", "/overlays/menu", "true"][..],
+    ] {
+        let _output = drive_ok(socket, step)?;
+    }
+    assert_eq!(
+        scene_json(socket)?.pointer("/update/menu_settings_marker"),
+        Some(&Value::Bool(true)),
+        "scene reports the system menu SETTINGS marker while the menu is open"
+    );
+    for step in [
+        &["menu-select", "SETTINGS"][..],
+        &["press", "A"][..],
+        &["wait-for", "/overlays/settings", "true"][..],
+    ] {
+        let _output = drive_ok(socket, step)?;
+    }
+    let settings_scene = scene_json(socket)?;
+    assert_eq!(
+        settings_scene.pointer("/update/menu_settings_marker"),
+        Some(&Value::Null),
+        "menu SETTINGS marker clears from the scene once the menu closes"
+    );
+    assert_eq!(
+        settings_scene.pointer("/update/updates_tab_marker"),
+        Some(&Value::Bool(true)),
+        "scene reports the Updates tab marker while Settings is open"
+    );
+    for step in [
+        &["press", "dpad_down"][..],
+        &["press", "dpad_down"][..],
+        &["press", "dpad_down"][..],
+        &["press", "A"][..],
+        &["press", "dpad_down"][..],
+        &["press", "A"][..],
+    ] {
         let _output = drive_ok(socket, step)?;
     }
     scene_json(socket)
@@ -80,38 +103,54 @@ fn verify_install_confirmation_and_rejections(socket: &Path) -> Result<(), Box<d
     Ok(())
 }
 
-fn exercise_update_fixture(socket: &Path, root: &Path) -> Result<(), Box<dyn core::error::Error>> {
-    let initial = scene_json(socket)?;
+fn assert_update_scene_before_fixture(initial: &Value) {
     assert_eq!(
         initial.pointer("/update/available"),
         Some(&Value::Null),
         "no release is available before the fixture"
     );
     assert_eq!(
-        initial.pointer("/update/marker"),
+        initial.pointer("/update/bar_marker"),
         Some(&Value::Bool(false)),
-        "update marker starts off"
+        "bar update marker starts off"
+    );
+    assert_eq!(
+        initial.pointer("/update/menu_settings_marker"),
+        Some(&Value::Null),
+        "menu SETTINGS marker is absent while the menu is closed"
+    );
+    assert_eq!(
+        initial.pointer("/update/updates_tab_marker"),
+        Some(&Value::Bool(false)),
+        "Updates tab marker starts off"
     );
     assert_eq!(
         initial.pointer("/update/install_enabled"),
         Some(&Value::Bool(false)),
         "Install row starts disabled"
     );
+}
 
-    let before = root.join("before.png");
-    let _shot = drive_ok(socket, &["shot", before.to_str().ok_or("non-utf8 path")?])?;
-    let _applied = drive_ok(socket, &["fixture", "update", "9.9.9"])?;
-
-    let scene = scene_json(socket)?;
+fn assert_update_scene_after_fixture(scene: &Value) {
     assert_eq!(
         scene.pointer("/update/available"),
         Some(&Value::String("9.9.9".into())),
         "scene reports the available fixture version"
     );
     assert_eq!(
-        scene.pointer("/update/marker"),
+        scene.pointer("/update/bar_marker"),
         Some(&Value::Bool(true)),
-        "update marker turns on after the fixture"
+        "bar update marker turns on after the fixture"
+    );
+    assert_eq!(
+        scene.pointer("/update/menu_settings_marker"),
+        Some(&Value::Null),
+        "menu SETTINGS marker stays absent while the menu is closed"
+    );
+    assert_eq!(
+        scene.pointer("/update/updates_tab_marker"),
+        Some(&Value::Bool(true)),
+        "Updates tab marker turns on after the fixture"
     );
     assert_eq!(
         scene.pointer("/update/install_enabled"),
@@ -128,6 +167,16 @@ fn exercise_update_fixture(socket: &Path, root: &Path) -> Result<(), Box<dyn cor
         Some(&Value::Null),
         "Previous version stays absent"
     );
+}
+
+fn exercise_update_fixture(socket: &Path, root: &Path) -> Result<(), Box<dyn core::error::Error>> {
+    assert_update_scene_before_fixture(&scene_json(socket)?);
+
+    let before = root.join("before.png");
+    let _shot = drive_ok(socket, &["shot", before.to_str().ok_or("non-utf8 path")?])?;
+    let _applied = drive_ok(socket, &["fixture", "update", "9.9.9"])?;
+
+    assert_update_scene_after_fixture(&scene_json(socket)?);
 
     let after = root.join("after.png");
     let _shot_after = drive_ok(socket, &["shot", after.to_str().ok_or("non-utf8 path")?])?;

@@ -628,11 +628,16 @@ impl Compositor {
     fn update_scene(&self) -> serde_json::Value {
         use serde_json::json;
         let updates = &self.settings().updates;
+        let menu_settings_marker = self
+            .system_menu()
+            .map(|menu| menu.settings_marker_line().is_some());
         json!({
             "available": updates.available,
             "installed": updates.installed,
             "previous": updates.previous,
-            "marker": self.voice_bar().update_marker(),
+            "bar_marker": self.voice_bar().update_marker(),
+            "menu_settings_marker": menu_settings_marker,
+            "updates_tab_marker": updates.marked(),
             "install_enabled": updates.available.is_some(),
             "restart_ready": updates.restart_ready,
         })
@@ -3066,7 +3071,14 @@ impl Compositor {
                 ]));
             }
             Fixture::Update { version } => {
-                self.update_manager = None;
+                if let Some(manager) = self.update_manager.as_mut() {
+                    manager.disable_scripts();
+                }
+                if self.update_state().running() {
+                    let _rejection = self.dispatch(DispatchInput::UpdateFinished(
+                        tehuti_core::update::Outcome::Failed("FIXTURE REPLACED RUNNING UPDATE".into()),
+                    ));
+                }
                 let current = self.update_state().info();
                 let installed = current.installed.clone().or_else(|| {
                     (!self.update_state().has_read_running_version()).then(|| {

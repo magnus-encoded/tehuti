@@ -59,17 +59,28 @@ pub enum ActionResult {
 
 #[derive(Debug)]
 struct RunningCheck {
-    channel: Option<String>,
+    channel: tehuti_core::update::Channel,
     receiver: Receiver<ReleaseInfo>,
+}
+
+#[derive(Debug)]
+enum ScriptRunner {
+    Live {
+        script: Option<PathBuf>,
+        check: Option<RunningCheck>,
+        action_rx: Option<Receiver<ActionResult>>,
+    },
+    Disabled,
 }
 
 /// Manages release checks, update/rollback execution and failed-start markers off the compositor loop.
 #[derive(Debug)]
 pub struct Manager {
-    config: Config,
+    lib_dir: PathBuf,
+    state_dir: PathBuf,
     channel: tehuti_core::update::Channel,
-    check: Option<RunningCheck>,
-    action_rx: Option<Receiver<ActionResult>>,
+    check_interval: Duration,
+    runner: ScriptRunner,
     healthy_marked: bool,
 }
 
@@ -101,7 +112,7 @@ impl Manager {
 
     /// Builds a manager with explicit paths and script location.
     #[must_use]
-    pub fn new(mut config: Config) -> Self {
+    pub fn new(config: Config) -> Self {
         let channel = config
             .channel
             .as_deref()
@@ -111,27 +122,35 @@ impl Manager {
                     tehuti_core::update::Channel::default()
                 })
             });
-        config.channel = Some(channel.name().to_owned());
         Self {
-            config,
+            lib_dir: config.lib_dir,
+            state_dir: config.state_dir,
             channel,
-            check: None,
-            action_rx: None,
+            check_interval: config.check_interval,
+            runner: ScriptRunner::Live {
+                script: config.script,
+                check: None,
+                action_rx: None,
+            },
             healthy_marked: false,
         }
+    }
+
+    pub fn disable_scripts(&mut self) {
+        self.runner = ScriptRunner::Disabled;
     }
 
     /// Interval between background release checks.
     #[must_use]
     pub const fn check_interval(&self) -> Duration {
-        self.config.check_interval
+        self.check_interval
     }
 
     /// Reads local release metadata and records this start; returns `(info, offer_rollback)`.
     #[must_use]
     pub fn initial_state(&self, now_secs: u64) -> (ReleaseInfo, bool) {
-        let info = read_local_release_info(&self.config.lib_dir);
-        let repeated_failures = record_start(&self.config.state_dir, now_secs);
+        let info = read_local_release_info(&self.lib_dir);
+        let repeated_failures = record_start(&self.state_dir, now_secs);
         let offer = repeated_failures && info.previous.is_some();
         (info, offer)
     }
@@ -139,7 +158,7 @@ impl Manager {
     /// Marks the current start healthy and clears prior failed-start markers.
     pub fn mark_healthy(&mut self) {
         if !self.healthy_marked {
-            clear_start_failures(&self.config.state_dir);
+            clear_start_failures(&self.state_dir);
             self.healthy_marked = true;
         }
     }
@@ -161,31 +180,33 @@ impl Manager {
             return false;
         }
         self.channel = channel;
-        self.config.channel = Some(channel.name().to_owned());
-        self.check = None;
+        let ScriptRunner::Live { check, .. } = &mut self.runner else {
+            return false;
+        };
+        *check = None;
         self.start_check();
         true
     }
 
     /// Launches `tehuti-update --check` in the background when no check is already running.
     pub fn start_check(&mut self) {
-        if self.check.is_some() {
-            return;
-        }
-        let Some(script) = self.config.script.clone() else {
+        let ScriptRunner::Live { script, check, .. } = &mut self.runner else {
             return;
         };
-        let lib_dir = self.config.lib_dir.clone();
-        let channel = self.config.channel.clone();
+        if check.is_some() {
+            return;
+        }
+        let Some(script) = script.clone() else {
+            return;
+        };
+        let lib_dir = self.lib_dir.clone();
+        let channel = self.channel;
         let (sender, receiver) = mpsc::channel();
-        self.check = Some(RunningCheck {
-            channel: channel.clone(),
-            receiver,
-        });
+        *check = Some(RunningCheck { channel, receiver });
         let _worker = std::thread::spawn(move || {
             let mut command = Command::new(&script);
             let _arg = command.arg("--check");
-            apply_env(&mut command, &lib_dir, channel.as_deref());
+            apply_env(&mut command, &lib_dir, Some(channel.name()));
             let output = command
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
@@ -227,19 +248,25 @@ impl Manager {
     }
 
     fn start_action(&mut self, rollback: bool) -> Result<(), String> {
-        if self.action_rx.is_some() {
+        let ScriptRunner::Live {
+            script, action_rx, ..
+        } = &mut self.runner
+        else {
+            return Err("TEHUTI-UPDATE NOT CONFIGURED".into());
+        };
+        if action_rx.is_some() {
             return Err("ALREADY RUNNING".into());
         }
-        let Some(script) = self.config.script.clone() else {
+        let Some(script) = script.clone() else {
             return Err("TEHUTI-UPDATE NOT FOUND".into());
         };
-        let lib_dir = self.config.lib_dir.clone();
-        let state_dir = self.config.state_dir.clone();
-        let channel = self.config.channel.clone();
+        let lib_dir = self.lib_dir.clone();
+        let state_dir = self.state_dir.clone();
+        let channel = self.channel.name();
         let (sender, receiver) = mpsc::channel();
-        self.action_rx = Some(receiver);
+        *action_rx = Some(receiver);
         let _worker = std::thread::spawn(move || {
-            let outcome = run_update_script(&script, &lib_dir, &state_dir, channel.as_deref(), rollback);
+            let outcome = run_update_script(&script, &lib_dir, &state_dir, Some(channel), rollback);
             let _sent = sender.send(outcome);
         });
         Ok(())
@@ -247,14 +274,17 @@ impl Manager {
 
     /// Returns a completed background release check, if one arrived.
     pub fn poll_check(&mut self) -> Option<ReleaseInfo> {
-        let check = self.check.as_ref()?;
-        let received = match check.receiver.try_recv() {
+        let ScriptRunner::Live { check, .. } = &mut self.runner else {
+            return None;
+        };
+        let running = check.as_ref()?;
+        let received = match running.receiver.try_recv() {
             Ok(info) => Some(info),
             Err(mpsc::TryRecvError::Disconnected) => None,
             Err(mpsc::TryRecvError::Empty) => return None,
         };
-        let for_current_channel = check.channel == self.config.channel;
-        self.check = None;
+        let for_current_channel = running.channel == self.channel;
+        *check = None;
         if for_current_channel {
             received
         } else {
@@ -265,14 +295,17 @@ impl Manager {
 
     /// Returns a completed background update or rollback outcome, if one arrived.
     pub fn poll_action(&mut self) -> Option<ActionResult> {
-        let receiver = self.action_rx.as_ref()?;
+        let ScriptRunner::Live { action_rx, .. } = &mut self.runner else {
+            return None;
+        };
+        let receiver = action_rx.as_ref()?;
         match receiver.try_recv() {
             Ok(result) => {
-                self.action_rx = None;
+                *action_rx = None;
                 Some(result)
             }
             Err(mpsc::TryRecvError::Disconnected) => {
-                self.action_rx = None;
+                *action_rx = None;
                 Some(ActionResult::Failed {
                     action: "UPDATE",
                     reason: "WORKER STOPPED".into(),
