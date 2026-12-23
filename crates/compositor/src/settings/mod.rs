@@ -272,7 +272,7 @@ impl Canvas {
     }
 }
 
-fn updates_row(updates: &UpdatesPage, kind: UpdatesRow) -> (&'static str, String, bool) {
+pub(crate) fn updates_row(updates: &UpdatesPage, kind: UpdatesRow) -> (&'static str, String, bool) {
     let upper = |tag: Option<&String>| tag.map_or_else(|| "UNKNOWN".to_owned(), |tag| tag.to_uppercase());
     let installed = upper(updates.installed.as_ref());
     let pending = updates.pending == Some(kind);

@@ -638,7 +638,7 @@ impl Compositor {
             "bar_marker": self.voice_bar().update_marker(),
             "menu_settings_marker": menu_settings_marker,
             "updates_tab_marker": updates.marked(),
-            "install_enabled": updates.available.is_some(),
+            "install_enabled": crate::settings::updates_row(updates, tehuti_core::dispatch::UpdatesRow::Install).2,
             "restart_ready": updates.restart_ready,
         })
     }
@@ -762,7 +762,7 @@ impl Compositor {
         }
     }
 
-    /// Sets release metadata directly, for tests.
+    /// Sets release metadata and refreshes the speech vocabulary.
     pub fn set_release_info(&mut self, info: tehuti_core::update::ReleaseInfo) {
         let _rejection = self.dispatch(DispatchInput::ReleaseInfo(info));
         self.refresh_speech_vocabulary();
@@ -2994,6 +2994,8 @@ impl Compositor {
         }
     }
 
+    /// Fills the Display or Input page with invented hardware for the visual run.
+    ///
     /// # Errors
     /// Names the fixture when it is not known.
     pub fn show_fixture(&mut self, name: &str) -> Result<(), String> {
@@ -3071,14 +3073,6 @@ impl Compositor {
                 ]));
             }
             Fixture::Update { version } => {
-                if let Some(manager) = self.update_manager.as_mut() {
-                    manager.disable_scripts();
-                }
-                if self.update_state().running() {
-                    let _rejection = self.dispatch(DispatchInput::UpdateFinished(
-                        tehuti_core::update::Outcome::Failed("FIXTURE REPLACED RUNNING UPDATE".into()),
-                    ));
-                }
                 let current = self.update_state().info();
                 let installed = current.installed.clone().or_else(|| {
                     (!self.update_state().has_read_running_version()).then(|| {

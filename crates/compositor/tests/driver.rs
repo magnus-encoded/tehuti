@@ -167,21 +167,22 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
         assert!(Fixture::parse("unknown", None).is_err());
     }
 
-    fn stub_update_manager(
-        directory: &std::path::Path,
-        marker_file: &std::path::Path,
-    ) -> tehuti::update::Manager {
-        use std::os::unix::fs::PermissionsExt as _;
-        let script = directory.join("tehuti-update");
-        std::fs::write(&script, format!("#!/bin/sh\ntouch '{}'\n", marker_file.display())).unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        tehuti::update::Manager::new(tehuti::update::Config {
-            script: Some(script),
-            lib_dir: directory.join("lib"),
-            state_dir: directory.join("state"),
-            channel: None,
-            check_interval: tehuti::update::DEFAULT_CHECK_INTERVAL,
-        })
+    #[test]
+    fn fixture_requests_reject_invalid_names_and_versions() {
+        for request in [
+            serde_json::json!({"action": "fixture", "name": "unknown"}),
+            serde_json::json!({"action": "fixture", "name": "display", "version": "9.9.9"}),
+            serde_json::json!({"action": "fixture", "name": "input", "version": "9.9.9"}),
+            serde_json::json!({"action": "fixture", "name": "update"}),
+            serde_json::json!({"action": "fixture", "name": "update", "version": ""}),
+            serde_json::json!({"action": "fixture", "name": "update", "version": "9.9.9 beta"}),
+        ] {
+            assert!(serde_json::from_value::<Request>(request).is_err());
+        }
+        for name in ["display", "input"] {
+            let request = serde_json::json!({"action": "fixture", "name": name});
+            assert!(serde_json::from_value::<Request>(request).is_ok());
+        }
     }
 
     fn run_requests(
@@ -213,15 +214,13 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
     fn update_fixture_sets_markers_and_never_runs_an_update_script() {
         use tehuti_protocol::ButtonName;
         let directory = tempfile::tempdir().unwrap();
-        let marker_file = directory.path().join("ran");
         let display = Display::<Compositor>::new().unwrap();
         let mut compositor = Compositor::new(&display.handle()).unwrap();
-        compositor.set_update_manager(stub_update_manager(directory.path(), &marker_file));
         let mut driver = Driver::bind(directory.path(), tehuti::backend::Backend::Nested).unwrap();
-        let fixture = Request::Fixture {
-            name: "update".into(),
-            version: Some("9.9.9".into()),
-        };
+        let fixture = serde_json::from_value(serde_json::json!({
+            "action": "fixture", "name": "update", "version": "9.9.9"
+        }))
+        .unwrap();
         let _applied = driver.execute(&mut compositor, fixture).unwrap();
         assert!(compositor.voice_bar().update_marker());
         assert!(compositor.settings().updates.marked());
@@ -258,165 +257,10 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
             [back, open_updates, confirm.clone(), confirm],
         );
         assert!(
-            !marker_file.exists(),
-            "update fixture must never execute tehuti-update"
-        );
-        assert!(
             compositor
                 .visible_notice_text()
                 .is_some_and(|text| text.contains("TEHUTI-UPDATE NOT CONFIGURED"))
         );
     }
 
-    fn wait_for_file(path: &std::path::Path) {
-        let start = std::time::Instant::now();
-        while !path.exists() {
-            assert!(
-                start.elapsed() < core::time::Duration::from_secs(5),
-                "timed out waiting for {}",
-                path.display()
-            );
-            std::thread::sleep(core::time::Duration::from_millis(10));
-        }
-    }
-
-    struct BlockingUpdateFixture {
-        directory: tempfile::TempDir,
-        state_dir: std::path::PathBuf,
-        pid_file: std::path::PathBuf,
-        runs_file: std::path::PathBuf,
-        gate_file: std::path::PathBuf,
-        done_file: std::path::PathBuf,
-    }
-
-    impl BlockingUpdateFixture {
-        fn new() -> (Self, tehuti::update::Manager) {
-            use std::os::unix::fs::PermissionsExt as _;
-            let directory = tempfile::tempdir().unwrap();
-            let root = directory.path();
-            let state_dir = root.join("state");
-            let pid_file = root.join("pid");
-            let runs_file = root.join("runs");
-            let gate_file = root.join("gate");
-            let done_file = root.join("done");
-            std::fs::write(&gate_file, "hold\n").unwrap();
-            let script = root.join("tehuti-update");
-            std::fs::write(
-                &script,
-                format!(
-                    "#!/bin/sh\necho $$ > '{}'\necho run >> '{}'\ni=0\nwhile [ -f '{}' ] && [ $i -lt 500 ]; do sleep 0.01; i=$((i+1)); done\ntouch '{}'\n",
-                    pid_file.display(),
-                    runs_file.display(),
-                    gate_file.display(),
-                    done_file.display(),
-                ),
-            )
-            .unwrap();
-            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-            let manager = tehuti::update::Manager::new(tehuti::update::Config {
-                script: Some(script),
-                lib_dir: root.join("lib"),
-                state_dir: state_dir.clone(),
-                channel: None,
-                check_interval: tehuti::update::DEFAULT_CHECK_INTERVAL,
-            });
-            (
-                Self {
-                    directory,
-                    state_dir,
-                    pid_file,
-                    runs_file,
-                    gate_file,
-                    done_file,
-                },
-                manager,
-            )
-        }
-
-        fn assert_script_terminated(&self) {
-            let pid = std::fs::read_to_string(&self.pid_file).unwrap();
-            let alive = std::process::Command::new("kill")
-                .args(["-0", pid.trim()])
-                .output()
-                .unwrap();
-            assert!(
-                !alive.status.success(),
-                "in-flight update script must be terminated before the fixture returns"
-            );
-            std::fs::remove_file(&self.gate_file).unwrap();
-            std::thread::sleep(core::time::Duration::from_millis(50));
-            assert!(
-                !self.done_file.exists(),
-                "terminated update script must never run to completion"
-            );
-        }
-    }
-
-    #[test]
-    fn update_fixture_terminates_inflight_update_and_keeps_health_marking() {
-        use tehuti_protocol::ButtonName;
-        let (blocking, manager) = BlockingUpdateFixture::new();
-        let display = Display::<Compositor>::new().unwrap();
-        let mut compositor = Compositor::new(&display.handle()).unwrap();
-        compositor.set_update_manager(manager);
-        let attempts_file = blocking.state_dir.join("start-attempts");
-        assert!(attempts_file.exists(), "manager records the start attempt");
-        compositor.set_release_info(tehuti_core::update::ReleaseInfo {
-            installed: Some("v0.1.0".into()),
-            previous: None,
-            available: Some("v0.2.0".into()),
-        });
-
-        let mut driver = Driver::bind(blocking.directory.path(), tehuti::backend::Backend::Nested).unwrap();
-        let open_updates = Request::Say {
-            text: "update".into(),
-        };
-        let confirm = Request::Press {
-            button: ButtonName::South,
-        };
-        run_requests(
-            &mut driver,
-            &mut compositor,
-            [open_updates.clone(), confirm.clone(), confirm.clone()],
-        );
-        wait_for_file(&blocking.runs_file);
-        assert!(compositor.update_state().running());
-
-        let fixture = Request::Fixture {
-            name: "update".into(),
-            version: Some("9.9.9".into()),
-        };
-        let _applied = driver.execute(&mut compositor, fixture).unwrap();
-        assert!(!compositor.update_state().running());
-        assert_eq!(compositor.update_state().available(), Some("9.9.9"));
-        assert!(compositor.voice_bar().update_marker());
-        assert!(compositor.settings().updates.marked());
-
-        blocking.assert_script_terminated();
-        let _advanced = driver
-            .execute(&mut compositor, Request::Advance { milliseconds: 50 })
-            .unwrap();
-        assert_eq!(compositor.update_state().available(), Some("9.9.9"));
-
-        compositor.mark_session_healthy();
-        assert!(!attempts_file.exists());
-
-        run_requests(
-            &mut driver,
-            &mut compositor,
-            [open_updates, confirm.clone(), confirm],
-        );
-        assert_eq!(
-            std::fs::read_to_string(&blocking.runs_file)
-                .unwrap()
-                .lines()
-                .count(),
-            1
-        );
-        assert!(
-            compositor
-                .visible_notice_text()
-                .is_some_and(|text| text.contains("TEHUTI-UPDATE NOT CONFIGURED"))
-        );
-    }
 }

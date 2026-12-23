@@ -122,7 +122,7 @@ fn parse_action(
         "fixture" => {
             let name = next(arguments)?;
             let version = (name == "update").then(|| next(arguments)).transpose()?;
-            Request::Fixture { name, version }
+            Request::Fixture(tehuti::driver::Fixture::parse(&name, version)?)
         }
         "clock" => {
             if next(arguments)? != "advance" {
