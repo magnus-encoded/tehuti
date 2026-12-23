@@ -3,10 +3,10 @@
 use core::{fmt::Write as _, time::Duration};
 use std::{
     fs,
-    os::unix::fs::PermissionsExt as _,
+    os::unix::{fs::PermissionsExt as _, process::CommandExt as _},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
-    sync::mpsc::{self, Receiver},
+    process::{Child, Command, ExitStatus, Stdio},
+    thread::JoinHandle,
     time::{SystemTime, UNIX_EPOCH},
 };
 use tehuti_core::update::ReleaseInfo;
@@ -58,9 +58,98 @@ pub enum ActionResult {
 }
 
 #[derive(Debug)]
+struct RunningChild {
+    child: Option<Child>,
+    stdout: Option<JoinHandle<Vec<u8>>>,
+    stderr: Option<JoinHandle<Vec<u8>>>,
+}
+
+impl RunningChild {
+    fn spawn(mut command: Command, capture_stderr: bool) -> std::io::Result<Self> {
+        let _configured = command
+            .process_group(0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(if capture_stderr {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            });
+        let mut child = command.spawn()?;
+        let stdout = match child.stdout.take().map(spawn_pipe_reader).transpose() {
+            Ok(handle) => handle,
+            Err(error) => {
+                crate::shutdown::terminate(&mut child, true);
+                return Err(error);
+            }
+        };
+        let stderr = match child.stderr.take().map(spawn_pipe_reader).transpose() {
+            Ok(handle) => handle,
+            Err(error) => {
+                crate::shutdown::terminate(&mut child, true);
+                if let Some(handle) = stdout {
+                    let _bytes = handle.join();
+                }
+                return Err(error);
+            }
+        };
+        Ok(Self {
+            child: Some(child),
+            stdout,
+            stderr,
+        })
+    }
+
+    fn try_wait(&mut self) -> std::io::Result<Option<ExitStatus>> {
+        let Some(child) = self.child.as_mut() else {
+            return Ok(None);
+        };
+        let status = child.try_wait()?;
+        if status.is_some() {
+            self.child = None;
+        }
+        Ok(status)
+    }
+
+    fn take_output(&mut self) -> (Vec<u8>, Vec<u8>) {
+        let stdout = self
+            .stdout
+            .take()
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or_default();
+        let stderr = self
+            .stderr
+            .take()
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or_default();
+        (stdout, stderr)
+    }
+}
+
+impl Drop for RunningChild {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            crate::shutdown::terminate(&mut child, true);
+        }
+        if let Some(handle) = self.stdout.take() {
+            let _bytes = handle.join();
+        }
+        if let Some(handle) = self.stderr.take() {
+            let _bytes = handle.join();
+        }
+    }
+}
+
+#[derive(Debug)]
 struct RunningCheck {
     channel: tehuti_core::update::Channel,
-    receiver: Receiver<ReleaseInfo>,
+    process: RunningChild,
+}
+
+#[derive(Debug)]
+struct RunningAction {
+    rollback: bool,
+    process: RunningChild,
 }
 
 #[derive(Debug)]
@@ -68,7 +157,7 @@ enum ScriptRunner {
     Live {
         script: Option<PathBuf>,
         check: Option<RunningCheck>,
-        action_rx: Option<Receiver<ActionResult>>,
+        action: Option<RunningAction>,
     },
     Disabled,
 }
@@ -130,7 +219,7 @@ impl Manager {
             runner: ScriptRunner::Live {
                 script: config.script,
                 check: None,
-                action_rx: None,
+                action: None,
             },
             healthy_marked: false,
         }
@@ -199,36 +288,20 @@ impl Manager {
         let Some(script) = script.clone() else {
             return;
         };
-        let lib_dir = self.lib_dir.clone();
-        let channel = self.channel;
-        let (sender, receiver) = mpsc::channel();
-        *check = Some(RunningCheck { channel, receiver });
-        let _worker = std::thread::spawn(move || {
-            let mut command = Command::new(&script);
-            let _arg = command.arg("--check");
-            apply_env(&mut command, &lib_dir, Some(channel.name()));
-            let output = command
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .output();
-            match output {
-                Ok(result) if result.status.success() => {
-                    let stdout = String::from_utf8_lossy(&result.stdout);
-                    let skipped = read_skipped_tag(&lib_dir);
-                    let prev_ok = is_executable_file(&lib_dir.join("tehuti.prev"));
-                    if let Some(info) = parse_check_output(&stdout, skipped.as_deref(), prev_ok) {
-                        let _sent = sender.send(info);
-                    }
-                }
-                Ok(result) => {
-                    tracing::debug!(status = %result.status, "release check exited without a result");
-                }
-                Err(error) => {
-                    tracing::debug!(%error, "release check could not start");
-                }
+        let mut command = Command::new(&script);
+        let _arg = command.arg("--check");
+        apply_env(&mut command, &self.lib_dir, Some(self.channel.name()));
+        match RunningChild::spawn(command, false) {
+            Ok(process) => {
+                *check = Some(RunningCheck {
+                    channel: self.channel,
+                    process,
+                });
             }
-        });
+            Err(error) => {
+                tracing::debug!(%error, "release check could not start");
+            }
+        }
     }
 
     /// Launches `tehuti-update` in the background.
@@ -248,27 +321,22 @@ impl Manager {
     }
 
     fn start_action(&mut self, rollback: bool) -> Result<(), String> {
-        let ScriptRunner::Live {
-            script, action_rx, ..
-        } = &mut self.runner
-        else {
+        let ScriptRunner::Live { script, action, .. } = &mut self.runner else {
             return Err("TEHUTI-UPDATE NOT CONFIGURED".into());
         };
-        if action_rx.is_some() {
+        if action.is_some() {
             return Err("ALREADY RUNNING".into());
         }
         let Some(script) = script.clone() else {
             return Err("TEHUTI-UPDATE NOT FOUND".into());
         };
-        let lib_dir = self.lib_dir.clone();
-        let state_dir = self.state_dir.clone();
-        let channel = self.channel.name();
-        let (sender, receiver) = mpsc::channel();
-        *action_rx = Some(receiver);
-        let _worker = std::thread::spawn(move || {
-            let outcome = run_update_script(&script, &lib_dir, &state_dir, Some(channel), rollback);
-            let _sent = sender.send(outcome);
-        });
+        let mut command = Command::new(&script);
+        if rollback {
+            let _arg = command.arg("--rollback");
+        }
+        apply_env(&mut command, &self.lib_dir, Some(self.channel.name()));
+        let process = RunningChild::spawn(command, true).map_err(|error| error.to_string())?;
+        *action = Some(RunningAction { rollback, process });
         Ok(())
     }
 
@@ -277,14 +345,27 @@ impl Manager {
         let ScriptRunner::Live { check, .. } = &mut self.runner else {
             return None;
         };
-        let running = check.as_ref()?;
-        let received = match running.receiver.try_recv() {
-            Ok(info) => Some(info),
-            Err(mpsc::TryRecvError::Disconnected) => None,
-            Err(mpsc::TryRecvError::Empty) => return None,
+        let status = match check.as_mut()?.process.try_wait() {
+            Ok(Some(status)) => status,
+            Ok(None) => return None,
+            Err(error) => {
+                tracing::debug!(%error, "release check wait failed");
+                *check = None;
+                return None;
+            }
         };
+        let mut running = check.take()?;
         let for_current_channel = running.channel == self.channel;
-        *check = None;
+        let received = if status.success() {
+            let (stdout_bytes, _) = running.process.take_output();
+            let stdout = String::from_utf8_lossy(&stdout_bytes);
+            let skipped = read_skipped_tag(&self.lib_dir);
+            let prev_ok = is_executable_file(&self.lib_dir.join("tehuti.prev"));
+            parse_check_output(&stdout, skipped.as_deref(), prev_ok)
+        } else {
+            tracing::debug!(%status, "release check exited without a result");
+            None
+        };
         if for_current_channel {
             received
         } else {
@@ -295,24 +376,31 @@ impl Manager {
 
     /// Returns a completed background update or rollback outcome, if one arrived.
     pub fn poll_action(&mut self) -> Option<ActionResult> {
-        let ScriptRunner::Live { action_rx, .. } = &mut self.runner else {
+        let ScriptRunner::Live { action, .. } = &mut self.runner else {
             return None;
         };
-        let receiver = action_rx.as_ref()?;
-        match receiver.try_recv() {
-            Ok(result) => {
-                *action_rx = None;
-                Some(result)
+        let status = match action.as_mut()?.process.try_wait() {
+            Ok(Some(status)) => status,
+            Ok(None) => return None,
+            Err(error) => {
+                let running = action.take()?;
+                let label = if running.rollback { "ROLLBACK" } else { "UPDATE" };
+                return Some(ActionResult::Failed {
+                    action: label,
+                    reason: error.to_string(),
+                });
             }
-            Err(mpsc::TryRecvError::Disconnected) => {
-                *action_rx = None;
-                Some(ActionResult::Failed {
-                    action: "UPDATE",
-                    reason: "WORKER STOPPED".into(),
-                })
-            }
-            Err(mpsc::TryRecvError::Empty) => None,
-        }
+        };
+        let mut running = action.take()?;
+        let (stdout_bytes, stderr_bytes) = running.process.take_output();
+        Some(finish_action(
+            &self.lib_dir,
+            &self.state_dir,
+            running.rollback,
+            status,
+            &stdout_bytes,
+            &stderr_bytes,
+        ))
     }
 }
 
@@ -446,54 +534,50 @@ fn discover_script(home: &Path) -> Option<PathBuf> {
     crate::system_menu::is_installed("tehuti-update", &search_path).then(|| PathBuf::from("tehuti-update"))
 }
 
-fn run_update_script(
-    script: &Path,
+fn spawn_pipe_reader<Reader: std::io::Read + Send + 'static>(
+    mut pipe: Reader,
+) -> std::io::Result<JoinHandle<Vec<u8>>> {
+    std::thread::Builder::new()
+        .name("update-pipe".into())
+        .spawn(move || {
+            let mut output = Vec::new();
+            let _read = pipe.read_to_end(&mut output);
+            output
+        })
+}
+
+fn finish_action(
     lib_dir: &Path,
     state_dir: &Path,
-    channel: Option<&str>,
     rollback: bool,
+    status: ExitStatus,
+    stdout_bytes: &[u8],
+    stderr_bytes: &[u8],
 ) -> ActionResult {
-    let mut command = Command::new(script);
-    if rollback {
-        let _arg = command.arg("--rollback");
-    }
-    apply_env(&mut command, lib_dir, channel);
     let action = if rollback { "ROLLBACK" } else { "UPDATE" };
-    match command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-    {
-        Ok(output) if output.status.success() => {
-            if rollback {
-                clear_start_failures(state_dir);
+    if status.success() {
+        if rollback {
+            clear_start_failures(state_dir);
+        }
+        let info = read_local_release_info(lib_dir);
+        if rollback {
+            ActionResult::RolledBack {
+                installed: info.installed,
+                previous: info.previous,
             }
-            let info = read_local_release_info(lib_dir);
-            if rollback {
-                ActionResult::RolledBack {
-                    installed: info.installed,
-                    previous: info.previous,
-                }
-            } else {
-                ActionResult::Updated {
-                    installed: info.installed,
-                    previous: info.previous,
-                }
+        } else {
+            ActionResult::Updated {
+                installed: info.installed,
+                previous: info.previous,
             }
         }
-        Ok(output) => {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let reason = first_error_line(&stderr)
-                .or_else(|| first_error_line(&stdout))
-                .map_or_else(|| format!("EXIT {}", output.status), str::to_owned);
-            ActionResult::Failed { action, reason }
-        }
-        Err(error) => ActionResult::Failed {
-            action,
-            reason: error.to_string(),
-        },
+    } else {
+        let stderr = String::from_utf8_lossy(stderr_bytes);
+        let stdout = String::from_utf8_lossy(stdout_bytes);
+        let reason = first_error_line(&stderr)
+            .or_else(|| first_error_line(&stdout))
+            .map_or_else(|| format!("EXIT {status}"), str::to_owned);
+        ActionResult::Failed { action, reason }
     }
 }
 
