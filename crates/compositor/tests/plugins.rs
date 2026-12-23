@@ -974,9 +974,6 @@ for line in sys.stdin:
                         started.elapsed() < Duration::from_secs(2),
                         "a continuous flood is terminated rather than drained forever"
                     );
-                    harness
-                        .now
-                        .set(harness.now.get().checked_add(Duration::from_millis(100)).unwrap());
                     let dispatched = Instant::now();
                     harness
                         .event_loop
@@ -987,6 +984,9 @@ for line in sys.stdin:
                         dispatched.elapsed() < Duration::from_millis(250),
                         "flood callbacks leave time for controller input"
                     );
+                    harness
+                        .now
+                        .set(harness.now.get().checked_add(dispatched.elapsed()).unwrap());
                 }
                 harness.send([
                     button(ButtonName::Guide),
