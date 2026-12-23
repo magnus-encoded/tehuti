@@ -167,7 +167,6 @@ mod tests {
 
     #[test]
     fn long_terminal_and_codex_columns_keep_the_ticker_visible() {
-        use core::time::Duration;
         use tehuti_protocol::{ButtonName, ButtonState};
         let mut state = State::with_contexts(vec![
             tehuti_protocol::parse_context("app_id = '*'\n[buttons]\n[ticker]\nenabled = true").unwrap(),
@@ -185,7 +184,7 @@ mod tests {
         let (advanced, _) = step(
             state.clone(),
             &Event::Tick {
-                elapsed: Duration::from_millis(250),
+                elapsed: tehuti_core::ticker::STEP * 12,
             },
         );
         for scale in [1, 2] {
