@@ -91,34 +91,15 @@ impl Fixture {
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Scene,
-    Press {
-        button: ButtonName,
-    },
-    Hold {
-        button: ButtonName,
-    },
-    Release {
-        button: ButtonName,
-    },
-    Stick {
-        left: (i16, i16),
-        right: (i16, i16),
-    },
-    Key {
-        key: KeyName,
-    },
-    Text {
-        text: String,
-    },
-    Say {
-        text: String,
-    },
-    Advance {
-        milliseconds: u64,
-    },
-    Shot {
-        path: PathBuf,
-    },
+    Press { button: ButtonName },
+    Hold { button: ButtonName },
+    Release { button: ButtonName },
+    Stick { left: (i16, i16), right: (i16, i16) },
+    Key { key: KeyName },
+    Text { text: String },
+    Say { text: String },
+    Advance { milliseconds: u64 },
+    Shot { path: PathBuf },
     Fixture(Fixture),
     Stop,
 }

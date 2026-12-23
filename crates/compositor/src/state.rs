@@ -762,7 +762,7 @@ impl Compositor {
         }
     }
 
-    /// Sets release metadata and refreshes the speech vocabulary.
+    /// Sets release metadata for the update flow in `docs/releases.md`.
     pub fn set_release_info(&mut self, info: tehuti_core::update::ReleaseInfo) {
         let _rejection = self.dispatch(DispatchInput::ReleaseInfo(info));
         self.refresh_speech_vocabulary();

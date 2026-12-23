@@ -262,5 +262,4 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
                 .is_some_and(|text| text.contains("TEHUTI-UPDATE NOT CONFIGURED"))
         );
     }
-
 }
