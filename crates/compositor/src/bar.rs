@@ -90,7 +90,14 @@ impl Buffer {
         let segments = bar.segments();
         let unit = usize::try_from(scale).ok()?;
         let width = usize::try_from(mode.size.w).ok()?;
-        let layout = Layout::new(&segments, width, unit, bar.level(), bar.focused_window_segment());
+        let layout = Layout::new(
+            &segments,
+            width,
+            unit,
+            bar.level(),
+            bar.focused_window_segment(),
+            bar.ticker().is_some(),
+        );
         let ticker = self.ticker_key(bar, &layout, unit);
         let key = (
             segments,
@@ -175,11 +182,12 @@ impl Layout {
         unit: usize,
         level: tehuti_core::Level,
         focused: Option<usize>,
+        ticker_visible: bool,
     ) -> Self {
         let clock_width = 104usize.saturating_mul(unit).min(width);
         let clock_start = width.saturating_sub(clock_width);
         if level == tehuti_core::Level::Columns {
-            return Self::columns(segments, width, unit, clock_start, focused);
+            return Self::columns(segments, width, unit, clock_start, focused, ticker_visible);
         }
         let arrow = 12usize.saturating_mul(unit);
         let mut next_start = 0usize;
@@ -229,7 +237,16 @@ impl Layout {
         unit: usize,
         clock_start: usize,
         focused: Option<usize>,
+        ticker_visible: bool,
     ) -> Self {
+        let chip_width = if ticker_visible {
+            clock_start
+                .saturating_sub(TICKER_MIN_WIDTH.saturating_add(16).saturating_mul(unit))
+                .checked_div(segments.len())
+                .unwrap_or_default()
+        } else {
+            clock_start
+        };
         let mut next = 0usize;
         let chips: Vec<_> = segments
             .iter()
@@ -243,7 +260,7 @@ impl Layout {
                     .saturating_mul(16)
                     .saturating_add(36)
                     .saturating_mul(unit)
-                    .min(clock_start);
+                    .min(chip_width);
                 next = next.saturating_add(wanted);
                 (index, start, next)
             })
