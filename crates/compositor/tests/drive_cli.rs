@@ -237,19 +237,22 @@ mod tests {
             os::unix::net::UnixStream,
         };
         let _idle = UnixStream::connect(socket).unwrap();
-        let mut malformed = UnixStream::connect(socket).unwrap();
-        malformed
-            .set_read_timeout(Some(core::time::Duration::from_secs(2)))
-            .unwrap();
-        malformed.write_all(b"{\"action\":\"unknown\"}\n").unwrap();
-        let mut reply = String::new();
-        let _count = malformed.read_to_string(&mut reply).unwrap();
-        assert!(
-            serde_json::from_str::<Value>(&reply)
-                .unwrap()
-                .get("error")
-                .is_some()
-        );
+        for request in [
+            serde_json::json!({"action": "unknown"}),
+            serde_json::json!({"action": "fixture", "name": "unknown"}),
+            serde_json::json!({"action": "fixture", "name": "display", "version": "9.9.9"}),
+            serde_json::json!({"action": "fixture", "name": "update"}),
+        ] {
+            let mut malformed = UnixStream::connect(socket).unwrap();
+            malformed
+                .set_read_timeout(Some(core::time::Duration::from_secs(2)))
+                .unwrap();
+            writeln!(malformed, "{request}").unwrap();
+            let mut reply = String::new();
+            let _count = malformed.read_to_string(&mut reply).unwrap();
+            let reply = serde_json::from_str::<Value>(&reply).unwrap();
+            assert!(reply.get("error").is_some(), "{request}: {reply}");
+        }
         assert!(drive(socket, &["scene", "--json"]).status.success());
         assert!(!drive(socket, &["stick", "1001", "0", "0", "0"]).status.success());
         assert!(!drive(socket, &["key", "unknown"]).status.success());
