@@ -128,7 +128,7 @@ impl Backend {
                     pending.extend(input.try_iter());
                     let index = pending
                         .iter()
-                        .position(|(work, _)| matches!(work, Work::Command(Request::Set(_))))
+                        .position(|(work, _)| matches!(work, Work::Command(_)))
                         .unwrap_or(0);
                     let Some((mut request, connector)) = pending.remove(index) else {
                         continue;
