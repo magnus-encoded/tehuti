@@ -818,7 +818,7 @@ for line in sys.stdin:
             .with_writer(move || writer.clone())
             .finish();
         tracing::subscriber::with_default(subscriber, || {
-            run(&|| String::from_utf8(logs.lock().unwrap().clone()).unwrap())
+            run(&|| String::from_utf8(logs.lock().unwrap().clone()).unwrap());
         });
         String::from_utf8(logs.lock().unwrap().clone()).unwrap()
     }
@@ -1507,23 +1507,30 @@ fn a_changed_manifest_restarts_that_plugin() {
     let mut config = manifest();
     config.app_ids.push("second".into());
     let mut harness = Harness::running(&config, false);
-    harness.send([focus("test")]);
+    config.events = vec![Subscription::Button];
     config.permissions.clear();
     config.app_ids = vec!["second".into(), "test".into(), "test".into()];
     write_manifest(harness.directory.path(), "plugin.json", &config);
     harness.wait_for_restart("plugin", 1);
-    assert_ne!(
-        harness.messages("plugin", "initialize")[0]["pid"],
-        harness.messages("plugin", "initialize")[1]["pid"]
-    );
+    let replacement = harness.pid("plugin");
+    assert_ne!(harness.messages("plugin", "initialize")[0]["pid"], replacement);
+    harness.send([
+        focus("test"),
+        Event::Button {
+            name: ButtonName::East,
+            state: ButtonState::Pressed,
+        },
+    ]);
     harness.pump_until(|test| {
-        test.messages("plugin", "focus").last().is_some_and(|message| {
-            message["pid"] == test.pid("plugin") && message["params"]["app_id"] == "test"
-        })
+        test.messages("plugin", "button")
+            .iter()
+            .any(|message| message["pid"] == replacement)
     });
-    assert_eq!(
-        harness.messages("plugin", "focus").last().unwrap()["pid"],
-        harness.pid("plugin")
+    assert!(
+        !harness
+            .messages("plugin", "focus")
+            .iter()
+            .any(|message| message["pid"] == replacement)
     );
 }
 
