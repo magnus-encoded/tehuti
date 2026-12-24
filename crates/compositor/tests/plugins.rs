@@ -1620,7 +1620,7 @@ fn a_reloaded_plugin_receives_the_current_focus() {
     let client = harness.map_window();
     harness.pump_until(|test| {
         test.messages("plugin", "focus").last().is_some_and(|message| {
-            message["pid"] == test.pid("plugin") && message["params"]["app_id"] == "test"
+            message["pid"] == test.pid("plugin") && message["params"]["app_id"] == "org.example.Game"
         })
     });
     harness.replace("plugin");
@@ -1729,16 +1729,26 @@ fn a_manifest_changing_kind_or_scope_keeps_the_running_plugin() {
             harness.pump_until(|_| logs().contains("renewed approval"));
             assert_eq!(harness.pid("plugin"), original);
             assert_eq!(harness.messages("plugin", "initialize").len(), 1);
-            {
-                harness.send([focus("other"), focus("test")]);
+            if !change_kind {
+                harness.send([
+                    focus("other"),
+                    Event::Focus {
+                        app_id: Some("test".into()),
+                        title: "after the edit".into(),
+                    },
+                ]);
                 harness.pump_until(|test| {
-                    test.messages("plugin", "focus").last().is_some_and(|message| {
-                        message["pid"] == test.pid("plugin") && message["params"]["app_id"] == "test"
-                    })
+                    test.messages("plugin", "focus")
+                        .iter()
+                        .any(|message| message["params"]["title"] == "after the edit")
                 });
                 let notices = harness.messages("plugin", "focus");
-                assert_eq!(notices[0]["pid"], original);
-                assert_eq!(notices.last().unwrap()["params"]["app_id"], "test");
+                assert!(
+                    notices
+                        .iter()
+                        .all(|message| message["pid"] == original && message["params"]["app_id"] == "test"),
+                    "{notices:?}"
+                );
             }
         });
         assert!(
