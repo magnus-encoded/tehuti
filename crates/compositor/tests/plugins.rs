@@ -1,7 +1,10 @@
 //! Plugin isolation laws through public seams and real child processes.
 
-#[cfg(test)]
-mod plugins {
+#![cfg(test)]
+
+mod recording_client;
+
+pub mod plugins {
     use core::cell::Cell;
     use core::time::Duration;
     use proptest::prelude::*;
@@ -18,12 +21,12 @@ mod plugins {
         ButtonName, ButtonState, Event, KeyName, Manifest, Permission, StartPolicy, Subscription,
     };
 
-    struct Harness {
+    pub(super) struct Harness {
         event_loop: EventLoop<'static, Compositor>,
-        compositor: Compositor,
-        directory: tempfile::TempDir,
+        pub(super) compositor: Compositor,
+        pub(super) directory: tempfile::TempDir,
         now: Rc<Cell<Instant>>,
-        _display: Display<Compositor>,
+        pub(super) display: Display<Compositor>,
     }
 
     impl Harness {
@@ -41,6 +44,10 @@ mod plugins {
                 serde_json::to_vec(manifest).unwrap(),
             )
             .unwrap();
+            Self::from_directory(directory)
+        }
+
+        pub(super) fn from_directory(directory: tempfile::TempDir) -> Self {
             let display = Display::new().unwrap();
             let mut compositor = Compositor::new(&display.handle()).unwrap();
             let event_loop = EventLoop::try_new().unwrap();
@@ -64,11 +71,11 @@ mod plugins {
                 compositor,
                 directory,
                 now,
-                _display: display,
+                display,
             }
         }
 
-        fn pump_until(&mut self, condition: impl Fn(&Self) -> bool) {
+        pub(super) fn pump_until(&mut self, condition: impl Fn(&Self) -> bool) {
             let started = Instant::now();
             while !condition(self) {
                 assert!(
@@ -96,7 +103,7 @@ mod plugins {
             });
         }
 
-        fn send(&mut self, events: impl IntoIterator<Item = Event>) {
+        pub(super) fn send(&mut self, events: impl IntoIterator<Item = Event>) {
             for event in events {
                 self.compositor
                     .controller_input(tehuti_core::controller::Input::Event(event));
@@ -271,7 +278,7 @@ for line in sys.stdin:
         assert!(!received.iter().any(|message| message["method"] == "button"));
     }
 
-    fn manifest() -> Manifest {
+    pub(super) fn manifest() -> Manifest {
         Manifest {
             adjusters: Vec::new(),
             plugin_id: None,
@@ -287,7 +294,7 @@ for line in sys.stdin:
         }
     }
 
-    fn focus(app_id: &str) -> Event {
+    pub(super) fn focus(app_id: &str) -> Event {
         Event::Focus {
             app_id: Some(app_id.into()),
             title: String::new(),
@@ -799,14 +806,20 @@ for line in sys.stdin:
             .collect()
     }
 
-    fn supervision_logs(run: impl FnOnce()) -> String {
+    pub(super) fn supervision_logs(run: impl FnOnce()) -> String {
+        supervision_logs_with(|_| run())
+    }
+
+    pub(super) fn supervision_logs_with(run: impl FnOnce(&dyn Fn() -> String)) -> String {
         let logs = Arc::new(Mutex::new(Vec::new()));
         let writer = LogWriter(logs.clone());
         let subscriber = tracing_subscriber::fmt()
             .with_ansi(false)
             .with_writer(move || writer.clone())
             .finish();
-        tracing::subscriber::with_default(subscriber, run);
+        tracing::subscriber::with_default(subscriber, || {
+            run(&|| String::from_utf8(logs.lock().unwrap().clone()).unwrap());
+        });
         String::from_utf8(logs.lock().unwrap().clone()).unwrap()
     }
 
@@ -1050,7 +1063,7 @@ for line in sys.stdin:
         }
     }
 
-    fn speech(text: &str) -> Event {
+    pub(super) fn speech(text: &str) -> Event {
         Event::Speech {
             text: tehuti_protocol::Text::new(text.into()).unwrap(),
         }
@@ -1374,4 +1387,389 @@ for line in sys.stdin:
             );
         }
     }
+}
+
+use plugins::{Harness, focus, manifest, speech};
+use serde_json::Value;
+use std::{fs, os::unix::fs::PermissionsExt, path::Path};
+use tehuti_protocol::{ButtonName, ButtonState, Event, Manifest, Permission, PluginKind, Subscription};
+
+const SCRIPT: &str = include_str!("fixtures/plugins/reload.py");
+
+fn write_executable(path: &Path, version: &str) {
+    fs::write(path, SCRIPT.replace("original", version)).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn write_manifest(directory: &Path, name: &str, config: &Manifest) {
+    fs::write(directory.join(name), serde_json::to_vec(config).unwrap()).unwrap();
+}
+
+impl Harness {
+    fn running(config: &Manifest, with_peer: bool) -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        write_executable(&root.join(&config.executable), "original");
+        write_manifest(root, "plugin.json", config);
+        if with_peer {
+            let mut peer = manifest();
+            peer.executable = "peer.py".into();
+            write_executable(&root.join("peer.py"), "peer");
+            write_manifest(root, "peer.json", &peer);
+        }
+        let mut harness = Self::from_directory(directory);
+        let count = if with_peer { 2 } else { 1 };
+        harness.pump_until(|test| test.compositor.initialized_plugins() == count);
+        harness
+    }
+
+    fn messages(&self, plugin: &str, method: &str) -> Vec<Value> {
+        let log = fs::read_to_string(self.directory.path().join(format!("{plugin}.log"))).unwrap_or_default();
+        log.split_inclusive('\n')
+            .filter(|line| line.ends_with('\n'))
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|message| message["method"] == method)
+            .collect()
+    }
+
+    fn pid(&self, plugin: &str) -> u64 {
+        self.messages(plugin, "initialize").last().unwrap()["pid"]
+            .as_u64()
+            .unwrap()
+    }
+
+    fn replace(&self, plugin: &str) {
+        let path = self.directory.path().join(format!("{plugin}.py"));
+        let staged = path.with_extension("new");
+        write_executable(&staged, "replacement");
+        fs::rename(staged, path).unwrap();
+    }
+
+    fn wait_for_restart(&mut self, plugin: &str, count: usize) {
+        let old = self.pid(plugin);
+        self.pump_until(|test| test.compositor.initialized_plugins() == count && test.pid(plugin) != old);
+        assert!(
+            !Path::new(&format!("/proc/{old}")).exists(),
+            "the old process was reaped"
+        );
+    }
+
+    fn map_window(&mut self) -> recording_client::Client {
+        tehuti::driver::headless_output(&self.display.handle(), &mut self.compositor).unwrap();
+        let client = recording_client::Client::new(&self.display, false);
+        client.paint(&mut self.display, &mut self.compositor, [0, 0, 255, 255]);
+        client
+    }
+
+    fn status_is(&self, text: &str) -> bool {
+        self.compositor
+            .voice_bar()
+            .segments()
+            .iter()
+            .any(|chip| chip.text == text)
+    }
+
+    fn south_consumed(&mut self) -> bool {
+        let pressed = self
+            .compositor
+            .virtual_pad_button(ButtonName::South, ButtonState::Pressed);
+        assert_eq!(
+            pressed,
+            self.compositor
+                .virtual_pad_button(ButtonName::South, ButtonState::Released)
+        );
+        pressed
+    }
+}
+
+#[test]
+fn replacing_a_plugin_executable_restarts_only_that_plugin() {
+    let mut harness = Harness::running(&manifest(), true);
+    let peer = harness.pid("peer");
+    fs::write(
+        harness.directory.path().join("plugin.py"),
+        SCRIPT.replace("original", "rewritten"),
+    )
+    .unwrap();
+    harness.wait_for_restart("plugin", 2);
+    assert_eq!(
+        harness.messages("plugin", "initialize")[1]["version"],
+        "rewritten"
+    );
+    harness.send([focus("test")]);
+    harness.pump_until(|test| !test.messages("peer", "focus").is_empty());
+    assert_eq!(harness.messages("peer", "focus")[0]["pid"], peer);
+    assert_eq!(harness.messages("peer", "initialize").len(), 1);
+}
+
+#[test]
+fn a_changed_manifest_restarts_that_plugin() {
+    let mut config = manifest();
+    config.app_ids.push("second".into());
+    let mut harness = Harness::running(&config, false);
+    config.events = vec![Subscription::Button];
+    config.permissions.clear();
+    config.app_ids = vec!["second".into(), "test".into(), "test".into()];
+    write_manifest(harness.directory.path(), "plugin.json", &config);
+    harness.wait_for_restart("plugin", 1);
+    let replacement = harness.pid("plugin");
+    assert_ne!(harness.messages("plugin", "initialize")[0]["pid"], replacement);
+    harness.send([
+        focus("test"),
+        Event::Button {
+            name: ButtonName::East,
+            state: ButtonState::Pressed,
+        },
+    ]);
+    harness.pump_until(|test| {
+        test.messages("plugin", "button")
+            .iter()
+            .any(|message| message["pid"] == replacement)
+    });
+    assert!(
+        !harness
+            .messages("plugin", "focus")
+            .iter()
+            .any(|message| message["pid"] == replacement)
+    );
+}
+
+#[test]
+fn a_manifest_can_point_to_an_executable_installed_later() {
+    let mut config = manifest();
+    let mut harness = Harness::running(&config, true);
+    let original = harness.pid("plugin");
+    config.executable = "./bin/next.py".into();
+    write_manifest(harness.directory.path(), "plugin.json", &config);
+    harness.replace("peer");
+    harness.wait_for_restart("peer", 2);
+    assert_eq!(harness.pid("plugin"), original);
+
+    fs::create_dir(harness.directory.path().join("bin")).unwrap();
+    write_executable(&harness.directory.path().join("bin/next.py"), "new path");
+    harness.pump_until(|test| {
+        test.compositor.initialized_plugins() == 2 && !test.messages("bin/next", "initialize").is_empty()
+    });
+    assert!(!Path::new(&format!("/proc/{original}")).exists());
+    harness.replace("bin/next");
+    harness.wait_for_restart("bin/next", 2);
+    assert_eq!(
+        harness.messages("bin/next", "initialize")[1]["version"],
+        "replacement"
+    );
+}
+
+#[test]
+fn a_reload_preserves_the_last_completed_value_of_each_unchanged_adjuster() {
+    use tehuti_core::dispatch::Sticks;
+
+    let tap = |name| [ButtonState::Pressed, ButtonState::Released].map(|state| Event::Button { name, state });
+    let raise = |harness: &mut Harness| {
+        harness.compositor.sample_sticks(Sticks {
+            left: (0, -1000),
+            right: (0, 0),
+        });
+        harness.send([Event::Tick {
+            elapsed: core::time::Duration::from_millis(100),
+        }]);
+        harness.compositor.sample_sticks(Sticks::default());
+    };
+    let mut config = manifest();
+    config.adjusters = serde_json::from_value(serde_json::json!([
+        {"name": "contrast", "minimum": 0, "maximum": 200, "value": 80}
+    ]))
+    .unwrap();
+    let mut harness = Harness::running(&config, false);
+    harness.send([focus("test"), speech("contrast")]);
+    assert_eq!(harness.compositor.adjuster().unwrap().value(), 80);
+    raise(&mut harness);
+    assert_eq!(harness.compositor.adjuster().unwrap().value(), 90);
+    harness.send(tap(ButtonName::South));
+    assert!(harness.compositor.adjuster().is_none());
+
+    harness.replace("plugin");
+    harness.wait_for_restart("plugin", 1);
+    harness.send([speech("contrast")]);
+    assert_eq!(harness.compositor.adjuster().unwrap().value(), 90);
+    raise(&mut harness);
+    assert_eq!(harness.compositor.adjuster().unwrap().value(), 100);
+    harness.send(tap(ButtonName::East));
+    assert!(harness.compositor.adjuster().is_none());
+
+    config.adjusters.insert(
+        0,
+        serde_json::from_value(serde_json::json!({
+            "name": "gamma", "minimum": 0, "maximum": 200, "value": 20
+        }))
+        .unwrap(),
+    );
+    write_manifest(harness.directory.path(), "plugin.json", &config);
+    harness.wait_for_restart("plugin", 1);
+    harness.send([speech("contrast")]);
+    assert_eq!(harness.compositor.adjuster().unwrap().value(), 90);
+    harness.send(tap(ButtonName::East));
+    harness.send([speech("gamma")]);
+    assert_eq!(harness.compositor.adjuster().unwrap().value(), 20);
+}
+
+#[test]
+fn a_reloaded_plugin_receives_the_current_focus() {
+    let mut config = manifest();
+    config.app_ids = vec!["org.example.Game".into()];
+    let mut harness = Harness::running(&config, false);
+    let client = harness.map_window();
+    harness.pump_until(|test| {
+        test.messages("plugin", "focus").last().is_some_and(|message| {
+            message["pid"] == test.pid("plugin") && message["params"]["app_id"] == "org.example.Game"
+        })
+    });
+    harness.replace("plugin");
+    harness.wait_for_restart("plugin", 1);
+    let new = harness.pid("plugin");
+    harness.pump_until(|test| {
+        test.messages("plugin", "focus")
+            .iter()
+            .any(|message| message["pid"] == new)
+    });
+    let notices = harness.messages("plugin", "focus");
+    assert_eq!(
+        notices.last().unwrap()["params"],
+        serde_json::json!({
+            "app_id": "org.example.Game", "title": "Recording test"
+        })
+    );
+    client.finish();
+}
+
+#[test]
+fn a_reloaded_plugin_loses_its_pad_overrides_and_status() {
+    let mut harness = Harness::running(&manifest(), false);
+    harness.send([
+        focus("test"),
+        Event::Button {
+            name: ButtonName::East,
+            state: ButtonState::Pressed,
+        },
+    ]);
+    harness.pump_until(|test| test.status_is("original"));
+    assert!(harness.south_consumed());
+    harness.replace("plugin");
+    harness.wait_for_restart("plugin", 1);
+    assert!(!harness.status_is("original") && !harness.status_is("replacement"));
+    assert!(!harness.south_consumed());
+    harness.send([Event::Button {
+        name: ButtonName::East,
+        state: ButtonState::Released,
+    }]);
+    harness.pump_until(|test| test.status_is("replacement"));
+    assert!(harness.south_consumed());
+}
+
+#[test]
+fn an_unrelated_file_change_leaves_the_plugin_running() {
+    let mut harness = Harness::running(&manifest(), true);
+    let original = harness.pid("plugin");
+    write_executable(&harness.directory.path().join("plugin.py.bak"), "unrelated");
+    write_manifest(harness.directory.path(), "unrelated.json", &manifest());
+    harness.replace("peer");
+    harness.wait_for_restart("peer", 2);
+    harness.send([focus("test")]);
+    harness.pump_until(|test| {
+        test.messages("plugin", "focus").last().is_some_and(|message| {
+            message["pid"] == test.pid("plugin") && message["params"]["app_id"] == "test"
+        })
+    });
+    assert_eq!(harness.messages("plugin", "focus")[0]["pid"], original);
+    assert_eq!(harness.messages("plugin", "initialize").len(), 1);
+}
+
+#[test]
+fn a_reload_leaves_windows_and_other_plugins_untouched() {
+    let mut harness = Harness::running(&manifest(), true);
+    let client = harness.map_window();
+    let window = harness.compositor.layout_snapshot().focused_window.unwrap();
+    let peer = harness.pid("peer");
+    harness.replace("plugin");
+    harness.wait_for_restart("plugin", 2);
+    client.paint(&mut harness.display, &mut harness.compositor, [255, 0, 0, 255]);
+    assert_eq!(harness.compositor.space.elements().count(), 1);
+    assert_eq!(harness.compositor.layout_snapshot().focused_window, Some(window));
+    assert_eq!(harness.pid("peer"), peer);
+    assert_eq!(harness.messages("peer", "initialize").len(), 1);
+    client.finish();
+}
+
+#[test]
+fn a_manifest_changing_kind_or_scope_keeps_the_running_plugin() {
+    for change in 0..4 {
+        let change_kind = change == 1;
+        let output = plugins::supervision_logs_with(|logs| {
+            let mut config = manifest();
+            config.plugin_id = Some("my-plugin".into());
+            if change_kind {
+                config.app_ids.clear();
+            }
+            let mut harness = Harness::running(&config, true);
+            let original = harness.pid("plugin");
+            if change_kind {
+                config.kind = PluginKind::Verb;
+                config.verbs = vec!["worker".into()];
+                config.events = vec![Subscription::Speech];
+                config.permissions = vec![Permission::Text];
+            } else if change == 0 {
+                config.app_ids = vec!["other".into()];
+            } else if change == 2 {
+                config.permissions.push(Permission::Text);
+            } else {
+                config.events.push(Subscription::Speech);
+            }
+            write_manifest(harness.directory.path(), "plugin.json", &config);
+            harness.replace("peer");
+            harness.wait_for_restart("peer", 2);
+            harness.pump_until(|_| logs().contains("renewed approval"));
+            assert_eq!(harness.pid("plugin"), original);
+            assert_eq!(harness.messages("plugin", "initialize").len(), 1);
+            if !change_kind {
+                harness.send([
+                    focus("other"),
+                    Event::Focus {
+                        app_id: Some("test".into()),
+                        title: "after the edit".into(),
+                    },
+                ]);
+                harness.pump_until(|test| {
+                    test.messages("plugin", "focus")
+                        .iter()
+                        .any(|message| message["params"]["title"] == "after the edit")
+                });
+                let notices = harness.messages("plugin", "focus");
+                assert!(
+                    notices
+                        .iter()
+                        .all(|message| message["pid"] == original && message["params"]["app_id"] == "test"),
+                    "{notices:?}"
+                );
+            }
+        });
+        assert!(
+            output
+                .lines()
+                .any(|line| line.contains("my-plugin") && line.contains("renewed approval")),
+            "{output}"
+        );
+    }
+}
+
+#[test]
+fn a_deferred_manifest_does_not_swallow_an_executable_change() {
+    let mut config = manifest();
+    let mut harness = Harness::running(&config, false);
+    config.permissions.push(Permission::Text);
+    write_manifest(harness.directory.path(), "plugin.json", &config);
+    harness.replace("plugin");
+    harness.wait_for_restart("plugin", 1);
+    assert_eq!(
+        harness.messages("plugin", "initialize")[1]["version"],
+        "replacement"
+    );
 }
