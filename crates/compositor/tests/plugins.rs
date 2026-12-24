@@ -1518,9 +1518,13 @@ fn a_changed_manifest_restarts_that_plugin() {
         harness.messages("plugin", "initialize")[0]["pid"],
         harness.messages("plugin", "initialize")[1]["pid"]
     );
-    harness.pump_until(|test| !test.messages("plugin", "focus").is_empty());
+    harness.pump_until(|test| {
+        test.messages("plugin", "focus").last().is_some_and(|message| {
+            message["pid"] == test.pid("plugin") && message["params"]["app_id"] == "test"
+        })
+    });
     assert_eq!(
-        harness.messages("plugin", "focus")[0]["pid"],
+        harness.messages("plugin", "focus").last().unwrap()["pid"],
         harness.pid("plugin")
     );
 }
@@ -1609,7 +1613,11 @@ fn a_reloaded_plugin_receives_the_current_focus() {
     config.app_ids = vec!["org.example.Game".into()];
     let mut harness = Harness::running(&config, false);
     let client = harness.map_window();
-    harness.pump_until(|test| !test.messages("plugin", "focus").is_empty());
+    harness.pump_until(|test| {
+        test.messages("plugin", "focus").last().is_some_and(|message| {
+            message["pid"] == test.pid("plugin") && message["params"]["app_id"] == "test"
+        })
+    });
     harness.replace("plugin");
     harness.wait_for_restart("plugin", 1);
     let new = harness.pid("plugin");
@@ -1661,7 +1669,11 @@ fn an_unrelated_file_change_leaves_the_plugin_running() {
     harness.replace("peer");
     harness.wait_for_restart("peer", 2);
     harness.send([focus("test")]);
-    harness.pump_until(|test| !test.messages("plugin", "focus").is_empty());
+    harness.pump_until(|test| {
+        test.messages("plugin", "focus").last().is_some_and(|message| {
+            message["pid"] == test.pid("plugin") && message["params"]["app_id"] == "test"
+        })
+    });
     assert_eq!(harness.messages("plugin", "focus")[0]["pid"], original);
     assert_eq!(harness.messages("plugin", "initialize").len(), 1);
 }
@@ -1714,7 +1726,11 @@ fn a_manifest_changing_kind_or_scope_keeps_the_running_plugin() {
             assert_eq!(harness.messages("plugin", "initialize").len(), 1);
             {
                 harness.send([focus("other"), focus("test")]);
-                harness.pump_until(|test| !test.messages("plugin", "focus").is_empty());
+                harness.pump_until(|test| {
+                    test.messages("plugin", "focus").last().is_some_and(|message| {
+                        message["pid"] == test.pid("plugin") && message["params"]["app_id"] == "test"
+                    })
+                });
                 let notices = harness.messages("plugin", "focus");
                 assert_eq!(notices[0]["pid"], original);
                 assert_eq!(notices.last().unwrap()["params"]["app_id"], "test");
