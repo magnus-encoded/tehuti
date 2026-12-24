@@ -66,15 +66,11 @@ impl Config {
                 }
                 continue;
             }
-            let result = value.try_into::<Vec<String>>().map_err(|error| error.to_string());
-            let result = result.and_then(|argv| {
-                if COMMANDS.contains(&name.as_str()) {
-                    validate_argv(&argv, true).map(|()| argv)
-                } else {
-                    Err("unknown menu entry".into())
-                }
-            });
-            match result {
+            if !COMMANDS.contains(&name.as_str()) {
+                config.notices.push(unknown_command_notice(&name));
+                continue;
+            }
+            match parse_command(value) {
                 Ok(argv) => {
                     let _previous = config.commands.insert(name, argv);
                 }
@@ -222,6 +218,38 @@ impl Config {
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "menu command is not configured"))?;
         spawn(program, args).map_err(|error| io::Error::new(error.kind(), format!("{program}: {error}")))
     }
+}
+
+fn unknown_command_notice(name: &str) -> String {
+    const MAX_EDITS: usize = 2;
+    let key = name.replace('_', "").to_ascii_lowercase();
+    let length = key.chars().count();
+    let closest = COMMANDS
+        .into_iter()
+        .filter_map(|command| {
+            let candidate = command.replace('_', "");
+            if length.abs_diff(candidate.len()) > MAX_EDITS {
+                return None;
+            }
+            let distance = tehuti_protocol::damerau_levenshtein(&key, &candidate);
+            (distance <= MAX_EDITS).then_some((distance, command))
+        })
+        .min_by_key(|&(distance, _)| distance);
+    match closest {
+        Some((_, command)) => format!("unknown menu entry {name:?}. Did you mean {command:?}?"),
+        None => format!(
+            "unknown menu entry {name:?}. Valid commands are {}.",
+            COMMANDS.join(", ")
+        ),
+    }
+}
+
+fn parse_command(value: toml::Value) -> Result<Vec<String>, String> {
+    let argv = value
+        .try_into::<Vec<String>>()
+        .map_err(|_| "expected a list of strings")?;
+    validate_argv(&argv, true)?;
+    Ok(argv)
 }
 
 fn parse_entry(value: &toml::Value) -> Result<Entry, String> {
