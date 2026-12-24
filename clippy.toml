@@ -6,3 +6,4 @@ min-ident-chars-threshold = 2
 allowed-idents-below-min-chars = ["x", "y", "z"]
 too-many-lines-threshold = 60
 cognitive-complexity-threshold = 15
+msrv = "1.100"
