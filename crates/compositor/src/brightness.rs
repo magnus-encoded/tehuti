@@ -116,13 +116,13 @@ impl Backend {
             .name("brightness".into())
             .spawn(move || {
                 run_worker(
-                    sysfs_root,
-                    drm_root,
+                    &sysfs_root,
+                    &drm_root,
                     &mut ddc,
                     &mut permission_fallback,
-                    input,
-                    output,
-                    written_output,
+                    &input,
+                    &output,
+                    &written_output,
                 );
             })?;
         Ok(Self {
@@ -168,13 +168,13 @@ impl Backend {
 }
 
 fn run_worker(
-    sysfs_root: PathBuf,
-    drm_root: PathBuf,
+    sysfs_root: &Path,
+    drm_root: &Path,
     ddc: &mut dyn FnMut(&[String]) -> Result<String, Error>,
     permission_fallback: &mut dyn FnMut(&str, u8) -> Result<(), Error>,
-    input: mpsc::Receiver<QueuedWork>,
-    output: mpsc::Sender<Reply>,
-    written_output: mpsc::Sender<u8>,
+    input: &mpsc::Receiver<QueuedWork>,
+    output: &mpsc::Sender<Reply>,
+    written_output: &mpsc::Sender<u8>,
 ) {
     let mut ddc_max: Option<u64> = None;
     let mut selected = None;
@@ -182,10 +182,10 @@ fn run_worker(
     let mut unavailable = false;
     let mut selected_connector = None;
     loop {
-        let Some((request, connector, samples)) = next_work(&input, &mut pending, &sysfs_root) else {
+        let Some((request, connector, samples)) = next_work(input, &mut pending, sysfs_root) else {
             break;
         };
-        let selector = ddc_selector(&drm_root, connector.as_deref());
+        let selector = ddc_selector(drm_root, connector.as_deref());
         if selector != selected || connector != selected_connector {
             unavailable = false;
             selected_connector = connector;
@@ -201,19 +201,19 @@ fn run_worker(
         let request = match request {
             Work::Command(command) => command,
             Work::Sample(sender) => {
-                let value = sample_brightness(&sysfs_root, &mut ddc_max, &mut unavailable, &mut targeted_ddc);
+                let value = sample_brightness(sysfs_root, &mut ddc_max, &mut unavailable, &mut targeted_ddc);
                 let _sent = sender.send(value);
                 continue;
             }
         };
         let reply = handle_request(
             request,
-            &sysfs_root,
+            sysfs_root,
             &mut ddc_max,
             &mut targeted_ddc,
             permission_fallback,
         );
-        if matches!(reply, Reply::Read(Err(_))) && find_sysfs_device(&sysfs_root).is_none() {
+        if matches!(reply, Reply::Read(Err(_))) && find_sysfs_device(sysfs_root).is_none() {
             unavailable = true;
         }
         if let Request::Set(value) = request {
@@ -221,7 +221,7 @@ fn run_worker(
             if value.is_some() {
                 unavailable = false;
             }
-            publish_written(value, &written_output, samples);
+            publish_written(value, written_output, samples);
         }
         if output.send(reply).is_err() {
             break;
