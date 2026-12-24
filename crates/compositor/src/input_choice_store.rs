@@ -235,15 +235,10 @@ impl Store {
             Err(error) => return Err(error),
         };
         let names: Vec<String> = serde_json::from_str(&source).map_err(io::Error::other)?;
-        names
+        Ok(names
             .into_iter()
-            .map(|name| {
-                Item::ALL
-                    .into_iter()
-                    .find(|item| item.name() == name)
-                    .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "unknown bar corner item"))
-            })
-            .collect()
+            .filter_map(|name| Item::ALL.into_iter().find(|item| item.name() == name))
+            .collect())
     }
 
     pub(crate) fn set_bar_corner(&self, corner: &Corner) -> io::Result<()> {

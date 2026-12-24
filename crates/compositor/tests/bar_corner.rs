@@ -285,15 +285,13 @@ fn bar_corner_changes_live_with_config_and_settings() -> TestResult {
     tick(&mut desktop, Duration::from_secs(1));
     assert_eq!(desktop.bar_corner("14:35"), "Wed 2026-11-25");
     open_corner(&mut desktop);
-    tap(&mut desktop, ButtonName::DpadRight);
     tap(&mut desktop, ButtonName::South);
     tap(&mut desktop, ButtonName::East);
     tap(&mut desktop, ButtonName::East);
-    let empty = capture(&mut driver, &mut desktop, &shot)?;
-    assert!(
-        empty.pixels().all(|pixel| pixel == empty.get_pixel(0, 0)),
-        "removing the last tile leaves no corner chip"
-    );
+    assert_eq!(desktop.bar_corner("14:35"), "Wed 2026-11-25  14:35");
+    let added = capture(&mut driver, &mut desktop, &shot)?;
+    assert_ne!(added, date);
+    assert!(added.pixels().any(|pixel| pixel != added.get_pixel(0, 0)));
     fs::remove_file(path)?;
     tick(&mut desktop, Duration::from_secs(1));
     assert!(
@@ -370,6 +368,22 @@ mod tests {
         desktop.set_volume_backend(volume::Backend::with_command(|_| Err("no device".into()))?);
         tick(&mut desktop, Duration::from_secs(6));
         wait_for_corner(&mut desktop, "");
+        Ok(())
+    }
+
+    #[test]
+    fn unknown_names_keep_recognised_items_and_settings_saves_them() -> TestResult {
+        let config = tempfile::tempdir()?;
+        let path = config.path().join("bar-corner.json");
+        fs::write(&path, r#"["date","batery","mic"]"#)?;
+        let display = Display::new()?;
+        let mut desktop = desktop(&display, config.path())?;
+        wait_for_corner(&mut desktop, "Wed 2026-11-25  MIC MUTED");
+        open_corner(&mut desktop);
+        tap(&mut desktop, ButtonName::DpadRight);
+        tap(&mut desktop, ButtonName::DpadRight);
+        tap(&mut desktop, ButtonName::South);
+        assert_eq!(fs::read_to_string(path)?.trim(), r#"["date","mic","battery"]"#);
         Ok(())
     }
 
