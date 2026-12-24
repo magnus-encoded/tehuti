@@ -53,7 +53,8 @@ jobs:
           scripts/check-xwayland-regression "$BASE_SHA"
       - env:
           COMMENT_LINT_BASE: ${{ github.event.pull_request.base.sha }}
-        run: XDG_RUNTIME_DIR=/tmp scripts/check
+        # The lint job runs fmt and clippy, so a lint error does not hide test results here.
+        run: XDG_RUNTIME_DIR=/tmp SKIP_FMT_AND_CLIPPY=1 scripts/check
       - name: Release smoke
         run: |
           cargo build --locked -p tehuti --bins

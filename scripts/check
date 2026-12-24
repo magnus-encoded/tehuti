@@ -32,8 +32,10 @@ scripts/test-forbidden-paths
 scripts/test-check-obligation-gaps
 scripts/test-check-red-test
 if [ -n "$(find crates -name Cargo.toml 2>/dev/null)" ]; then
-    cargo fmt --all --check
-    cargo clippy --workspace --all-targets --locked -- -D warnings
+    if [ -z "${SKIP_FMT_AND_CLIPPY:-}" ]; then
+        cargo fmt --all --check
+        cargo clippy --workspace --all-targets --locked -- -D warnings
+    fi
     # The keymap fallback tests need a stable advertised map across hosts.
     XKB_DEFAULT_LAYOUT=us cargo test --workspace --locked -- --test-threads=1
 fi
