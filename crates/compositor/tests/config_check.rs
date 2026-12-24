@@ -431,6 +431,32 @@ order = 1
     }
 
     #[test]
+    fn settings_warnings_follow_the_focused_contexts_speech_route() {
+        let directory = tempfile::tempdir().unwrap();
+        for (app, passthrough) in [("editor", false), ("game", true)] {
+            write(
+                directory.path(),
+                &format!("{app}/context.toml"),
+                &format!(
+                    "app_id = '{app}'\n[pad]\npassthrough = {passthrough}\n[speech]\n\
+                     'settings' = {{ key = 'enter' }}\n'open settings' = {{ key = 'tab' }}"
+                ),
+            );
+        }
+        let report = check(directory.path());
+        assert_eq!(report.findings.len(), 3, "{report}");
+        for finding in &report.findings {
+            assert_eq!(finding.severity, Severity::Warning);
+            if finding.path.ends_with("editor/context.toml") {
+                assert!(finding.message.contains("settings phrase"), "{report}");
+            } else {
+                assert!(finding.message.contains("open settings"), "{report}");
+                assert!(finding.message.contains("reserved unit verb"), "{report}");
+            }
+        }
+    }
+
+    #[test]
     fn configure_app_phrases_warn_about_the_core_route() {
         let directory = tempfile::tempdir().unwrap();
         write(

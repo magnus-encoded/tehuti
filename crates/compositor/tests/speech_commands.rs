@@ -68,6 +68,46 @@ fn settings_opens_on_each_accepted_phrase() {
 }
 
 #[test]
+fn settings_mapping_only_receives_speech_during_pad_passthrough() {
+    for passthrough in [false, true] {
+        let context = parse_context(&format!(
+            "app_id = 'game'\n[pad]\npassthrough = {passthrough}\n[speech]\n\
+             'settings' = {{ key = 'enter' }}\n'open settings' = {{ key = 'tab' }}"
+        ))
+        .unwrap();
+        let (core, _) = tehuti_core::step(
+            tehuti_core::State::with_contexts(vec![context]),
+            &Event::Focus {
+                app_id: Some("game".into()),
+                title: String::new(),
+            },
+        );
+        let initial = State::new(core);
+        let enter = Effect::Apply(Action::Key {
+            key: KeyName::Enter,
+            mods: vec![],
+        });
+        let launch = Effect::OpenLauncher(LauncherRequest {
+            kind: DestinationKind::Application,
+            query: "settings".into(),
+        });
+        for (phrase, expected) in [("Settings!", enter), ("Open settings?", launch)] {
+            let (state, effects) = say(initial.clone(), phrase);
+            assert_eq!(state.settings().open, !passthrough, "{phrase}: {effects:?}");
+            let routed: Vec<_> = effects
+                .iter()
+                .filter(|effect| matches!(effect, Effect::Apply(_) | Effect::OpenLauncher(_)))
+                .collect();
+            if passthrough {
+                assert_eq!(routed, [&expected], "{phrase}");
+            } else {
+                assert!(routed.is_empty(), "{phrase}: {routed:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn settings_phrases_ignore_case_and_trailing_punctuation() {
     for phrase in ["Up the hood.", "SETTINGS!", "Open settings?", "POP THE HOOD?!"] {
         assert_opens_settings(State::default(), phrase);

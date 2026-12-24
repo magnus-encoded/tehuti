@@ -29,6 +29,13 @@ enum Reservation {
     Recording,
     Screenshot,
     Overlay,
+    SettingsPanel,
+}
+
+impl Reservation {
+    const fn applies(self, passthrough: bool) -> bool {
+        !passthrough || !matches!(self, Self::SettingsPanel)
+    }
 }
 
 type Patterns = std::sync::OnceLock<Vec<(&'static str, String)>>;
@@ -46,7 +53,8 @@ pub(super) struct Entry {
 
 use Kind::{Named, Tail, Whole};
 use Reservation::{
-    Brightness, Configure, Invoke, Launcher, Overlay, Recording, Rollback, Screenshot, Sound, Undo,
+    Brightness, Configure, Invoke, Launcher, Overlay, Recording, Rollback, Screenshot, SettingsPanel, Sound,
+    Undo,
 };
 use Surface::{CommandOverlay, Menu, Nowhere, Settings};
 
@@ -78,6 +86,8 @@ commands! {
     TAB_LEFT: "tab_left", Whole, None, Nowhere, ["tab left"];
     TAB_RIGHT: "tab_right", Whole, None, Nowhere, ["tab right"];
     SCRATCH: "scratch_that", Whole, Some(Undo), CommandOverlay, ["scratch that"];
+    SETTINGS: "pop_the_hood", Whole, Some(SettingsPanel), CommandOverlay,
+        ["pop the hood", "up the hood", "open settings", "settings"];
     OPEN: "open", Tail, Some(Launcher(Application)), Nowhere, ["open"] nb ["åpne"];
     WORK_ON: "work_on", Tail, Some(Launcher(Project)), Nowhere, ["work on"];
     WORK: "work", Tail, Some(Launcher(Project)), Nowhere, ["work"];
@@ -101,8 +111,6 @@ commands! {
     VOLUME: "volume", Whole, None, Nowhere, ["volume"];
     BRIGHTNESS: "brightness", Whole, Some(Brightness), Nowhere, ["brightness"];
     SET_BRIGHTNESS: "set_brightness", Tail, Some(Brightness), Nowhere, ["brightness"];
-    SETTINGS: "pop_the_hood", Whole, None, CommandOverlay,
-        ["pop the hood", "up the hood", "open settings", "settings"];
     WALLPAPERS: "birds_of_a_feather", Whole, None, Nowhere, ["birds of a feather"];
     ENABLE: "input_on", Named, None, Settings, ["on"];
     DISABLE: "input_off", Named, None, Settings, ["off"];
@@ -198,6 +206,9 @@ fn reservation(phrase: &str, include: impl Fn(Reservation) -> bool) -> Option<Cl
             return crate::invoke::slash_command(phrase, []).map(|_| (owner, entry.primary, ""));
         }
         let (words, argument) = entry.capture(&normalized)?;
+        if matches!(owner, SettingsPanel) && !is_settings_phrase(phrase) {
+            return None;
+        }
         Some((owner, words, argument))
     })?;
     let words = match owner {
@@ -206,9 +217,8 @@ fn reservation(phrase: &str, include: impl Fn(Reservation) -> bool) -> Option<Cl
             return None;
         }
         Configure => words.split_whitespace().next()?,
-        Launcher(_) | Undo | Invoke | Sound | Brightness | Rollback | Recording | Screenshot | Overlay => {
-            words
-        }
+        Launcher(_) | Undo | Invoke | Sound | Brightness | Rollback | Recording | Screenshot | Overlay
+        | SettingsPanel => words,
     };
     Some(Claim {
         owner,
@@ -232,18 +242,37 @@ pub(super) fn reserved_word(phrase: &str) -> Option<&'static str> {
     reservation(phrase, |owner| matches!(owner, Launcher(_) | Configure)).map(|claim| claim.words)
 }
 
-pub(super) fn taken_before_contexts(phrase: &str) -> bool {
-    reservation(phrase, |owner| !matches!(owner, Undo | Invoke)).is_some()
+pub(super) fn taken_before_contexts(phrase: &str, passthrough: bool) -> bool {
+    reservation(phrase, |owner| {
+        owner.applies(passthrough) && !matches!(owner, Undo | Invoke)
+    })
+    .is_some()
+}
+
+pub(super) fn reaches_contexts(phrase: &str, passthrough: bool) -> bool {
+    reservation(phrase, |owner| owner.applies(passthrough)).is_none()
 }
 
 #[must_use]
 pub fn phrase_reaches_contexts(phrase: &str) -> bool {
-    reservation(phrase, |_| true).is_none()
+    reaches_contexts(phrase, false)
 }
 
 #[must_use]
 pub fn reserved_reason(phrase: &str) -> Option<String> {
-    let Claim { owner, words, .. } = reservation(phrase, |_| true)?;
+    reservation_reason(phrase, false)
+}
+
+#[must_use]
+pub fn reserved_reason_for_context(phrase: &str, context: &tehuti_protocol::Context) -> Option<String> {
+    reservation_reason(
+        phrase,
+        context.app_id() != crate::GLOBAL_APP_ID && context.passthrough(),
+    )
+}
+
+fn reservation_reason(phrase: &str, passthrough: bool) -> Option<String> {
+    let Claim { owner, words, .. } = reservation(phrase, |owner| owner.applies(passthrough))?;
     let kind = match owner {
         Launcher(_) | Configure | Undo => {
             return Some(format!("core owns this reserved unit verb {words:?}"));
@@ -254,6 +283,9 @@ pub fn reserved_reason(phrase: &str) -> Option<String> {
         Rollback => "rollback ",
         Recording => "recording ",
         Screenshot => "screenshot ",
+        SettingsPanel => {
+            return Some("core takes this settings phrase before any context outside pad passthrough".into());
+        }
         Overlay => "",
     };
     Some(format!("core takes this {kind}phrase before any context"))
