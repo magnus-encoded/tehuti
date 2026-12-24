@@ -33,10 +33,19 @@ fn menu_notice_suggestion_ignores_case_and_underscores() {
     for (key, command) in [
         ("ShutDown", "shut_down"),
         ("LOGOUT", "log_out"),
-        ("Task_Monitor", "task_monitor"),
         ("p_La_sm_A", "plasma"),
     ] {
         assert_suggestion(key, "['example']", command);
+    }
+    for (key, command) in [
+        ("Task_Monitor", "task_monitor"),
+        ("Reboot", "reboot"),
+        ("LOG_OUT", "log_out"),
+    ] {
+        assert_eq!(
+            check_config_notice(&format!("{key} = ['example']")),
+            format!("unknown menu entry {key:?}. Use {command:?} in lowercase.")
+        );
     }
 }
 

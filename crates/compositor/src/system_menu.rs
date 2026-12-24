@@ -236,6 +236,9 @@ fn unknown_command_notice(name: &str) -> String {
         })
         .min_by_key(|&(distance, _)| distance);
     match closest {
+        Some((_, command)) if name.eq_ignore_ascii_case(command) => {
+            format!("unknown menu entry {name:?}. Use {command:?} in lowercase.")
+        }
         Some((_, command)) => format!("unknown menu entry {name:?}. Did you mean {command:?}?"),
         None => format!(
             "unknown menu entry {name:?}. Valid commands are {}.",
