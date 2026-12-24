@@ -40,7 +40,7 @@ fn config_commands_prints_name_phrases_reserved_flag_and_surface() {
         "close_window\tclose\twhole phrase\tno\tcommand overlay",
         "keyboard\tkeyboard\twhole phrase\tno\tcommand overlay",
         "screenshot\tscreenshot\twhole phrase\tyes\tsystem menu entry",
-        "pop_the_hood\tpop the hood\twhole phrase\tno\tcommand overlay",
+        "pop_the_hood\tpop the hood, up the hood, open settings, settings\twhole phrase\tyes\tcommand overlay",
         "invoke\tinvoke\tfixed words then tail\tyes\tnowhere",
     ] {
         assert!(listing.lines().any(|line| line == row), "{row}");
@@ -85,6 +85,10 @@ const RESERVED: &[&str] = &[
     "brightness 27",
     "previous version",
     "what can i say",
+    "pop the hood",
+    "Up the hood.",
+    "Open settings?",
+    "SETTINGS!",
 ];
 
 #[test]
@@ -98,6 +102,8 @@ fn check_config_checks_context_phrases_against_every_reserved_entry_in_one_pass(
         "close",
         "brightness of the page",
         "update",
+        "pop the food",
+        "settings menu",
     ];
     let speech = reserved
         .iter()

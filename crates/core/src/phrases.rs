@@ -29,6 +29,7 @@ enum Reservation {
     Recording,
     Screenshot,
     Overlay,
+    SettingsPanel,
 }
 
 type Patterns = std::sync::OnceLock<Vec<(&'static str, String)>>;
@@ -46,7 +47,8 @@ pub(super) struct Entry {
 
 use Kind::{Named, Tail, Whole};
 use Reservation::{
-    Brightness, Configure, Invoke, Launcher, Overlay, Recording, Rollback, Screenshot, Sound, Undo,
+    Brightness, Configure, Invoke, Launcher, Overlay, Recording, Rollback, Screenshot, SettingsPanel, Sound,
+    Undo,
 };
 use Surface::{CommandOverlay, Menu, Nowhere, Settings};
 
@@ -78,6 +80,8 @@ commands! {
     TAB_LEFT: "tab_left", Whole, None, Nowhere, ["tab left"];
     TAB_RIGHT: "tab_right", Whole, None, Nowhere, ["tab right"];
     SCRATCH: "scratch_that", Whole, Some(Undo), CommandOverlay, ["scratch that"];
+    SETTINGS: "pop_the_hood", Whole, Some(SettingsPanel), CommandOverlay,
+        ["pop the hood", "up the hood", "open settings", "settings"];
     OPEN: "open", Tail, Some(Launcher(Application)), Nowhere, ["open"] nb ["åpne"];
     WORK_ON: "work_on", Tail, Some(Launcher(Project)), Nowhere, ["work on"];
     WORK: "work", Tail, Some(Launcher(Project)), Nowhere, ["work"];
@@ -101,7 +105,6 @@ commands! {
     VOLUME: "volume", Whole, None, Nowhere, ["volume"];
     BRIGHTNESS: "brightness", Whole, Some(Brightness), Nowhere, ["brightness"];
     SET_BRIGHTNESS: "set_brightness", Tail, Some(Brightness), Nowhere, ["brightness"];
-    SETTINGS: "pop_the_hood", Whole, None, CommandOverlay, ["pop the hood"];
     WALLPAPERS: "birds_of_a_feather", Whole, None, Nowhere, ["birds of a feather"];
     ENABLE: "input_on", Named, None, Settings, ["on"];
     DISABLE: "input_off", Named, None, Settings, ["off"];
@@ -162,8 +165,8 @@ impl Entry {
         self.capture(normalized).map(|(_, value)| value)
     }
 
-    pub(super) fn matches_sentence(&self, heard: &str) -> bool {
-        self.literal_remainder(heard.trim().trim_end_matches('.'))
+    pub(super) fn matches_sentence(&self, heard: &str, punctuation: &[char]) -> bool {
+        self.literal_remainder(heard.trim().trim_end_matches(punctuation))
             .is_some_and(str::is_empty)
     }
 
@@ -171,6 +174,10 @@ impl Entry {
         self.words()
             .find_map(|words| tehuti_protocol::phrase_tail(heard, words))
     }
+}
+
+pub(super) fn is_settings_phrase(heard: &str) -> bool {
+    SETTINGS.matches_sentence(heard, crate::dictation::FINAL_PUNCTUATION)
 }
 
 #[must_use]
@@ -193,6 +200,9 @@ fn reservation(phrase: &str, include: impl Fn(Reservation) -> bool) -> Option<Cl
             return crate::invoke::slash_command(phrase, []).map(|_| (owner, entry.primary, ""));
         }
         let (words, argument) = entry.capture(&normalized)?;
+        if matches!(owner, SettingsPanel) && !is_settings_phrase(phrase) {
+            return None;
+        }
         Some((owner, words, argument))
     })?;
     let words = match owner {
@@ -201,9 +211,8 @@ fn reservation(phrase: &str, include: impl Fn(Reservation) -> bool) -> Option<Cl
             return None;
         }
         Configure => words.split_whitespace().next()?,
-        Launcher(_) | Undo | Invoke | Sound | Brightness | Rollback | Recording | Screenshot | Overlay => {
-            words
-        }
+        Launcher(_) | Undo | Invoke | Sound | Brightness | Rollback | Recording | Screenshot | Overlay
+        | SettingsPanel => words,
     };
     Some(Claim {
         owner,
@@ -249,6 +258,7 @@ pub fn reserved_reason(phrase: &str) -> Option<String> {
         Rollback => "rollback ",
         Recording => "recording ",
         Screenshot => "screenshot ",
+        SettingsPanel => "settings ",
         Overlay => "",
     };
     Some(format!("core takes this {kind}phrase before any context"))

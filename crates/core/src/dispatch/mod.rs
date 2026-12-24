@@ -395,7 +395,6 @@ pub struct State {
     speech: SpeechState,
     mouse: mouse::State,
     keyboard: crate::keyboard::Keyboard,
-    /// A tool word opened a tool over a passthrough context, so the tool keeps the pad until it closes or focus moves.
     tool_pad: ToolPad,
     text_field: bool,
     terminal_field: bool,
@@ -529,7 +528,8 @@ impl State {
             || self.adjuster.is_some()
             || self.pending_read.is_pending()
             || self.audio_choice.is_some()
-            || (self.tool_pad == ToolPad::Held && (self.keyboard.is_open() || self.mouse.active()))
+            || (self.tool_pad == ToolPad::Held
+                && (self.settings.open || self.keyboard.is_open() || self.mouse.active()))
     }
 
     pub const fn set_recording(&mut self, recording: bool) {
@@ -702,7 +702,6 @@ fn event_tasks(event: Event, elapsed: Duration) -> Vec<Task> {
     tasks
 }
 
-/// Whether a tool word's tool holds the pad over a passthrough context.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum ToolPad {
     #[default]
@@ -1497,6 +1496,7 @@ fn finish_handoff(state: &mut State, handoff: Handoff, effects: &mut Vec<Effect>
 
 fn release_passthrough_overlays(state: &mut State, effects: &mut Vec<Effect>) {
     if state.core.passthrough() && !state.overlay_owns_pad() {
+        state.tool_pad = ToolPad::Idle;
         release_pad(state, Handoff::Passthrough, effects);
     }
 }
@@ -2083,7 +2083,24 @@ fn stick_tick(
     mouse.tick(elapsed, !keyboard_open, mapped, effects)
 }
 
+fn toggle_settings_phrase(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
+    let Event::Speech { text } = event else {
+        return false;
+    };
+    if !crate::phrases::is_settings_phrase(text.as_str()) {
+        return false;
+    }
+    state.settings.toggle(effects);
+    if state.core.passthrough() && state.settings.open {
+        state.tool_pad = ToolPad::Held;
+    }
+    true
+}
+
 fn settings_event(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
+    if toggle_settings_phrase(state, event, effects) {
+        return true;
+    }
     let start = effects.len();
     let handled = state.settings.event(event, effects);
     if core::mem::take(&mut state.settings.updates.install_requested) {
@@ -2737,6 +2754,12 @@ fn passthrough_controller(state: &mut State, event: Event, effects: &mut Vec<Eff
     }
     if state.keyboard.password_field_active() && matches!(event, Event::Speech { .. }) {
         effects.push(Effect::PasswordSpeechIgnored);
+        return;
+    }
+    if !state.choice_list_open()
+        && !state.keyboard.is_open()
+        && toggle_settings_phrase(state, &event, effects)
+    {
         return;
     }
     if let Event::Button { .. } = &event {

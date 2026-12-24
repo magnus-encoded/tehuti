@@ -8,14 +8,21 @@ use tehuti_core::{
     quick_info::InfoItem,
     unit_verbs::{DestinationKind, LauncherRequest},
 };
-use tehuti_protocol::{Action, Event, KeyName, LayoutAction, Text, parse_context};
+use tehuti_protocol::{Action, ButtonName, ButtonState, Event, KeyName, LayoutAction, Text, parse_context};
 
-fn say(mut state: State, words: &str) -> (State, Vec<Effect>) {
-    let mut input = Input::Event {
-        elapsed: Duration::ZERO,
-        event: Event::Speech {
+fn say(state: State, words: &str) -> (State, Vec<Effect>) {
+    send_event(
+        state,
+        Event::Speech {
             text: Text::new(words.into()).unwrap(),
         },
+    )
+}
+
+fn send_event(mut state: State, event: Event) -> (State, Vec<Effect>) {
+    let mut input = Input::Event {
+        elapsed: Duration::ZERO,
+        event,
     };
     let mut trace = Vec::new();
     for _ in 0..32 {
@@ -40,7 +47,90 @@ fn say(mut state: State, words: &str) -> (State, Vec<Effect>) {
             return (state, trace);
         }
     }
-    panic!("unfinished speech dispatch for {words}: {trace:?}");
+    panic!("unfinished dispatch: {trace:?}");
+}
+
+fn press_for(state: State, name: ButtonName, elapsed: Duration) -> State {
+    let button = |edge| Event::Button { name, state: edge };
+    let (state, _) = send_event(state, button(ButtonState::Pressed));
+    let (state, _) = send_event(state, Event::Tick { elapsed });
+    send_event(state, button(ButtonState::Released)).0
+}
+
+fn assert_opens_settings(state: State, phrase: &str) {
+    let passthrough = state.core().passthrough();
+    let (state, effects) = say(state, phrase);
+    assert!(state.settings().open, "{phrase}: {effects:?}");
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Apply(_) | Effect::OpenLauncher(_))),
+        "{phrase}: {effects:?}"
+    );
+    if passthrough {
+        assert!(state.overlay_owns_pad(), "{phrase}");
+        let state = press_for(state, ButtonName::East, Duration::ZERO);
+        assert!(!state.settings().open, "{phrase}");
+        assert!(!state.overlay_owns_pad(), "{phrase}");
+        assert!(state.core().passthrough(), "{phrase}");
+    }
+}
+
+#[test]
+fn settings_opens_on_each_accepted_phrase() {
+    for phrase in ["pop the hood", "up the hood", "open settings", "settings"] {
+        assert_opens_settings(State::default(), phrase);
+    }
+    let (state, effects) = say(State::default(), "Open Settings Manager.");
+    assert!(!state.settings().open);
+    assert!(effects.contains(&Effect::OpenLauncher(LauncherRequest {
+        kind: DestinationKind::Application,
+        query: "settings manager".into(),
+    })));
+}
+
+#[test]
+fn settings_phrases_take_priority_over_contexts_even_during_pad_passthrough() {
+    for passthrough in [false, true] {
+        let context = parse_context(&format!(
+            "app_id = 'game'\n[pad]\npassthrough = {passthrough}\n[speech]\n\
+             'settings' = {{ key = 'enter' }}\n'open settings' = {{ key = 'tab' }}"
+        ))
+        .unwrap();
+        let (initial, _) = send_event(
+            State::new(tehuti_core::State::with_contexts(vec![context])),
+            Event::Focus {
+                app_id: Some("game".into()),
+                title: String::new(),
+            },
+        );
+        assert_eq!(initial.core().passthrough(), passthrough);
+        for phrase in ["Pop the hood.", "Up the hood!", "Settings!", "Open settings?"] {
+            assert_opens_settings(initial.clone(), phrase);
+        }
+        if passthrough {
+            let columns = press_for(initial.clone(), ButtonName::Guide, Duration::ZERO);
+            assert_eq!(columns.core().level(), tehuti_core::Level::Columns);
+            assert_opens_settings(columns, "settings");
+            let taken_back = press_for(initial, ButtonName::Select, Duration::from_millis(500));
+            assert!(!taken_back.core().passthrough());
+            assert_opens_settings(taken_back, "open settings");
+        }
+    }
+}
+
+#[test]
+fn settings_phrases_ignore_case_and_trailing_punctuation() {
+    for phrase in ["Up the hood.", "SETTINGS!", "Open settings?", "POP THE HOOD?!"] {
+        assert_opens_settings(State::default(), phrase);
+    }
+}
+
+#[test]
+fn settings_stays_closed_for_pop_the_food() {
+    let (state, _) = say(State::default(), "pop the food");
+    assert!(!state.settings().open);
+    assert_opens_settings(state, "up the hood");
 }
 
 fn action_cases() -> Vec<(&'static str, Action)> {

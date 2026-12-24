@@ -169,7 +169,6 @@ pub fn configure_session_projects(contexts: &mut [Context]) {
     }
 }
 
-/// The first alphabetic phrase per action, focused context before global, capped at 100 words.
 #[must_use]
 pub fn prompt(contexts: &[Context], app_id: Option<&str>, title: &str) -> String {
     let own = app_id.and_then(|application_id| tehuti_core::own_context(contexts, application_id, title));
@@ -193,7 +192,12 @@ pub fn prompt(contexts: &[Context], app_id: Option<&str>, title: &str) -> String
             words.extend(mapping.phrase.split_whitespace());
         }
     }
-    words.into_iter().take(100).collect::<Vec<_>>().join(" ")
+    "Pop the hood settings"
+        .split_whitespace()
+        .chain(words)
+        .take(100)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Most hotwords a context and its plugins may offer together.

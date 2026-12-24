@@ -180,6 +180,19 @@ mod speech_resolver {
 
         proptest! {
             #[test]
+            fn settings_commands_never_go_to_the_model(
+                phrases in proptest::collection::hash_set("[a-z]{4,8}", 1..6),
+                unmatched in any::<bool>(),
+                punctuation in "[.!?,:;…]{0,3}",
+            ) {
+                let state = focused(&phrases.into_iter().collect::<Vec<_>>(), unmatched);
+                for phrase in ["Pop the hood", "Up the hood", "OPEN SETTINGS", "Settings"] {
+                    let heard = format!("{phrase}{punctuation}");
+                    prop_assert_eq!(unmatched_speech_commands(&state, &heard), None);
+                }
+            }
+
+            #[test]
             fn launcher_queries_never_go_to_the_model(
                 query in "[a-z]{1,16}",
                 unmatched in any::<bool>(),

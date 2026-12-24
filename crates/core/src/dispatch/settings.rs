@@ -312,15 +312,9 @@ impl Settings {
 
     pub(super) fn event(&mut self, event: &Event, effects: &mut Vec<Effect>) -> bool {
         if let Event::Speech { text } = event
-            && crate::phrases::WALLPAPERS.matches_sentence(text.as_str())
+            && crate::phrases::WALLPAPERS.matches_sentence(text.as_str(), &['.'])
         {
             effects.push(Effect::UnlockWallpapers);
-            return true;
-        }
-        if let Event::Speech { text } = event
-            && crate::phrases::SETTINGS.matches_sentence(text.as_str())
-        {
-            self.toggle(effects);
             return true;
         }
         if self.open
@@ -380,7 +374,7 @@ impl Settings {
         (was_held, stale_confirm)
     }
 
-    fn toggle(&mut self, effects: &mut Vec<Effect>) {
+    pub(super) fn toggle(&mut self, effects: &mut Vec<Effect>) {
         if self.open {
             self.close(effects);
         } else {

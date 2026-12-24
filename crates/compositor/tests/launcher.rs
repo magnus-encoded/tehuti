@@ -176,12 +176,12 @@ routes = [{{steps = [{{icon = 'missing-icon-for-547', target = {{kind = 'action'
         });
         let menu = tehuti_core::menu::Menu::default().text();
         assert!(menu.lines().all(|line| line.chars().count() <= 40));
-        for name in [
-            "LOG OUT",
-            "RESTART TEHUTI",
-            "SWITCH TO PLASMA",
-            "TASK MONITOR",
-            "SETTINGS",
+        for (verb, name) in [
+            ("open", "LOG OUT"),
+            ("open", "RESTART TEHUTI"),
+            ("open", "SWITCH TO PLASMA"),
+            ("open", "TASK MONITOR"),
+            ("åpne", "SETTINGS"),
         ] {
             assert_eq!(
                 menu.lines()
@@ -190,13 +190,15 @@ routes = [{{steps = [{{icon = 'missing-icon-for-547', target = {{kind = 'action'
                 1
             );
             compositor.handle(&Event::Speech {
-                text: Text::new(format!("open {name}")).unwrap(),
+                text: Text::new(format!("{verb} {name}")).unwrap(),
             });
             assert_eq!(
                 compositor.choice_list().unwrap().candidates()[0].candidate.name,
                 name
             );
         }
+        compositor.say(Text::new("open SETTINGS".into()).unwrap());
+        assert!(compositor.settings().open);
     }
 
     #[test]

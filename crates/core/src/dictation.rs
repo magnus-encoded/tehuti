@@ -23,7 +23,7 @@ pub struct ContextMarks {
     pub single_line: bool,
 }
 
-const FINAL_PUNCTUATION: &[char] = &['.', ',', '!', '?', ';', ':', '…'];
+pub(super) const FINAL_PUNCTUATION: &[char] = &['.', ',', '!', '?', ';', ':', '…'];
 
 #[must_use]
 pub fn after_word(text: &str, cursor: usize, anchor: usize) -> Option<bool> {

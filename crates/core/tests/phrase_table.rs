@@ -40,7 +40,7 @@ fn phrase_table_entry_has_name_phrases_match_kind_reserved_flag_and_surface() {
         "start_recording\tstart recording\twhole phrase\tyes\tsystem menu entry",
         "stop_recording\tstop recording\twhole phrase\tyes\tsystem menu entry",
         "scratch_that\tscratch that\twhole phrase\tyes\tcommand overlay",
-        "pop_the_hood\tpop the hood\twhole phrase\tno\tcommand overlay",
+        "pop_the_hood\tpop the hood, up the hood, open settings, settings\twhole phrase\tyes\tcommand overlay",
         "input_off\t<name> off\tname then fixed words\tno\tsettings title",
         "work_on\twork on\tfixed words then tail\tyes\tnowhere",
         "invoke\tinvoke\tfixed words then tail\tyes\tnowhere",
@@ -176,6 +176,19 @@ fn an_incomplete_project_command_does_not_fall_back_to_a_shorter_verb() {
     for heard in ["work on", "work on on"] {
         assert_eq!(tehuti_core::unit_verbs::launcher_request(heard), None);
         assert!(tehuti_core::phrase_reaches_contexts(heard));
+    }
+}
+
+#[test]
+fn settings_reservations_match_only_the_fixed_phrases() {
+    for phrase in ["pop the hood", "Up the hood.", "Open settings?", "SETTINGS!"] {
+        assert!(!tehuti_core::phrase_reaches_contexts(phrase), "{phrase}");
+        let reason = tehuti_core::phrases::reserved_reason(phrase).unwrap();
+        assert!(reason.contains("settings phrase"), "{phrase}: {reason}");
+    }
+    for phrase in ["pop the food", "up-the-hood", "settings menu"] {
+        assert!(tehuti_core::phrase_reaches_contexts(phrase), "{phrase}");
+        assert_eq!(tehuti_core::phrases::reserved_reason(phrase), None, "{phrase}");
     }
 }
 
