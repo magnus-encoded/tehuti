@@ -526,7 +526,7 @@ impl WallpaperCache {
                 image: self
                     .collection
                     .as_ref()
-                    .map_or_else(|| None, |collection| collection.wallpaper.image.clone()),
+                    .and_then(|collection| collection.wallpaper.image.clone()),
                 generation: self.generation,
             }) {
                 Ok(()) => {}

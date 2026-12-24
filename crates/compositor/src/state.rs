@@ -6535,6 +6535,43 @@ fn toplevel_app_id(surface: &ToplevelSurface) -> Option<String> {
     })
 }
 
+/// Whether the client asked to be maximized and has not asked to be restored.
+///
+/// Held in the surface's own data, so it dies with the window. A maximize
+/// request is answered at the tile size until the client unmaximizes or enters
+/// fullscreen.
+#[derive(Debug, Default)]
+struct MaximizeRequest(core::sync::atomic::AtomicBool);
+
+fn maximize_requested(toplevel: &ToplevelSurface) -> bool {
+    smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
+        states
+            .data_map
+            .get::<MaximizeRequest>()
+            .is_some_and(|request| request.0.load(core::sync::atomic::Ordering::Relaxed))
+    })
+}
+
+fn set_maximize_request(toplevel: &ToplevelSurface, maximized: bool) {
+    smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
+        let _inserted = states
+            .data_map
+            .insert_if_missing_threadsafe(MaximizeRequest::default);
+        if let Some(request) = states.data_map.get::<MaximizeRequest>() {
+            request.0.store(maximized, core::sync::atomic::Ordering::Relaxed);
+        }
+    });
+}
+
+/// The only writer of the Maximized state clients hear.
+fn write_maximized(pending: &mut smithay::wayland::shell::xdg::ToplevelState, maximized: bool) {
+    let _changed = if maximized {
+        pending.states.set(xdg_toplevel::State::Maximized)
+    } else {
+        pending.states.unset(xdg_toplevel::State::Maximized)
+    };
+}
+
 #[cfg(test)]
 #[path = "state_focus_tests.rs"]
 mod focus_tests;
@@ -6919,41 +6956,4 @@ mod tests {
             "cancelled step must not leak to new focus"
         );
     }
-}
-
-/// Whether the client asked to be maximized and has not asked to be restored.
-///
-/// Held in the surface's own data, so it dies with the window. A maximize
-/// request is answered at the tile size until the client unmaximizes or enters
-/// fullscreen.
-#[derive(Debug, Default)]
-struct MaximizeRequest(core::sync::atomic::AtomicBool);
-
-fn maximize_requested(toplevel: &ToplevelSurface) -> bool {
-    smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
-        states
-            .data_map
-            .get::<MaximizeRequest>()
-            .is_some_and(|request| request.0.load(core::sync::atomic::Ordering::Relaxed))
-    })
-}
-
-fn set_maximize_request(toplevel: &ToplevelSurface, maximized: bool) {
-    smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
-        let _inserted = states
-            .data_map
-            .insert_if_missing_threadsafe(MaximizeRequest::default);
-        if let Some(request) = states.data_map.get::<MaximizeRequest>() {
-            request.0.store(maximized, core::sync::atomic::Ordering::Relaxed);
-        }
-    });
-}
-
-/// The only writer of the Maximized state clients hear.
-fn write_maximized(pending: &mut smithay::wayland::shell::xdg::ToplevelState, maximized: bool) {
-    let _changed = if maximized {
-        pending.states.set(xdg_toplevel::State::Maximized)
-    } else {
-        pending.states.unset(xdg_toplevel::State::Maximized)
-    };
 }
