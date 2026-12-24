@@ -111,6 +111,21 @@ impl Canvas {
                 self.font_tile(corner, grid.side(), font);
             }
         }
+        for (col, item) in tehuti_core::bar_corner::Item::ALL.into_iter().enumerate() {
+            let position = settings.bar_corner.position(item);
+            if let Some((x, y)) =
+                self.tile_frame(&grid, (Settings::CORNER_ROW, col), focus, position.is_some())
+            {
+                let order =
+                    position.map_or_else(|| "OFF".to_owned(), |index| index.saturating_add(1).to_string());
+                self.tile_text(
+                    (x, y, grid.side(), grid.side()),
+                    &[item.name().to_uppercase(), order],
+                    24,
+                    if position.is_some() { CYAN } else { WHITE },
+                );
+            }
+        }
         if settings.modes.is_empty() {
             self.text(420, 190, "NO DRIVER MODES AVAILABLE", 2, AMBER);
         }

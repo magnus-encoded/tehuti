@@ -36,6 +36,7 @@ struct View {
     wallpaper_selected: usize,
     wallpaper_current: usize,
     bar_font: tehuti_core::bar::Font,
+    bar_corner: tehuti_core::bar_corner::Corner,
     scale: core::num::NonZeroU32,
     updates: tehuti_core::dispatch::UpdatesPage,
     remaining: Option<Duration>,
@@ -59,6 +60,7 @@ impl View {
             wallpaper_selected: settings.wallpaper_selected,
             wallpaper_current: settings.wallpaper_current,
             bar_font: settings.bar_font,
+            bar_corner: settings.bar_corner.clone(),
             scale: settings.scale,
             updates: settings.updates.clone(),
             remaining: settings.remaining.map(|remaining| {
@@ -169,7 +171,7 @@ impl Canvas {
                 self.highlight(y, 76);
             }
             let (name, detail) = match category {
-                Category::Display => ("DISPLAY", "RESOLUTION / REFRESH / SCALE / BAR FONT"),
+                Category::Display => ("DISPLAY", "MODES / SCALE / BAR FONT / CORNER"),
                 Category::Input => ("INPUT", "CONTROLLER / MICROPHONE"),
                 Category::Wallpaper => ("WALLPAPER", "RELEASE COLLECTION"),
                 Category::Updates => ("UPDATES", "CHANNEL / INSTALL / RESTART / ROLL BACK"),
@@ -341,6 +343,7 @@ pub fn buffer(settings: &Settings, speech: &str, size: (i32, i32)) -> Option<Mem
         92,
         match settings.page {
             Page::Categories => "SETTINGS",
+            Page::Display if settings.display_focus.row == Settings::CORNER_ROW => "DISPLAY / BAR CORNER",
             Page::Display => "DISPLAY",
             Page::Input => "INPUT",
             Page::Wallpaper => "WALLPAPER",

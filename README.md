@@ -45,13 +45,14 @@ paste it.
 - **Scrolling columns.** Windows open as columns that scroll sideways. Shoulder
   buttons and the d-pad move focus; the right stick scrolls the focused window.
 - **Voice bar.** A bar along the bottom edge shows the focused app, live
-  dictation, command results and a clock.
+  dictation and command results. [Choose the readings in the right corner](docs/contexts.md#voice-bar)
+  or leave it empty.
 - **Launcher.** Say or type what to open. Results are ranked from your desktop
   entries and your own names for them.
 - **On-screen keyboard.** Opens from a text field or by voice, edits with the
   pad, and dictates into its draft.
 - **System menu and settings.** Guide opens the menu. Settings cover controller,
-  microphone, bar font and wallpapers, all reachable from the pad.
+  microphone, bar font, corner readings and wallpapers, all reachable from the pad.
 - **Sound.** Say "mute", "unmute", "microphone mute", "microphone on" or
   "speaker <name>". Guide+West toggles speaker mute, Guide+North toggles microphone
   mute and Guide+East selects the next speaker. Bumpers stay free for layout

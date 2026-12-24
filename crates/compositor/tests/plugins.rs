@@ -370,6 +370,7 @@ for line in sys.stdin:
             | Effect::SettingsMode(_)
             | Effect::PersistMode(_)
             | Effect::SettingsBarFont(_)
+            | Effect::SettingsBarCorner(_)
             | Effect::SetUpdateChannel(_)
             | Effect::SettingsModalityLog(_)
             | Effect::SettingsScale(_)

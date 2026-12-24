@@ -66,6 +66,7 @@ pub struct Settings {
     pub wallpaper_selected: usize,
     pub wallpaper_current: usize,
     pub bar_font: crate::bar::Font,
+    pub bar_corner: crate::bar_corner::Corner,
     pub scale: core::num::NonZeroU32,
     pub updates: super::UpdatesPage,
     pub remaining: Option<Duration>,
@@ -108,6 +109,15 @@ impl Settings {
                 Page::Categories => format!("D-PAD: MOVE   {confirm}: OPEN   {back}: CLOSE"),
                 Page::Input if self.input.pending_disable.is_some() => {
                     format!("{confirm}: DISABLE THE PAD IN USE   {back}: KEEP IT")
+                }
+                Page::Display if self.display_focus.row == Self::CORNER_ROW => {
+                    let left = self.pad_family.label(ButtonName::LeftBumper);
+                    let right = self.pad_family.label(ButtonName::RightBumper);
+                    let tile = self.display_focus.col.saturating_add(1);
+                    let total = crate::bar_corner::Item::ALL.len();
+                    format!(
+                        "D-PAD: MOVE ({tile}/{total})   {confirm}: ADD/REMOVE   {left}/{right}: ORDER   {back}: BACK"
+                    )
                 }
                 Page::Display | Page::Input => format!("D-PAD: MOVE   {confirm}: APPLY   {back}: BACK"),
                 Page::Wallpaper => format!("D-PAD: PREVIEW   {confirm}: SAVE   {back}: CANCEL"),
@@ -766,14 +776,16 @@ impl Settings {
         steps
     }
 
-    /// The tiles in each Display row: resolutions, refresh rates of the focused resolution, scales, fonts.
+    pub const CORNER_ROW: usize = 4;
+
     #[must_use]
-    pub fn display_rows(&self) -> [usize; 4] {
+    pub fn display_rows(&self) -> [usize; 5] {
         [
             self.resolutions().len(),
             self.refresh_modes(self.display_resolution).len(),
             self.scale_steps().len(),
             crate::bar::Font::ALL.len(),
+            crate::bar_corner::Item::ALL.len(),
         ]
     }
 
@@ -820,11 +832,12 @@ impl Settings {
                 self.apply_mode(mode, effects);
             }
             2 => self.apply_scale_tile(focus.col, effects),
-            _ => {
+            3 => {
                 if let Some(font) = crate::bar::Font::ALL.get(focus.col).copied() {
                     effects.push(Effect::SettingsBarFont(font));
                 }
             }
+            _ => {}
         }
     }
 
@@ -858,6 +871,14 @@ impl Settings {
             }
         } else if let Some(direction) = Direction::from_button(name) {
             self.move_display_focus(direction);
+        } else if self.display_focus.row == Self::CORNER_ROW {
+            if let Some(corner) = self.bar_corner.edit(
+                self.display_focus.col,
+                name,
+                self.pad_family.button(Role::Confirm),
+            ) {
+                effects.push(Effect::SettingsBarCorner(corner));
+            }
         } else if name == self.pad_family.button(Role::Confirm) {
             self.apply_display_tile(effects);
         }
@@ -892,6 +913,7 @@ impl Default for Settings {
             wallpaper_selected: 0,
             wallpaper_current: 0,
             bar_font: crate::bar::Font::default(),
+            bar_corner: crate::bar_corner::Corner::default(),
             scale: core::num::NonZeroU32::MIN,
             updates: super::UpdatesPage::default(),
             remaining: None,

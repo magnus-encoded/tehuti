@@ -53,8 +53,14 @@ pub enum Reply {
 }
 
 #[derive(Debug)]
+enum Work {
+    Command(Request),
+    Sample(mpsc::Sender<Option<u8>>),
+}
+
+#[derive(Debug)]
 pub struct Backend {
-    requests: mpsc::Sender<(Request, Option<String>)>,
+    requests: mpsc::Sender<(Work, Option<String>)>,
     replies: mpsc::Receiver<Reply>,
 }
 
@@ -101,7 +107,7 @@ impl Backend {
         mut ddc: impl FnMut(&[String]) -> Result<String, Error> + Send + 'static,
         mut permission_fallback: impl FnMut(&str, u8) -> Result<(), Error> + Send + 'static,
     ) -> io::Result<Self> {
-        let (requests, input) = mpsc::channel::<(Request, Option<String>)>();
+        let (requests, input) = mpsc::channel::<(Work, Option<String>)>();
         let (output, replies) = mpsc::channel();
         let _worker = std::thread::Builder::new()
             .name("brightness".into())
@@ -110,9 +116,11 @@ impl Backend {
                 let mut selected = None;
                 let mut pending = None;
                 while let Some((mut request, connector)) = pending.take().or_else(|| input.recv().ok()) {
-                    if matches!(request, Request::Set(_)) && find_sysfs_device(&sysfs_root).is_none() {
+                    if matches!(request, Work::Command(Request::Set(_)))
+                        && find_sysfs_device(&sysfs_root).is_none()
+                    {
                         while let Ok((next, next_connector)) = input.try_recv() {
-                            if matches!(next, Request::Set(_)) && next_connector == connector {
+                            if matches!(next, Work::Command(Request::Set(_))) && next_connector == connector {
                                 request = next;
                             } else {
                                 pending = Some((next, next_connector));
@@ -130,6 +138,14 @@ impl Backend {
                         let mut targeted = args.to_vec();
                         targeted.extend(selected.iter().cloned());
                         ddc(&targeted)
+                    };
+                    let request = match request {
+                        Work::Command(command) => command,
+                        Work::Sample(sender) => {
+                            let value = read_brightness(&sysfs_root, &mut ddc_max, &mut targeted_ddc);
+                            let _sent = sender.send(value.ok());
+                            continue;
+                        }
                     };
                     let reply = handle_request(
                         request,
@@ -158,7 +174,17 @@ impl Backend {
     /// The brightness worker exited.
     pub fn request_for_output(&self, request: Request, connector: Option<String>) -> Result<(), String> {
         self.requests
-            .send((request, connector))
+            .send((Work::Command(request), connector))
+            .map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn sample(
+        &self,
+        connector: Option<String>,
+        sender: mpsc::Sender<Option<u8>>,
+    ) -> Result<(), String> {
+        self.requests
+            .send((Work::Sample(sender), connector))
             .map_err(|error| error.to_string())
     }
 

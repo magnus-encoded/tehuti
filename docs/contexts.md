@@ -488,15 +488,31 @@ held; interim text replaces it as transcription previews arrive. Release shows
 Transcribing, then the routed action becomes a result chip. Results and errors
 clear after three seconds. Focus changes cancel capture and clear voice feedback.
 
-The clock sits at the right edge. Context, live text, results and errors use
-different dark backgrounds with chevron edges. Text and bar height follow the
-output scale. Existing notices keep their overlay and focus behaviour.
+Context, live text, results and errors use different dark backgrounds with
+chevron edges. Text and bar height follow the output scale. Existing notices
+keep their overlay and focus behaviour.
+
+The right corner shows the clock by default. In Settings, open Display and
+move down past the font row. Confirm adds or removes the focused item. The
+bumpers move a selected item earlier or later. Each selected tile shows its
+position.
+
+The same choice lives in `$XDG_CONFIG_HOME/tehuti/bar-corner.json` (under
+`~/.config/tehuti` by default). For example, `["date", "battery"]` shows the
+date followed by the battery charge. The list accepts `clock`, `date`,
+`battery`, `sound`, `mic` and `brightness`. Sound and mic show their own mute
+states. Brightness can come from a backlight or a DDC/CI monitor.
+
+Edits take effect live. The bar skips unavailable readings and keeps the first
+occurrence of each item. Settings saves the list without repeats. Use `[]` to
+show no readings. The phrases “what time is it”, “date” and “battery” still
+work with any list.
 
 ## Mapping ticker
 
 The bar can scroll one line listing what the focused window's context maps:
 pad buttons, push-to-talk and speech phrases. It sits between the chips and
-the clock in small text. It is off by default; the global `*` context or an
+the right corner in small text. It is off by default; the global `*` context or an
 application's context turns it on, and the application's choice wins.
 
 ```toml
