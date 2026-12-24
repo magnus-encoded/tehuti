@@ -172,6 +172,8 @@ fn corner_width(text: &str, marker: bool) -> usize {
     text.chars().count().saturating_mul(16).saturating_add(24)
 }
 
+const CLOCK_WIDTH: usize = 104;
+
 struct Layout {
     unit: usize,
     width: usize,
@@ -192,12 +194,62 @@ impl Layout {
         ticker_visible: bool,
         corner_width: usize,
     ) -> Self {
-        let corner_width = corner_width.saturating_mul(unit).min(width);
-        let corner_start = width.saturating_sub(corner_width);
-        if level == tehuti_core::Level::Columns {
-            return Self::columns(segments, width, unit, corner_start, focused, ticker_visible);
+        let chip_limit = width.saturating_sub(corner_width.min(CLOCK_WIDTH).saturating_mul(unit));
+        let margin = 8usize.saturating_mul(unit);
+        let ticker_space = TICKER_MIN_WIDTH
+            .saturating_mul(unit)
+            .saturating_add(margin.saturating_mul(2));
+        let columns = level == tehuti_core::Level::Columns;
+        let arrow = if columns { 0 } else { 12usize.saturating_mul(unit) };
+        let chips = if columns {
+            let chip_width = if ticker_visible {
+                chip_limit
+                    .saturating_sub(ticker_space)
+                    .checked_div(segments.len())
+                    .unwrap_or_default()
+            } else {
+                chip_limit
+            };
+            Self::columns(segments, unit, chip_width)
+        } else {
+            Self::app(segments, unit, chip_limit.saturating_sub(arrow))
+        };
+        let scroll = if columns {
+            chips
+                .iter()
+                .find(|(index, _, _)| Some(*index) == focused)
+                .map_or(0, |(_, _, end)| end.saturating_sub(chip_limit))
+        } else {
+            0
+        };
+        let chips_end = chips
+            .last()
+            .map_or(0, |(_, _, end)| end.saturating_sub(scroll).saturating_add(arrow))
+            .min(chip_limit);
+        let with_ticker = chips_end.saturating_add(ticker_space);
+        let occupied = if ticker_visible && with_ticker <= chip_limit {
+            with_ticker
+        } else {
+            chips_end
+        };
+        let corner_start = width
+            .saturating_sub(corner_width.saturating_mul(unit))
+            .max(occupied);
+        Self {
+            unit,
+            width,
+            corner_start,
+            arrow,
+            chips,
+            scroll,
+            ticker: (
+                chips_end.saturating_add(margin),
+                corner_start.saturating_sub(margin),
+            ),
         }
-        let arrow = 12usize.saturating_mul(unit);
+    }
+
+    fn app(segments: &[Segment], unit: usize, limit: usize) -> Vec<(usize, usize, usize)> {
         let mut next_start = 0usize;
         let mut chips = Vec::new();
         for (index, segment) in segments.iter().enumerate() {
@@ -208,55 +260,25 @@ impl Layout {
                 .saturating_mul(16)
                 .saturating_add(36)
                 .saturating_mul(unit);
-            let available = corner_start.saturating_sub(arrow).saturating_sub(next_start);
+            let available = limit.saturating_sub(next_start);
             let wanted = wanted.min(
                 available
                     .checked_div(segments.len().saturating_sub(index))
                     .unwrap_or_default(),
             );
-            let end = next_start
-                .saturating_add(wanted)
-                .min(corner_start.saturating_sub(arrow));
+            let end = next_start.saturating_add(wanted).min(limit);
             if end <= next_start {
                 break;
             }
             chips.push((index, next_start, end));
             next_start = end;
         }
-        let margin = 8usize.saturating_mul(unit);
-        let ticker = (
-            next_start.saturating_add(arrow).saturating_add(margin),
-            corner_start.saturating_sub(margin),
-        );
-        Self {
-            unit,
-            width,
-            corner_start,
-            arrow,
-            chips,
-            scroll: 0,
-            ticker,
-        }
+        chips
     }
 
-    fn columns(
-        segments: &[Segment],
-        width: usize,
-        unit: usize,
-        corner_start: usize,
-        focused: Option<usize>,
-        ticker_visible: bool,
-    ) -> Self {
-        let chip_width = if ticker_visible {
-            corner_start
-                .saturating_sub(TICKER_MIN_WIDTH.saturating_add(16).saturating_mul(unit))
-                .checked_div(segments.len())
-                .unwrap_or_default()
-        } else {
-            corner_start
-        };
+    fn columns(segments: &[Segment], unit: usize, chip_width: usize) -> Vec<(usize, usize, usize)> {
         let mut next = 0usize;
-        let chips: Vec<_> = segments
+        segments
             .iter()
             .enumerate()
             .map(|(index, segment)| {
@@ -272,25 +294,7 @@ impl Layout {
                 next = next.saturating_add(wanted);
                 (index, start, next)
             })
-            .collect();
-        let scroll = chips
-            .iter()
-            .find(|(index, _, _)| Some(*index) == focused)
-            .map_or(0, |(_, _, end)| end.saturating_sub(corner_start));
-        let ticker = (
-            next.saturating_sub(scroll)
-                .saturating_add(8usize.saturating_mul(unit)),
-            corner_start.saturating_sub(8usize.saturating_mul(unit)),
-        );
-        Self {
-            unit,
-            width,
-            corner_start,
-            arrow: 0,
-            chips,
-            scroll,
-            ticker,
-        }
+            .collect()
     }
 }
 

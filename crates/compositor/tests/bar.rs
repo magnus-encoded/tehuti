@@ -153,7 +153,16 @@ mod tests {
     }
 
     fn pixels(buffer: &mut Buffer, output: &Output, state: &State) -> Vec<u8> {
-        let (memory, _) = buffer.update(output, state.bar(), "12:34").unwrap();
+        bar_pixels(buffer, output, state.bar(), "12:34")
+    }
+
+    fn bar_pixels(
+        buffer: &mut Buffer,
+        output: &Output,
+        bar: &tehuti_core::bar::Bar,
+        corner: &str,
+    ) -> Vec<u8> {
+        let (memory, _) = buffer.update(output, bar, corner).unwrap();
         let mut copy = memory.clone();
         let mut result = Vec::new();
         copy.render()
@@ -165,8 +174,49 @@ mod tests {
         result
     }
 
+    const FULL_CORNER: &str = "12:34  Wed 2026-11-25  BAT 82%  SOUND ON  MIC MUTED  BRT 40%";
+
     #[test]
-    fn long_terminal_and_codex_columns_keep_the_ticker_visible() {
+    fn the_last_reading_is_visible_when_the_full_corner_fits() {
+        let mut buffer = Buffer::default();
+        let output = output(1280, 720, 1);
+        let state = State::new();
+        let before = bar_pixels(&mut buffer, &output, state.bar(), FULL_CORNER);
+        let brighter = FULL_CORNER.replace("40%", "45%");
+        let after = bar_pixels(&mut buffer, &output, state.bar(), &brighter);
+        assert!(before != after, "the brightness change reaches the screen");
+    }
+
+    #[test]
+    fn a_long_corner_preserves_live_and_result_text_on_narrow_and_scaled_outputs() {
+        use tehuti_core::bar::{Bar, Segment, Tone};
+
+        let mut buffer = Buffer::default();
+        for (width, scale) in [(640, 1), (1280, 1), (1280, 2)] {
+            let output = output(width, 720, scale);
+            let stride = usize::try_from(width).unwrap() * 4;
+            let left = 400 * usize::try_from(scale).unwrap() * 4;
+            for tone in [Tone::Live, Tone::Result] {
+                let bar = Bar::new().with_feedback(Segment {
+                    text: "checking dictation".into(),
+                    tone,
+                });
+                let clock = bar_pixels(&mut buffer, &output, &bar, "12:34");
+                let full = bar_pixels(&mut buffer, &output, &bar, FULL_CORNER);
+                assert!(
+                    clock
+                        .chunks_exact(stride)
+                        .zip(full.chunks_exact(stride))
+                        .all(|(before, after)| before[..left] == after[..left]),
+                    "{tone:?} text changed at width {width}, scale {scale}"
+                );
+                let later = bar_pixels(&mut buffer, &output, &bar, &FULL_CORNER.replace("12:34", "15:00"));
+                assert!(full != later, "the leading reading remains visible");
+            }
+        }
+    }
+
+    fn scrolling_columns() -> (State, State) {
         use tehuti_protocol::{ButtonName, ButtonState};
         let mut state = State::with_contexts(vec![
             tehuti_protocol::parse_context("app_id = '*'\n[buttons]\n[ticker]\nenabled = true").unwrap(),
@@ -184,9 +234,25 @@ mod tests {
         let (advanced, _) = step(
             state.clone(),
             &Event::Tick {
-                elapsed: tehuti_core::ticker::STEP * 12,
+                elapsed: tehuti_core::ticker::STEP.saturating_mul(12),
             },
         );
+        (state, advanced)
+    }
+
+    #[test]
+    fn a_long_corner_leaves_the_columns_ticker_scrolling() {
+        let (state, advanced) = scrolling_columns();
+        let output = output(1280, 720, 2);
+        let mut buffer = Buffer::default();
+        let before = bar_pixels(&mut buffer, &output, state.bar(), FULL_CORNER);
+        let after = bar_pixels(&mut buffer, &output, advanced.bar(), FULL_CORNER);
+        assert!(before != after, "the ticker still moves beside the readings");
+    }
+
+    #[test]
+    fn long_terminal_and_codex_columns_keep_the_ticker_visible() {
+        let (state, advanced) = scrolling_columns();
         for scale in [1, 2] {
             let output = output(1280 * scale, 720 * scale, scale);
             let unit = usize::try_from(scale).unwrap();
