@@ -9,10 +9,9 @@ pub enum ToolWord {
     MouseMode,
 }
 
-/// The one list of tool words. A new tool word is one line here.
 pub const TOOL_WORDS: [(&str, ToolWord); 2] = [
-    ("keyboard", ToolWord::Keyboard),
-    ("mouse mode", ToolWord::MouseMode),
+    (crate::phrases::KEYBOARD.primary, ToolWord::Keyboard),
+    (crate::phrases::MOUSE.primary, ToolWord::MouseMode),
 ];
 
 /// The tool a whole transcript names, if any.

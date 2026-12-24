@@ -1,0 +1,177 @@
+#![cfg(test)]
+
+use tehuti_core::phrases::command_listing;
+use tehuti_protocol::{Action, Text, parse_context};
+
+#[test]
+fn phrase_table_entry_has_name_phrases_match_kind_reserved_flag_and_surface() {
+    let listing = command_listing();
+    let mut names = std::collections::HashSet::new();
+    for line in listing.lines().skip(1) {
+        let fields: Vec<_> = line.split('\t').collect();
+        let [name, phrases, kind, reserved, surface] = fields[..] else {
+            panic!("missing field in {line}");
+        };
+        assert!(names.insert(name), "duplicate command {name}");
+        assert!(
+            name.split('_')
+                .all(|word| !word.is_empty() && word.bytes().all(|letter| letter.is_ascii_lowercase())),
+            "{name}"
+        );
+        assert!(!phrases.is_empty(), "{line}");
+        assert!(
+            matches!(
+                kind,
+                "whole phrase" | "fixed words then tail" | "name then fixed words"
+            ),
+            "{line}"
+        );
+        assert!(matches!(reserved, "yes" | "no"), "{line}");
+        assert!(
+            matches!(surface, "system menu entry" | "settings title" | "notice"),
+            "{line}"
+        );
+    }
+    for line in [
+        "close_window\tclose\twhole phrase\tno\tnotice",
+        "start_recording\tstart recording\twhole phrase\tyes\tsystem menu entry",
+        "stop_recording\tstop recording\twhole phrase\tyes\tsystem menu entry",
+        "scratch_that\tscratch that\twhole phrase\tyes\tnotice",
+        "pop_the_hood\tpop the hood\twhole phrase\tno\tsettings title",
+        "input_off\t<name> off\tname then fixed words\tno\tsettings title",
+        "work_on\twork on\tfixed words then tail\tyes\tnotice",
+        "invoke\tinvoke\tfixed words then tail\tyes\tnotice",
+    ] {
+        assert!(listing.lines().any(|row| row == line), "missing {line}");
+    }
+}
+
+#[test]
+fn phrase_table_covers_every_phrase_tehuti_owns() {
+    let listing = command_listing();
+    let phrases: Vec<_> = listing
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split('\t').nth(1))
+        .flat_map(|words| words.split(", "))
+        .collect();
+    for phrase in [
+        "close",
+        "tab left",
+        "tab right",
+        "scratch that",
+        "open",
+        "åpne (Norwegian)",
+        "work on",
+        "work",
+        "new",
+        "start recording",
+        "stop recording",
+        "keyboard",
+        "mouse mode",
+        "width",
+        "height",
+        "volume",
+        "pop the hood",
+        "<name> on",
+        "<name> off",
+        "invoke",
+        "type",
+        "save this as",
+        "screenshot",
+        "screenshot window",
+        "configure microphone",
+        "configure",
+        "what can i say",
+        "birds of a feather",
+        "stack",
+        "brightness",
+        "mute",
+        "unmute",
+        "microphone mute",
+        "microphone on",
+        "speaker",
+        "update",
+        "previous version",
+        "what time is it",
+        "date",
+        "battery",
+        "full screen",
+        "fullscreen",
+        "full width",
+        "move left",
+        "move right",
+        "workspace",
+        "send to workspace",
+        "send and stay",
+    ] {
+        assert!(phrases.contains(&phrase), "missing {phrase}");
+    }
+    assert!(!listing.contains("Öffne"), "test verb in the production listing");
+}
+
+#[test]
+fn phrase_table_marks_apne_as_a_norwegian_launcher_word() {
+    use tehuti_core::unit_verbs::{DestinationKind, LauncherRequest, launcher_request};
+    assert!(command_listing().contains("open\topen, åpne (Norwegian)\tfixed words then tail\tyes"));
+    assert_eq!(
+        launcher_request("ÅPNE kalender"),
+        Some(LauncherRequest {
+            kind: DestinationKind::Application,
+            query: "kalender".into()
+        })
+    );
+}
+
+#[test]
+fn unicode_template_prefixes_leave_the_spoken_tail_intact() {
+    let mut context = parse_context(
+        "app_id = '*'\n[speech]\n'Öffne <name>' = { text = 'Name {name}' }\n'Zähle <number>' = { text = 'Count {number}' }\n'Wähle <project>' = { text = 'cd {project}' }"
+    ).unwrap();
+    context.set_projects(vec![("Orchid".into(), "/Home/Orchid".into())]);
+    for (heard, expected) in [
+        ("O\u{308}FFNE Étoile-Bleue!", "Name Étoile-Bleue"),
+        ("ZÄHLE twenty", "Count 20"),
+        ("WÄHLE orchid", "cd '/Home/Orchid'"),
+    ] {
+        assert_eq!(
+            context.speech_action(heard),
+            Some(Action::Text {
+                text: Text::new(expected.into()).unwrap()
+            })
+        );
+    }
+    assert_eq!(context.speech_action("Öffnen Étoile"), None);
+}
+
+#[test]
+fn literal_prefixes_keep_their_separators_and_the_original_tail() {
+    use tehuti_core::phrases::saved_destination_name;
+    assert_eq!(saved_destination_name("Save this as Åse's #1."), Some("Åse's #1"));
+    for heard in [
+        "Save this as?",
+        "Save this as: Library",
+        "Save  this as Library",
+        "Save this as\tLibrary",
+    ] {
+        assert_eq!(saved_destination_name(heard), None, "{heard}");
+    }
+    let context =
+        parse_context("app_id = '*'\n[speech]\n'Öffne: <name>' = { text = 'Name {name}' }").unwrap();
+    assert_eq!(
+        context.speech_action("ÖFFNE: Änne!"),
+        Some(Action::Text {
+            text: Text::new("Name Änne".into()).unwrap()
+        })
+    );
+    assert_eq!(context.speech_action("ÖFFNE! Änne"), None);
+    assert_eq!(context.speech_action("ÖFFNE Änne"), None);
+}
+
+#[test]
+fn an_incomplete_project_command_does_not_fall_back_to_a_shorter_verb() {
+    for heard in ["work on", "work on on"] {
+        assert_eq!(tehuti_core::unit_verbs::launcher_request(heard), None);
+        assert!(tehuti_core::phrase_reaches_contexts(heard));
+    }
+}

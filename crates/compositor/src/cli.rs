@@ -12,6 +12,7 @@ usage: tehuti <context-directory> [application] [arguments...]
        tehuti --keyboard-report [log-file]
        tehuti --speech-report [log-file]
        tehuti ctl [--json] [--socket PATH] COMMAND
+       tehuti config commands
        tehuti config share <context> <section>... [--as <name>]
 ";
 
@@ -117,8 +118,11 @@ pub fn parse_with(
     if first == "ctl" {
         return Ok(Invocation::Ctl(arguments.collect()));
     }
-    // `config share` cannot be a context directory with the application `share`.
-    if first == "config" && arguments.peek().is_some_and(|word| word == "share") {
+    if first == "config"
+        && arguments
+            .peek()
+            .is_some_and(|word| word == "share" || word == "commands")
+    {
         return Ok(Invocation::Config(arguments.collect()));
     }
     match first.to_str().and_then(option) {

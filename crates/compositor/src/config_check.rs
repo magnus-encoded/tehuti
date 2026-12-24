@@ -268,15 +268,13 @@ fn report_voice_only(report: &mut Report, loaded: &[(PathBuf, tehuti_protocol::C
 }
 
 /// Warns, in phrase order, about each speech phrase core claims before contexts.
-fn report_unreachable_speech(
-    report: &mut Report,
-    loaded: &[(PathBuf, tehuti_protocol::Context)],
-    claimed: impl Fn(&str) -> Option<String>,
-) {
+fn report_unreachable_speech(report: &mut Report, loaded: &[(PathBuf, tehuti_protocol::Context)]) {
     for (path, context) in loaded {
         let mut unreachable: Vec<_> = context
             .speech_mappings()
-            .filter_map(|mapping| claimed(mapping.phrase).map(|reason| (mapping, reason)))
+            .filter_map(|mapping| {
+                crate::contexts::unreachable_phrase(mapping.phrase).map(|reason| (mapping, reason))
+            })
             .collect();
         unreachable.sort_by_key(|(mapping, _)| mapping.phrase);
         for (mapping, reason) in unreachable {
@@ -320,11 +318,7 @@ const fn shadowing_reason(why: Why) -> &'static str {
 
 fn report_shadowing(report: &mut Report, loaded: &[(PathBuf, tehuti_protocol::Context)]) {
     let contexts: Vec<_> = loaded.iter().map(|(_, context)| context.clone()).collect();
-    report_unreachable_speech(report, loaded, crate::contexts::unreachable_phrase);
-    report_unreachable_speech(report, loaded, |phrase| {
-        tehuti_core::invoke::slash_command(phrase, [])
-            .map(|_| "the built-in invoke verb types it as a slash command".to_owned())
-    });
+    report_unreachable_speech(report, loaded);
     for shadowing in shadowed(&contexts) {
         match shadowing {
             Shadowing::Context { context, earlier } => {

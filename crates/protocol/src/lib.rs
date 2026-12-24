@@ -1963,6 +1963,23 @@ pub fn normalize_phrase(phrase: &str) -> String {
         .join(" ")
 }
 
+#[must_use]
+pub fn phrase_tail<'heard>(heard: &'heard str, prefix: &str) -> Option<&'heard str> {
+    use unicode_normalization::char::is_combining_mark;
+    let separator = |character: char| !character.is_alphanumeric() && !is_combining_mark(character);
+    let mut tail = heard;
+    for part in prefix.split_inclusive(separator) {
+        let end = tail.find(separator).unwrap_or(tail.len());
+        let (word, rest) = tail.split_at_checked(end)?;
+        if normalize_phrase(word) != normalize_phrase(part) {
+            return None;
+        }
+        let punctuation = part.trim_start_matches(|character| !separator(character));
+        tail = rest.strip_prefix(punctuation)?;
+    }
+    Some(tail)
+}
+
 /// The looser form a phrase and a transcript are compared in after the exact lookup fails.
 ///
 /// It is [`normalize_phrase`], then each standalone number 0 to 20 as its

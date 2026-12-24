@@ -54,16 +54,8 @@ pub(crate) fn expand(
     projects: &[(String, String)],
 ) -> Option<Action> {
     if let Some(prefix) = phrase.strip_suffix("<number>") {
-        let heard = heard.trim();
-        if !heard.get(..prefix.len())?.eq_ignore_ascii_case(prefix) {
-            return None;
-        }
-        let value = number(
-            heard
-                .get(prefix.len()..)?
-                .trim_end_matches(['.', '!', '?'])
-                .trim(),
-        )?;
+        let tail = crate::phrase_tail(heard.trim(), prefix)?;
+        let value = number(tail.trim_end_matches(['.', '!', '?']).trim())?;
         return expand_number(action.action(), &value);
     }
     let MappingAction::Text { text } = action else {
@@ -73,12 +65,7 @@ pub(crate) fn expand(
         let Some(prefix) = phrase.strip_suffix(suffix) else {
             continue;
         };
-        let heard = heard.trim();
-        if !heard.get(..prefix.len())?.eq_ignore_ascii_case(prefix) {
-            continue;
-        }
-        let tail = heard
-            .get(prefix.len()..)?
+        let tail = crate::phrase_tail(heard.trim(), prefix)?
             .trim_end_matches(['.', '!', '?'])
             .trim();
         if tail.is_empty() {

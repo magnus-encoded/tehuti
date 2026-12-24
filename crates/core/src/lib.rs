@@ -1081,7 +1081,11 @@ fn mapped_speech_match(
     focused
         .and_then(|context| context.mapped_speech_match(phrase))
         .or_else(|| global.and_then(|context| context.mapped_speech_match(phrase)))
-        .or_else(|| (tehuti_protocol::normalize_phrase(phrase) == "close").then(|| builtin(Action::Close)))
+        .or_else(|| {
+            phrases::CLOSE
+                .matches(&tehuti_protocol::normalize_phrase(phrase))
+                .then(|| builtin(Action::Close))
+        })
         .or_else(|| focused.and_then(|context| context.folded_speech_match(phrase)))
         .or_else(|| global.and_then(|context| context.folded_speech_match(phrase)))
         .or_else(|| focused.and_then(|context| context.plural_speech_match(phrase)))
@@ -1141,10 +1145,9 @@ fn spoken_key_actions(state: &State, event: &Event) -> Option<Vec<Action>> {
     if let Some(actions) = spoken_keys::actions(text.as_str()) {
         return Some(actions);
     }
-    let (verb, tail) = text.as_str().trim().split_once(char::is_whitespace)?;
-    if !verb.eq_ignore_ascii_case("type") {
-        return None;
-    }
+    let tail = phrases::TYPE
+        .literal_remainder(text.as_str().trim())?
+        .strip_prefix(char::is_whitespace)?;
     if let Some(action) = focused_context(state)
         .and_then(|context| context.prefix_speech_action(text.as_str()))
         .or_else(|| global_context(state).and_then(|context| context.prefix_speech_action(text.as_str())))
@@ -1247,38 +1250,26 @@ fn global_layer(state: &State, event: &Event) -> Option<Action> {
     }
 }
 
-fn taken_before_contexts(phrase: &str) -> bool {
-    unit_verbs::launcher_request(phrase).is_some()
-        || unit_verbs::settings_route(phrase, None).is_some()
-        || update::is_reserved_phrase(phrase)
-        || sound::is_reserved_phrase(phrase)
-        || command_overlay::is_open_phrase(phrase)
-        || adjuster::parse_brightness_phrase(phrase).is_some()
-        || menu::capture_command(phrase).is_some()
-}
-
-#[must_use]
-pub fn phrase_reaches_contexts(phrase: &str) -> bool {
-    !taken_before_contexts(phrase) && !unit_verbs::is_scratch_that(phrase)
-}
-
 fn active_context(state: &State, event: &Event) -> Option<Action> {
     if let Event::Speech { text } = event {
         if text.as_str().trim().is_empty() {
             return None;
         }
         let phrase = text.as_str();
-        if taken_before_contexts(phrase)
+        if phrases::taken_before_contexts(phrase)
             || (update::parse_phrase(phrase).is_some() && !state.context_maps_speech(phrase))
             || quick_info_default(state, phrase)
         {
             return None;
         }
         if state.level == Level::App {
-            let button = match tehuti_protocol::normalize_phrase(phrase).as_str() {
-                "tab left" => Some(ButtonName::LeftBumper),
-                "tab right" => Some(ButtonName::RightBumper),
-                _ => None,
+            let normalized = tehuti_protocol::normalize_phrase(phrase);
+            let button = if phrases::TAB_LEFT.matches(&normalized) {
+                Some(ButtonName::LeftBumper)
+            } else if phrases::TAB_RIGHT.matches(&normalized) {
+                Some(ButtonName::RightBumper)
+            } else {
+                None
             };
             if let Some(name) = button {
                 return (!state.passthrough())
@@ -1698,6 +1689,8 @@ pub mod choice;
 pub mod choice_list;
 pub mod command_overlay;
 
+pub mod phrases;
+pub use phrases::phrase_reaches_contexts;
 mod spoken_keys;
 
 pub mod adjuster;
@@ -1705,3 +1698,37 @@ pub mod launcher;
 
 pub mod stick_actions;
 pub mod tap_hold;
+
+#[cfg(test)]
+#[test]
+fn speech_route_reads_the_phrase_table() {
+    let context = tehuti_protocol::parse_context(
+        "app_id = '*'\n[speech]\n'Öffne notes' = { notify = 'context took it' }",
+    )
+    .unwrap();
+    let event = Event::Speech {
+        text: tehuti_protocol::Text::new("Öffne notes".into()).unwrap(),
+    };
+    let (_, actions) = step(State::with_contexts(vec![context]), &event);
+    assert!(
+        actions.is_empty(),
+        "the test launcher verb precedes the context: {actions:?}"
+    );
+    assert!(!speech_falls_through(&State::default(), "Öffne notes"));
+}
+
+#[cfg(test)]
+#[test]
+fn phrase_table_matches_non_ascii_letters_in_any_case() {
+    use unit_verbs::{DestinationKind, LauncherRequest, launcher_request};
+    for word in ["öffne", "ÖFFNE", "Öffne", "O\u{308}ffne"] {
+        assert_eq!(
+            launcher_request(&format!("{word} Papier")),
+            Some(LauncherRequest {
+                kind: DestinationKind::Application,
+                query: "papier".into()
+            }),
+            "{word}"
+        );
+    }
+}

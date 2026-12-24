@@ -4,10 +4,10 @@ use crate::pad::{PadFamily, Role};
 use tehuti_protocol::{ButtonName, ButtonState};
 
 /// Voice phrase that asks to apply an available update.
-pub const UPDATE_PHRASE: &str = "update";
+pub const UPDATE_PHRASE: &str = crate::phrases::UPDATE.primary;
 
 /// Voice phrase that asks to roll back to the previous release.
-pub const PREVIOUS_VERSION_PHRASE: &str = "previous version";
+pub const PREVIOUS_VERSION_PHRASE: &str = crate::phrases::PREVIOUS.primary;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Channel {
@@ -45,11 +45,13 @@ pub enum Phrase {
 /// Recognizes the update or rollback phrase in `text`.
 #[must_use]
 pub fn parse_phrase(text: &str) -> Option<Phrase> {
-    match tehuti_protocol::normalize_phrase(text).as_str() {
-        UPDATE_PHRASE => Some(Phrase::Update),
-        PREVIOUS_VERSION_PHRASE => Some(Phrase::PreviousVersion),
-        _ => None,
+    let normalized = tehuti_protocol::normalize_phrase(text);
+    if crate::phrases::UPDATE.matches(&normalized) {
+        return Some(Phrase::Update);
     }
+    crate::phrases::PREVIOUS
+        .matches(&normalized)
+        .then_some(Phrase::PreviousVersion)
 }
 
 /// Whether a phrase is reserved even when a context maps it.
