@@ -101,7 +101,8 @@ commands! {
     VOLUME: "volume", Whole, None, Nowhere, ["volume"];
     BRIGHTNESS: "brightness", Whole, Some(Brightness), Nowhere, ["brightness"];
     SET_BRIGHTNESS: "set_brightness", Tail, Some(Brightness), Nowhere, ["brightness"];
-    SETTINGS: "pop_the_hood", Whole, None, CommandOverlay, ["pop the hood"];
+    SETTINGS: "pop_the_hood", Whole, None, CommandOverlay,
+        ["pop the hood", "up the hood", "open settings", "settings"];
     WALLPAPERS: "birds_of_a_feather", Whole, None, Nowhere, ["birds of a feather"];
     ENABLE: "input_on", Named, None, Settings, ["on"];
     DISABLE: "input_off", Named, None, Settings, ["off"];
@@ -162,8 +163,8 @@ impl Entry {
         self.capture(normalized).map(|(_, value)| value)
     }
 
-    pub(super) fn matches_sentence(&self, heard: &str) -> bool {
-        self.literal_remainder(heard.trim().trim_end_matches('.'))
+    pub(super) fn matches_sentence(&self, heard: &str, punctuation: &[char]) -> bool {
+        self.literal_remainder(heard.trim().trim_end_matches(punctuation))
             .is_some_and(str::is_empty)
     }
 
@@ -171,6 +172,10 @@ impl Entry {
         self.words()
             .find_map(|words| tehuti_protocol::phrase_tail(heard, words))
     }
+}
+
+pub(super) fn is_settings_phrase(heard: &str) -> bool {
+    SETTINGS.matches_sentence(heard, crate::dictation::FINAL_PUNCTUATION)
 }
 
 #[must_use]

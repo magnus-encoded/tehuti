@@ -43,6 +43,44 @@ fn say(mut state: State, words: &str) -> (State, Vec<Effect>) {
     panic!("unfinished speech dispatch for {words}: {trace:?}");
 }
 
+fn assert_opens_settings(state: State, phrase: &str) {
+    let (state, effects) = say(state, phrase);
+    assert!(state.settings().open, "{phrase}: {effects:?}");
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::OpenLauncher(_))),
+        "{phrase}: {effects:?}"
+    );
+}
+
+#[test]
+fn settings_opens_on_each_accepted_phrase() {
+    for phrase in ["pop the hood", "up the hood", "open settings", "settings"] {
+        assert_opens_settings(State::default(), phrase);
+    }
+    let (state, effects) = say(State::default(), "Open Settings Manager.");
+    assert!(!state.settings().open);
+    assert!(effects.contains(&Effect::OpenLauncher(LauncherRequest {
+        kind: DestinationKind::Application,
+        query: "settings manager".into(),
+    })));
+}
+
+#[test]
+fn settings_phrases_ignore_case_and_trailing_punctuation() {
+    for phrase in ["Up the hood.", "SETTINGS!", "Open settings?", "POP THE HOOD?!"] {
+        assert_opens_settings(State::default(), phrase);
+    }
+}
+
+#[test]
+fn settings_stays_closed_for_pop_the_food() {
+    let (state, _) = say(State::default(), "pop the food");
+    assert!(!state.settings().open);
+    assert_opens_settings(state, "up the hood");
+}
+
 fn action_cases() -> Vec<(&'static str, Action)> {
     let key = |key| Action::Key { key, mods: vec![] };
     let typed = |words: &str| Action::Text {

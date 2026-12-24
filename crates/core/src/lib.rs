@@ -978,6 +978,7 @@ const NO_MAPPING_NOTICE: &str = "NO SPEECH MAPPING";
 pub fn speech_falls_through(state: &State, phrase: &str) -> bool {
     if phrase.trim().is_empty()
         || !phrases::phrase_reaches_contexts(phrase)
+        || (!state.passthrough() && phrases::is_settings_phrase(phrase))
         || quick_info_default(state, phrase)
         || (update::parse_phrase(phrase).is_some() && !state.context_maps_speech(phrase))
     {

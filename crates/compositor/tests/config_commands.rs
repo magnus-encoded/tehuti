@@ -40,7 +40,7 @@ fn config_commands_prints_name_phrases_reserved_flag_and_surface() {
         "close_window\tclose\twhole phrase\tno\tcommand overlay",
         "keyboard\tkeyboard\twhole phrase\tno\tcommand overlay",
         "screenshot\tscreenshot\twhole phrase\tyes\tsystem menu entry",
-        "pop_the_hood\tpop the hood\twhole phrase\tno\tcommand overlay",
+        "pop_the_hood\tpop the hood, up the hood, open settings, settings\twhole phrase\tno\tcommand overlay",
         "invoke\tinvoke\tfixed words then tail\tyes\tnowhere",
     ] {
         assert!(listing.lines().any(|line| line == row), "{row}");

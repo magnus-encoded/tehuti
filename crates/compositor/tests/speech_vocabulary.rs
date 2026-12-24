@@ -1,5 +1,31 @@
 //! Vocabulary discovery uses isolated files, without a model or microphone.
-#[cfg(test)]
+#![cfg(test)]
+
+use tehuti::speech_vocabulary::prompt;
+use tehuti_protocol::parse_context;
+
+fn assert_settings_phrases(words: &str) {
+    assert!(words.contains("Pop the hood"), "{words}");
+    assert!(words.split_whitespace().any(|word| word == "settings"), "{words}");
+}
+
+#[test]
+fn capture_prompt_includes_settings_phrases() {
+    assert_settings_phrases(&prompt(&[], None, ""));
+}
+
+#[test]
+fn capture_prompt_keeps_settings_phrases_within_the_word_cap() {
+    let phrase = vec!["word"; 110].join(" ");
+    let long = parse_context(&format!(
+        "app_id = '*'\n[buttons]\n[speech]\n'{phrase}' = {{ key = 'enter' }}"
+    ))
+    .unwrap();
+    let words = prompt(&[long], None, "");
+    assert_settings_phrases(&words);
+    assert_eq!(words.split_whitespace().count(), 100);
+}
+
 mod speech_vocabulary {
     use tehuti::speech_vocabulary;
     use tehuti_protocol::parse_context;
@@ -7,7 +33,10 @@ mod speech_vocabulary {
     #[test]
     fn remote_prompt_keeps_full_commands_without_bare_verbs() {
         let context = parse_context("app_id = '*'\n[buttons]\n[speech]\n'type' = { text_after = true }\n'Open Orchid' = { key = 'enter' }").unwrap();
-        assert_eq!(speech_vocabulary::prompt(&[context], None, ""), "Open Orchid");
+        assert_eq!(
+            speech_vocabulary::prompt(&[context], None, ""),
+            "Pop the hood settings Open Orchid"
+        );
     }
 
     #[test]
@@ -19,23 +48,15 @@ mod speech_vocabulary {
         ];
         assert_eq!(
             speech_vocabulary::prompt(&contexts, Some("game"), ""),
-            "Chat with yell Global"
+            "Pop the hood settings Chat with yell Global"
         );
-        assert_eq!(speech_vocabulary::prompt(&contexts, None, ""), "Global");
+        assert_eq!(
+            speech_vocabulary::prompt(&contexts, None, ""),
+            "Pop the hood settings Global"
+        );
         assert_eq!(
             speech_vocabulary::prompt(&contexts, Some("editor"), ""),
-            "Edit Global"
-        );
-        let phrase = vec!["word"; 110].join(" ");
-        let long = parse_context(&format!(
-            "app_id = '*'\n[buttons]\n[speech]\n'{phrase}' = {{ key = 'enter' }}"
-        ))
-        .unwrap();
-        assert_eq!(
-            speech_vocabulary::prompt(&[long], None, "")
-                .split_whitespace()
-                .count(),
-            100
+            "Pop the hood settings Edit Global"
         );
     }
 

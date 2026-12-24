@@ -40,7 +40,7 @@ fn phrase_table_entry_has_name_phrases_match_kind_reserved_flag_and_surface() {
         "start_recording\tstart recording\twhole phrase\tyes\tsystem menu entry",
         "stop_recording\tstop recording\twhole phrase\tyes\tsystem menu entry",
         "scratch_that\tscratch that\twhole phrase\tyes\tcommand overlay",
-        "pop_the_hood\tpop the hood\twhole phrase\tno\tcommand overlay",
+        "pop_the_hood\tpop the hood, up the hood, open settings, settings\twhole phrase\tno\tcommand overlay",
         "input_off\t<name> off\tname then fixed words\tno\tsettings title",
         "work_on\twork on\tfixed words then tail\tyes\tnowhere",
         "invoke\tinvoke\tfixed words then tail\tyes\tnowhere",
