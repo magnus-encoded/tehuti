@@ -1925,7 +1925,7 @@ impl Compositor {
         let exited = self
             .plugins
             .as_mut()
-            .map_or_else(Vec::new, crate::plugins::Plugins::supervise);
+            .map_or_else(Vec::new, crate::plugins::Plugins::supervise_and_reload);
         for plugin in exited {
             self.plugin_exited(plugin);
         }

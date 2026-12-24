@@ -1,5 +1,8 @@
 //! Plugin processes and their non-blocking stdio sources.
 
+#[path = "plugin_files.rs"]
+mod files;
+
 use crate::{
     plugin_session::{Backoff, Delivery, Session, Status},
     state::Compositor,
@@ -11,7 +14,6 @@ use core::{
 use smithay::reexports::calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic};
 use std::{
     io::{self, Read, Write},
-    os::unix::fs::OpenOptionsExt,
     path::Path,
     process::{Child, ChildStdin, ChildStdout, Stdio},
     rc::Rc,
@@ -26,13 +28,13 @@ const READ_ATTEMPTS: usize = 16;
 
 #[derive(Debug)]
 struct Process {
-    child: Option<Child>,
+    child: Child,
 }
 
 impl Process {
     /// Why the child has stopped, if it has.
     fn exit_reason(&mut self) -> Option<String> {
-        match self.child.as_mut()?.try_wait() {
+        match self.child.try_wait() {
             Ok(Some(status)) => Some(format!("plugin exited: {status}")),
             Ok(None) => None,
             Err(error) => Some(format!("plugin status failed: {error}")),
@@ -42,9 +44,7 @@ impl Process {
 
 impl Drop for Process {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            crate::shutdown::terminate(&mut child, false);
-        }
+        crate::shutdown::terminate(&mut self.child, false);
     }
 }
 
@@ -86,13 +86,47 @@ impl Entry {
             wake: None,
         }
     }
+
+    fn apply_change(&mut self, change: io::Result<Manifest>) -> bool {
+        match change {
+            Ok(manifest) => {
+                self.manifest = manifest;
+                self.started |= self.manifest.start == StartPolicy::Always;
+                self.session.is_some()
+            }
+            Err(error) => {
+                let plugin = self
+                    .manifest
+                    .plugin_id
+                    .as_ref()
+                    .unwrap_or(&self.manifest.executable);
+                tracing::warn!(%plugin, %error, "plugin reload skipped");
+                false
+            }
+        }
+    }
+
+    fn clear_session(&mut self) {
+        if let Some(cleanup) = self.cleanup.take() {
+            cleanup();
+        }
+        self.wake = None;
+        self.session = None;
+    }
+
+    fn stop_for_reload(&mut self) {
+        if let Some(process) = &mut self.process
+            && let Err(error) = process.child.kill()
+        {
+            tracing::warn!(%error, "plugin stop failed");
+            self.process = None;
+        }
+    }
 }
 
 impl Drop for Entry {
     fn drop(&mut self) {
-        if let Some(cleanup) = self.cleanup.take() {
-            cleanup();
-        }
+        self.clear_session();
     }
 }
 
@@ -123,6 +157,7 @@ enum UtteranceFocus {
 
 pub struct Plugins {
     entries: Vec<Entry>,
+    watch: Option<files::Watch>,
     start: Start,
     clock: Rc<dyn Fn() -> Instant>,
     focus: Option<String>,
@@ -347,6 +382,12 @@ impl Plugins {
 
     fn start_entry(start: &Start, entry: &mut Entry, now: Instant) {
         if entry.session.is_none() && entry.restart.due(now) {
+            if let Some(process) = &mut entry.process {
+                if process.exit_reason().is_none() {
+                    return;
+                }
+                entry.process = None;
+            }
             entry.started = true;
             entry.restart.started();
             match start(&entry.manifest) {
@@ -384,9 +425,24 @@ impl Plugins {
         self.supervise_at((self.clock)())
     }
 
+    pub(crate) fn supervise_and_reload(&mut self) -> Vec<usize> {
+        let changes = self
+            .watch
+            .as_ref()
+            .map_or_else(files::Changes::new, files::Watch::changes);
+        self.supervise_entries((self.clock)(), changes)
+    }
+
     fn supervise_at(&mut self, now: Instant) -> Vec<usize> {
+        self.supervise_entries(now, files::Changes::new())
+    }
+
+    fn supervise_entries(&mut self, now: Instant, mut changes: files::Changes) -> Vec<usize> {
         let mut exited = Vec::new();
         for entry in &mut self.entries {
+            let reload = changes
+                .remove(&entry.plugin)
+                .is_some_and(|change| entry.apply_change(change));
             let failed = entry.session.as_ref().is_some_and(|session| {
                 let mut session = session.borrow_mut();
                 let exit = entry.process.as_mut().and_then(Process::exit_reason);
@@ -394,17 +450,17 @@ impl Plugins {
                 entry.next_id = session.next_id;
                 failed
             });
-            if failed {
+            if failed || reload {
                 exited.push(entry.plugin);
                 self.logged_clashes.retain(|(plugin, _)| *plugin != entry.plugin);
                 self.pad.clear(entry.plugin);
-                if let Some(cleanup) = entry.cleanup.take() {
-                    cleanup();
+                entry.clear_session();
+                if reload {
+                    entry.stop_for_reload();
+                } else {
+                    entry.process = None;
+                    Self::schedule_restart(entry, now);
                 }
-                entry.wake = None;
-                entry.session = None;
-                entry.process = None;
-                Self::schedule_restart(entry, now);
             }
             if entry.started {
                 Self::start_entry(&self.start, entry, now);
@@ -670,18 +726,14 @@ pub fn install_with_clock<Data: 'static>(
     }
     paths.sort();
     let mut entries = Vec::new();
+    let mut files = Vec::new();
     for path in paths {
         if path.extension().is_none_or(|extension| extension != "json") {
             continue;
         }
-        match read_manifest(&path) {
-            Ok(mut manifest) => {
-                if Path::new(&manifest.executable).is_relative() {
-                    manifest.executable = directory
-                        .join(&manifest.executable)
-                        .to_string_lossy()
-                        .into_owned();
-                }
+        match files::Files::load(&path) {
+            Ok((source, manifest)) => {
+                files.push(source);
                 let mut entry = Entry::new(manifest, entries.len());
                 if entry.manifest.start == StartPolicy::Always {
                     Plugins::start_entry(&start, &mut entry, clock());
@@ -691,6 +743,13 @@ pub fn install_with_clock<Data: 'static>(
             Err(error) => tracing::warn!(?path, %error, "plugin manifest skipped"),
         }
     }
+    let watch = if files.is_empty() {
+        None
+    } else {
+        files::Watch::start(files)
+            .map_err(|error| tracing::warn!(%error, "plugin watch failed"))
+            .ok()
+    };
     let timer_token = handle
         .insert_source(
             smithay::reexports::calloop::timer::Timer::from_duration(SUPERVISION_INTERVAL),
@@ -702,6 +761,7 @@ pub fn install_with_clock<Data: 'static>(
         .map_err(|error| io::Error::other(error.to_string()))?;
     Ok(Plugins {
         entries,
+        watch,
         start,
         clock,
         focus: None,
@@ -713,19 +773,6 @@ pub fn install_with_clock<Data: 'static>(
     })
 }
 
-fn read_manifest(path: &Path) -> io::Result<Manifest> {
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::other("manifest must be a regular file"));
-    }
-    let mut bytes = Vec::new();
-    let _count = file.take(65_537).read_to_end(&mut bytes)?;
-    tehuti_protocol::parse_manifest(&bytes).map_err(io::Error::other)
-}
-
 fn create_session(
     manifest: &Manifest,
     now: Instant,
@@ -735,11 +782,8 @@ fn create_session(
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()?;
-    let mut process = Process { child: Some(child) };
-    let running_child = process
-        .child
-        .as_mut()
-        .ok_or_else(|| io::Error::other("plugin process missing"))?;
+    let mut process = Process { child };
+    let running_child = &mut process.child;
     let stdin = running_child
         .stdin
         .take()
@@ -1231,6 +1275,7 @@ mod tests {
                 .collect();
             Plugins {
                 entries,
+                watch: None,
                 start,
                 clock: Rc::new(Instant::now),
                 focus: None,

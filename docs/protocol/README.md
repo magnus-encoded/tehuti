@@ -121,9 +121,9 @@ the session in these cases:
 
 The core logs the refusal. It ignores all later messages from that session.
 It sends no refusal reply for an unsupported version or encoding. The session
-stays inactive until the process exits or the compositor shuts down. If
-initialization times out, the core terminates the process and schedules a
-restart.
+stays inactive until the process exits, the plugin reloads or the compositor
+shuts down. If initialization times out, the core terminates the process and
+schedules a restart.
 
 Before a valid initialize reply, the core ignores all other valid messages.
 The core drops malformed replies. A valid retry can succeed before the
@@ -131,10 +131,11 @@ deadline. The subscriptions are the intersection of the events in the reply and
 the events in the manifest. An empty subscription is allowed. After
 initialization, the core ignores duplicate initialize replies.
 
-A focus subscriber receives the latest focus notice if the core observed focus
-during initialization. The core does not promise a notice if no focus event
-occurred. There is no separate ready notice. The plugin can send actions on the
-next line after its initialize reply.
+After initialization, including on restart, a focus subscriber receives the
+latest focus notice if a window of one of its applications has focus. The core
+does not promise a notice if no focus event occurred. There is no separate
+ready notice. The plugin can send actions on the next line after its initialize
+reply.
 
 ## Events and routing
 
@@ -724,6 +725,16 @@ should also exit if stdin reaches EOF. Do not rely on a graceful shutdown
 interval.
 
 ## Supervision
+
+When a running plugin's executable or manifest changes, the supervisor
+restarts only that plugin. Windows stay open and other plugins keep their
+sessions. The new process receives `initialize` again. Its pad overrides and
+powerline status stay clear until it sets them.
+
+If a manifest changes the plugin's kind or the set of applications it names,
+the supervisor keeps the old process and its routing. It logs the plugin's
+name and says the change waits for
+[renewed approval](../adr/0010-plugin-kinds.md).
 
 The supervisor checks processes every 10 milliseconds, even without input.
 Restart backoff starts at 100 milliseconds. It doubles after each failure and
