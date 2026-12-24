@@ -23,11 +23,11 @@ pub(super) struct PendingSequence {
 }
 
 impl PendingSequence {
-    pub(super) fn is_empty(&self) -> bool {
+    pub(super) const fn is_empty(&self) -> bool {
         self.steps.is_empty()
     }
 
-    pub(super) fn len(&self) -> usize {
+    pub(super) const fn len(&self) -> usize {
         self.steps.len()
     }
 
