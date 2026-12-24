@@ -691,9 +691,7 @@ for line in sys.stdin:
             .with_ansi(false)
             .with_writer(move || writer.clone())
             .finish();
-        tracing::subscriber::with_default(subscriber, || {
-            run(&|| String::from_utf8(logs.lock().unwrap().clone()).unwrap())
-        });
+        tracing::subscriber::with_default(subscriber, run);
         let output = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
         output.matches("text action skipped").count()
     }
@@ -1391,7 +1389,7 @@ for line in sys.stdin:
     }
 }
 
-use plugins::{Harness, focus, manifest, speech, supervision_logs};
+use plugins::{Harness, focus, manifest, speech};
 use serde_json::Value;
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 use tehuti_protocol::{ButtonName, ButtonState, Event, Manifest, Permission, PluginKind, Subscription};
