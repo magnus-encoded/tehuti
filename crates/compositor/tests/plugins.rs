@@ -1057,7 +1057,7 @@ for line in sys.stdin:
         }
     }
 
-    fn speech(text: &str) -> Event {
+    pub(super) fn speech(text: &str) -> Event {
         Event::Speech {
             text: tehuti_protocol::Text::new(text.into()).unwrap(),
         }
@@ -1383,7 +1383,7 @@ for line in sys.stdin:
     }
 }
 
-use plugins::{Harness, focus, manifest, supervision_logs};
+use plugins::{Harness, focus, manifest, speech, supervision_logs};
 use serde_json::Value;
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 use tehuti_protocol::{ButtonName, ButtonState, Event, Manifest, Permission, PluginKind, Subscription};
@@ -1537,6 +1537,59 @@ fn a_manifest_can_point_to_an_executable_installed_later() {
         harness.messages("bin/next", "initialize")[1]["version"],
         "replacement"
     );
+}
+
+#[test]
+fn a_reload_preserves_the_last_completed_value_of_each_unchanged_adjuster() {
+    use tehuti_core::dispatch::Sticks;
+
+    let tap = |name| [ButtonState::Pressed, ButtonState::Released].map(|state| Event::Button { name, state });
+    let raise = |harness: &mut Harness| {
+        harness.compositor.sample_sticks(Sticks {
+            left: (0, -1000),
+            right: (0, 0),
+        });
+        harness.send([Event::Tick {
+            elapsed: core::time::Duration::from_millis(100),
+        }]);
+        harness.compositor.sample_sticks(Sticks::default());
+    };
+    let mut config = manifest();
+    config.adjusters = serde_json::from_value(serde_json::json!([
+        {"name": "contrast", "minimum": 0, "maximum": 200, "value": 80}
+    ]))
+    .unwrap();
+    let mut harness = Harness::running(&config, false);
+    harness.send([focus("test"), speech("contrast")]);
+    assert_eq!(harness.compositor.adjuster().unwrap().value(), 80);
+    raise(&mut harness);
+    assert_eq!(harness.compositor.adjuster().unwrap().value(), 90);
+    harness.send(tap(ButtonName::South));
+    assert!(harness.compositor.adjuster().is_none());
+
+    harness.replace("plugin");
+    harness.wait_for_restart("plugin", 1);
+    harness.send([speech("contrast")]);
+    assert_eq!(harness.compositor.adjuster().unwrap().value(), 90);
+    raise(&mut harness);
+    assert_eq!(harness.compositor.adjuster().unwrap().value(), 100);
+    harness.send(tap(ButtonName::East));
+    assert!(harness.compositor.adjuster().is_none());
+
+    config.adjusters.insert(
+        0,
+        serde_json::from_value(serde_json::json!({
+            "name": "gamma", "minimum": 0, "maximum": 200, "value": 20
+        }))
+        .unwrap(),
+    );
+    write_manifest(harness.directory.path(), "plugin.json", &config);
+    harness.wait_for_restart("plugin", 1);
+    harness.send([speech("contrast")]);
+    assert_eq!(harness.compositor.adjuster().unwrap().value(), 90);
+    harness.send(tap(ButtonName::East));
+    harness.send([speech("gamma")]);
+    assert_eq!(harness.compositor.adjuster().unwrap().value(), 20);
 }
 
 #[test]

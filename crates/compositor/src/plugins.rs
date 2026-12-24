@@ -20,7 +20,8 @@ use std::{
     time::Instant,
 };
 use tehuti_protocol::{
-    Action, Call, Event, Manifest, Method, Permission, PluginKind, RpcVersion, StartPolicy, Subscription,
+    Action, Adjuster, Call, Event, Manifest, Method, Permission, PluginKind, RpcVersion, StartPolicy,
+    Subscription,
 };
 
 const SUPERVISION_INTERVAL: Duration = Duration::from_millis(10);
@@ -60,6 +61,7 @@ struct Running {
 type Start = Box<dyn Fn(&Manifest) -> io::Result<Running>>;
 struct Entry {
     manifest: Manifest,
+    adjusters: Vec<Adjuster>,
     plugin: usize,
     latest_focus: Option<(Option<String>, String)>,
     started: bool,
@@ -74,6 +76,7 @@ struct Entry {
 impl Entry {
     fn new(manifest: Manifest, plugin: usize) -> Self {
         Self {
+            adjusters: manifest.adjusters.clone(),
             manifest,
             plugin,
             latest_focus: None,
@@ -90,6 +93,15 @@ impl Entry {
     fn apply_change(&mut self, change: io::Result<Manifest>) -> bool {
         match change {
             Ok(manifest) => {
+                let mut adjusters = manifest.adjusters.clone();
+                for spec in &mut adjusters {
+                    if self.manifest.adjusters.contains(spec)
+                        && let Some(current) = self.adjusters.iter().find(|old| old.name() == spec.name())
+                    {
+                        spec.set_value(current.value());
+                    }
+                }
+                self.adjusters = adjusters;
                 self.manifest = manifest;
                 self.started |= self.manifest.start == StartPolicy::Always;
                 self.session.is_some()
@@ -310,26 +322,9 @@ impl Plugins {
         true
     }
 
-    pub(crate) fn adjusters(&self) -> Vec<(usize, tehuti_protocol::Adjuster)> {
-        self.entries
-            .iter()
-            .filter(|entry| {
-                self.focus
-                    .as_ref()
-                    .is_some_and(|app_id| entry.manifest.app_ids.contains(app_id))
-                    && entry
-                        .session
-                        .as_ref()
-                        .is_some_and(|session| session.borrow().status == Status::Ready)
-            })
-            .flat_map(|entry| {
-                entry
-                    .manifest
-                    .adjusters
-                    .iter()
-                    .cloned()
-                    .map(|spec| (entry.plugin, spec))
-            })
+    pub(crate) fn adjusters(&self) -> Vec<(usize, Adjuster)> {
+        self.focused_ready()
+            .flat_map(|entry| entry.adjusters.iter().cloned().map(|spec| (entry.plugin, spec)))
             .collect()
     }
 
@@ -337,12 +332,7 @@ impl Plugins {
         let Some(entry) = self.entries.iter_mut().find(|entry| entry.plugin == plugin) else {
             return;
         };
-        let Some(spec) = entry
-            .manifest
-            .adjusters
-            .iter_mut()
-            .find(|spec| spec.name() == name)
-        else {
+        let Some(spec) = entry.adjusters.iter_mut().find(|spec| spec.name() == name) else {
             return;
         };
         spec.set_value(value);
