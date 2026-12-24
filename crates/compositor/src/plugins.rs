@@ -127,11 +127,8 @@ impl Entry {
     }
 
     fn stop_for_reload(&mut self) {
-        if let Some(process) = &mut self.process
-            && let Err(error) = process.child.kill()
-        {
-            tracing::warn!(%error, "plugin stop failed");
-            self.process = None;
+        if let Some(process) = &mut self.process {
+            crate::shutdown::terminate(&mut process.child, false);
         }
     }
 }

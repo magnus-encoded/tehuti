@@ -54,6 +54,9 @@ fn read_manifest(path: &Path) -> io::Result<(Manifest, Stamp)> {
 pub(super) struct Files {
     path: PathBuf,
     executable: PathBuf,
+    baseline: Manifest,
+    running: Manifest,
+    executable_changed: bool,
     kind: PluginKind,
     applications: BTreeSet<String>,
     manifest_stamp: Option<Stamp>,
@@ -67,6 +70,9 @@ impl Files {
         let files = Self {
             path: path.to_owned(),
             executable: PathBuf::from(&manifest.executable),
+            baseline: manifest.clone(),
+            running: manifest.clone(),
+            executable_changed: false,
             kind: manifest.kind,
             applications: manifest.app_ids.iter().cloned().collect(),
             manifest_stamp: Some(stamp),
@@ -80,23 +86,52 @@ impl Files {
         let manifest = fs::symlink_metadata(&self.path).ok().map(Stamp::from);
         let executable = fs::metadata(&self.executable).ok().map(Stamp::from);
         if self.manifest_stamp != manifest || self.executable_stamp != executable {
+            self.executable_changed |= self.executable_stamp != executable;
             self.manifest_stamp = manifest;
             self.executable_stamp = executable;
             self.debounce.changed(now);
         }
-        self.debounce.due(now).then(|| self.reload())
+        if !self.debounce.due(now) {
+            return None;
+        }
+        let changed = std::mem::take(&mut self.executable_changed);
+        Some(match self.reload() {
+            Err(error) if changed => {
+                let plugin = self
+                    .running
+                    .plugin_id
+                    .as_ref()
+                    .unwrap_or(&self.running.executable);
+                tracing::warn!(%plugin, %error, "plugin reload skipped");
+                Ok(self.running.clone())
+            }
+            result => result,
+        })
     }
 
     fn reload(&mut self) -> io::Result<Manifest> {
         let (manifest, _) = read_manifest(&self.path)?;
-        if self.kind != manifest.kind || self.applications != manifest.app_ids.iter().cloned().collect() {
+        if self.kind != manifest.kind
+            || self.applications != manifest.app_ids.iter().cloned().collect()
+            || !manifest
+                .permissions
+                .iter()
+                .all(|permission| self.baseline.permissions.contains(permission))
+            || !manifest
+                .events
+                .iter()
+                .all(|event| self.baseline.events.contains(event))
+        {
             return Err(io::Error::other("change waits for renewed approval"));
         }
         let executable = Path::new(&manifest.executable);
         executable.clone_into(&mut self.executable);
         let stamp = fs::metadata(executable).map(Stamp::from);
         self.executable_stamp = stamp.as_ref().ok().copied();
-        stamp.map(|_| manifest)
+        stamp.map(|_| {
+            self.running = manifest.clone();
+            manifest
+        })
     }
 }
 

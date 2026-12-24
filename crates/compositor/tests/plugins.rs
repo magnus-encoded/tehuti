@@ -691,7 +691,9 @@ for line in sys.stdin:
             .with_ansi(false)
             .with_writer(move || writer.clone())
             .finish();
-        tracing::subscriber::with_default(subscriber, run);
+        tracing::subscriber::with_default(subscriber, || {
+            run(&|| String::from_utf8(logs.lock().unwrap().clone()).unwrap())
+        });
         let output = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
         output.matches("text action skipped").count()
     }
@@ -807,13 +809,19 @@ for line in sys.stdin:
     }
 
     pub(super) fn supervision_logs(run: impl FnOnce()) -> String {
+        supervision_logs_with(|_| run())
+    }
+
+    pub(super) fn supervision_logs_with(run: impl FnOnce(&dyn Fn() -> String)) -> String {
         let logs = Arc::new(Mutex::new(Vec::new()));
         let writer = LogWriter(logs.clone());
         let subscriber = tracing_subscriber::fmt()
             .with_ansi(false)
             .with_writer(move || writer.clone())
             .finish();
-        tracing::subscriber::with_default(subscriber, run);
+        tracing::subscriber::with_default(subscriber, || {
+            run(&|| String::from_utf8(logs.lock().unwrap().clone()).unwrap())
+        });
         String::from_utf8(logs.lock().unwrap().clone()).unwrap()
     }
 
@@ -1499,14 +1507,17 @@ fn replacing_a_plugin_executable_restarts_only_that_plugin() {
 #[test]
 fn a_changed_manifest_restarts_that_plugin() {
     let mut config = manifest();
-    config.events = vec![Subscription::Button];
     config.app_ids.push("second".into());
     let mut harness = Harness::running(&config, false);
     harness.send([focus("test")]);
-    config.events.push(Subscription::Focus);
+    config.permissions.clear();
     config.app_ids = vec!["second".into(), "test".into(), "test".into()];
     write_manifest(harness.directory.path(), "plugin.json", &config);
     harness.wait_for_restart("plugin", 1);
+    assert_ne!(
+        harness.messages("plugin", "initialize")[0]["pid"],
+        harness.messages("plugin", "initialize")[1]["pid"]
+    );
     harness.pump_until(|test| !test.messages("plugin", "focus").is_empty());
     assert_eq!(
         harness.messages("plugin", "focus")[0]["pid"],
@@ -1673,8 +1684,9 @@ fn a_reload_leaves_windows_and_other_plugins_untouched() {
 
 #[test]
 fn a_manifest_changing_kind_or_scope_keeps_the_running_plugin() {
-    for change_kind in [false, true] {
-        let output = supervision_logs(|| {
+    for change in 0..4 {
+        let change_kind = change == 1;
+        let output = plugins::supervision_logs_with(|logs| {
             let mut config = manifest();
             config.plugin_id = Some("my-plugin".into());
             if change_kind {
@@ -1687,23 +1699,25 @@ fn a_manifest_changing_kind_or_scope_keeps_the_running_plugin() {
                 config.verbs = vec!["worker".into()];
                 config.events = vec![Subscription::Speech];
                 config.permissions = vec![Permission::Text];
-            } else {
+            } else if change == 0 {
                 config.app_ids = vec!["other".into()];
+            } else if change == 2 {
+                config.permissions.push(Permission::Text);
+            } else {
+                config.events.push(Subscription::Speech);
             }
             write_manifest(harness.directory.path(), "plugin.json", &config);
-            if change_kind {
-                harness.replace("plugin");
-            }
             harness.replace("peer");
             harness.wait_for_restart("peer", 2);
+            harness.pump_until(|_| logs().contains("renewed approval"));
             assert_eq!(harness.pid("plugin"), original);
             assert_eq!(harness.messages("plugin", "initialize").len(), 1);
-            if !change_kind {
+            {
                 harness.send([focus("other"), focus("test")]);
                 harness.pump_until(|test| !test.messages("plugin", "focus").is_empty());
                 let notices = harness.messages("plugin", "focus");
                 assert_eq!(notices[0]["pid"], original);
-                assert_eq!(notices[0]["params"]["app_id"], "test");
+                assert_eq!(notices.last().unwrap()["params"]["app_id"], "test");
             }
         });
         assert!(
@@ -1713,4 +1727,18 @@ fn a_manifest_changing_kind_or_scope_keeps_the_running_plugin() {
             "{output}"
         );
     }
+}
+
+#[test]
+fn a_deferred_manifest_does_not_swallow_an_executable_change() {
+    let mut config = manifest();
+    let mut harness = Harness::running(&config, false);
+    config.permissions.push(Permission::Text);
+    write_manifest(harness.directory.path(), "plugin.json", &config);
+    harness.replace("plugin");
+    harness.wait_for_restart("plugin", 1);
+    assert_eq!(
+        harness.messages("plugin", "initialize")[1]["version"],
+        "replacement"
+    );
 }

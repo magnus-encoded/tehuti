@@ -732,7 +732,10 @@ sessions. The new process receives `initialize` again. Its pad overrides and
 powerline status stay clear until it sets them.
 
 If a manifest changes the plugin's kind or the set of applications it names,
-the supervisor keeps the old process and its routing. It logs the plugin's
+or adds a permission or event subscription compared with the manifest it
+started with, the supervisor keeps the old process, routing and access.
+Access reductions reload immediately. If the executable also changes while
+approval is pending, it restarts with the running manifest. It logs the plugin's
 name and says the change waits for
 [renewed approval](../adr/0010-plugin-kinds.md).
 
