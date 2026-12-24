@@ -7,7 +7,7 @@
 use tehuti_protocol::{MIN_FUZZY_LETTERS, fold_phrase, similarity};
 
 /// The built-in verb word.
-pub const VERB: &str = "invoke";
+pub const VERB: &str = crate::phrases::INVOKE.primary;
 
 /// The least similarity, in thousandths, the spoken words need to a known word.
 pub const SNAP_SCORE: u16 = 850;
@@ -64,7 +64,7 @@ pub fn slash_command<'known>(
     transcript: &str,
     known: impl IntoIterator<Item = &'known str>,
 ) -> Option<String> {
-    let verbs = [VERB.to_owned()];
+    let verbs: Vec<_> = crate::phrases::INVOKE.words().map(str::to_owned).collect();
     let matched = crate::verbs::route([(0, verbs.as_slice())], transcript)?;
     let remainder = matched.text.as_str();
     let name = snap(remainder, known).map_or_else(|| slugify(remainder), str::to_owned);

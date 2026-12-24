@@ -35,7 +35,7 @@ fn brightness_phrase(state: &mut State, text: &str, effects: &mut Vec<Effect>) -
 }
 
 fn open_named_adjuster(state: &mut State, phrase: &str, effects: &mut Vec<Effect>) -> bool {
-    if phrase == "stack" {
+    if crate::phrases::STACK.matches(phrase) {
         if state.adjuster.is_none() && !state.pending_read.is_pending() {
             state.core.clear_bar_waiting();
             state.adjuster = Some(Gauge::stack());
@@ -43,7 +43,7 @@ fn open_named_adjuster(state: &mut State, phrase: &str, effects: &mut Vec<Effect
         }
         return true;
     }
-    if phrase == "volume" {
+    if crate::phrases::VOLUME.matches(phrase) {
         if state.adjuster.is_none() && !state.pending_read.is_pending() {
             state.pending_read = PendingRead::Volume;
             state.core.clear_bar_waiting();
@@ -52,7 +52,7 @@ fn open_named_adjuster(state: &mut State, phrase: &str, effects: &mut Vec<Effect
         return true;
     }
     for axis in [SizeAxis::Width, SizeAxis::Height] {
-        if phrase == axis.phrase() {
+        if axis.entry().matches(phrase) {
             if state.adjuster.is_none() && !state.pending_read.is_pending() {
                 state.pending_read = PendingRead::Size(axis);
                 state.core.clear_bar_waiting();
@@ -211,10 +211,10 @@ pub(super) fn is_adjuster_phrase(state: &State, text: &str) -> bool {
         return true;
     }
     let phrase = tehuti_protocol::normalize_phrase(text);
-    phrase == "stack"
-        || phrase == "volume"
-        || phrase == SizeAxis::Width.phrase()
-        || phrase == SizeAxis::Height.phrase()
+    crate::phrases::STACK.matches(&phrase)
+        || crate::phrases::VOLUME.matches(&phrase)
+        || SizeAxis::Width.entry().matches(&phrase)
+        || SizeAxis::Height.entry().matches(&phrase)
         || state.adjusters.iter().any(|(_, spec)| spec.name() == phrase)
 }
 

@@ -76,13 +76,16 @@ pub const CAPTURE_CHOICES: [Command; 3] = [
 
 #[must_use]
 pub fn capture_command(phrase: &str) -> Option<Command> {
-    match tehuti_protocol::normalize_phrase(phrase).as_str() {
-        "screenshot" => Some(Command::Screenshot),
-        "screenshot window" => Some(Command::ScreenshotWindow),
-        "start recording" => Some(Command::StartRecording),
-        "stop recording" => Some(Command::StopRecording),
-        _ => None,
-    }
+    use crate::phrases::{SCREENSHOT, SCREENSHOT_WINDOW, START, STOP};
+    let normalized = tehuti_protocol::normalize_phrase(phrase);
+    [
+        (&SCREENSHOT, Command::Screenshot),
+        (&SCREENSHOT_WINDOW, Command::ScreenshotWindow),
+        (&START, Command::StartRecording),
+        (&STOP, Command::StopRecording),
+    ]
+    .into_iter()
+    .find_map(|(entry, command)| entry.matches(&normalized).then_some(command))
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

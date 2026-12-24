@@ -2413,13 +2413,9 @@ impl Compositor {
         if let Event::Speech { text } = event
             && !self.dispatch.keyboard().is_open()
             && !self.dispatch.keyboard().password_field_active()
-            && let Some(name) = text
-                .as_str()
-                .get(..13)
-                .filter(|prefix| prefix.eq_ignore_ascii_case("save this as "))
-                .and_then(|_| text.as_str().get(13..))
+            && let Some(name) = tehuti_core::phrases::saved_destination_name(text.as_str())
         {
-            self.save_destination(name.trim().trim_end_matches(['.', '!', '?']));
+            self.save_destination(name);
             return;
         }
         if self.hold_for_resolver(event) {

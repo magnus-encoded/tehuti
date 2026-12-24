@@ -7,7 +7,7 @@ use tehuti_protocol::{Action, KeyName, Text};
 )]
 pub(crate) fn actions(phrase: &str) -> Option<Vec<Action>> {
     let normalized = tehuti_protocol::normalize_phrase(phrase);
-    let tail = normalized.strip_prefix("type ")?;
+    let tail = crate::phrases::TYPE.argument(&normalized)?;
     let words: Vec<_> = tail.split_whitespace().collect();
     let mut remaining = words.as_slice();
     let mut actions = Vec::new();

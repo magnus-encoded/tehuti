@@ -47,26 +47,28 @@ fn workspace_number(word: &str) -> Option<NonZeroU8> {
 /// Relative steps such as "next workspace" or "wider" never match; those belong to the pad.
 #[must_use]
 pub fn parse(phrase: &str) -> Option<LayoutAction> {
+    use crate::phrases::{FULL_WIDTH, FULLSCREEN, MOVE_LEFT, MOVE_RIGHT, SEND, SEND_STAY, WORKSPACE};
     let normalized = tehuti_protocol::normalize_phrase(phrase);
-    match normalized.as_str() {
-        "full screen" | "fullscreen" => return Some(LayoutAction::ToggleFullscreen),
-        "full width" => return Some(LayoutAction::MaximizeColumn),
-        "move left" => return Some(LayoutAction::MoveColumnLeft),
-        "move right" => return Some(LayoutAction::MoveColumnRight),
-        _ => {}
+    for (entry, action) in [
+        (&FULLSCREEN, LayoutAction::ToggleFullscreen),
+        (&FULL_WIDTH, LayoutAction::MaximizeColumn),
+        (&MOVE_LEFT, LayoutAction::MoveColumnLeft),
+        (&MOVE_RIGHT, LayoutAction::MoveColumnRight),
+    ] {
+        if entry.matches(&normalized) {
+            return Some(action);
+        }
     }
-    if let Some(rest) = normalized.strip_prefix("workspace ") {
+    if let Some(rest) = WORKSPACE.argument(&normalized) {
         return workspace_number(rest).map(LayoutAction::FocusWorkspace);
     }
-    if let Some(rest) = normalized.strip_prefix("send to workspace ") {
+    if let Some(rest) = SEND.argument(&normalized) {
         if let Some(number) = rest.strip_suffix(" and stay") {
             return workspace_number(number).map(LayoutAction::MoveColumnToWorkspaceStay);
         }
         return workspace_number(rest).map(LayoutAction::MoveColumnToWorkspace);
     }
-    if let Some(rest) = normalized.strip_prefix("send and stay ") {
-        let rest = rest.strip_prefix("to ").unwrap_or(rest);
-        let rest = rest.strip_prefix("workspace ").unwrap_or(rest);
+    if let Some(rest) = SEND_STAY.argument(&normalized) {
         return workspace_number(rest).map(LayoutAction::MoveColumnToWorkspaceStay);
     }
     None
@@ -75,10 +77,10 @@ pub fn parse(phrase: &str) -> Option<LayoutAction> {
 #[must_use]
 pub const fn voice_name(action: LayoutAction) -> Option<&'static str> {
     match action {
-        LayoutAction::ToggleFullscreen => Some("full screen"),
-        LayoutAction::MaximizeColumn => Some("full width"),
-        LayoutAction::MoveColumnLeft => Some("move left"),
-        LayoutAction::MoveColumnRight => Some("move right"),
+        LayoutAction::ToggleFullscreen => Some(crate::phrases::FULLSCREEN.primary),
+        LayoutAction::MaximizeColumn => Some(crate::phrases::FULL_WIDTH.primary),
+        LayoutAction::MoveColumnLeft => Some(crate::phrases::MOVE_LEFT.primary),
+        LayoutAction::MoveColumnRight => Some(crate::phrases::MOVE_RIGHT.primary),
         LayoutAction::FocusColumnLeft
         | LayoutAction::FocusColumnRight
         | LayoutAction::FocusWindowUp

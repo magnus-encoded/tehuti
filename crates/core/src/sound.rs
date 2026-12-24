@@ -30,7 +30,7 @@ impl AudioOutput {
     /// The full phrase voice uses to select this output directly.
     #[must_use]
     pub fn voice_phrase(&self) -> String {
-        format!("speaker {}", self.spoken_name())
+        format!("{} {}", crate::phrases::SELECT_OUTPUT.primary, self.spoken_name())
     }
 
     /// The bar signpost shown when this output becomes active.
@@ -57,19 +57,22 @@ impl SoundCommand {
     /// Parses a whole transcript naming a built-in sound destination.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
+        use crate::phrases::{MIC_MUTE, MIC_ON, MUTE, SELECT_OUTPUT, SPEAKER, UNMUTE};
         let normalized = normalize_phrase(text);
-        match normalized.as_str() {
-            "speaker" => Some(Self::ChooseOutput),
-            "mute" => Some(Self::SetMute(true)),
-            "unmute" => Some(Self::SetMute(false)),
-            "microphone mute" => Some(Self::SetMicrophoneMute(true)),
-            "microphone on" => Some(Self::SetMicrophoneMute(false)),
-            _ => normalized
-                .strip_prefix("speaker ")
-                .map(str::trim)
-                .filter(|query| !query.is_empty())
-                .map(|query| Self::SelectOutput(query.into())),
-        }
+        [
+            (&SPEAKER, Self::ChooseOutput),
+            (&MUTE, Self::SetMute(true)),
+            (&UNMUTE, Self::SetMute(false)),
+            (&MIC_MUTE, Self::SetMicrophoneMute(true)),
+            (&MIC_ON, Self::SetMicrophoneMute(false)),
+        ]
+        .into_iter()
+        .find_map(|(entry, command)| entry.matches(&normalized).then_some(command))
+        .or_else(|| {
+            SELECT_OUTPUT
+                .argument(&normalized)
+                .map(|query| Self::SelectOutput(query.into()))
+        })
     }
 
     /// The bar text for speaker mute state; matches what voice says for it.

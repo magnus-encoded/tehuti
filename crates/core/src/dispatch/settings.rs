@@ -302,17 +302,13 @@ impl Settings {
 
     pub(super) fn event(&mut self, event: &Event, effects: &mut Vec<Effect>) -> bool {
         if let Event::Speech { text } = event
-            && text
-                .as_str()
-                .trim()
-                .trim_end_matches('.')
-                .eq_ignore_ascii_case("birds of a feather")
+            && crate::phrases::WALLPAPERS.matches_sentence(text.as_str())
         {
             effects.push(Effect::UnlockWallpapers);
             return true;
         }
         if let Event::Speech { text } = event
-            && is_open_phrase(text.as_str())
+            && crate::phrases::SETTINGS.matches_sentence(text.as_str())
         {
             self.toggle(effects);
             return true;
@@ -674,9 +670,9 @@ impl Settings {
     /// Voice may disable the pad in use: it is the way back when the pad is the problem.
     fn voice_destination(&mut self, phrase: &str, effects: &mut Vec<Effect>) -> bool {
         let phrase = tehuti_protocol::normalize_phrase(phrase);
-        let (target, enable) = if let Some(target) = phrase.strip_suffix(" on") {
+        let (target, enable) = if let Some(target) = crate::phrases::ENABLE.argument(&phrase) {
             (target, true)
-        } else if let Some(target) = phrase.strip_suffix(" off") {
+        } else if let Some(target) = crate::phrases::DISABLE.argument(&phrase) {
             (target, false)
         } else {
             return false;
@@ -876,12 +872,6 @@ fn resolution_of(mode: &str) -> &str {
 /// The refresh text of a `WIDTHxHEIGHT@RATE` mode name.
 fn rate_of(mode: &str) -> &str {
     mode.split_once('@').map_or("", |(_, rate)| rate)
-}
-
-fn is_open_phrase(text: &str) -> bool {
-    text.trim()
-        .trim_end_matches('.')
-        .eq_ignore_ascii_case("pop the hood")
 }
 
 impl Default for Settings {

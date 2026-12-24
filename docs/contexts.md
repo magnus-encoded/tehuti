@@ -342,6 +342,8 @@ section that does not exist is an error and skips that context; `--check-config`
 then lists the shared sections that exist. Editing a shared file reloads the
 contexts like editing a context does.
 
+`tehuti config commands` prints the built-in speech commands, their phrases, match rules, reservation status and display surfaces.
+
 `tehuti config share <context> <section>... [--as <name>]` moves one or more
 sections out of `<context>/context.toml` into one shared file and puts the
 include in their place. Each `<section>` is a dotted path such as

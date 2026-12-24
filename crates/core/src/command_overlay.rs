@@ -3,11 +3,11 @@ use crate::quick_info::InfoItem;
 use crate::ticker::{CommandEntry, Piece, command_entries_for};
 use tehuti_protocol::{Action, ButtonName, ButtonState, Context, LayoutAction, normalize_phrase};
 
-pub const VOICE_PHRASE: &str = "what can i say";
+pub const VOICE_PHRASE: &str = crate::phrases::COMMANDS.primary;
 
 #[must_use]
 pub fn is_open_phrase(phrase: &str) -> bool {
-    normalize_phrase(phrase) == VOICE_PHRASE
+    crate::phrases::COMMANDS.matches(&normalize_phrase(phrase))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -339,8 +339,18 @@ fn builtin_sound_items(pad: PadFamily) -> [Item; 6] {
     let guide = pad.piece(ButtonName::Guide);
     let chord = |button| vec![guide.clone(), Piece::Text("+".into()), pad.piece(button)];
     [
-        builtin_item(Vec::new(), Some("mute"), "Mute", EntryAction::SetMute(true)),
-        builtin_item(Vec::new(), Some("unmute"), "Unmute", EntryAction::SetMute(false)),
+        builtin_item(
+            Vec::new(),
+            Some(crate::phrases::MUTE.primary),
+            "Mute",
+            EntryAction::SetMute(true),
+        ),
+        builtin_item(
+            Vec::new(),
+            Some(crate::phrases::UNMUTE.primary),
+            "Unmute",
+            EntryAction::SetMute(false),
+        ),
         builtin_item(
             chord(ButtonName::West),
             None,
@@ -349,13 +359,13 @@ fn builtin_sound_items(pad: PadFamily) -> [Item; 6] {
         ),
         builtin_item(
             Vec::new(),
-            Some("microphone mute"),
+            Some(crate::phrases::MIC_MUTE.primary),
             "Microphone mute",
             EntryAction::SetMicrophoneMute(true),
         ),
         builtin_item(
             Vec::new(),
-            Some("microphone on"),
+            Some(crate::phrases::MIC_ON.primary),
             "Microphone on",
             EntryAction::SetMicrophoneMute(false),
         ),
@@ -390,13 +400,13 @@ fn builtin_info_and_settings_items() -> [Item; 5] {
         ),
         builtin_item(
             Vec::new(),
-            Some("configure"),
+            Some(crate::phrases::CONFIGURE.primary),
             "Configure context",
             EntryAction::ConfigureCurrentContext,
         ),
         builtin_item(
             Vec::new(),
-            Some("pop the hood"),
+            Some(crate::phrases::SETTINGS.primary),
             "Settings",
             EntryAction::OpenSettings,
         ),
@@ -407,7 +417,7 @@ fn builtin_layout_items() -> [Item; 7] {
     [
         builtin_item(
             Vec::new(),
-            Some("full screen"),
+            Some(crate::phrases::FULLSCREEN.primary),
             "Full screen",
             EntryAction::Protocol(Action::Layout {
                 action: LayoutAction::ToggleFullscreen,
@@ -415,7 +425,7 @@ fn builtin_layout_items() -> [Item; 7] {
         ),
         builtin_item(
             Vec::new(),
-            Some("full width"),
+            Some(crate::phrases::FULL_WIDTH.primary),
             "Full width",
             EntryAction::Protocol(Action::Layout {
                 action: LayoutAction::MaximizeColumn,
@@ -423,7 +433,7 @@ fn builtin_layout_items() -> [Item; 7] {
         ),
         builtin_item(
             Vec::new(),
-            Some("move left"),
+            Some(crate::phrases::MOVE_LEFT.primary),
             "Move left",
             EntryAction::Protocol(Action::Layout {
                 action: LayoutAction::MoveColumnLeft,
@@ -431,7 +441,7 @@ fn builtin_layout_items() -> [Item; 7] {
         ),
         builtin_item(
             Vec::new(),
-            Some("move right"),
+            Some(crate::phrases::MOVE_RIGHT.primary),
             "Move right",
             EntryAction::Protocol(Action::Layout {
                 action: LayoutAction::MoveColumnRight,
@@ -462,19 +472,19 @@ fn builtin_global_items(pad: PadFamily, level: crate::Level, passthrough_app: bo
     let mut items = vec![
         builtin_item(
             keyboard_pad,
-            Some("keyboard"),
+            Some(crate::phrases::KEYBOARD.primary),
             "Keyboard",
             EntryAction::OpenKeyboard,
         ),
         builtin_item(
             Vec::new(),
-            Some("mouse mode"),
+            Some(crate::phrases::MOUSE.primary),
             "Mouse mode",
             EntryAction::ToggleMouseMode,
         ),
         builtin_item(
             Vec::new(),
-            Some("close"),
+            Some(crate::phrases::CLOSE.primary),
             "Close",
             EntryAction::Protocol(Action::Close),
         ),
@@ -482,7 +492,7 @@ fn builtin_global_items(pad: PadFamily, level: crate::Level, passthrough_app: bo
     if level == crate::Level::App {
         items.push(builtin_item(
             Vec::new(),
-            Some("scratch that"),
+            Some(crate::phrases::SCRATCH.primary),
             "Undo",
             EntryAction::Protocol(Action::UndoDictation),
         ));

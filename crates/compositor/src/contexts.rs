@@ -129,7 +129,7 @@ pub fn load_each(directory: &Path) -> Result<Vec<FileOutcome>, LoadError> {
     Ok(context_paths(directory, true)?
         .into_iter()
         .filter_map(|path| {
-            load_one(&path, directory)
+            parse_one(&path, directory)
                 .map(|loaded| loaded.map(|context| (path, context)))
                 .transpose()
         })
@@ -235,6 +235,23 @@ fn context_paths(directory: &Path, strict: bool) -> Result<Vec<PathBuf>, LoadErr
 }
 
 fn load_one(path: &Path, directory: &Path) -> Result<Option<Context>, LoadError> {
+    let context = parse_one(path, directory)?;
+    if let Some(context) = &context {
+        for mapping in context.speech_mappings() {
+            if let Some(reason) = unreachable_phrase(mapping.phrase) {
+                tracing::warn!(
+                    path = %path.display(),
+                    phrase = mapping.phrase,
+                    %reason,
+                    "context speech phrase never reaches a context"
+                );
+            }
+        }
+    }
+    Ok(context)
+}
+
+fn parse_one(path: &Path, directory: &Path) -> Result<Option<Context>, LoadError> {
     let failed = |message: String| LoadError {
         path: path.to_path_buf(),
         message,
@@ -249,16 +266,6 @@ fn load_one(path: &Path, directory: &Path) -> Result<Option<Context>, LoadError>
             for warning in context.warnings() {
                 tracing::warn!(path = %path.display(), %warning, "context speech phrase");
             }
-            for mapping in context.speech_mappings() {
-                if let Some(reason) = unreachable_phrase(mapping.phrase) {
-                    tracing::warn!(
-                        path = %path.display(),
-                        phrase = mapping.phrase,
-                        %reason,
-                        "context speech phrase never reaches a context"
-                    );
-                }
-            }
             Ok(Some(context))
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -268,34 +275,7 @@ fn load_one(path: &Path, directory: &Path) -> Result<Option<Context>, LoadError>
 
 #[must_use]
 pub fn unreachable_phrase(phrase: &str) -> Option<String> {
-    use tehuti_core::{adjuster, sound, unit_verbs, update};
-
-    if tehuti_core::phrase_reaches_contexts(phrase) {
-        return None;
-    }
-    if let Some(word) = unit_verbs::reserved_word(phrase) {
-        return Some(format!("core owns this reserved unit verb {word:?}"));
-    }
-    if unit_verbs::is_scratch_that(phrase) {
-        return Some("core owns this reserved unit verb \"scratch that\"".to_owned());
-    }
-    let kind = if sound::is_reserved_phrase(phrase) {
-        "sound "
-    } else if adjuster::parse_brightness_phrase(phrase).is_some() {
-        "brightness "
-    } else if update::is_reserved_phrase(phrase) {
-        "rollback "
-    } else if matches!(
-        tehuti_core::menu::capture_command(phrase),
-        Some(tehuti_core::menu::Command::StartRecording | tehuti_core::menu::Command::StopRecording)
-    ) {
-        "recording "
-    } else if tehuti_core::menu::capture_command(phrase).is_some() {
-        "screenshot "
-    } else {
-        ""
-    };
-    Some(format!("core takes this {kind}phrase before any context"))
+    tehuti_core::phrases::reserved_reason(phrase)
 }
 
 /// Trailing debounce: a burst of changes yields one reload once it goes quiet.

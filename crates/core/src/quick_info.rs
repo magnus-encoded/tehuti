@@ -22,10 +22,14 @@ impl InfoItem {
     /// The exact spoken phrase that jumps to this item, and the signpost shown on its notice.
     #[must_use]
     pub const fn voice_name(self) -> &'static str {
+        self.entry().primary
+    }
+
+    const fn entry(self) -> &'static crate::phrases::Entry {
         match self {
-            Self::Time => "what time is it",
-            Self::Date => "date",
-            Self::Battery => "battery",
+            Self::Time => &crate::phrases::TIME,
+            Self::Date => &crate::phrases::DATE,
+            Self::Battery => &crate::phrases::BATTERY,
         }
     }
 
@@ -46,7 +50,7 @@ pub fn from_phrase(phrase: &str) -> Option<InfoItem> {
     let normalized = tehuti_protocol::normalize_phrase(phrase);
     InfoItem::ALL
         .into_iter()
-        .find(|item| item.voice_name() == normalized)
+        .find(|item| item.entry().matches(&normalized))
 }
 
 /// Charging state reported by the machine's system battery.

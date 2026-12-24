@@ -6,11 +6,11 @@ use tehuti_protocol::{ButtonName, StickDirection};
 
 /// Spoken names and launcher labels for built-in sessions (<https://github.com/magnus-encoded/tehuti/issues/1103>).
 pub const BUILT_IN_ASPECTS: &[(&str, &str)] = &[
-    ("stack", "Stack"),
-    ("width", "Width"),
-    ("height", "Height"),
-    ("volume", "Volume"),
-    ("brightness", "Brightness"),
+    (crate::phrases::STACK.primary, "Stack"),
+    (crate::phrases::WIDTH.primary, "Width"),
+    (crate::phrases::HEIGHT.primary, "Height"),
+    (crate::phrases::VOLUME.primary, "Volume"),
+    (crate::phrases::BRIGHTNESS.primary, "Brightness"),
 ];
 
 /// Minimum hardware brightness percentage, kept above zero so panels stay lit.
@@ -62,18 +62,22 @@ pub enum BrightnessPhrase {
 #[must_use]
 pub fn parse_brightness_phrase(text: &str) -> Option<BrightnessPhrase> {
     let normalized = tehuti_protocol::normalize_phrase(text);
-    if normalized == "brightness" {
+    if crate::phrases::BRIGHTNESS.matches(&normalized) {
         return Some(BrightnessPhrase::Open);
     }
-    let rest = normalized.strip_prefix("brightness ")?;
+    let rest = crate::phrases::SET_BRIGHTNESS.argument(&normalized)?;
+    brightness_target(rest).map(BrightnessPhrase::Set)
+}
+
+pub(super) fn brightness_target(rest: &str) -> Option<u8> {
     let target = rest.strip_suffix(" percent").unwrap_or(rest);
     if target == "maximum" {
-        return Some(BrightnessPhrase::Set(BRIGHTNESS_MAX));
+        return Some(BRIGHTNESS_MAX);
     }
     if target == "minimum" {
-        return Some(BrightnessPhrase::Set(BRIGHTNESS_MIN));
+        return Some(BRIGHTNESS_MIN);
     }
-    parse_spoken_percent(target).map(|value| BrightnessPhrase::Set(clamp_brightness(value)))
+    parse_spoken_percent(target).map(clamp_brightness)
 }
 
 fn parse_spoken_percent(text: &str) -> Option<u8> {
@@ -152,9 +156,13 @@ impl SizeAxis {
     /// The spoken name that opens the stepper.
     #[must_use]
     pub const fn phrase(self) -> &'static str {
+        self.entry().primary
+    }
+
+    pub(super) const fn entry(self) -> &'static crate::phrases::Entry {
         match self {
-            Self::Width => "width",
-            Self::Height => "height",
+            Self::Width => &crate::phrases::WIDTH,
+            Self::Height => &crate::phrases::HEIGHT,
         }
     }
 }
