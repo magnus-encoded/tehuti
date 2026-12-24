@@ -94,7 +94,7 @@ impl Files {
         if !self.debounce.due(now) {
             return None;
         }
-        let changed = std::mem::take(&mut self.executable_changed);
+        let changed = core::mem::take(&mut self.executable_changed);
         Some(match self.reload() {
             Err(error) if changed => {
                 let plugin = self
