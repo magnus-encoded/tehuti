@@ -13,7 +13,8 @@ enum Kind {
 enum Surface {
     Menu,
     Settings,
-    Notice,
+    CommandOverlay,
+    Nowhere,
 }
 
 #[derive(Clone, Copy)]
@@ -47,7 +48,7 @@ use Kind::{Named, Tail, Whole};
 use Reservation::{
     Brightness, Configure, Invoke, Launcher, Overlay, Recording, Rollback, Screenshot, Sound, Undo,
 };
-use Surface::{Menu, Notice, Settings};
+use Surface::{CommandOverlay, Menu, Nowhere, Settings};
 
 macro_rules! commands {
     ($($(#[$attr:meta])* $id:ident: $name:expr, $kind:ident, $reserved:expr, $surface:ident,
@@ -73,16 +74,16 @@ macro_rules! commands {
 }
 
 commands! {
-    CLOSE: "close_window", Whole, None, Notice, ["close"];
-    TAB_LEFT: "tab_left", Whole, None, Notice, ["tab left"];
-    TAB_RIGHT: "tab_right", Whole, None, Notice, ["tab right"];
-    SCRATCH: "scratch_that", Whole, Some(Undo), Notice, ["scratch that"];
-    OPEN: "open", Tail, Some(Launcher(Application)), Notice, ["open"] nb ["åpne"];
-    WORK_ON: "work_on", Tail, Some(Launcher(Project)), Notice, ["work on"];
-    WORK: "work", Tail, Some(Launcher(Project)), Notice, ["work"];
-    NEW: "new", Whole, Some(Launcher(Creation)), Notice, ["new"];
-    NEW_QUERY: "new_query", Tail, None, Notice, ["new"];
-    CONFIGURE: "configure", Whole, Some(Configure), Settings,
+    CLOSE: "close_window", Whole, None, CommandOverlay, ["close"];
+    TAB_LEFT: "tab_left", Whole, None, Nowhere, ["tab left"];
+    TAB_RIGHT: "tab_right", Whole, None, Nowhere, ["tab right"];
+    SCRATCH: "scratch_that", Whole, Some(Undo), CommandOverlay, ["scratch that"];
+    OPEN: "open", Tail, Some(Launcher(Application)), Nowhere, ["open"] nb ["åpne"];
+    WORK_ON: "work_on", Tail, Some(Launcher(Project)), Nowhere, ["work on"];
+    WORK: "work", Tail, Some(Launcher(Project)), Nowhere, ["work"];
+    NEW: "new", Whole, Some(Launcher(Creation)), Nowhere, ["new"];
+    NEW_QUERY: "new_query", Tail, None, Nowhere, ["new"];
+    CONFIGURE: "configure", Whole, Some(Configure), CommandOverlay,
         ["configure", "configure this app", "configure context"]
         nb ["konfigurer", "konfigurer denne appen", "konfigurer kontekst"];
     CONFIGURE_MIC: "configure_microphone", Whole, Some(Configure), Settings,
@@ -92,42 +93,42 @@ commands! {
     START: Command::StartRecording.key(), Whole, Some(Recording), Menu, ["start recording"];
     STOP: Command::StopRecording.key(), Whole, Some(Recording), Menu, ["stop recording"];
     COMMANDS: Command::WhatCanISay.key(), Whole, Some(Overlay), Menu, ["what can i say"];
-    KEYBOARD: "keyboard", Whole, None, Notice, ["keyboard"];
-    MOUSE: "mouse_mode", Whole, None, Notice, ["mouse mode"];
-    STACK: "stack", Whole, None, Notice, ["stack"];
-    WIDTH: "width", Whole, None, Notice, ["width"];
-    HEIGHT: "height", Whole, None, Notice, ["height"];
-    VOLUME: "volume", Whole, None, Notice, ["volume"];
-    BRIGHTNESS: "brightness", Whole, Some(Brightness), Notice, ["brightness"];
-    SET_BRIGHTNESS: "set_brightness", Tail, Some(Brightness), Notice, ["brightness"];
-    SETTINGS: "pop_the_hood", Whole, None, Settings, ["pop the hood"];
-    WALLPAPERS: "birds_of_a_feather", Whole, None, Notice, ["birds of a feather"];
+    KEYBOARD: "keyboard", Whole, None, CommandOverlay, ["keyboard"];
+    MOUSE: "mouse_mode", Whole, None, CommandOverlay, ["mouse mode"];
+    STACK: "stack", Whole, None, Nowhere, ["stack"];
+    WIDTH: "width", Whole, None, Nowhere, ["width"];
+    HEIGHT: "height", Whole, None, Nowhere, ["height"];
+    VOLUME: "volume", Whole, None, Nowhere, ["volume"];
+    BRIGHTNESS: "brightness", Whole, Some(Brightness), Nowhere, ["brightness"];
+    SET_BRIGHTNESS: "set_brightness", Tail, Some(Brightness), Nowhere, ["brightness"];
+    SETTINGS: "pop_the_hood", Whole, None, CommandOverlay, ["pop the hood"];
+    WALLPAPERS: "birds_of_a_feather", Whole, None, Nowhere, ["birds of a feather"];
     ENABLE: "input_on", Named, None, Settings, ["on"];
     DISABLE: "input_off", Named, None, Settings, ["off"];
-    INVOKE: "invoke", Tail, Some(Invoke), Notice, ["invoke"];
-    TYPE: "type", Tail, None, Notice, ["type"];
-    SAVE: "save_this_as", Tail, None, Notice, ["save this as"];
-    MUTE: "mute", Whole, Some(Sound), Notice, ["mute"];
-    UNMUTE: "unmute", Whole, Some(Sound), Notice, ["unmute"];
-    MIC_MUTE: "microphone_mute", Whole, Some(Sound), Notice, ["microphone mute"];
-    MIC_ON: "microphone_on", Whole, Some(Sound), Notice, ["microphone on"];
-    SPEAKER: "speaker", Whole, Some(Sound), Notice, ["speaker"];
-    SELECT_OUTPUT: "select_speaker", Tail, Some(Sound), Notice, ["speaker"];
+    INVOKE: "invoke", Tail, Some(Invoke), Nowhere, ["invoke"];
+    TYPE: "type", Tail, None, Nowhere, ["type"];
+    SAVE: "save_this_as", Tail, None, Nowhere, ["save this as"];
+    MUTE: "mute", Whole, Some(Sound), CommandOverlay, ["mute"];
+    UNMUTE: "unmute", Whole, Some(Sound), CommandOverlay, ["unmute"];
+    MIC_MUTE: "microphone_mute", Whole, Some(Sound), CommandOverlay, ["microphone mute"];
+    MIC_ON: "microphone_on", Whole, Some(Sound), CommandOverlay, ["microphone on"];
+    SPEAKER: "speaker", Whole, Some(Sound), Nowhere, ["speaker"];
+    SELECT_OUTPUT: "select_speaker", Tail, Some(Sound), Nowhere, ["speaker"];
     UPDATE: "update", Whole, None, Settings, ["update"];
     PREVIOUS: "previous_version", Whole, Some(Rollback), Settings, ["previous version"];
-    TIME: "what_time_is_it", Whole, None, Notice, ["what time is it"];
-    DATE: "date", Whole, None, Notice, ["date"];
-    BATTERY: "battery", Whole, None, Notice, ["battery"];
-    FULLSCREEN: "full_screen", Whole, None, Notice, ["full screen", "fullscreen"];
-    FULL_WIDTH: "full_width", Whole, None, Notice, ["full width"];
-    MOVE_LEFT: "move_left", Whole, None, Notice, ["move left"];
-    MOVE_RIGHT: "move_right", Whole, None, Notice, ["move right"];
-    WORKSPACE: "workspace", Tail, None, Notice, ["workspace"];
-    SEND: "send_to_workspace", Tail, None, Notice, ["send to workspace"];
-    SEND_STAY: "send_and_stay", Tail, None, Notice,
+    TIME: "what_time_is_it", Whole, None, CommandOverlay, ["what time is it"];
+    DATE: "date", Whole, None, CommandOverlay, ["date"];
+    BATTERY: "battery", Whole, None, CommandOverlay, ["battery"];
+    FULLSCREEN: "full_screen", Whole, None, CommandOverlay, ["full screen", "fullscreen"];
+    FULL_WIDTH: "full_width", Whole, None, CommandOverlay, ["full width"];
+    MOVE_LEFT: "move_left", Whole, None, CommandOverlay, ["move left"];
+    MOVE_RIGHT: "move_right", Whole, None, CommandOverlay, ["move right"];
+    WORKSPACE: "workspace", Tail, None, CommandOverlay, ["workspace"];
+    SEND: "send_to_workspace", Tail, None, CommandOverlay, ["send to workspace"];
+    SEND_STAY: "send_and_stay", Tail, None, Nowhere,
         ["send and stay to workspace", "send and stay workspace", "send and stay to", "send and stay"];
     #[cfg(test)]
-    TEST_OPEN: "test_open", Tail, Some(Launcher(Application)), Notice, ["Öffne"];
+    TEST_OPEN: "test_open", Tail, Some(Launcher(Application)), Nowhere, ["Öffne"];
 }
 
 impl Entry {
@@ -279,10 +280,41 @@ pub fn command_listing() -> String {
         let surface = match entry.surface {
             Menu => "system menu entry",
             Settings => "settings title",
-            Notice => "notice",
+            CommandOverlay => "command overlay",
+            Nowhere => "nowhere",
         };
         listing.push_str(&[entry.name, &phrases, kind, reserved, surface].join("\t"));
         listing.push('\n');
     }
     listing
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_builtin_overlay_phrase_has_an_overlay_surface() {
+        for level in [crate::Level::App, crate::Level::Columns] {
+            let groups = crate::command_overlay::build_groups(
+                None,
+                None,
+                None,
+                crate::pad::PadFamily::default(),
+                level,
+                None,
+            );
+            for voice in groups
+                .iter()
+                .flat_map(|group| &group.items)
+                .filter_map(|item| item.voice.as_deref())
+            {
+                let normalized = tehuti_protocol::normalize_phrase(voice);
+                assert!(
+                    super::TABLE.iter().any(|entry| {
+                        entry.matches(&normalized) && matches!(entry.surface, super::Surface::CommandOverlay)
+                    }),
+                    "{voice}"
+                );
+            }
+        }
+    }
 }

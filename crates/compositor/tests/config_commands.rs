@@ -36,14 +36,22 @@ fn config_commands_prints_name_phrases_reserved_flag_and_surface() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     let listing = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(listing, tehuti_core::phrases::command_listing());
+    for row in [
+        "close_window\tclose\twhole phrase\tno\tcommand overlay",
+        "keyboard\tkeyboard\twhole phrase\tno\tcommand overlay",
+        "screenshot\tscreenshot\twhole phrase\tyes\tsystem menu entry",
+        "pop_the_hood\tpop the hood\twhole phrase\tno\tcommand overlay",
+        "invoke\tinvoke\tfixed words then tail\tyes\tnowhere",
+    ] {
+        assert!(listing.lines().any(|line| line == row), "{row}");
+    }
     assert_eq!(
         listing.lines().next(),
         Some("name\tphrases\tmatch\treserved\tsurface")
     );
     assert!(listing.contains("\tstart recording\twhole phrase\tyes\tsystem menu entry"));
     assert!(listing.contains("\t<name> on\tname then fixed words\tno\tsettings title"));
-    assert!(listing.contains("\tclose\twhole phrase\tno\tnotice"));
+    assert!(listing.contains("\tclose\twhole phrase\tno\tcommand overlay"));
 }
 
 const RESERVED: &[&str] = &[

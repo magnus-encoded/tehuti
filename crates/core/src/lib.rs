@@ -977,11 +977,7 @@ const NO_MAPPING_NOTICE: &str = "NO SPEECH MAPPING";
 #[must_use]
 pub fn speech_falls_through(state: &State, phrase: &str) -> bool {
     if phrase.trim().is_empty()
-        || unit_verbs::launcher_request(phrase).is_some()
-        || unit_verbs::settings_route(phrase, None).is_some()
-        || update::is_reserved_phrase(phrase)
-        || sound::is_reserved_phrase(phrase)
-        || command_overlay::is_open_phrase(phrase)
+        || !phrases::phrase_reaches_contexts(phrase)
         || quick_info_default(state, phrase)
         || (update::parse_phrase(phrase).is_some() && !state.context_maps_speech(phrase))
     {

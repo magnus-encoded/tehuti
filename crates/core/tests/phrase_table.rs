@@ -28,19 +28,22 @@ fn phrase_table_entry_has_name_phrases_match_kind_reserved_flag_and_surface() {
         );
         assert!(matches!(reserved, "yes" | "no"), "{line}");
         assert!(
-            matches!(surface, "system menu entry" | "settings title" | "notice"),
+            matches!(
+                surface,
+                "system menu entry" | "settings title" | "command overlay" | "nowhere"
+            ),
             "{line}"
         );
     }
     for line in [
-        "close_window\tclose\twhole phrase\tno\tnotice",
+        "close_window\tclose\twhole phrase\tno\tcommand overlay",
         "start_recording\tstart recording\twhole phrase\tyes\tsystem menu entry",
         "stop_recording\tstop recording\twhole phrase\tyes\tsystem menu entry",
-        "scratch_that\tscratch that\twhole phrase\tyes\tnotice",
-        "pop_the_hood\tpop the hood\twhole phrase\tno\tsettings title",
+        "scratch_that\tscratch that\twhole phrase\tyes\tcommand overlay",
+        "pop_the_hood\tpop the hood\twhole phrase\tno\tcommand overlay",
         "input_off\t<name> off\tname then fixed words\tno\tsettings title",
-        "work_on\twork on\tfixed words then tail\tyes\tnotice",
-        "invoke\tinvoke\tfixed words then tail\tyes\tnotice",
+        "work_on\twork on\tfixed words then tail\tyes\tnowhere",
+        "invoke\tinvoke\tfixed words then tail\tyes\tnowhere",
     ] {
         assert!(listing.lines().any(|row| row == line), "missing {line}");
     }
@@ -173,5 +176,21 @@ fn an_incomplete_project_command_does_not_fall_back_to_a_shorter_verb() {
     for heard in ["work on", "work on on"] {
         assert_eq!(tehuti_core::unit_verbs::launcher_request(heard), None);
         assert!(tehuti_core::phrase_reaches_contexts(heard));
+    }
+}
+
+#[test]
+fn reserved_commands_do_not_fall_through() {
+    for phrase in [
+        "screenshot",
+        "start recording",
+        "brightness 27",
+        "scratch that",
+        "invoke help",
+    ] {
+        assert!(
+            !tehuti_core::speech_falls_through(&tehuti_core::State::default(), phrase),
+            "{phrase}"
+        );
     }
 }
