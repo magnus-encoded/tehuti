@@ -238,7 +238,7 @@ fn load_one(path: &Path, directory: &Path) -> Result<Option<Context>, LoadError>
     let context = parse_one(path, directory)?;
     if let Some(context) = &context {
         for mapping in context.speech_mappings() {
-            if let Some(reason) = tehuti_core::phrases::reserved_reason_for_context(mapping.phrase, context) {
+            if let Some(reason) = unreachable_phrase(mapping.phrase) {
                 tracing::warn!(
                     path = %path.display(),
                     phrase = mapping.phrase,

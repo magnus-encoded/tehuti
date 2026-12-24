@@ -32,12 +32,6 @@ enum Reservation {
     SettingsPanel,
 }
 
-impl Reservation {
-    const fn applies(self, passthrough: bool) -> bool {
-        !passthrough || !matches!(self, Self::SettingsPanel)
-    }
-}
-
 type Patterns = std::sync::OnceLock<Vec<(&'static str, String)>>;
 
 pub(super) struct Entry {
@@ -242,37 +236,18 @@ pub(super) fn reserved_word(phrase: &str) -> Option<&'static str> {
     reservation(phrase, |owner| matches!(owner, Launcher(_) | Configure)).map(|claim| claim.words)
 }
 
-pub(super) fn taken_before_contexts(phrase: &str, passthrough: bool) -> bool {
-    reservation(phrase, |owner| {
-        owner.applies(passthrough) && !matches!(owner, Undo | Invoke)
-    })
-    .is_some()
-}
-
-pub(super) fn reaches_contexts(phrase: &str, passthrough: bool) -> bool {
-    reservation(phrase, |owner| owner.applies(passthrough)).is_none()
+pub(super) fn taken_before_contexts(phrase: &str) -> bool {
+    reservation(phrase, |owner| !matches!(owner, Undo | Invoke)).is_some()
 }
 
 #[must_use]
 pub fn phrase_reaches_contexts(phrase: &str) -> bool {
-    reaches_contexts(phrase, false)
+    reservation(phrase, |_| true).is_none()
 }
 
 #[must_use]
 pub fn reserved_reason(phrase: &str) -> Option<String> {
-    reservation_reason(phrase, false)
-}
-
-#[must_use]
-pub fn reserved_reason_for_context(phrase: &str, context: &tehuti_protocol::Context) -> Option<String> {
-    reservation_reason(
-        phrase,
-        context.app_id() != crate::GLOBAL_APP_ID && context.passthrough(),
-    )
-}
-
-fn reservation_reason(phrase: &str, passthrough: bool) -> Option<String> {
-    let Claim { owner, words, .. } = reservation(phrase, |owner| owner.applies(passthrough))?;
+    let Claim { owner, words, .. } = reservation(phrase, |_| true)?;
     let kind = match owner {
         Launcher(_) | Configure | Undo => {
             return Some(format!("core owns this reserved unit verb {words:?}"));
@@ -283,9 +258,7 @@ fn reservation_reason(phrase: &str, passthrough: bool) -> Option<String> {
         Rollback => "rollback ",
         Recording => "recording ",
         Screenshot => "screenshot ",
-        SettingsPanel => {
-            return Some("core takes this settings phrase before any context outside pad passthrough".into());
-        }
+        SettingsPanel => "settings ",
         Overlay => "",
     };
     Some(format!("core takes this {kind}phrase before any context"))

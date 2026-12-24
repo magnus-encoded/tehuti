@@ -431,7 +431,7 @@ order = 1
     }
 
     #[test]
-    fn settings_warnings_follow_the_focused_contexts_speech_route() {
+    fn settings_mappings_warn_with_or_without_pad_passthrough() {
         let directory = tempfile::tempdir().unwrap();
         for (app, passthrough) in [("editor", false), ("game", true)] {
             write(
@@ -439,19 +439,24 @@ order = 1
                 &format!("{app}/context.toml"),
                 &format!(
                     "app_id = '{app}'\n[pad]\npassthrough = {passthrough}\n[speech]\n\
-                     'settings' = {{ key = 'enter' }}\n'open settings' = {{ key = 'tab' }}"
+                     'settings' = {{ key = 'enter' }}\n'open settings' = {{ key = 'tab' }}\n\
+                     'pop the hood' = {{ key = 'a' }}\n'up the hood' = {{ key = 'b' }}"
                 ),
             );
         }
         let report = check(directory.path());
-        assert_eq!(report.findings.len(), 3, "{report}");
-        for finding in &report.findings {
-            assert_eq!(finding.severity, Severity::Warning);
-            if finding.path.ends_with("editor/context.toml") {
-                assert!(finding.message.contains("settings phrase"), "{report}");
-            } else {
-                assert!(finding.message.contains("open settings"), "{report}");
-                assert!(finding.message.contains("reserved unit verb"), "{report}");
+        assert_eq!(report.findings.len(), 8, "{report}");
+        for app in ["editor", "game"] {
+            for phrase in ["settings", "open settings", "pop the hood", "up the hood"] {
+                assert!(
+                    report.findings.iter().any(|finding| {
+                        finding.path.ends_with(format!("{app}/context.toml"))
+                            && finding.severity == Severity::Warning
+                            && finding.message.contains(&format!("{phrase:?} never fires"))
+                            && finding.message.contains("settings phrase")
+                    }),
+                    "{report}"
+                );
             }
         }
     }

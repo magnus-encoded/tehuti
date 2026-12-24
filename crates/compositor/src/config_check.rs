@@ -273,8 +273,7 @@ fn report_unreachable_speech(report: &mut Report, loaded: &[(PathBuf, tehuti_pro
         let mut unreachable: Vec<_> = context
             .speech_mappings()
             .filter_map(|mapping| {
-                tehuti_core::phrases::reserved_reason_for_context(mapping.phrase, context)
-                    .map(|reason| (mapping, reason))
+                crate::contexts::unreachable_phrase(mapping.phrase).map(|reason| (mapping, reason))
             })
             .collect();
         unreachable.sort_by_key(|(mapping, _)| mapping.phrase);

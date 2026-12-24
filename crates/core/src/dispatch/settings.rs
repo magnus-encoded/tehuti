@@ -317,12 +317,6 @@ impl Settings {
             effects.push(Effect::UnlockWallpapers);
             return true;
         }
-        if let Event::Speech { text } = event
-            && crate::phrases::is_settings_phrase(text.as_str())
-        {
-            self.toggle(effects);
-            return true;
-        }
         if self.open
             && self.page == Page::Input
             && let Event::Speech { text } = event
@@ -380,7 +374,7 @@ impl Settings {
         (was_held, stale_confirm)
     }
 
-    fn toggle(&mut self, effects: &mut Vec<Effect>) {
+    pub(super) fn toggle(&mut self, effects: &mut Vec<Effect>) {
         if self.open {
             self.close(effects);
         } else {
