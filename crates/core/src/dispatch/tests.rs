@@ -111,6 +111,7 @@ impl World {
                     | Effect::SettingsMode(_)
                     | Effect::PersistMode(_)
                     | Effect::SettingsBarFont(_)
+                    | Effect::SettingsBarCorner(_)
                     | Effect::SetUpdateChannel(_)
                     | Effect::SettingsModalityLog(_)
                     | Effect::SettingsScale(_)
@@ -2274,21 +2275,33 @@ fn settings_navigation_is_bounded_and_consumes_client_input() {
     assert!(state.settings().open);
     assert_eq!(state.settings().page, Page::Display);
     world.trace.clear();
-    for _ in 0..8 {
+    for _ in 0..3 {
         state = settings_button(&mut world, state, ButtonName::DpadDown);
     }
-    assert_eq!(
-        state.settings().display_focus.row,
-        3,
-        "down stops at the last row"
-    );
+    assert_eq!(state.settings().display_focus.row, 3, "font follows scale");
     for _ in 0..8 {
         state = settings_button(&mut world, state, ButtonName::DpadRight);
     }
     assert_eq!(
         state.settings().display_focus.col,
         1,
-        "right stops at the last tile"
+        "right stops at the last font"
+    );
+    for _ in 0..8 {
+        state = settings_button(&mut world, state, ButtonName::DpadDown);
+    }
+    assert_eq!(
+        state.settings().display_focus.row,
+        4,
+        "down stops at the corner row"
+    );
+    for _ in 0..8 {
+        state = settings_button(&mut world, state, ButtonName::DpadRight);
+    }
+    assert_eq!(
+        state.settings().display_focus.col,
+        5,
+        "right stops at the last corner tile"
     );
     for _ in 0..8 {
         state = settings_button(&mut world, state, ButtonName::DpadUp);
@@ -2302,6 +2315,7 @@ fn settings_navigation_is_bounded_and_consumes_client_input() {
                 | Effect::SettingsMode(_)
                 | Effect::SettingsScale(_)
                 | Effect::SettingsBarFont(_)
+                | Effect::SettingsBarCorner(_)
                 | Effect::SetUpdateChannel(_)
                 | Effect::SettingsModalityLog(_)
         )),

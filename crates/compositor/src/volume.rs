@@ -37,8 +37,14 @@ pub enum Reply {
 }
 
 #[derive(Debug)]
+enum Work {
+    Command(Request),
+    SampleMute(&'static str, mpsc::Sender<Option<bool>>),
+}
+
+#[derive(Debug)]
 pub struct Backend {
-    requests: mpsc::Sender<Request>,
+    requests: mpsc::Sender<Work>,
     replies: mpsc::Receiver<Reply>,
 }
 
@@ -58,7 +64,13 @@ impl Backend {
         let (output, replies) = mpsc::channel();
         let _worker = std::thread::Builder::new().name("volume".into()).spawn(move || {
             while let Ok(request) = input.recv() {
-                let reply = handle_request(&mut run, request);
+                let reply = match request {
+                    Work::Command(command) => handle_request(&mut run, command),
+                    Work::SampleMute(target, sender) => {
+                        let _sent = sender.send(read_mute(&mut run, target).ok());
+                        continue;
+                    }
+                };
                 if output.send(reply).is_err() {
                     break;
                 }
@@ -70,7 +82,20 @@ impl Backend {
     /// # Errors
     /// The audio worker exited.
     pub fn request(&self, request: Request) -> Result<(), String> {
-        self.requests.send(request).map_err(|error| error.to_string())
+        self.requests
+            .send(Work::Command(request))
+            .map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn sample_mute(
+        &self,
+        microphone: bool,
+        sender: mpsc::Sender<Option<bool>>,
+    ) -> Result<(), String> {
+        let target = if microphone { DEFAULT_SOURCE } else { DEFAULT_SINK };
+        self.requests
+            .send(Work::SampleMute(target, sender))
+            .map_err(|error| error.to_string())
     }
 
     pub fn poll(&self) -> impl Iterator<Item = Reply> + '_ {
@@ -109,6 +134,13 @@ fn set_mute(
     mode: &str,
 ) -> Result<bool, String> {
     let _applied = run(&["set-mute".into(), target.into(), mode.into()])?;
+    read_mute(run, target)
+}
+
+fn read_mute(
+    run: &mut impl FnMut(&[String]) -> Result<String, String>,
+    target: &str,
+) -> Result<bool, String> {
     let reply = run(&["get-volume".into(), target.into()])?;
     parse_muted(&reply)
 }

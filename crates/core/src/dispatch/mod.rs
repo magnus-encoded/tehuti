@@ -67,6 +67,7 @@ pub enum Input {
     WallpaperSaved(usize),
     DisplayScale(core::num::NonZeroU32),
     BarFont(crate::bar::Font),
+    BarCorner(crate::bar_corner::Corner),
     UpdateChannel(crate::update::Channel),
     ModalityLog(bool),
     Wallpapers {
@@ -208,6 +209,7 @@ pub enum Effect {
     PersistMode(usize),
     SettingsScale(core::num::NonZeroU32),
     SettingsBarFont(crate::bar::Font),
+    SettingsBarCorner(crate::bar_corner::Corner),
     SetUpdateChannel(crate::update::Channel),
     SettingsModalityLog(bool),
     WallpaperPreview(usize),
@@ -1044,6 +1046,7 @@ fn step_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         Input::Choice(choice) => open_choice(state, *choice),
         input @ (Input::DisplayModes { .. }
         | Input::BarFont(_)
+        | Input::BarCorner(_)
         | Input::UpdateChannel(_)
         | Input::ModalityLog(_)
         | Input::DisplayScale(_)
@@ -1132,6 +1135,7 @@ fn frame_input(state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::Wallpapers { .. }
         | Input::WallpaperSaved(_)
         | Input::BarFont(_)
+        | Input::BarCorner(_)
         | Input::UpdateChannel(_)
         | Input::ModalityLog(_)
         | Input::DisplayScale(_)
@@ -1209,6 +1213,7 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
         | Input::Wallpapers { .. }
         | Input::WallpaperSaved(_)
         | Input::BarFont(_)
+        | Input::BarCorner(_)
         | Input::UpdateChannel(_)
         | Input::ModalityLog(_)
         | Input::DisplayScale(_)
@@ -1261,6 +1266,7 @@ fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
     match input {
         Input::DisplayModes { modes, current } => state.settings.configure(modes, current),
         Input::BarFont(font) => state.settings.bar_font = font,
+        Input::BarCorner(corner) => state.settings.bar_corner = corner,
         Input::UpdateChannel(channel) => state.settings.updates.channel = channel,
         Input::ModalityLog(enabled) => state.settings.modality_log = enabled,
         Input::DisplayScale(scale) => state.settings.scale = scale,

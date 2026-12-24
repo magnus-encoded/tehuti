@@ -7,6 +7,7 @@
 use core::time::Duration;
 use std::{io, io::Write as _, path::PathBuf};
 
+use tehuti_core::bar_corner::{Corner, Item};
 use tehuti_core::dispatch::{ControllerChoice, Microphone, MicrophoneChoice, RelayState};
 
 #[derive(Debug, Clone)]
@@ -224,6 +225,27 @@ impl Store {
         self.replace(
             "controller-recentre.json",
             &serde_json::to_string(rests).map_err(io::Error::other)?,
+        )
+    }
+
+    pub(crate) fn bar_corner(&self) -> io::Result<Corner> {
+        let source = match crate::contexts::read_context(&self.directory.join("bar-corner.json")) {
+            Ok(source) => source,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Corner::default()),
+            Err(error) => return Err(error),
+        };
+        let names: Vec<String> = serde_json::from_str(&source).map_err(io::Error::other)?;
+        Ok(names
+            .into_iter()
+            .filter_map(|name| Item::ALL.into_iter().find(|item| item.name() == name))
+            .collect())
+    }
+
+    pub(crate) fn set_bar_corner(&self, corner: &Corner) -> io::Result<()> {
+        let names: Vec<_> = corner.items().iter().map(|item| item.name()).collect();
+        self.replace(
+            "bar-corner.json",
+            &serde_json::to_string(&names).map_err(io::Error::other)?,
         )
     }
 

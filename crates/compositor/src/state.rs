@@ -1,5 +1,8 @@
 //! Smithay state and protocol handlers for one output and its tiling layout.
 
+#[path = "bar_corner.rs"]
+mod bar_corner;
+
 #[path = "recording.rs"]
 mod recording;
 
@@ -84,6 +87,7 @@ const fn dispatch_elapsed(input: &DispatchInput) -> core::time::Duration {
         | DispatchInput::FocusTitle { .. }
         | DispatchInput::DisplayModes { .. }
         | DispatchInput::BarFont(_)
+        | DispatchInput::BarCorner(_)
         | DispatchInput::UpdateChannel(_)
         | DispatchInput::ModalityLog(_)
         | DispatchInput::DisplayScale(_)
@@ -165,6 +169,7 @@ pub struct Compositor {
     disabled_controllers: Vec<String>,
     /// Pads whose rest the user asked to measure; the event loop answers from the pad.
     recentre_requests: Vec<String>,
+    corner: bar_corner::Readings,
     input_choices: Option<crate::input_choice_store::Store>,
     saved_update_channel: Option<tehuti_core::update::Channel>,
     volume: Option<crate::volume::Backend>,
@@ -415,6 +420,7 @@ impl Compositor {
             controller_names: Vec::new(),
             disabled_controllers: Vec::new(),
             recentre_requests: Vec::new(),
+            corner: bar_corner::Readings::default(),
             input_choices: None,
             saved_update_channel: None,
             volume: None,
@@ -2246,7 +2252,10 @@ impl Compositor {
     }
 
     pub fn set_brightness_connector(&mut self, connector: String) {
-        self.brightness_connector = Some(connector);
+        if self.brightness_connector.as_ref() != Some(&connector) {
+            self.brightness_connector = Some(connector);
+            self.corner.brightness.reset();
+        }
     }
 
     pub fn set_brightness_backend(&mut self, backend: crate::brightness::Backend) {
@@ -2879,6 +2888,7 @@ impl Compositor {
             Err(error) => tracing::warn!(%error, "saved update channel unreadable; using the default"),
         }
         self.input_choices = Some(store);
+        self.reload_corner();
         let _rejection = self.dispatch(DispatchInput::InputChoices {
             controller,
             microphone,
@@ -3215,6 +3225,7 @@ impl Compositor {
             | DispatchEffect::SettingsMode(_)
             | DispatchEffect::PersistMode(_)
             | DispatchEffect::SettingsBarFont(_)
+            | DispatchEffect::SettingsBarCorner(_)
             | DispatchEffect::SetUpdateChannel(_)
             | DispatchEffect::SettingsModalityLog(_)
             | DispatchEffect::SettingsScale(_)
@@ -3545,6 +3556,7 @@ impl Compositor {
             },
             DispatchEffect::SettingsModalityLog(enabled) => self.choose_modality_log(enabled),
             DispatchEffect::SetUpdateChannel(channel) => self.switch_update_channel(channel),
+            DispatchEffect::SettingsBarCorner(corner) => self.save_corner(corner),
             DispatchEffect::SettingsBarFont(font) => {
                 let result = self
                     .bar_font_store
@@ -3646,6 +3658,7 @@ impl Compositor {
                 self.poll_microphones();
                 self.poll_remote_hosts();
                 self.poll_menu_failures();
+                self.poll_corner();
                 self.poll_volume();
                 self.poll_update();
                 self.poll_brightness();
@@ -6345,6 +6358,22 @@ fn log_transcript(session: u64, text: &tehuti_protocol::Text, admitted: bool) {
     }
 }
 
+fn send_work<T>(
+    slot: &mut Option<T>,
+    start: fn() -> std::io::Result<T>,
+    send: impl FnOnce(&T) -> Result<(), String>,
+) -> Result<(), String> {
+    let worker = match slot {
+        Some(worker) => worker,
+        None => slot.insert(start().map_err(|error| error.to_string())?),
+    };
+    let result = send(worker);
+    if result.is_err() {
+        *slot = None;
+    }
+    result
+}
+
 impl Compositor {
     fn volume_failure(request: &crate::volume::Request) -> (DispatchInput, &'static str) {
         match request {
@@ -6369,24 +6398,11 @@ impl Compositor {
     }
 
     fn volume_request(&mut self, request: crate::volume::Request) {
-        if self.volume.is_none() {
-            match crate::volume::Backend::start() {
-                Ok(backend) => self.volume = Some(backend),
-                Err(error) => {
-                    tracing::warn!(%error, "audio worker unavailable");
-                    let (input, notice) = Self::volume_failure(&request);
-                    let _rejection = self.dispatch(input);
-                    self.show_notice(notice);
-                    return;
-                }
-            }
-        }
         let (input, notice) = Self::volume_failure(&request);
-        if let Some(backend) = &self.volume
-            && let Err(error) = backend.request(request)
-        {
+        if let Err(error) = send_work(&mut self.volume, crate::volume::Backend::start, |worker| {
+            worker.request(request)
+        }) {
             tracing::warn!(%error, "audio worker unavailable");
-            self.volume = None;
             let _rejection = self.dispatch(input);
             self.show_notice(notice);
         }
@@ -6416,6 +6432,7 @@ impl Compositor {
                         tracing::warn!(%error, "audio mute failed");
                         self.show_notice("SOUND UNAVAILABLE");
                     }
+                    self.corner.sound.replace(result.as_ref().ok().copied());
                     let _rejection = self.dispatch(DispatchInput::AudioMuted(result.ok()));
                 }
                 crate::volume::Reply::MicrophoneMute(result) => {
@@ -6423,6 +6440,7 @@ impl Compositor {
                         tracing::warn!(%error, "microphone mute failed");
                         self.show_notice("SOUND UNAVAILABLE");
                     }
+                    self.corner.mic.replace(result.as_ref().ok().copied());
                     let _rejection = self.dispatch(DispatchInput::MicrophoneMuted(result.ok()));
                 }
                 crate::volume::Reply::Outputs(result) => {
@@ -6439,22 +6457,12 @@ impl Compositor {
     }
 
     fn brightness_request(&mut self, request: crate::brightness::Request) {
-        if self.brightness.is_none() {
-            match crate::brightness::Backend::start() {
-                Ok(backend) => self.brightness = Some(backend),
-                Err(error) => {
-                    tracing::warn!(%error, "brightness worker unavailable");
-                    let _rejection = self.dispatch(DispatchInput::Brightness(None));
-                    self.show_notice("BRIGHTNESS UNAVAILABLE");
-                    return;
-                }
-            }
-        }
-        if let Some(backend) = &self.brightness
-            && let Err(error) = backend.request_for_output(request, self.brightness_connector.clone())
-        {
+        if let Err(error) = send_work(
+            &mut self.brightness,
+            crate::brightness::Backend::start,
+            |worker| worker.request_for_output(request, self.brightness_connector.clone()),
+        ) {
             tracing::warn!(%error, "brightness worker unavailable");
-            self.brightness = None;
             let _rejection = self.dispatch(DispatchInput::Brightness(None));
             self.show_notice("BRIGHTNESS UNAVAILABLE");
         }
@@ -6472,6 +6480,7 @@ impl Compositor {
                         tracing::warn!(%error, "brightness read failed");
                         self.show_brightness_error(error);
                     }
+                    self.corner.brightness.replace(result.as_ref().ok().copied());
                     let _rejection = self.dispatch(DispatchInput::Brightness(result.ok()));
                 }
                 crate::brightness::Reply::Set(Err(error)) => {
@@ -6479,6 +6488,11 @@ impl Compositor {
                     self.show_brightness_error(&error);
                 }
                 crate::brightness::Reply::Set(Ok(())) => {}
+            }
+        }
+        if let Some(backend) = &self.brightness {
+            for value in backend.poll_written() {
+                self.corner.brightness.replace(Some(value));
             }
         }
     }

@@ -1670,6 +1670,7 @@ pub mod layout_trace;
 
 pub mod audio_source;
 pub mod bar;
+pub mod bar_corner;
 pub mod guide_preview;
 pub mod overlay;
 pub mod ownership;

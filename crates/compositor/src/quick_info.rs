@@ -57,6 +57,20 @@ impl Source {
         }
     }
 
+    pub(crate) fn date(&self) -> String {
+        (self.clock)().1
+    }
+
+    pub(crate) fn sample_battery(&self, sender: std::sync::mpsc::Sender<Option<u8>>) -> std::io::Result<()> {
+        let path = self.power_supply.clone();
+        let _worker = std::thread::Builder::new()
+            .name("battery".into())
+            .spawn(move || {
+                let _sent = sender.send(read_battery(&path).map(Battery::percent));
+            })?;
+        Ok(())
+    }
+
     /// Samples the current clock and battery state.
     #[must_use]
     pub fn read(&self) -> Reading {

@@ -1,0 +1,50 @@
+{
+    "bar": [
+        "foot",
+        "Verify terminal"
+    ],
+    "clock_ms": 500,
+    "command_overlay": null,
+    "focus": 0,
+    "keyboard": false,
+    "launcher": null,
+    "level": "App",
+    "menu_text": null,
+    "notice": null,
+    "notices": [],
+    "overlays": {
+        "command_overlay": false,
+        "keyboard": false,
+        "menu": false,
+        "settings": false
+    },
+    "recording": false,
+    "ticker": null,
+    "update": {
+        "available": null,
+        "bar_marker": false,
+        "install_enabled": false,
+        "installed": null,
+        "menu_settings_marker": null,
+        "previous": null,
+        "restart_ready": false,
+        "updates_tab_marker": false
+    },
+    "update_confirmation": null,
+    "version": 1,
+    "windows": [
+        {
+            "app_id": "foot",
+            "focused": true,
+            "geometry": {
+                "height": 656,
+                "width": 405,
+                "x": 16,
+                "y": 16
+            },
+            "id": 0,
+            "mapped": true,
+            "title": "Verify terminal"
+        }
+    ]
+}
