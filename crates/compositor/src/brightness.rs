@@ -3,6 +3,7 @@
 use core::fmt;
 use core::time::Duration;
 use std::{
+    collections::VecDeque,
     io,
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
@@ -62,6 +63,7 @@ enum Work {
 pub struct Backend {
     requests: mpsc::Sender<(Work, Option<String>)>,
     replies: mpsc::Receiver<Reply>,
+    written: mpsc::Receiver<u8>,
 }
 
 impl Backend {
@@ -109,27 +111,64 @@ impl Backend {
     ) -> io::Result<Self> {
         let (requests, input) = mpsc::channel::<(Work, Option<String>)>();
         let (output, replies) = mpsc::channel();
+        let (written_output, written) = mpsc::channel();
         let _worker = std::thread::Builder::new()
             .name("brightness".into())
             .spawn(move || {
                 let mut ddc_max: Option<u64> = None;
                 let mut selected = None;
-                let mut pending = None;
-                while let Some((mut request, connector)) = pending.take().or_else(|| input.recv().ok()) {
-                    if matches!(request, Work::Command(Request::Set(_)))
-                        && find_sysfs_device(&sysfs_root).is_none()
-                    {
-                        while let Ok((next, next_connector)) = input.try_recv() {
-                            if matches!(next, Work::Command(Request::Set(_))) && next_connector == connector {
-                                request = next;
+                let mut pending = VecDeque::new();
+                let mut unavailable = false;
+                let mut selected_connector = None;
+                loop {
+                    if pending.is_empty() {
+                        let Ok(work) = input.recv() else { break };
+                        pending.push_back(work);
+                    }
+                    pending.extend(input.try_iter());
+                    let index = pending
+                        .iter()
+                        .position(|(work, _)| matches!(work, Work::Command(Request::Set(_))))
+                        .unwrap_or(0);
+                    let Some((mut request, connector)) = pending.remove(index) else {
+                        continue;
+                    };
+                    let mut samples = Vec::new();
+                    if matches!(request, Work::Command(Request::Set(_))) {
+                        while let Some((next, next_connector)) = pending.pop_front() {
+                            if next_connector == connector {
+                                match next {
+                                    Work::Sample(sender) => samples.push(sender),
+                                    Work::Command(Request::Set(_))
+                                        if find_sysfs_device(&sysfs_root).is_none() =>
+                                    {
+                                        request = next
+                                    }
+                                    other => {
+                                        pending.push_front((other, next_connector));
+                                        break;
+                                    }
+                                }
                             } else {
-                                pending = Some((next, next_connector));
+                                pending.push_front((next, next_connector));
                                 break;
                             }
                         }
+                        pending.retain(|(work, target)| {
+                            if target == &connector
+                                && let Work::Sample(sender) = work
+                            {
+                                samples.push(sender.clone());
+                                false
+                            } else {
+                                true
+                            }
+                        });
                     }
                     let selector = ddc_selector(&drm_root, connector.as_deref());
-                    if selector != selected {
+                    if selector != selected || connector != selected_connector {
+                        unavailable = false;
+                        selected_connector = connector;
                         ddc_max = None;
                         selected = selector;
                     }
@@ -142,8 +181,14 @@ impl Backend {
                     let request = match request {
                         Work::Command(command) => command,
                         Work::Sample(sender) => {
-                            let value = read_brightness(&sysfs_root, &mut ddc_max, &mut targeted_ddc);
-                            let _sent = sender.send(value.ok());
+                            let value = if unavailable && find_sysfs_device(&sysfs_root).is_none() {
+                                None
+                            } else {
+                                let value = read_brightness(&sysfs_root, &mut ddc_max, &mut targeted_ddc);
+                                unavailable = value.is_err() && find_sysfs_device(&sysfs_root).is_none();
+                                value.ok()
+                            };
+                            let _sent = sender.send(value);
                             continue;
                         }
                     };
@@ -154,12 +199,29 @@ impl Backend {
                         &mut targeted_ddc,
                         &mut permission_fallback,
                     );
+                    if matches!(reply, Reply::Read(Err(_))) && find_sysfs_device(&sysfs_root).is_none() {
+                        unavailable = true;
+                    }
+                    if let Request::Set(value) = request {
+                        let value = matches!(reply, Reply::Set(Ok(()))).then(|| clamp_brightness(value));
+                        if let Some(value) = value {
+                            unavailable = false;
+                            let _sent = written_output.send(value);
+                        }
+                        for sender in samples {
+                            let _sent = sender.send(value);
+                        }
+                    }
                     if output.send(reply).is_err() {
                         break;
                     }
                 }
             })?;
-        Ok(Self { requests, replies })
+        Ok(Self {
+            requests,
+            replies,
+            written,
+        })
     }
 
     /// # Errors
@@ -186,6 +248,10 @@ impl Backend {
         self.requests
             .send((Work::Sample(sender), connector))
             .map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn poll_written(&self) -> impl Iterator<Item = u8> + '_ {
+        self.written.try_iter()
     }
 
     pub fn poll(&self) -> impl Iterator<Item = Reply> + '_ {
@@ -533,6 +599,82 @@ mod tests {
     use super::{Backend, Error, Reply, Request, run_ddc_with};
     use core::time::Duration;
     use std::{os::unix::process::ExitStatusExt, process::Output, time::Instant};
+
+    #[test]
+    fn queued_set_answers_two_samples_without_reading_ddc() {
+        let sysfs = tempfile::tempdir().unwrap();
+        let (started, wait) = std::sync::mpsc::channel();
+        let (resume, blocked) = std::sync::mpsc::channel();
+        let reads = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = reads.clone();
+        let mut first_write = true;
+        let backend = Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), move |args| {
+            if args[0] == "getvcp" {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            } else if first_write {
+                first_write = false;
+                started.send(()).unwrap();
+                blocked.recv_timeout(Duration::from_secs(2)).unwrap();
+            }
+            Ok("VCP 10 C 40 100".into())
+        })
+        .unwrap();
+        backend.request(Request::Set(45)).unwrap();
+        wait.recv_timeout(Duration::from_secs(2)).unwrap();
+        reads.store(0, std::sync::atomic::Ordering::SeqCst);
+        let (sender, samples) = std::sync::mpsc::channel();
+        backend.sample(None, sender.clone()).unwrap();
+        backend.sample(None, sender).unwrap();
+        backend.request(Request::Set(70)).unwrap();
+        resume.send(()).unwrap();
+        for _ in 0..2 {
+            assert_eq!(samples.recv_timeout(Duration::from_secs(2)).unwrap(), Some(70));
+        }
+        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 0);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut written = Vec::new();
+        while written.len() < 2 {
+            written.extend(backend.poll_written());
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        assert_eq!(written, [45, 70]);
+    }
+
+    #[test]
+    fn failed_corner_read_disables_ddc_until_a_successful_set() {
+        let sysfs = tempfile::tempdir().unwrap();
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = calls.clone();
+        let backend = Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), move |_| {
+            let call = counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if call == 0 {
+                Err(Error::MonitorUnresponsive)
+            } else {
+                Ok("VCP 10 C 40 100".into())
+            }
+        })
+        .unwrap();
+        let (sender, samples) = std::sync::mpsc::channel();
+        for _ in 0..4 {
+            backend.sample(None, sender.clone()).unwrap();
+            assert_eq!(samples.recv_timeout(Duration::from_secs(2)).unwrap(), None);
+        }
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        backend.request(Request::Set(60)).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if let Some(reply) = backend.poll().next() {
+                assert_eq!(reply, Reply::Set(Ok(())));
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        backend.sample(None, sender).unwrap();
+        assert_eq!(samples.recv_timeout(Duration::from_secs(2)).unwrap(), Some(40));
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 4);
+    }
 
     #[test]
     fn backend_classifies_ddc_failures() {

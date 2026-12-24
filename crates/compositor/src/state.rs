@@ -6487,7 +6487,12 @@ impl Compositor {
                     tracing::warn!(%error, "brightness write failed");
                     self.show_brightness_error(&error);
                 }
-                crate::brightness::Reply::Set(Ok(())) => self.corner.brightness.refresh(),
+                crate::brightness::Reply::Set(Ok(())) => {}
+            }
+        }
+        if let Some(backend) = &self.brightness {
+            for value in backend.poll_written() {
+                self.corner.brightness.replace(Some(value));
             }
         }
     }
