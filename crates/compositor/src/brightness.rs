@@ -115,107 +115,15 @@ impl Backend {
         let _worker = std::thread::Builder::new()
             .name("brightness".into())
             .spawn(move || {
-                let mut ddc_max: Option<u64> = None;
-                let mut selected = None;
-                let mut pending = VecDeque::new();
-                let mut unavailable = false;
-                let mut selected_connector = None;
-                loop {
-                    if pending.is_empty() {
-                        let Ok(work) = input.recv() else { break };
-                        pending.push_back(work);
-                    }
-                    pending.extend(input.try_iter());
-                    let index = pending
-                        .iter()
-                        .position(|(work, _)| matches!(work, Work::Command(_)))
-                        .unwrap_or(0);
-                    let Some((mut request, connector)) = pending.remove(index) else {
-                        continue;
-                    };
-                    let mut samples = Vec::new();
-                    if matches!(request, Work::Command(Request::Set(_))) {
-                        while let Some((next, next_connector)) = pending.pop_front() {
-                            if next_connector == connector {
-                                match next {
-                                    Work::Sample(sender) => samples.push(sender),
-                                    Work::Command(Request::Set(_))
-                                        if find_sysfs_device(&sysfs_root).is_none() =>
-                                    {
-                                        request = next
-                                    }
-                                    other => {
-                                        pending.push_front((other, next_connector));
-                                        break;
-                                    }
-                                }
-                            } else {
-                                pending.push_front((next, next_connector));
-                                break;
-                            }
-                        }
-                        pending.retain(|(work, target)| {
-                            if target == &connector
-                                && let Work::Sample(sender) = work
-                            {
-                                samples.push(sender.clone());
-                                false
-                            } else {
-                                true
-                            }
-                        });
-                    }
-                    let selector = ddc_selector(&drm_root, connector.as_deref());
-                    if selector != selected || connector != selected_connector {
-                        unavailable = false;
-                        selected_connector = connector;
-                        ddc_max = None;
-                        selected = selector;
-                    }
-                    let mut targeted_ddc = |args: &[String]| {
-                        let selected = selected.as_ref().ok_or(Error::MonitorUnresponsive)?;
-                        let mut targeted = args.to_vec();
-                        targeted.extend(selected.iter().cloned());
-                        ddc(&targeted)
-                    };
-                    let request = match request {
-                        Work::Command(command) => command,
-                        Work::Sample(sender) => {
-                            let value = if unavailable && find_sysfs_device(&sysfs_root).is_none() {
-                                None
-                            } else {
-                                let value = read_brightness(&sysfs_root, &mut ddc_max, &mut targeted_ddc);
-                                unavailable = value.is_err() && find_sysfs_device(&sysfs_root).is_none();
-                                value.ok()
-                            };
-                            let _sent = sender.send(value);
-                            continue;
-                        }
-                    };
-                    let reply = handle_request(
-                        request,
-                        &sysfs_root,
-                        &mut ddc_max,
-                        &mut targeted_ddc,
-                        &mut permission_fallback,
-                    );
-                    if matches!(reply, Reply::Read(Err(_))) && find_sysfs_device(&sysfs_root).is_none() {
-                        unavailable = true;
-                    }
-                    if let Request::Set(value) = request {
-                        let value = matches!(reply, Reply::Set(Ok(()))).then(|| clamp_brightness(value));
-                        if let Some(value) = value {
-                            unavailable = false;
-                            let _sent = written_output.send(value);
-                        }
-                        for sender in samples {
-                            let _sent = sender.send(value);
-                        }
-                    }
-                    if output.send(reply).is_err() {
-                        break;
-                    }
-                }
+                run_worker(
+                    sysfs_root,
+                    drm_root,
+                    &mut ddc,
+                    &mut permission_fallback,
+                    input,
+                    output,
+                    written_output,
+                );
             })?;
         Ok(Self {
             requests,
@@ -257,6 +165,142 @@ impl Backend {
     pub fn poll(&self) -> impl Iterator<Item = Reply> + '_ {
         self.replies.try_iter()
     }
+}
+
+fn run_worker(
+    sysfs_root: PathBuf,
+    drm_root: PathBuf,
+    ddc: &mut dyn FnMut(&[String]) -> Result<String, Error>,
+    permission_fallback: &mut dyn FnMut(&str, u8) -> Result<(), Error>,
+    input: mpsc::Receiver<QueuedWork>,
+    output: mpsc::Sender<Reply>,
+    written_output: mpsc::Sender<u8>,
+) {
+    let mut ddc_max: Option<u64> = None;
+    let mut selected = None;
+    let mut pending = VecDeque::new();
+    let mut unavailable = false;
+    let mut selected_connector = None;
+    loop {
+        let Some((request, connector, samples)) = next_work(&input, &mut pending, &sysfs_root) else {
+            break;
+        };
+        let selector = ddc_selector(&drm_root, connector.as_deref());
+        if selector != selected || connector != selected_connector {
+            unavailable = false;
+            selected_connector = connector;
+            ddc_max = None;
+            selected = selector;
+        }
+        let mut targeted_ddc = |args: &[String]| {
+            let selected = selected.as_ref().ok_or(Error::MonitorUnresponsive)?;
+            let mut targeted = args.to_vec();
+            targeted.extend(selected.iter().cloned());
+            ddc(&targeted)
+        };
+        let request = match request {
+            Work::Command(command) => command,
+            Work::Sample(sender) => {
+                let value = sample_brightness(&sysfs_root, &mut ddc_max, &mut unavailable, &mut targeted_ddc);
+                let _sent = sender.send(value);
+                continue;
+            }
+        };
+        let reply = handle_request(
+            request,
+            &sysfs_root,
+            &mut ddc_max,
+            &mut targeted_ddc,
+            permission_fallback,
+        );
+        if matches!(reply, Reply::Read(Err(_))) && find_sysfs_device(&sysfs_root).is_none() {
+            unavailable = true;
+        }
+        if let Request::Set(value) = request {
+            let value = matches!(reply, Reply::Set(Ok(()))).then(|| clamp_brightness(value));
+            if value.is_some() {
+                unavailable = false;
+            }
+            publish_written(value, &written_output, samples);
+        }
+        if output.send(reply).is_err() {
+            break;
+        }
+    }
+}
+
+fn publish_written(value: Option<u8>, output: &mpsc::Sender<u8>, samples: Vec<SampleSender>) {
+    if let Some(value) = value {
+        let _sent = output.send(value);
+    }
+    for sender in samples {
+        let _sent = sender.send(value);
+    }
+}
+
+type QueuedWork = (Work, Option<String>);
+type SampleSender = mpsc::Sender<Option<u8>>;
+
+fn next_work(
+    input: &mpsc::Receiver<QueuedWork>,
+    pending: &mut VecDeque<QueuedWork>,
+    sysfs_root: &Path,
+) -> Option<(Work, Option<String>, Vec<SampleSender>)> {
+    if pending.is_empty() {
+        let work = input.recv().ok()?;
+        pending.push_back(work);
+    }
+    pending.extend(input.try_iter());
+    let index = pending
+        .iter()
+        .position(|(work, _)| matches!(work, Work::Command(_)))
+        .unwrap_or(0);
+    let (mut request, connector) = pending.remove(index)?;
+    let mut samples = Vec::new();
+    if matches!(request, Work::Command(Request::Set(_))) {
+        while let Some((next, next_connector)) = pending.pop_front() {
+            if next_connector == connector {
+                match next {
+                    Work::Sample(sender) => samples.push(sender),
+                    Work::Command(Request::Set(_)) if find_sysfs_device(sysfs_root).is_none() => {
+                        request = next;
+                    }
+                    other @ Work::Command(_) => {
+                        pending.push_front((other, next_connector));
+                        break;
+                    }
+                }
+            } else {
+                pending.push_front((next, next_connector));
+                break;
+            }
+        }
+        pending.retain(|(work, target)| {
+            if target == &connector
+                && let Work::Sample(sender) = work
+            {
+                samples.push(sender.clone());
+                false
+            } else {
+                true
+            }
+        });
+    }
+    Some((request, connector, samples))
+}
+
+fn sample_brightness(
+    sysfs_root: &Path,
+    ddc_max: &mut Option<u64>,
+    unavailable: &mut bool,
+    ddc: &mut dyn FnMut(&[String]) -> Result<String, Error>,
+) -> Option<u8> {
+    if *unavailable && find_sysfs_device(sysfs_root).is_none() {
+        return None;
+    }
+    let value = read_brightness(sysfs_root, ddc_max, ddc);
+    *unavailable = value.is_err() && find_sysfs_device(sysfs_root).is_none();
+    value.ok()
 }
 
 fn handle_request(
@@ -605,12 +649,12 @@ mod tests {
         let sysfs = tempfile::tempdir().unwrap();
         let (started, wait) = std::sync::mpsc::channel();
         let (resume, blocked) = std::sync::mpsc::channel();
-        let reads = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let reads = std::sync::Arc::new(core::sync::atomic::AtomicUsize::new(0));
         let counted = reads.clone();
         let mut first_write = true;
         let backend = Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), move |args| {
             if args[0] == "getvcp" {
-                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _previous = counted.fetch_add(1, core::sync::atomic::Ordering::SeqCst);
             } else if first_write {
                 first_write = false;
                 started.send(()).unwrap();
@@ -621,7 +665,7 @@ mod tests {
         .unwrap();
         backend.request(Request::Set(45)).unwrap();
         wait.recv_timeout(Duration::from_secs(2)).unwrap();
-        reads.store(0, std::sync::atomic::Ordering::SeqCst);
+        reads.store(0, core::sync::atomic::Ordering::SeqCst);
         let (sender, samples) = std::sync::mpsc::channel();
         backend.sample(None, sender.clone()).unwrap();
         backend.sample(None, sender).unwrap();
@@ -630,7 +674,7 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(samples.recv_timeout(Duration::from_secs(2)).unwrap(), Some(70));
         }
-        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(reads.load(core::sync::atomic::Ordering::SeqCst), 0);
         let deadline = Instant::now() + Duration::from_secs(2);
         let mut written = Vec::new();
         while written.len() < 2 {
@@ -644,10 +688,10 @@ mod tests {
     #[test]
     fn failed_corner_read_disables_ddc_until_a_successful_set() {
         let sysfs = tempfile::tempdir().unwrap();
-        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let calls = std::sync::Arc::new(core::sync::atomic::AtomicUsize::new(0));
         let counted = calls.clone();
         let backend = Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), move |_| {
-            let call = counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let call = counted.fetch_add(1, core::sync::atomic::Ordering::SeqCst);
             if call == 0 {
                 Err(Error::MonitorUnresponsive)
             } else {
@@ -660,7 +704,7 @@ mod tests {
             backend.sample(None, sender.clone()).unwrap();
             assert_eq!(samples.recv_timeout(Duration::from_secs(2)).unwrap(), None);
         }
-        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(calls.load(core::sync::atomic::Ordering::SeqCst), 1);
         backend.request(Request::Set(60)).unwrap();
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
@@ -673,7 +717,7 @@ mod tests {
         }
         backend.sample(None, sender).unwrap();
         assert_eq!(samples.recv_timeout(Duration::from_secs(2)).unwrap(), Some(40));
-        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 4);
+        assert_eq!(calls.load(core::sync::atomic::Ordering::SeqCst), 4);
     }
 
     #[test]
