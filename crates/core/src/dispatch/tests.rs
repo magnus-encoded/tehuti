@@ -5825,6 +5825,51 @@ fn stack_steps(world: &World) -> Vec<crate::adjuster::StackStep> {
 }
 
 #[test]
+fn zoom_closes_by_itself_or_on_focus_change_without_touching_the_volume() {
+    let context = tehuti_protocol::parse_context(
+        "app_id = 'reader'\n[buttons]\n[speech]\n[zoom]\nin = { key = 'keypad_add', mods = ['ctrl'] }\n",
+    )
+    .unwrap();
+    let idle = |elapsed| Input::Event {
+        event: Event::Tick { elapsed },
+        elapsed,
+    };
+    for leave_by_focus in [false, true] {
+        let mut world = World::default();
+        let mut state = State::default();
+        state.replace_contexts(vec![context.clone()]);
+        state = world.event(state, focus("reader"));
+        state = world.run(state, speech_event("zoom"));
+        for phase in [ButtonState::Pressed, ButtonState::Released] {
+            state = world.event(
+                state,
+                Event::Button {
+                    name: ButtonName::DpadUp,
+                    state: phase,
+                },
+            );
+        }
+        if leave_by_focus {
+            state = world.event(state, focus("other"));
+        } else {
+            let almost = crate::adjuster::HIDE_DELAY.saturating_sub(Duration::from_millis(1));
+            state = world.run(state, idle(almost));
+            assert!(state.adjuster().is_some(), "zoom stays open until the delay ends");
+            state = world.run(state, idle(Duration::from_millis(1)));
+        }
+        assert!(state.adjuster().is_none(), "focus change: {leave_by_focus}");
+        assert!(
+            !world
+                .trace
+                .iter()
+                .any(|effect| matches!(effect, Effect::SetVolume(_))),
+            "{:?}",
+            world.trace
+        );
+    }
+}
+
+#[test]
 fn stack_dpad_steps_and_closes_on_confirm_or_back() {
     use crate::adjuster::StackStep;
     let mut world = World::default();

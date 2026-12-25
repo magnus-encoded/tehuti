@@ -855,7 +855,7 @@ focused application without sending a key. D-pad up and right send `in`, and
 D-pad down and left send `out`; holding a step repeats after 350 ms and every
 120 ms until release. If only one of `in` and `out` is set, the adjuster opens
 and stepping the other way does nothing. Confirm, Back or a focus change closes
-it. The adjuster shows no value, because applications do not report their zoom
+it, and it closes by itself 1.5 s after the last step. The adjuster shows no value, because applications do not report their zoom
 level. In a context with no zoom chords, saying "zoom" opens nothing, sends no
 key and shows a notice that zoom is not supported. Spoken steps such as
 "zoom in" and "zoom out" are not built-in phrases (ADR 0008).

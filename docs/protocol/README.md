@@ -802,8 +802,8 @@ A manifest can register up to 32 named adjusters ahead of time:
 ```
 
 Names normalize like speech phrases. Each name must be unique within the
-manifest and must contain at most 24 characters after normalization. `volume`
-is reserved. Ranges use signed 32-bit integers, with `minimum < maximum`.
+manifest and must contain at most 24 characters after normalization. `volume`,
+`brightness` and `zoom` are reserved. Ranges use signed 32-bit integers, with `minimum < maximum`.
 `value` is inside the range. The core rejects a manifest with unknown
 fields or invalid ranges.
 
