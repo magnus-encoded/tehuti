@@ -111,6 +111,7 @@ impl Overlays {
                 renderer,
                 output,
                 compositor.adjuster().filter(|gauge| !gauge.is_stepper()),
+                compositor.focused_zoom_directions(),
             ),
             Overlay::Cursor => self.cursor_element(renderer, output, compositor),
             Overlay::ChoiceList

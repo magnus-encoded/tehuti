@@ -43,6 +43,17 @@ fn open_named_adjuster(state: &mut State, phrase: &str, effects: &mut Vec<Effect
         }
         return true;
     }
+    if crate::phrases::ZOOM.matches(phrase) {
+        if state.adjuster.is_none() && !state.pending_read.is_pending() {
+            state.core.clear_bar_waiting();
+            if state.core.focused_zoom().is_some() {
+                state.adjuster = Some(Gauge::zoom());
+            } else if let Ok(text) = tehuti_protocol::Text::new("ZOOM NOT SUPPORTED".into()) {
+                effects.push(Effect::Apply(tehuti_protocol::Action::Notice { text }));
+            }
+        }
+        return true;
+    }
     if crate::phrases::VOLUME.matches(phrase) {
         if state.adjuster.is_none() && !state.pending_read.is_pending() {
             state.pending_read = PendingRead::Volume;
@@ -137,36 +148,7 @@ pub(super) fn adjuster_input(state: &mut State, event: &Event, effects: &mut Vec
     if let Event::Button { name, state: button } = event {
         if *button == ButtonState::Pressed {
             state.adjuster_buttons.push(*name);
-            let control = gauge.button_control(*name, family);
-            if gauge.is_stack() {
-                if let Some(command) = gauge.stack_button(*name) {
-                    effects.push(Effect::LayoutCommand(command));
-                } else if matches!(control, Some(ControlAction::Leave | ControlAction::Accept)) {
-                    state.adjuster = None;
-                }
-                return true;
-            }
-            let delta = match control {
-                Some(ControlAction::Value(delta)) => delta,
-                _ => 0,
-            };
-            if delta != 0 {
-                if gauge.press_step(*name, delta) {
-                    effects.push(adjuster_effect(gauge, false));
-                }
-            } else if matches!(control, Some(ControlAction::Leave)) {
-                gauge.revert();
-                effects.push(adjuster_effect(gauge, true));
-                state.adjuster = None;
-            } else if matches!(control, Some(ControlAction::Accept)) {
-                let label = gauge.is_brightness().then(|| gauge.unit_label());
-                effects.push(adjuster_effect(gauge, true));
-                remember_adjuster(state);
-                state.adjuster = None;
-                if let Some(label) = label {
-                    state.core.bar_result(&label);
-                }
-            }
+            adjuster_press(state, *name, family, effects);
         } else {
             gauge.release_button(*name);
         }
@@ -175,15 +157,70 @@ pub(super) fn adjuster_input(state: &mut State, event: &Event, effects: &mut Vec
     matches!(event, Event::Speech { .. })
 }
 
-pub(super) fn adjuster_effect(gauge: &Gauge, finished: bool) -> Effect {
+fn adjuster_press(
+    state: &mut State,
+    name: tehuti_protocol::ButtonName,
+    family: crate::pad::PadFamily,
+    effects: &mut Vec<Effect>,
+) {
+    let zoom = state.core.focused_zoom();
+    let Some(gauge) = &mut state.adjuster else {
+        return;
+    };
+    let control = gauge.button_control(name, family, zoom);
+    if gauge.is_stack() {
+        if let Some(command) = gauge.stack_button(name) {
+            effects.push(Effect::LayoutCommand(command));
+        } else if matches!(control, Some(ControlAction::Leave | ControlAction::Accept)) {
+            state.adjuster = None;
+        }
+        return;
+    }
+    let delta = match control {
+        Some(ControlAction::Value(delta)) => delta,
+        _ => 0,
+    };
+    if gauge.is_zoom() {
+        if delta != 0 {
+            if let Some(action) = gauge.press_zoom_step(name, delta, zoom) {
+                effects.push(Effect::Apply(action));
+            }
+        } else if matches!(control, Some(ControlAction::Leave | ControlAction::Accept)) {
+            state.adjuster = None;
+        }
+        return;
+    }
+    if delta != 0 {
+        if gauge.press_step(name, delta) {
+            effects.extend(adjuster_effect(gauge, false));
+        }
+    } else if matches!(control, Some(ControlAction::Leave)) {
+        gauge.revert();
+        effects.extend(adjuster_effect(gauge, true));
+        state.adjuster = None;
+    } else if matches!(control, Some(ControlAction::Accept)) {
+        let label = gauge.is_brightness().then(|| gauge.unit_label());
+        effects.extend(adjuster_effect(gauge, true));
+        remember_adjuster(state);
+        state.adjuster = None;
+        if let Some(label) = label {
+            state.core.bar_result(&label);
+        }
+    }
+}
+
+pub(super) fn adjuster_effect(gauge: &Gauge, finished: bool) -> Option<Effect> {
+    if gauge.is_stack() || gauge.is_zoom() {
+        return None;
+    }
     if let Some((axis, millionths)) = gauge.fraction() {
-        return Effect::SetWindowSize { axis, millionths };
+        return Some(Effect::SetWindowSize { axis, millionths });
     }
     if gauge.is_brightness() {
         let level = u8::try_from(gauge.value()).unwrap_or(BRIGHTNESS_MIN);
-        return Effect::SetBrightness(clamp_brightness(level));
+        return Some(Effect::SetBrightness(clamp_brightness(level)));
     }
-    gauge.plugin_id().map_or_else(
+    Some(gauge.plugin_id().map_or_else(
         || Effect::SetVolume(u8::try_from(gauge.value()).unwrap_or_default()),
         |plugin| Effect::AdjusterValue {
             plugin,
@@ -191,7 +228,7 @@ pub(super) fn adjuster_effect(gauge: &Gauge, finished: bool) -> Effect {
             value: gauge.value(),
             finished,
         },
-    )
+    ))
 }
 
 pub(super) fn remember_adjuster(state: &mut State) {
@@ -213,6 +250,7 @@ pub(super) fn is_adjuster_phrase(state: &State, text: &str) -> bool {
     let phrase = tehuti_protocol::normalize_phrase(text);
     crate::phrases::STACK.matches(&phrase)
         || crate::phrases::VOLUME.matches(&phrase)
+        || (crate::phrases::ZOOM.matches(&phrase) && state.core.focused_zoom().is_some())
         || SizeAxis::Width.entry().matches(&phrase)
         || SizeAxis::Height.entry().matches(&phrase)
         || state.adjusters.iter().any(|(_, spec)| spec.name() == phrase)

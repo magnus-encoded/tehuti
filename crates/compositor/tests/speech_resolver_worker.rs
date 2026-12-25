@@ -246,6 +246,55 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
     }
 
     #[test]
+    fn zoom_bypasses_the_speech_resolver() {
+        let mut rig = rig(Vec::new());
+        let with_zoom = tehuti_protocol::parse_context(
+            "app_id = 'editor'\nunmatched_speech = 'type'\n[zoom]\nin = { key = 'equal', mods = ['ctrl'] }\n[buttons]\n[speech]\n'mute' = { notify = 'muted' }\n'pause' = { notify = 'paused' }\n",
+        )
+        .unwrap();
+        rig.compositor.set_contexts(vec![with_zoom]);
+        rig.compositor.handle(&Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        });
+        rig.say("zoom");
+        assert!(
+            !rig.compositor.speech_resolver_waiting(),
+            "saying zoom must bypass the speech resolver"
+        );
+        assert!(
+            rig.compositor
+                .adjuster()
+                .is_some_and(tehuti_core::adjuster::Gauge::is_zoom),
+            "saying zoom must open the zoom adjuster immediately"
+        );
+        rig.compositor.handle(&Event::Button {
+            name: tehuti_protocol::ButtonName::East,
+            state: tehuti_protocol::ButtonState::Pressed,
+        });
+        rig.compositor.handle(&Event::Button {
+            name: tehuti_protocol::ButtonName::East,
+            state: tehuti_protocol::ButtonState::Released,
+        });
+        rig.compositor
+            .say(tehuti_protocol::Text::new("zoom".into()).unwrap());
+        assert!(
+            !rig.compositor.speech_resolver_waiting(),
+            "picking zoom through say must bypass the speech resolver"
+        );
+        assert!(
+            rig.compositor
+                .adjuster()
+                .is_some_and(tehuti_core::adjuster::Gauge::is_zoom),
+            "picking zoom through say must open the zoom adjuster immediately"
+        );
+        assert!(
+            lines(&rig.log_path).is_empty(),
+            "zoom must not be recorded as a resolver turn"
+        );
+    }
+
+    #[test]
     fn a_late_reply_for_a_superseded_utterance_is_dropped() {
         let mut rig = rig(vec![("first", Duration::from_millis(400))]);
         let started = Instant::now();

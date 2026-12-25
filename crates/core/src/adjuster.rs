@@ -11,6 +11,7 @@ pub const BUILT_IN_ASPECTS: &[(&str, &str)] = &[
     (crate::phrases::HEIGHT.primary, "Height"),
     (crate::phrases::VOLUME.primary, "Volume"),
     (crate::phrases::BRIGHTNESS.primary, "Brightness"),
+    (crate::phrases::ZOOM.primary, "Zoom"),
 ];
 
 /// Minimum hardware brightness percentage, kept above zero so panels stay lit.
@@ -378,6 +379,7 @@ enum Kind {
     Brightness,
     Size(SizeStepper),
     Stack(StackStepper),
+    Zoom,
     Plugin(usize),
 }
 
@@ -454,6 +456,12 @@ impl Gauge {
         Self::brightness(value)
     }
 
+    #[doc(hidden)]
+    #[must_use]
+    pub fn zoom_preview() -> Self {
+        Self::zoom()
+    }
+
     /// The spoken unit name shown on the bar and gauge for the current level.
     #[must_use]
     pub fn unit_label(&self) -> String {
@@ -463,14 +471,17 @@ impl Gauge {
                 brightness_unit_name(level)
             }
             Kind::Volume | Kind::Plugin(_) => format!("{} {}", self.name, self.value),
-            Kind::Size(_) | Kind::Stack(_) => self.name.clone(),
+            Kind::Size(_) | Kind::Stack(_) | Kind::Zoom => self.name.clone(),
         }
     }
 
     /// True when the gauge accepts D-pad step nudges (brightness and size steppers).
     #[must_use]
     pub const fn supports_steps(&self) -> bool {
-        matches!(self.kind, Kind::Brightness | Kind::Size(_) | Kind::Stack(_))
+        matches!(
+            self.kind,
+            Kind::Brightness | Kind::Size(_) | Kind::Stack(_) | Kind::Zoom
+        )
     }
 
     /// True when this gauge controls hardware brightness.
@@ -485,11 +496,25 @@ impl Gauge {
         matches!(self.kind, Kind::Stack(_))
     }
 
+    #[must_use]
+    pub const fn is_zoom(&self) -> bool {
+        matches!(self.kind, Kind::Zoom)
+    }
+
+    #[must_use]
+    pub const fn can_revert(&self) -> bool {
+        !matches!(self.kind, Kind::Stack(_) | Kind::Zoom)
+    }
+
     pub(crate) const fn plugin_id(&self) -> Option<usize> {
         match self.kind {
             Kind::Plugin(plugin) => Some(plugin),
-            Kind::Volume | Kind::Brightness | Kind::Size(_) | Kind::Stack(_) => None,
+            Kind::Volume | Kind::Brightness | Kind::Size(_) | Kind::Stack(_) | Kind::Zoom => None,
         }
+    }
+
+    pub(crate) fn zoom() -> Self {
+        Self::with_kind(Kind::Zoom, "zoom".into(), 0, 0, 0)
     }
 
     pub(crate) fn stack() -> Self {
@@ -505,21 +530,29 @@ impl Gauge {
         )
     }
 
-    pub(crate) fn controls(&self) -> impl Iterator<Item = &'static (ControlInput, ControlAction)> + '_ {
+    pub(crate) fn controls<'a>(
+        &'a self,
+        zoom: Option<&'a tehuti_protocol::ZoomConfig>,
+    ) -> impl Iterator<Item = &'static (ControlInput, ControlAction)> + 'a {
         let controls = if self.is_stack() {
             STACK_CONTROLS
         } else {
             VALUE_CONTROLS
         };
-        controls.iter().filter(|(input, _)| match input {
-            ControlInput::Stick(_, _) => !matches!(self.kind, Kind::Size(_)),
-            ControlInput::Button(_) => self.supports_steps(),
+        controls.iter().filter(move |(input, action)| match input {
+            ControlInput::Stick(_, _) => !matches!(self.kind, Kind::Size(_) | Kind::Zoom),
+            ControlInput::Button(_) => match (self.kind, action) {
+                (Kind::Zoom, ControlAction::Value(delta)) => zoom.is_some_and(|config| {
+                    (*delta > 0 && config.zoom_in.is_some()) || (*delta < 0 && config.zoom_out.is_some())
+                }),
+                _ => self.supports_steps(),
+            },
             ControlInput::Role(_) => true,
         })
     }
 
     pub(crate) fn control(&self, input: ControlInput) -> Option<ControlAction> {
-        self.controls()
+        self.controls(None)
             .find(|(known, _)| *known == input)
             .map(|(_, action)| *action)
     }
@@ -528,8 +561,9 @@ impl Gauge {
         &self,
         button: ButtonName,
         pad: crate::pad::PadFamily,
+        zoom: Option<&tehuti_protocol::ZoomConfig>,
     ) -> Option<ControlAction> {
-        self.controls()
+        self.controls(zoom)
             .find(|(input, _)| match input {
                 ControlInput::Button(known) => *known == button,
                 ControlInput::Role(role) => pad.button(*role) == button,
@@ -642,8 +676,57 @@ impl Gauge {
                 self.idle = Duration::ZERO;
                 self.step_brightness(delta)
             }
-            Kind::Volume | Kind::Plugin(_) | Kind::Stack(_) => false,
+            Kind::Volume | Kind::Plugin(_) | Kind::Stack(_) | Kind::Zoom => false,
         }
+    }
+
+    pub(crate) fn press_zoom_step(
+        &mut self,
+        button: ButtonName,
+        delta: i32,
+        zoom: Option<&tehuti_protocol::ZoomConfig>,
+    ) -> Option<tehuti_protocol::Action> {
+        if !self.is_zoom() {
+            return None;
+        }
+        let action = zoom?.step(delta)?;
+        self.held_step = Some(HeldStep {
+            button,
+            delta,
+            until_repeat: STEP_REPEAT_DELAY,
+        });
+        self.moved = true;
+        self.idle = Duration::ZERO;
+        Some(action)
+    }
+
+    pub(crate) fn tick_zoom(
+        &mut self,
+        elapsed: Duration,
+        zoom: Option<&tehuti_protocol::ZoomConfig>,
+    ) -> Vec<tehuti_protocol::Action> {
+        if !self.is_zoom() {
+            return Vec::new();
+        }
+        if let Some(mut hold) = self.held_step {
+            self.idle = Duration::ZERO;
+            let Some(action) = zoom.and_then(|config| config.step(hold.delta)) else {
+                self.held_step = None;
+                return Vec::new();
+            };
+            let mut remaining = elapsed;
+            let mut repeats = 0_usize;
+            while repeats < MAX_STEP_REPEATS_PER_TICK && remaining >= hold.until_repeat {
+                remaining = remaining.saturating_sub(hold.until_repeat);
+                hold.until_repeat = STEP_REPEAT_INTERVAL;
+                repeats = repeats.saturating_add(1);
+            }
+            hold.until_repeat = hold.until_repeat.saturating_sub(remaining);
+            self.held_step = Some(hold);
+            return vec![action; repeats];
+        }
+        self.idle = self.idle.saturating_add(elapsed);
+        Vec::new()
     }
 
     /// Stops repeating when the held step button is released.
@@ -732,7 +815,7 @@ impl Gauge {
     }
 
     pub(crate) fn sticks(&mut self, vertical: i16) {
-        if self.is_stepper() {
+        if self.is_stepper() || self.is_zoom() {
             return;
         }
         let direction = if vertical < 0 {
@@ -760,7 +843,7 @@ impl Gauge {
     }
 
     pub(crate) fn tick(&mut self, elapsed: Duration) -> bool {
-        if self.is_stepper() {
+        if self.is_stepper() || self.is_zoom() {
             return false;
         }
         if let Some(mut hold) = self.held_step {

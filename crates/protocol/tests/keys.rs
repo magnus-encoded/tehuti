@@ -80,6 +80,8 @@ mod keys {
         ("page_down", 109),
         ("insert", 110),
         ("delete", 111),
+        ("keypad_add", 78),
+        ("keypad_subtract", 74),
     ];
 
     #[test]

@@ -49,6 +49,58 @@ fn phrase_table_entry_has_name_phrases_match_kind_reserved_flag_and_surface() {
     }
 }
 
+const OWNED_PHRASES: &[&str] = &[
+    "close",
+    "tab left",
+    "tab right",
+    "scratch that",
+    "open",
+    "åpne (Norwegian)",
+    "work on",
+    "work",
+    "new",
+    "start recording",
+    "stop recording",
+    "keyboard",
+    "mouse mode",
+    "width",
+    "height",
+    "volume",
+    "pop the hood",
+    "<name> on",
+    "<name> off",
+    "invoke",
+    "type",
+    "save this as",
+    "screenshot",
+    "screenshot window",
+    "configure microphone",
+    "configure",
+    "what can i say",
+    "birds of a feather",
+    "stack",
+    "brightness",
+    "zoom",
+    "mute",
+    "unmute",
+    "microphone mute",
+    "microphone on",
+    "speaker",
+    "update",
+    "previous version",
+    "what time is it",
+    "date",
+    "battery",
+    "full screen",
+    "fullscreen",
+    "full width",
+    "move left",
+    "move right",
+    "workspace",
+    "send to workspace",
+    "send and stay",
+];
+
 #[test]
 fn phrase_table_covers_every_phrase_tehuti_owns() {
     let listing = command_listing();
@@ -58,57 +110,8 @@ fn phrase_table_covers_every_phrase_tehuti_owns() {
         .filter_map(|line| line.split('\t').nth(1))
         .flat_map(|words| words.split(", "))
         .collect();
-    for phrase in [
-        "close",
-        "tab left",
-        "tab right",
-        "scratch that",
-        "open",
-        "åpne (Norwegian)",
-        "work on",
-        "work",
-        "new",
-        "start recording",
-        "stop recording",
-        "keyboard",
-        "mouse mode",
-        "width",
-        "height",
-        "volume",
-        "pop the hood",
-        "<name> on",
-        "<name> off",
-        "invoke",
-        "type",
-        "save this as",
-        "screenshot",
-        "screenshot window",
-        "configure microphone",
-        "configure",
-        "what can i say",
-        "birds of a feather",
-        "stack",
-        "brightness",
-        "mute",
-        "unmute",
-        "microphone mute",
-        "microphone on",
-        "speaker",
-        "update",
-        "previous version",
-        "what time is it",
-        "date",
-        "battery",
-        "full screen",
-        "fullscreen",
-        "full width",
-        "move left",
-        "move right",
-        "workspace",
-        "send to workspace",
-        "send and stay",
-    ] {
-        assert!(phrases.contains(&phrase), "missing {phrase}");
+    for phrase in OWNED_PHRASES {
+        assert!(phrases.contains(phrase), "missing {phrase}");
     }
     assert!(!listing.contains("Öffne"), "test verb in the production listing");
 }
@@ -216,11 +219,36 @@ fn desktop_phrases_are_reserved_in_the_phrase_table() {
 }
 
 #[test]
+fn zoom_phrase_is_reserved_in_the_phrase_table() {
+    let listing = command_listing();
+    assert!(
+        listing
+            .lines()
+            .any(|row| row == "zoom\tzoom\twhole phrase\tyes\tnowhere"),
+        "missing reserved zoom row in listing"
+    );
+    for phrase in ["zoom", "Zoom.", "ZOOM!"] {
+        assert!(!tehuti_core::phrase_reaches_contexts(phrase), "{phrase}");
+        let reason = tehuti_core::phrases::reserved_reason(phrase).unwrap();
+        assert!(reason.contains("zoom phrase"), "{phrase}: {reason}");
+        assert!(
+            !tehuti_core::speech_falls_through(&tehuti_core::State::default(), phrase),
+            "{phrase}"
+        );
+    }
+    for phrase in ["zoom in", "zoom out", "zoom pane"] {
+        assert!(tehuti_core::phrase_reaches_contexts(phrase), "{phrase}");
+        assert_eq!(tehuti_core::phrases::reserved_reason(phrase), None, "{phrase}");
+    }
+}
+
+#[test]
 fn reserved_commands_do_not_fall_through() {
     for phrase in [
         "screenshot",
         "start recording",
         "brightness 27",
+        "zoom",
         "scratch that",
         "invoke help",
     ] {
