@@ -22,6 +22,11 @@ mod reserved_speech {
             "brightness maximum",
             "brightness minimum",
             "What can I say?",
+            "Show desktop.",
+            "Minimise everything!",
+            "Minimize everything.",
+            "Hide desktop",
+            "Toggle desktop?",
         ] {
             let (_, actions) = tehuti_core::step(
                 tehuti_core::State::default(),

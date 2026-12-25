@@ -11,8 +11,11 @@ impl Compositor {
     pub fn control(&mut self, command: Command, directory: &Path) -> Result<Value, String> {
         match command {
             Command::Status => {
+                let focused = (!self.desktop_shown())
+                    .then(|| self.placement.focused_destination())
+                    .flatten();
                 return Ok(
-                    json!({"pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "id": self.placement.focused_destination(), "focused": self.placement.focused_destination().is_some(), "app_id": self.focused_window_label().0, "restart_requested": self.restart_requested()}),
+                    json!({"pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "id": focused, "focused": focused.is_some(), "app_id": self.focused_window_label().0, "restart_requested": self.restart_requested()}),
                 );
             }
             Command::Windows => return Ok(self.control_windows()),
@@ -26,7 +29,11 @@ impl Compositor {
                 self.placement
                     .focus_destination(identity)
                     .map_err(|error| error.to_string())?;
+                let ended_desktop = self.end_desktop_view();
                 self.place_layout();
+                if ended_desktop {
+                    self.move_pointer();
+                }
             }
             Command::Close { identity } => {
                 let identity = identity
@@ -113,6 +120,9 @@ impl Compositor {
                 return Ok(json!({"path": path}));
             }
             Command::ShotWindow { path } => {
+                if self.desktop_shown() {
+                    return Err("no focused window".into());
+                }
                 let focused = self
                     .placement
                     .focused()

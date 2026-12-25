@@ -84,6 +84,7 @@ mod quick_info {
             | Effect::ApplyRollback
             | Effect::RestartIntoUpdate
             | Effect::UpdateNotice(_)
+            | Effect::Desktop(_)
             | Effect::SpeechRouted { .. } => None,
         }
     }

@@ -1685,6 +1685,7 @@ pub mod menu;
 pub mod choice;
 pub mod choice_list;
 pub mod command_overlay;
+pub mod desktop;
 
 pub mod phrases;
 pub use phrases::phrase_reaches_contexts;
