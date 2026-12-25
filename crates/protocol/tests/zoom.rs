@@ -136,3 +136,19 @@ fn context_zoom_chords_parse_from_context_toml() {
     assert_invalid_zoom_values();
     assert_global_and_unknown_rejected();
 }
+
+#[test]
+fn malformed_button_error_does_not_blame_invalid_zoom_key() {
+    let error = parse_context(
+        "app_id = 'org.example.Bad'\n\
+         [buttons]\n\
+         south = { bogus = 'x' }\n\
+         [zoom]\n\
+         in = { key = 'nokey' }\n",
+    )
+    .expect_err("malformed button must be rejected");
+    assert!(
+        !error.contains("nokey"),
+        "button MappingAction failure must not report an unrelated zoom key, got: {error}"
+    );
+}

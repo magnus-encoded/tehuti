@@ -250,7 +250,7 @@ pub(super) fn is_adjuster_phrase(state: &State, text: &str) -> bool {
     let phrase = tehuti_protocol::normalize_phrase(text);
     crate::phrases::STACK.matches(&phrase)
         || crate::phrases::VOLUME.matches(&phrase)
-        || crate::phrases::ZOOM.matches(&phrase)
+        || (crate::phrases::ZOOM.matches(&phrase) && state.core.focused_zoom().is_some())
         || SizeAxis::Width.entry().matches(&phrase)
         || SizeAxis::Height.entry().matches(&phrase)
         || state.adjusters.iter().any(|(_, spec)| spec.name() == phrase)

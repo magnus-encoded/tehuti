@@ -753,3 +753,69 @@ in = { key = 'b' }\n";
         "reloaded zoom chords must take effect immediately and stop when removed"
     );
 }
+
+fn launcher_compositor(directory: &std::path::Path) -> (Display<Compositor>, Compositor) {
+    std::fs::write(
+        directory.join("destinations.toml"),
+        "[[destinations]]\nname = \"Quasar\"\n[[destinations.routes]]\n\
+         steps = [{ icon = \"book\", target = { kind = \"action\", value = { type = \"notice\", text = \"Quasar\" } } }]\n\
+         [[destinations]]\nname = \"Zoom\"\n[[destinations.routes]]\n\
+         steps = [{ icon = \"video\", target = { kind = \"action\", value = { type = \"notice\", text = \"Zoom app\" } } }]\n",
+    )
+    .unwrap();
+    let display: Display<Compositor> = Display::new().unwrap();
+    let mut compositor = Compositor::new(&display.handle()).unwrap();
+    compositor.configure_destinations(tehuti::destinations::Paths {
+        config: directory.into(),
+        projects: directory.join("projects"),
+        data: Vec::new(),
+    });
+    let plain = parse_context("app_id = 'org.example.Plain'\n[buttons]\n").unwrap();
+    let zoomable = parse_context(FIRST_CONTEXT).unwrap();
+    compositor.set_contexts(vec![plain, zoomable]);
+    (display, compositor)
+}
+
+#[test]
+fn saying_zoom_in_the_launcher_searches_when_context_has_no_zoom() {
+    let directory = tempfile::tempdir().unwrap();
+    let (_display, mut compositor) = launcher_compositor(directory.path());
+
+    compositor.handle(&Event::Focus {
+        app_id: Some("org.example.Plain".into()),
+        title: String::new(),
+    });
+    say(&mut compositor, "open quasar");
+    assert!(compositor.choice_list().is_some());
+    say(&mut compositor, "zoom");
+    assert!(
+        compositor.choice_list().is_some(),
+        "saying zoom without [zoom] must keep the launcher open as a search"
+    );
+    assert!(compositor.adjuster().is_none());
+    assert_ne!(
+        compositor.visible_notice_text().as_deref(),
+        Some("ZOOM NOT SUPPORTED")
+    );
+    let first_match = compositor
+        .choice_list()
+        .and_then(|list| list.candidates().first().map(|row| row.candidate.name.clone()));
+    assert_eq!(first_match.as_deref(), Some("Zoom"));
+
+    compositor.handle(&Event::Focus {
+        app_id: Some("org.example.First".into()),
+        title: String::new(),
+    });
+    say(&mut compositor, "open quasar");
+    assert!(compositor.choice_list().is_some());
+    say(&mut compositor, "zoom");
+    assert!(
+        compositor.choice_list().is_none(),
+        "saying zoom with [zoom] configured closes the launcher to open the adjuster"
+    );
+    assert!(
+        compositor
+            .adjuster()
+            .is_some_and(tehuti_core::adjuster::Gauge::is_zoom)
+    );
+}

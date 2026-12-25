@@ -1636,7 +1636,7 @@ fn unknown_key_name(source: &str) -> Option<String> {
     let toml::Value::Table(root) = toml::from_str::<toml::Value>(source).ok()? else {
         return None;
     };
-    ["buttons", "speech", "sticks", "zoom"]
+    ["buttons", "speech", "sticks"]
         .iter()
         .filter_map(|section| root.get(*section))
         .find_map(unknown_key_in_value)
