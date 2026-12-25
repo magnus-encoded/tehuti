@@ -997,9 +997,13 @@ pub fn scroll_offset(step: u64, content: usize, viewport: usize, step_pixels: us
         .saturating_mul(step_pixels)
 }
 
-pub(crate) fn adjuster_entries(gauge: &crate::adjuster::Gauge, pad: PadFamily) -> Vec<Entry> {
+pub(crate) fn adjuster_entries(
+    gauge: &crate::adjuster::Gauge,
+    pad: PadFamily,
+    zoom: Option<&tehuti_protocol::ZoomConfig>,
+) -> Vec<Entry> {
     use crate::adjuster::{ControlAction, ControlInput};
-    let mut controls: Vec<_> = gauge.controls().collect();
+    let mut controls: Vec<_> = gauge.controls(zoom).collect();
     controls.sort_by_key(|(_, action)| match action {
         ControlAction::Leave => 0,
         ControlAction::Accept => 1,

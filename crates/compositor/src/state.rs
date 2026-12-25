@@ -979,7 +979,7 @@ impl Compositor {
             Ok(mut contexts) => {
                 crate::speech_vocabulary::configure_projects(&mut contexts, &self.launcher.paths().projects);
                 tracing::info!(count = contexts.len(), "contexts reloaded");
-                self.dispatch.core_mut().replace_contexts(contexts);
+                self.dispatch.replace_contexts(contexts);
                 self.sync_destination_windows();
                 self.update_window_dimming();
                 self.show_notice("CONTEXTS RELOADED");
@@ -2279,6 +2279,14 @@ impl Compositor {
         self.dispatch.adjuster()
     }
 
+    #[must_use]
+    pub fn focused_zoom_directions(&self) -> Option<(bool, bool)> {
+        self.dispatch
+            .core()
+            .focused_zoom()
+            .map(|zoom| (zoom.zoom_in.is_some(), zoom.zoom_out.is_some()))
+    }
+
     pub fn sample_sticks(&mut self, sticks: tehuti_core::dispatch::Sticks) {
         let _rejection = self.dispatch(DispatchInput::Sticks(sticks));
     }
@@ -3267,6 +3275,7 @@ impl Compositor {
             | DispatchEffect::ConfirmPressed(_)
             | DispatchEffect::ResetSecretFocus
             | DispatchEffect::Apply(_)
+            | DispatchEffect::ZoomRepeat(_)
             | DispatchEffect::PluginAction(_)
             | DispatchEffect::PluginRejected(_)
             | DispatchEffect::Handle(_)
@@ -3694,6 +3703,7 @@ impl Compositor {
                 self.reset_secret_confirmation_for_focus();
             }
             DispatchEffect::Apply(action) => self.apply(&action),
+            DispatchEffect::ZoomRepeat(action) => self.apply_zoom_repeat(&action),
             DispatchEffect::PluginAction(action) => self.apply_plugin_action(&action),
             DispatchEffect::Chord(chord) => self.tap_chord(chord),
             DispatchEffect::ReadClock
@@ -3883,6 +3893,14 @@ impl Compositor {
         if !delivered {
             self.confirmation.delivery_unavailable(self.clock_elapsed());
         }
+    }
+
+    fn apply_zoom_repeat(&mut self, action: &Action) {
+        self.release_due_keys();
+        if !self.pending_sequence.is_empty() || self.taps.has_held() {
+            return;
+        }
+        self.apply(action);
     }
 
     /// Carries out one action from the core step.

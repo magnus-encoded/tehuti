@@ -559,3 +559,197 @@ zoom = { key = 'z' }\n";
         "context [speech] zoom must not fire instead of the adjuster, got {chords:?}"
     );
 }
+
+#[test]
+fn holding_a_long_zoom_sequence_does_not_queue_past_release() {
+    let sequenced = "app_id = 'org.example.LongSeq'\n\
+[zoom]\n\
+in = { sequence = [{ key = 'a' }, { key = 'b' }, { key = 'c' }, { key = 'd' }] }\n";
+    let mut drain_ms = 0_u64;
+    let chords = with_one_app(&[sequenced], "org.example.LongSeq", |compositor, clock| {
+        say(compositor, "zoom");
+        button(compositor, ButtonName::DpadUp, ButtonState::Pressed);
+        for _ in 0..1000 {
+            clock.advance(compositor, Duration::from_millis(10));
+        }
+        assert_eq!(
+            compositor.visible_notice_text(),
+            None,
+            "holding a long zoom sequence must not overflow the key sequence queue"
+        );
+        button(compositor, ButtonName::DpadUp, ButtonState::Released);
+        for _ in 0..200 {
+            if !compositor.holds_tapped_keys() {
+                break;
+            }
+            clock.advance(compositor, Duration::from_millis(10));
+            drain_ms = drain_ms.saturating_add(10);
+        }
+        assert!(
+            !compositor.holds_tapped_keys(),
+            "held sequence must finish draining after release"
+        );
+        clock.advance(compositor, Duration::from_secs(1));
+        assert!(
+            !compositor.holds_tapped_keys(),
+            "no further zoom sequence may start after release"
+        );
+    });
+    let expected = [
+        (KeyName::A.evdev_code(), 0),
+        (KeyName::B.evdev_code(), 0),
+        (KeyName::C.evdev_code(), 0),
+        (KeyName::D.evdev_code(), 0),
+    ];
+    let one_sequence_ms = u64::try_from(TAP_HOLD.as_millis()).unwrap() * 4;
+    assert!(
+        drain_ms <= one_sequence_ms,
+        "at most the in-flight sequence may finish after release ({drain_ms} ms > {one_sequence_ms} ms)"
+    );
+    assert!(
+        chords.len() >= expected.len() * 2,
+        "holding must deliver repeated sequences, got {} keys",
+        chords.len()
+    );
+    assert_eq!(
+        chords.len() % expected.len(),
+        0,
+        "every started sequence must complete cleanly, got {} keys",
+        chords.len()
+    );
+    for chunk in chords.chunks_exact(expected.len()) {
+        assert_eq!(chunk, expected);
+    }
+}
+
+#[test]
+fn holding_a_zoom_sequence_with_long_key_hold_stops_on_release() {
+    let slow = "app_id = 'org.example.SlowSeq'\n\
+key_hold_ms = 120\n\
+[zoom]\n\
+in = { sequence = [{ key = 'a' }, { key = 'b' }] }\n";
+    let mut drain_ms = 0_u64;
+    let chords = with_one_app(&[slow], "org.example.SlowSeq", |compositor, clock| {
+        say(compositor, "zoom");
+        button(compositor, ButtonName::DpadUp, ButtonState::Pressed);
+        for _ in 0..300 {
+            clock.advance(compositor, Duration::from_millis(10));
+        }
+        assert_eq!(
+            compositor.visible_notice_text(),
+            None,
+            "holding a slow zoom sequence must not overflow the key sequence queue"
+        );
+        button(compositor, ButtonName::DpadUp, ButtonState::Released);
+        for _ in 0..200 {
+            if !compositor.holds_tapped_keys() {
+                break;
+            }
+            clock.advance(compositor, Duration::from_millis(10));
+            drain_ms = drain_ms.saturating_add(10);
+        }
+        assert!(!compositor.holds_tapped_keys());
+        clock.advance(compositor, Duration::from_secs(1));
+        assert!(!compositor.holds_tapped_keys());
+    });
+    let expected = [(KeyName::A.evdev_code(), 0), (KeyName::B.evdev_code(), 0)];
+    assert!(
+        drain_ms <= 240,
+        "at most the in-flight sequence may finish after release ({drain_ms} ms > 240 ms)"
+    );
+    assert!(
+        chords.len() >= expected.len() * 2,
+        "holding must repeat the slow sequence, got {} keys",
+        chords.len()
+    );
+    assert_eq!(chords.len() % expected.len(), 0);
+    for chunk in chords.chunks_exact(expected.len()) {
+        assert_eq!(chunk, expected);
+    }
+}
+
+#[test]
+fn zoom_adjuster_follows_title_context_changes() {
+    let first = "app_id = 'org.example.Titled'\n\
+title = 'one'\n\
+[zoom]\n\
+in = { key = 'a' }\n";
+    let second = "app_id = 'org.example.Titled'\n\
+title = 'two'\n\
+[zoom]\n\
+in = { key = 'b' }\n";
+    let chords = with_one_app(&[first, second], "org.example.Titled", |compositor, clock| {
+        compositor.focused_title_changed(Some("org.example.Titled".into()), "one".into());
+        say(compositor, "zoom");
+        assert!(
+            compositor
+                .adjuster()
+                .is_some_and(tehuti_core::adjuster::Gauge::is_zoom)
+        );
+        tap(compositor, ButtonName::DpadUp);
+        release_taps(clock, compositor);
+
+        compositor.focused_title_changed(Some("org.example.Titled".into()), "two".into());
+        assert!(
+            compositor
+                .adjuster()
+                .is_some_and(tehuti_core::adjuster::Gauge::is_zoom)
+        );
+        tap(compositor, ButtonName::DpadUp);
+        release_taps(clock, compositor);
+
+        compositor.focused_title_changed(Some("org.example.Titled".into()), "three".into());
+        assert!(
+            compositor.adjuster().is_none(),
+            "zoom adjuster must close when the retitled context has no [zoom]"
+        );
+        tap(compositor, ButtonName::DpadUp);
+        release_taps(clock, compositor);
+    });
+    assert_eq!(
+        chords,
+        vec![(KeyName::A.evdev_code(), 0), (KeyName::B.evdev_code(), 0)],
+        "steps must use the current title context's zoom chords and stop when none apply"
+    );
+}
+
+#[test]
+fn zoom_adjuster_follows_context_reload() {
+    let initial = "app_id = 'org.example.Reload'\n\
+[zoom]\n\
+in = { key = 'a' }\n";
+    let updated = "app_id = 'org.example.Reload'\n\
+[zoom]\n\
+in = { key = 'b' }\n";
+    let plain = "app_id = 'org.example.Reload'\n\
+[buttons]\n";
+    let chords = with_one_app(&[initial], "org.example.Reload", |compositor, clock| {
+        say(compositor, "zoom");
+        assert!(
+            compositor
+                .adjuster()
+                .is_some_and(tehuti_core::adjuster::Gauge::is_zoom)
+        );
+        compositor.reload_contexts(Ok(vec![parse_context(updated).unwrap()]));
+        assert!(
+            compositor
+                .adjuster()
+                .is_some_and(tehuti_core::adjuster::Gauge::is_zoom)
+        );
+        tap(compositor, ButtonName::DpadUp);
+        release_taps(clock, compositor);
+
+        compositor.reload_contexts(Ok(vec![parse_context(plain).unwrap()]));
+        assert!(
+            compositor.adjuster().is_none(),
+            "zoom adjuster must close when a reload removes [zoom]"
+        );
+        tap(compositor, ButtonName::DpadUp);
+        release_taps(clock, compositor);
+    });
+    assert_eq!(
+        chords,
+        vec![(KeyName::B.evdev_code(), 0)],
+        "reloaded zoom chords must take effect immediately and stop when removed"
+    );
+}

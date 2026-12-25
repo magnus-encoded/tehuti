@@ -290,6 +290,7 @@ pub enum Effect {
     FocusGapExpired,
     /// Carries out an action from routing.
     Apply(Action),
+    ZoomRepeat(Action),
     /// Carries out a plugin decision or its fallback, unless quitting.
     PluginAction(Action),
     PluginRejected(Rejection),
@@ -570,6 +571,25 @@ impl State {
 
     pub const fn core_mut(&mut self) -> &mut crate::State {
         &mut self.core
+    }
+
+    pub fn replace_contexts(&mut self, contexts: Vec<tehuti_protocol::Context>) {
+        self.core.replace_contexts(contexts);
+        if self
+            .adjuster
+            .as_ref()
+            .is_some_and(crate::adjuster::Gauge::is_zoom)
+            && self.core.focused_zoom().is_none()
+        {
+            self.adjuster = None;
+        }
+        if let Some(gauge) = &self.adjuster {
+            self.core.bar.set_ticker(Some(crate::ticker::adjuster_entries(
+                gauge,
+                self.core.pad_family(),
+                self.core.focused_zoom(),
+            )));
+        }
     }
 
     /// Whether a transcript maps to nothing; see [`crate::speech_falls_through`].
@@ -866,10 +886,19 @@ pub fn step(mut state: State, input: Input) -> (State, Vec<Effect>) {
     }
     effects.append(&mut closed);
     effects.append(&mut gap);
+    if state
+        .adjuster
+        .as_ref()
+        .is_some_and(crate::adjuster::Gauge::is_zoom)
+        && state.core.focused_zoom().is_none()
+    {
+        state.adjuster = None;
+    }
     if let Some(gauge) = &state.adjuster {
         state.core.bar.set_ticker(Some(crate::ticker::adjuster_entries(
             gauge,
             state.core.pad_family(),
+            state.core.focused_zoom(),
         )));
     } else if had_adjuster {
         state.core.refresh_ticker();
@@ -1895,8 +1924,9 @@ fn adjuster_tick(state: &mut State, event: &Event, effects: &mut Vec<Effect>) ->
         && let Some(gauge) = &mut state.adjuster
     {
         if gauge.is_zoom() {
-            for action in gauge.tick_zoom(*elapsed) {
-                effects.push(Effect::Apply(action));
+            let zoom = state.core.focused_zoom();
+            for action in gauge.tick_zoom(*elapsed, zoom) {
+                effects.push(Effect::ZoomRepeat(action));
             }
         } else if gauge.tick(*elapsed) {
             effects.extend(adjuster_effect(gauge, false));

@@ -99,6 +99,7 @@ impl World {
                     | Effect::ReadWindowSize(_)
                     | Effect::SetWindowSize { .. }
                     | Effect::LayoutCommand(_)
+                    | Effect::ZoomRepeat(_)
                     | Effect::SetVolume(_)
                     | Effect::SetMute(_)
                     | Effect::ToggleMute

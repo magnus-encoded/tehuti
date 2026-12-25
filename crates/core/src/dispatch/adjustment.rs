@@ -46,8 +46,8 @@ fn open_named_adjuster(state: &mut State, phrase: &str, effects: &mut Vec<Effect
     if crate::phrases::ZOOM.matches(phrase) {
         if state.adjuster.is_none() && !state.pending_read.is_pending() {
             state.core.clear_bar_waiting();
-            if let Some(zoom) = state.core.focused_zoom().cloned() {
-                state.adjuster = Some(Gauge::zoom(zoom));
+            if state.core.focused_zoom().is_some() {
+                state.adjuster = Some(Gauge::zoom());
             } else if let Ok(text) = tehuti_protocol::Text::new("ZOOM NOT SUPPORTED".into()) {
                 effects.push(Effect::Apply(tehuti_protocol::Action::Notice { text }));
             }
@@ -163,10 +163,11 @@ fn adjuster_press(
     family: crate::pad::PadFamily,
     effects: &mut Vec<Effect>,
 ) {
+    let zoom = state.core.focused_zoom();
     let Some(gauge) = &mut state.adjuster else {
         return;
     };
-    let control = gauge.button_control(name, family);
+    let control = gauge.button_control(name, family, zoom);
     if gauge.is_stack() {
         if let Some(command) = gauge.stack_button(name) {
             effects.push(Effect::LayoutCommand(command));
@@ -181,7 +182,7 @@ fn adjuster_press(
     };
     if gauge.is_zoom() {
         if delta != 0 {
-            if let Some(action) = gauge.press_zoom_step(name, delta) {
+            if let Some(action) = gauge.press_zoom_step(name, delta, zoom) {
                 effects.push(Effect::Apply(action));
             }
         } else if matches!(control, Some(ControlAction::Leave | ControlAction::Accept)) {
