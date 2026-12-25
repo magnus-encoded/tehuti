@@ -213,17 +213,20 @@ impl Canvas {
     }
 
     fn wallpaper(&mut self, settings: &Settings) {
+        const WALLPAPER_ROWS: usize = 5;
         if settings.wallpapers.is_empty() {
             self.text(96, 300, "NO WALLPAPERS AVAILABLE", 4, AMBER);
             return;
         }
-        let first = settings.wallpaper_selected.saturating_sub(2);
+        let total = settings.wallpapers.len();
+        let first = settings.wallpaper_selected.saturating_sub(2).min(total);
+        let shown = total.saturating_sub(first).min(WALLPAPER_ROWS);
         for (row, (index, name)) in settings
             .wallpapers
             .iter()
             .enumerate()
             .skip(first)
-            .take(5)
+            .take(shown)
             .enumerate()
         {
             let y = 220usize.saturating_add(row.saturating_mul(72));
@@ -244,6 +247,9 @@ impl Canvas {
             if index == settings.wallpaper_current {
                 self.text(560, y.saturating_add(18), "SAVED", 2, CYAN);
             }
+        }
+        if let Some(vertical) = tiles::VerticalScroll::for_window(first, shown, total) {
+            self.vertical_scroll_indicator(vertical);
         }
         if let Some(image) = crate::wallpaper::thumbnail(settings.wallpaper_selected) {
             self.thumbnail(
