@@ -203,6 +203,7 @@ const DIVIDER_MARGIN: usize = 8;
 const DIVIDER_WIDTH: usize = 1;
 const DIVIDER_HEIGHT: usize = 16;
 const DIVIDER_SLOT: usize = DIVIDER_MARGIN * 2 + DIVIDER_WIDTH;
+const GLYPH_WIDTH: usize = 16;
 
 fn text_corner(text: &str) -> Vec<Reading> {
     if text.is_empty() {
@@ -232,18 +233,21 @@ fn reading_width(reading: &Reading) -> usize {
     }
 }
 
-fn corner_width(readings: &[Reading], marker: bool) -> usize {
-    if readings.is_empty() {
-        return if marker { CORNER_LEFT_PADDING } else { 0 };
-    }
+fn readings_width(readings: &[Reading]) -> usize {
     let content = readings
         .iter()
         .map(reading_width)
         .fold(0usize, usize::saturating_add);
     let dividers = DIVIDER_SLOT.saturating_mul(readings.len().saturating_sub(1));
+    content.saturating_add(dividers)
+}
+
+fn corner_width(readings: &[Reading], marker: bool) -> usize {
+    if readings.is_empty() {
+        return if marker { CORNER_LEFT_PADDING } else { 0 };
+    }
     CORNER_LEFT_PADDING
-        .saturating_add(content)
-        .saturating_add(dividers)
+        .saturating_add(readings_width(readings))
         .saturating_add(CORNER_RIGHT_PADDING)
 }
 
@@ -540,47 +544,158 @@ impl Canvas {
     }
 
     fn corner(&mut self, readings: &[Reading], start: usize, end: usize, unit: usize) {
+        if readings.is_empty() {
+            return;
+        }
+        let limit = end.saturating_sub(CORNER_RIGHT_PADDING.saturating_mul(unit));
+        let available = limit.saturating_sub(start);
+        if readings_width(readings).saturating_mul(unit) <= available {
+            self.corner_full(readings, start, unit);
+        } else if let [single] = readings {
+            self.corner_single_squeezed(single, start, limit, unit);
+        } else {
+            self.corner_squeezed(readings, start, limit, unit);
+        }
+    }
+
+    fn corner_full(&mut self, readings: &[Reading], start: usize, unit: usize) {
         let mut cursor = start;
         let divider_span = DIVIDER_SLOT.saturating_mul(unit);
-        let symbol_span = corner_symbols::SIZE.saturating_mul(unit);
         for (index, reading) in readings.iter().enumerate() {
             if index > 0 {
-                let minimum_next = match reading {
-                    Reading::Clock(_) | Reading::Date(_) => 16usize.saturating_mul(unit),
-                    Reading::Battery(_)
-                    | Reading::Brightness(_)
-                    | Reading::Sound { .. }
-                    | Reading::Mic { .. } => symbol_span,
-                };
-                if cursor.saturating_add(divider_span).saturating_add(minimum_next) > end {
-                    break;
-                }
                 self.divider(cursor.saturating_add(DIVIDER_MARGIN.saturating_mul(unit)), unit);
                 cursor = cursor.saturating_add(divider_span);
             }
-            match reading {
-                Reading::Clock(text) | Reading::Date(text) => {
-                    self.text(text, cursor, end, unit);
-                }
-                Reading::Battery(percent) | Reading::Brightness(percent) => {
-                    if cursor.saturating_add(symbol_span) > end {
-                        break;
-                    }
-                    self.corner_symbol(reading, cursor, unit);
-                    let label = format!("{percent}%");
-                    let text_start = cursor
-                        .saturating_add(symbol_span)
-                        .saturating_add(SYMBOL_TEXT_GAP.saturating_mul(unit));
-                    self.text(&label, text_start, end, unit);
-                }
-                Reading::Sound { .. } | Reading::Mic { .. } => {
-                    if cursor.saturating_add(symbol_span) > end {
-                        break;
-                    }
-                    self.corner_symbol(reading, cursor, unit);
+            self.corner_reading(reading, cursor, unit);
+            cursor = cursor.saturating_add(reading_width(reading).saturating_mul(unit));
+        }
+    }
+
+    fn corner_single_squeezed(&mut self, reading: &Reading, start: usize, limit: usize, unit: usize) {
+        let available = limit.saturating_sub(start);
+        let symbol_span = corner_symbols::SIZE.saturating_mul(unit);
+        let ellipsis_span = GLYPH_WIDTH.saturating_mul(unit);
+        match reading {
+            Reading::Clock(text) | Reading::Date(text) => {
+                self.text(text, start, limit, unit);
+            }
+            Reading::Battery(_) | Reading::Brightness(_) => {
+                if symbol_span <= available {
+                    self.corner_symbol(reading, start, unit);
+                } else if ellipsis_span <= available {
+                    self.glyph('…', start, unit);
                 }
             }
-            cursor = cursor.saturating_add(reading_width(reading).saturating_mul(unit));
+            Reading::Sound { .. } | Reading::Mic { .. } => {
+                if ellipsis_span <= available {
+                    self.glyph('…', start, unit);
+                }
+            }
+        }
+    }
+
+    fn corner_squeezed(&mut self, readings: &[Reading], start: usize, limit: usize, unit: usize) {
+        let ellipsis_span = GLYPH_WIDTH.saturating_mul(unit);
+        if limit.saturating_sub(start) < ellipsis_span {
+            return;
+        }
+        let divider_span = DIVIDER_SLOT.saturating_mul(unit);
+        let mut cursor = start;
+        let mut drawn = 0usize;
+        let mut last_symbol_only = false;
+        for (index, reading) in readings.iter().enumerate() {
+            let leading_gap = if index > 0 { divider_span } else { 0 };
+            let width = reading_width(reading).saturating_mul(unit);
+            let symbol_only = matches!(reading, Reading::Sound { .. } | Reading::Mic { .. });
+            let trailing_gap = if symbol_only {
+                SYMBOL_TEXT_GAP.saturating_mul(unit)
+            } else {
+                0
+            };
+            let next_cursor = cursor.saturating_add(leading_gap).saturating_add(width);
+            if next_cursor
+                .saturating_add(trailing_gap)
+                .saturating_add(ellipsis_span)
+                > limit
+            {
+                break;
+            }
+            if index > 0 {
+                self.divider(cursor.saturating_add(DIVIDER_MARGIN.saturating_mul(unit)), unit);
+                cursor = cursor.saturating_add(divider_span);
+            }
+            self.corner_reading(reading, cursor, unit);
+            cursor = cursor.saturating_add(width);
+            drawn = drawn.saturating_add(1);
+            last_symbol_only = symbol_only;
+        }
+        if drawn > 0 {
+            self.corner_ellipsis(cursor, limit, last_symbol_only, unit);
+        } else if let Some(first) = readings.first() {
+            self.corner_first_squeezed(first, start, limit, unit);
+        }
+    }
+
+    fn corner_ellipsis(&mut self, cursor: usize, limit: usize, after_symbol: bool, unit: usize) {
+        let divider_span = DIVIDER_SLOT.saturating_mul(unit);
+        let ellipsis_span = GLYPH_WIDTH.saturating_mul(unit);
+        if cursor.saturating_add(divider_span).saturating_add(ellipsis_span) <= limit {
+            self.divider(cursor.saturating_add(DIVIDER_MARGIN.saturating_mul(unit)), unit);
+            self.glyph('…', cursor.saturating_add(divider_span), unit);
+        } else {
+            let gap = if after_symbol {
+                SYMBOL_TEXT_GAP.saturating_mul(unit)
+            } else {
+                0
+            };
+            self.glyph('…', cursor.saturating_add(gap), unit);
+        }
+    }
+
+    fn corner_first_squeezed(&mut self, reading: &Reading, start: usize, limit: usize, unit: usize) {
+        let symbol_span = corner_symbols::SIZE.saturating_mul(unit);
+        let ellipsis_span = GLYPH_WIDTH.saturating_mul(unit);
+        match reading {
+            Reading::Clock(text) | Reading::Date(text) => {
+                self.text_truncated(text, start, limit, unit);
+            }
+            Reading::Battery(_) | Reading::Brightness(_) => {
+                if start
+                    .saturating_add(symbol_span)
+                    .saturating_add(SYMBOL_TEXT_GAP.saturating_mul(unit))
+                    .saturating_add(ellipsis_span)
+                    <= limit
+                {
+                    self.corner_symbol(reading, start, unit);
+                    self.corner_ellipsis(start.saturating_add(symbol_span), limit, true, unit);
+                } else {
+                    self.glyph('…', start, unit);
+                }
+            }
+            Reading::Sound { .. } | Reading::Mic { .. } => {
+                self.glyph('…', start, unit);
+            }
+        }
+    }
+
+    fn corner_reading(&mut self, reading: &Reading, left: usize, unit: usize) {
+        match reading {
+            Reading::Clock(text) | Reading::Date(text) => {
+                let end = left.saturating_add(reading_width(reading).saturating_mul(unit));
+                self.text(text, left, end, unit);
+            }
+            Reading::Battery(percent) | Reading::Brightness(percent) => {
+                self.corner_symbol(reading, left, unit);
+                let label = format!("{percent}%");
+                let text_start = left
+                    .saturating_add(corner_symbols::SIZE.saturating_mul(unit))
+                    .saturating_add(SYMBOL_TEXT_GAP.saturating_mul(unit));
+                let text_end = left.saturating_add(reading_width(reading).saturating_mul(unit));
+                self.text(&label, text_start, text_end, unit);
+            }
+            Reading::Sound { .. } | Reading::Mic { .. } => {
+                self.corner_symbol(reading, left, unit);
+            }
         }
     }
 
@@ -618,9 +733,58 @@ impl Canvas {
         }
     }
 
+    fn text_truncated(&mut self, text: &str, start: usize, end: usize, unit: usize) {
+        let advance = GLYPH_WIDTH.saturating_mul(unit);
+        let capacity = end.saturating_sub(start).checked_div(advance).unwrap_or_default();
+        if capacity == 0 {
+            return;
+        }
+        let prefix = capacity.saturating_sub(1);
+        let mut drawn = 0usize;
+        for (index, character) in text.chars().take(prefix).enumerate() {
+            self.glyph(
+                character,
+                start.saturating_add(index.saturating_mul(advance)),
+                unit,
+            );
+            drawn = index.saturating_add(1);
+        }
+        self.glyph('…', start.saturating_add(drawn.saturating_mul(advance)), unit);
+    }
+
+    fn glyph(&mut self, character: char, left: usize, unit: usize) {
+        let top = self.height.saturating_sub(24usize.saturating_mul(unit)) / 2;
+        self.draw_glyph(character, left, top, unit, 0);
+    }
+
+    fn draw_glyph(&mut self, character: char, left: usize, top: usize, unit: usize, offset: usize) {
+        for (sample, alpha) in crate::bar_font::coverage(character, self.font, true)
+            .into_iter()
+            .enumerate()
+        {
+            if alpha == 0 {
+                continue;
+            }
+            for vertical in 0..unit {
+                for horizontal in 0..unit {
+                    if let Some(column) = left
+                        .saturating_add((sample % 16).saturating_mul(unit))
+                        .saturating_add(horizontal)
+                        .checked_sub(offset)
+                    {
+                        let row = top
+                            .saturating_add((sample / 16).saturating_mul(unit))
+                            .saturating_add(vertical);
+                        self.blend(column, row, alpha);
+                    }
+                }
+            }
+        }
+    }
+
     fn scrolled_text(&mut self, text: &str, clip: (usize, usize), unit: usize, offset: usize) {
         let (start, end) = clip;
-        let advance = 16usize.saturating_mul(unit);
+        let advance = GLYPH_WIDTH.saturating_mul(unit);
         let top = self.height.saturating_sub(24usize.saturating_mul(unit)) / 2;
         let capacity = end.saturating_sub(start).checked_div(advance).unwrap_or_default();
         let truncated = text.chars().count() > capacity;
@@ -632,28 +796,7 @@ impl Canvas {
             if left.saturating_add(advance) > end {
                 break;
             }
-            for (sample, alpha) in crate::bar_font::coverage(character, self.font, true)
-                .into_iter()
-                .enumerate()
-            {
-                if alpha == 0 {
-                    continue;
-                }
-                for vertical in 0..unit {
-                    for horizontal in 0..unit {
-                        if let Some(column) = left
-                            .saturating_add((sample % 16).saturating_mul(unit))
-                            .saturating_add(horizontal)
-                            .checked_sub(offset)
-                        {
-                            let row = top
-                                .saturating_add((sample / 16).saturating_mul(unit))
-                                .saturating_add(vertical);
-                            self.blend(column, row, alpha);
-                        }
-                    }
-                }
-            }
+            self.draw_glyph(character, left, top, unit, offset);
         }
     }
 
