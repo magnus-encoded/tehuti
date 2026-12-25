@@ -757,6 +757,7 @@ fn a_closed_client_clears_its_primary_selection() {
         let mut client = ConnectedClient::connect(owner_stream);
         let surface_id = client.open_window("closing-owner");
         assert_eq!(client.app.focused, Some(surface_id), "owner starts focused");
+        let _replaced = client.set_primary("text/plain", "replaced");
         let _source = client.set_primary("text/plain", "temporary");
         selected_tx.send(()).unwrap();
         close_owner_rx.recv().unwrap();

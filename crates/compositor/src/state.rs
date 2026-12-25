@@ -6453,7 +6453,6 @@ smithay::reexports::wayland_server::delegate_dispatch!(Compositor: [
     ZwpPrimarySelectionDeviceManagerV1: ()
 ] => PrimarySelectionState);
 
-/// Smithay tracks source liveness lazily, so clearing on destroy tells the focused client immediately: <https://wayland.app/protocols/primary-selection-unstable-v1#zwp_primary_selection_device_v1:event:selection>
 impl smithay::reexports::wayland_server::Dispatch<ZwpPrimarySelectionDeviceV1, PrimaryDeviceUserData>
     for Compositor
 {
@@ -6492,6 +6491,7 @@ impl smithay::reexports::wayland_server::Dispatch<ZwpPrimarySelectionDeviceV1, P
     }
 }
 
+/// Smithay tracks source liveness lazily, so clearing on destroy tells the focused client immediately: <https://wayland.app/protocols/primary-selection-unstable-v1#zwp_primary_selection_device_v1:event:selection>
 impl smithay::reexports::wayland_server::Dispatch<ZwpPrimarySelectionSourceV1, PrimarySourceUserData>
     for Compositor
 {

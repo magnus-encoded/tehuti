@@ -564,9 +564,14 @@ fn obligation_zwp_primary_selection_offer_v1_destroy() {
             .expect("primary selection offer present");
         offer.destroy();
         shell.roundtrip().unwrap();
-        assert!(
-            shell.app.primary_selection.is_none(),
-            "destroyed offer was dropped without protocol error"
+        let next = manager.create_source(&shell.handle, ());
+        next.offer("text/html".into());
+        device.set_selection(Some(&next), serial);
+        shell.roundtrip().unwrap();
+        assert_eq!(
+            shell.app.current_primary_types(),
+            ["text/html"],
+            "the next selection arrives after the first offer is destroyed"
         );
     });
 }
