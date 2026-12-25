@@ -619,10 +619,10 @@ mod command_overlay {
         let global_items = &overlay.groups()[1].items;
 
         for (pad, voice) in [
-            ("LS", "full width"),
-            ("RS", "full screen"),
-            ("Guide + Left", "move left"),
-            ("Guide + Right", "move right"),
+            (None, "full width"),
+            (Some("RS"), "full screen"),
+            (Some("Guide + Left"), "move left"),
+            (Some("Guide + Right"), "move right"),
         ] {
             let matches: Vec<_> = global_items
                 .iter()
@@ -635,7 +635,7 @@ mod command_overlay {
             );
             assert_eq!(
                 matches[0].pad_text().as_deref(),
-                Some(pad),
+                pad,
                 "expected {voice:?} to be attached to {pad:?}: {:?}",
                 matches[0]
             );
