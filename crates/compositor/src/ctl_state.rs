@@ -11,9 +11,7 @@ impl Compositor {
     pub fn control(&mut self, command: Command, directory: &Path) -> Result<Value, String> {
         match command {
             Command::Status => {
-                let focused = (!self.desktop_shown())
-                    .then(|| self.placement.focused_destination())
-                    .flatten();
+                let focused = self.focused_identity();
                 return Ok(
                     json!({"pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "id": focused, "focused": focused.is_some(), "app_id": self.focused_window_label().0, "restart_requested": self.restart_requested()}),
                 );
@@ -37,7 +35,7 @@ impl Compositor {
             }
             Command::Close { identity } => {
                 let identity = identity
-                    .or_else(|| self.placement.focused_destination())
+                    .or_else(|| self.focused_identity())
                     .ok_or("no focused window")?;
                 let key = self
                     .placement
@@ -326,12 +324,12 @@ impl Compositor {
     fn control_events(&self) -> Vec<crate::ctl::Event> {
         use crate::ctl::Event;
         let mut events = vec![Event::Focus {
-            identity: self.placement.focused_destination(),
-            focused: self.placement.focused_destination().is_some(),
+            identity: self.focused_identity(),
+            focused: self.focused_identity().is_some(),
         }];
         events.extend(self.placement.placed(|_| 0.0).iter().map(|window| Event::Window {
             identity: window.identity,
-            focused: window.focused,
+            focused: !self.desktop_shown() && window.focused,
         }));
         events.extend(self.contexts().iter().map(|context| Event::Context {
             app_id: context.app_id().to_owned(),
@@ -383,7 +381,7 @@ impl Compositor {
                 });
                 let location = self.space.element_location(placed.window).unwrap_or_default();
                 let size = placed.window.layout_size();
-                json!({"id": placed.identity, "app_id": app_id, "focused": placed.focused,
+                json!({"id": placed.identity, "app_id": app_id, "focused": !self.desktop_shown() && placed.focused,
                 "geometry": {"x": location.x, "y": location.y, "width": size.w, "height": size.h}})
             })
             .collect();

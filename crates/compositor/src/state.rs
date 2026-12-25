@@ -592,9 +592,7 @@ impl Compositor {
     pub(crate) fn driver_scene(&self) -> serde_json::Value {
         use serde_json::json;
         let desktop_shown = self.desktop_shown();
-        let focused = (!desktop_shown)
-            .then(|| self.placement.focused_destination())
-            .flatten();
+        let focused = self.focused_identity();
         let windows: Vec<_> = self.placement.placed(|_| 0.0).iter().map(|placed| {
             let window = placed.window;
             let (app_id, title) = window.toplevel().and_then(|surface| self.focus_event(surface)).and_then(|event| {
@@ -4050,6 +4048,12 @@ impl Compositor {
         matches!(self.desktop_view, DesktopView::Desktop)
     }
 
+    pub(crate) fn focused_identity(&self) -> Option<u64> {
+        (!self.desktop_shown())
+            .then(|| self.placement.focused_destination())
+            .flatten()
+    }
+
     const fn end_desktop_view(&mut self) -> bool {
         let was_shown = self.desktop_shown();
         self.desktop_view = DesktopView::Windows;
@@ -4872,8 +4876,7 @@ impl Compositor {
             .clone()
             .with_windows(self.window_bar_titles())
             .with_update_marker(update.available().is_some());
-        if !self.desktop_shown()
-            && let Some(identity) = self.placement.focused_destination()
+        if let Some(identity) = self.focused_identity()
             && let Some(name) = self
                 .launcher
                 .table()

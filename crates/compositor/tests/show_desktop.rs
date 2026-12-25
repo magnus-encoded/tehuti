@@ -1008,6 +1008,29 @@ mod desktop_visibility {
     }
 
     #[test]
+    fn control_requests_name_no_focused_window() {
+        use tehuti::ctl::Command as Control;
+        let mut session = Session::start();
+        session.open_window("org.example.Kept", "Kept", [20, 40, 220, 255]);
+        let directory = std::path::Path::new("/nonexistent");
+
+        session.say("show desktop");
+        let status = session.compositor.control(Control::Status, directory).unwrap();
+        assert_eq!(status["focused"], false);
+        let windows = session.compositor.control(Control::Windows, directory).unwrap();
+        assert_eq!(windows[0]["focused"], false);
+        let _refused = session
+            .compositor
+            .control(Control::Close { identity: None }, directory)
+            .unwrap_err();
+        assert_eq!(session.total_open_windows(), 1);
+
+        session.say("hide desktop");
+        let status = session.compositor.control(Control::Status, directory).unwrap();
+        assert_eq!(status["focused"], true);
+    }
+
+    #[test]
     fn desktop_phrases_take_precedence_over_context_phrases() {
         for passthrough in [false, true] {
             let mut session = Session::start();
