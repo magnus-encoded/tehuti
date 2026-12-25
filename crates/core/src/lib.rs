@@ -1393,7 +1393,7 @@ const fn columns_level_action(button: ButtonName) -> Option<LayoutAction> {
         ButtonName::RightBumper => Some(LayoutAction::FocusColumnRight),
         ButtonName::LeftTrigger => Some(LayoutAction::FocusWorkspaceUp),
         ButtonName::RightTrigger => Some(LayoutAction::FocusWorkspaceDown),
-        ButtonName::LeftStick => Some(LayoutAction::MaximizeColumn),
+        ButtonName::LeftStick => Some(LayoutAction::SwitchPresetColumnWidth),
         ButtonName::RightStick => Some(LayoutAction::ToggleFullscreen),
         ButtonName::South
         | ButtonName::East
