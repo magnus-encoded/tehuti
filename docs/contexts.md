@@ -114,6 +114,8 @@ the protocol parser by the key-name tests. Names are case-sensitive.
 | `page_down` | `PageDown` |
 | `insert` | `Insert` |
 | `delete` | `Delete` |
+| `keypad_add` | `KeypadAdd` |
+| `keypad_subtract` | `KeypadSubtract` |
 <!-- key-names:end -->
 
 A mapping sends a complete
@@ -827,6 +829,36 @@ that maps an action no button reaches draws a `--check-config` warning.
 
 New columns default to one-third of the available width, the narrowest preset.
 `LayoutConfig.default_column_width` and per-window rules can override it.
+
+## Zoom
+
+An application context can declare the chords that zoom it in a `[zoom]` table:
+
+```toml
+app_id = "org.example.Reader"
+
+[zoom]
+in = { key = "keypad_add", mods = ["ctrl"] }
+out = { key = "keypad_subtract", mods = ["ctrl"] }
+```
+
+The keypad keys work on every keyboard layout. `equal` works only where the
+layout types it without Shift.
+
+`in` and `out` each take a key chord without `hold`, or a `sequence`. Text,
+launch, close and other actions are rejected. Only the focused application's
+context supplies zoom chords; a `[zoom]` table in the global `*` context is a
+configuration error.
+
+Saying "zoom" (or picking Zoom in the launcher) opens the zoom adjuster for the
+focused application without sending a key. D-pad up and right send `in`, and
+D-pad down and left send `out`; holding a step repeats after 350 ms and every
+120 ms until release. If only one of `in` and `out` is set, the adjuster opens
+and stepping the other way does nothing. Confirm, Back or a focus change closes
+it, and it closes by itself 1.5 s after the last step. The adjuster shows no value, because applications do not report their zoom
+level. In a context with no zoom chords, saying "zoom" opens nothing, sends no
+key and shows a notice that zoom is not supported. Spoken steps such as
+"zoom in" and "zoom out" are not built-in phrases (ADR 0008).
 
 ## Layout phrases and chords
 

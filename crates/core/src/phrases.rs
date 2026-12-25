@@ -25,6 +25,7 @@ enum Reservation {
     Invoke,
     Sound,
     Brightness,
+    Zoom,
     Rollback,
     Recording,
     Screenshot,
@@ -49,7 +50,7 @@ pub(super) struct Entry {
 use Kind::{Named, Tail, Whole};
 use Reservation::{
     Brightness, Configure, Desktop, Invoke, Launcher, Overlay, Recording, Rollback, Screenshot,
-    SettingsPanel, Sound, Undo,
+    SettingsPanel, Sound, Undo, Zoom,
 };
 use Surface::{CommandOverlay, Menu, Nowhere, Settings};
 
@@ -106,6 +107,7 @@ commands! {
     VOLUME: "volume", Whole, None, Nowhere, ["volume"];
     BRIGHTNESS: "brightness", Whole, Some(Brightness), Nowhere, ["brightness"];
     SET_BRIGHTNESS: "set_brightness", Tail, Some(Brightness), Nowhere, ["brightness"];
+    ZOOM: "zoom", Whole, Some(Zoom), Nowhere, ["zoom"];
     WALLPAPERS: "birds_of_a_feather", Whole, None, Nowhere, ["birds of a feather"];
     ENABLE: "input_on", Named, None, Settings, ["on"];
     DISABLE: "input_off", Named, None, Settings, ["off"];
@@ -216,8 +218,8 @@ fn reservation(phrase: &str, include: impl Fn(Reservation) -> bool) -> Option<Cl
             return None;
         }
         Configure => words.split_whitespace().next()?,
-        Launcher(_) | Undo | Invoke | Sound | Brightness | Rollback | Recording | Screenshot | Overlay
-        | SettingsPanel | Desktop => words,
+        Launcher(_) | Undo | Invoke | Sound | Brightness | Zoom | Rollback | Recording | Screenshot
+        | Overlay | SettingsPanel | Desktop => words,
     };
     Some(Claim {
         owner,
@@ -260,6 +262,7 @@ pub fn reserved_reason(phrase: &str) -> Option<String> {
         Invoke => return Some("the built-in invoke verb types it as a slash command".into()),
         Sound => "sound ",
         Brightness => "brightness ",
+        Zoom => "zoom ",
         Rollback => "rollback ",
         Recording => "recording ",
         Screenshot => "screenshot ",

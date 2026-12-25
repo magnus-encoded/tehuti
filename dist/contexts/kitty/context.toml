@@ -15,3 +15,7 @@ right_bumper = { key = "tab", mods = ["ctrl"] }
 "next tap" = { key = "right", mods = ["ctrl", "shift"] }
 "previous tab" = { key = "left", mods = ["ctrl", "shift"] }
 "previous tap" = { key = "left", mods = ["ctrl", "shift"] }
+
+[zoom]
+in = { key = "keypad_add", mods = ["ctrl", "shift"] }
+out = { key = "keypad_subtract", mods = ["ctrl", "shift"] }

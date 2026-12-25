@@ -11,3 +11,7 @@ right_bumper = { key = "tab", mods = ["ctrl"] }
 "new tab" = { key = "t", mods = ["ctrl"] }
 "reload" = { key = "f5" }
 "close tab" = { key = "w", mods = ["ctrl"] }
+
+[zoom]
+in = { key = "keypad_add", mods = ["ctrl"] }
+out = { key = "keypad_subtract", mods = ["ctrl"] }

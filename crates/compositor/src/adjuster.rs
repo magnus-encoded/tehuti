@@ -23,9 +23,16 @@ const TRACK_Y: usize = 40;
 const TRACK_W: usize = 28;
 const TRACK_H: usize = 130;
 
+#[derive(Debug)]
+struct CachedGauge {
+    gauge: Gauge,
+    zoom_directions: Option<(bool, bool)>,
+    buffer: MemoryRenderBuffer,
+}
+
 #[derive(Debug, Default)]
 pub struct Buffer {
-    cached: Option<(Gauge, MemoryRenderBuffer)>,
+    cached: Option<CachedGauge>,
 }
 
 impl Buffer {
@@ -36,6 +43,7 @@ impl Buffer {
         renderer: &mut R,
         output: &Output,
         gauge: Option<&Gauge>,
+        zoom_directions: Option<(bool, bool)>,
     ) -> Result<Option<MemoryRenderBufferRenderElement<R>>, R::Error>
     where
         R: Renderer + ImportMem,
@@ -48,22 +56,26 @@ impl Buffer {
         let Some(mode) = output.current_mode() else {
             return Ok(None);
         };
-        if self.cached.as_ref().is_none_or(|(shown, _)| shown != gauge) {
-            self.cached = raster(gauge).map(|pixels| {
-                (
-                    gauge.clone(),
-                    MemoryRenderBuffer::from_slice(
-                        &pixels,
-                        Fourcc::Argb8888,
-                        (WIDTH, HEIGHT),
-                        1,
-                        Transform::Normal,
-                        None,
-                    ),
-                )
+        let directions = gauge.is_zoom().then(|| zoom_directions.unwrap_or((false, false)));
+        if self
+            .cached
+            .as_ref()
+            .is_none_or(|shown| &shown.gauge != gauge || shown.zoom_directions != directions)
+        {
+            self.cached = raster_for(gauge, directions).map(|pixels| CachedGauge {
+                gauge: gauge.clone(),
+                zoom_directions: directions,
+                buffer: MemoryRenderBuffer::from_slice(
+                    &pixels,
+                    Fourcc::Argb8888,
+                    (WIDTH, HEIGHT),
+                    1,
+                    Transform::Normal,
+                    None,
+                ),
             });
         }
-        let Some((_, buffer)) = &self.cached else {
+        let Some(CachedGauge { buffer, .. }) = &self.cached else {
             return Ok(None);
         };
         let size = crate::scale::logical_size(mode.size, output.current_scale().integer_scale());
@@ -87,10 +99,23 @@ impl Buffer {
 
 #[must_use]
 pub fn raster(gauge: &Gauge) -> Option<Vec<u8>> {
+    raster_for(gauge, gauge.is_zoom().then_some((true, true)))
+}
+
+fn raster_for(gauge: &Gauge, zoom_directions: Option<(bool, bool)>) -> Option<Vec<u8>> {
     let mut canvas = crate::settings::canvas::Canvas::new((WIDTH, HEIGHT))?;
     canvas.reference(280, 224);
     canvas.rectangle(0, 0, 280, 224, [32, 32, 32, 255]);
-    canvas.text(16, 10, &gauge.unit_label(), 2, [240, 236, 229, 255]);
+    let foreground = [240, 236, 229, 255];
+    canvas.text(16, 10, &gauge.unit_label(), 2, foreground);
+    if let Some((has_in, has_out)) = zoom_directions {
+        let dim = [110, 110, 110, 255];
+        canvas.text(16, 56, "+  ZOOM IN", 2, if has_in { foreground } else { dim });
+        canvas.text(16, 108, "-  ZOOM OUT", 2, if has_out { foreground } else { dim });
+        canvas.text(16, 184, "DPAD: ZOOM", 1, foreground);
+        canvas.text(16, 198, "SOUTH / EAST: CLOSE", 1, foreground);
+        return Some(canvas.pixels);
+    }
     canvas.rectangle(TRACK_X, TRACK_Y, TRACK_W, TRACK_H, [80, 80, 80, 255]);
     let range = i64::from(gauge.maximum()).saturating_sub(i64::from(gauge.minimum()));
     let fill = i64::from(gauge.value())
@@ -112,8 +137,8 @@ pub fn raster(gauge: &Gauge) -> Option<Vec<u8>> {
     } else {
         "STICK: ADJUST"
     };
-    canvas.text(16, 184, adjust_hint, 1, [240, 236, 229, 255]);
-    canvas.text(16, 198, "SOUTH: KEEP  EAST: REVERT", 1, [240, 236, 229, 255]);
+    canvas.text(16, 184, adjust_hint, 1, foreground);
+    canvas.text(16, 198, "SOUTH: KEEP  EAST: REVERT", 1, foreground);
     Some(canvas.pixels)
 }
 
@@ -149,6 +174,17 @@ mod tests {
                 TRACK_Y.saturating_add(TRACK_H).saturating_sub(2)
             ),
             pixel(&low, 1, 1)
+        );
+    }
+
+    #[test]
+    fn zoom_adjuster_draws_no_value_track() {
+        let rendered = raster(&Gauge::zoom_preview()).unwrap_or_default();
+        assert_eq!(rendered.len(), 280 * 224 * 4);
+        assert_eq!(
+            pixel(&rendered, TRACK_X, TRACK_Y),
+            pixel(&rendered, 1, 1),
+            "zoom adjuster leaves the value track area unpainted"
         );
     }
 }

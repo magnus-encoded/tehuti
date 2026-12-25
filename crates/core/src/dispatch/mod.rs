@@ -290,6 +290,7 @@ pub enum Effect {
     FocusGapExpired,
     /// Carries out an action from routing.
     Apply(Action),
+    ZoomRepeat(Action),
     /// Carries out a plugin decision or its fallback, unless quitting.
     PluginAction(Action),
     PluginRejected(Rejection),
@@ -572,6 +573,25 @@ impl State {
         &mut self.core
     }
 
+    pub fn replace_contexts(&mut self, contexts: Vec<tehuti_protocol::Context>) {
+        self.core.replace_contexts(contexts);
+        if self
+            .adjuster
+            .as_ref()
+            .is_some_and(crate::adjuster::Gauge::is_zoom)
+            && self.core.focused_zoom().is_none()
+        {
+            self.adjuster = None;
+        }
+        if let Some(gauge) = &self.adjuster {
+            self.core.bar.set_ticker(Some(crate::ticker::adjuster_entries(
+                gauge,
+                self.core.pad_family(),
+                self.core.focused_zoom(),
+            )));
+        }
+    }
+
     /// Whether a transcript maps to nothing; see [`crate::speech_falls_through`].
     #[must_use]
     pub fn speech_falls_through(&self, phrase: &str) -> bool {
@@ -851,7 +871,7 @@ pub fn step(mut state: State, input: Input) -> (State, Vec<Effect>) {
         state.pending_read = crate::adjuster::PendingRead::Idle;
         if let Some(mut gauge) = state.adjuster.take() {
             gauge.revert();
-            closed.push(adjuster_effect(&gauge, true));
+            closed.extend(adjuster_effect(&gauge, true));
         }
     }
     let (mut state, mut effects, mut gap) = match focus_gap(&mut state, input) {
@@ -866,10 +886,19 @@ pub fn step(mut state: State, input: Input) -> (State, Vec<Effect>) {
     }
     effects.append(&mut closed);
     effects.append(&mut gap);
+    if state
+        .adjuster
+        .as_ref()
+        .is_some_and(crate::adjuster::Gauge::is_zoom)
+        && state.core.focused_zoom().is_none()
+    {
+        state.adjuster = None;
+    }
     if let Some(gauge) = &state.adjuster {
         state.core.bar.set_ticker(Some(crate::ticker::adjuster_entries(
             gauge,
             state.core.pad_family(),
+            state.core.focused_zoom(),
         )));
     } else if had_adjuster {
         state.core.refresh_ticker();
@@ -905,7 +934,7 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
         }
         if let Some(mut gauge) = state.adjuster.take() {
             gauge.revert();
-            released.push(adjuster_effect(&gauge, true));
+            released.extend(adjuster_effect(&gauge, true));
         }
     }
     let depth = state.frames.len();
@@ -1433,7 +1462,7 @@ fn release_layer(state: &mut State, layer: Overlay, handoff: Handoff, effects: &
             }
             if let Some(mut gauge) = state.adjuster.take() {
                 gauge.revert();
-                effects.push(adjuster_effect(&gauge, true));
+                effects.extend(adjuster_effect(&gauge, true));
             }
         }
         Overlay::Keyboard => {
@@ -1893,9 +1922,15 @@ fn adjuster_tick(state: &mut State, event: &Event, effects: &mut Vec<Effect>) ->
     }
     if state.core.menu().is_none()
         && let Some(gauge) = &mut state.adjuster
-        && gauge.tick(*elapsed)
     {
-        effects.push(adjuster_effect(gauge, false));
+        if gauge.is_zoom() {
+            let zoom = state.core.focused_zoom();
+            for action in gauge.tick_zoom(*elapsed, zoom) {
+                effects.push(Effect::ZoomRepeat(action));
+            }
+        } else if gauge.tick(*elapsed) {
+            effects.extend(adjuster_effect(gauge, false));
+        }
     }
     if state
         .adjuster
@@ -1903,7 +1938,7 @@ fn adjuster_tick(state: &mut State, event: &Event, effects: &mut Vec<Effect>) ->
         .is_some_and(crate::adjuster::Gauge::expired)
     {
         if let Some(gauge) = &state.adjuster {
-            effects.push(adjuster_effect(gauge, true));
+            effects.extend(adjuster_effect(gauge, true));
         }
         remember_adjuster(state);
         state.adjuster = None;

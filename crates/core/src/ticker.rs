@@ -277,7 +277,7 @@ fn key_text(key: KeyName) -> String {
 }
 
 /// Keycaps that show a symbol or a short name instead of the key's own name.
-const KEY_CAPS: [(KeyName, &str); 9] = [
+const KEY_CAPS: [(KeyName, &str); 11] = [
     (KeyName::Enter, "\u{23ce}"),
     (KeyName::Backspace, "\u{232b}"),
     (KeyName::Up, "\u{2191}"),
@@ -287,6 +287,8 @@ const KEY_CAPS: [(KeyName, &str); 9] = [
     (KeyName::Escape, "Esc"),
     (KeyName::Delete, "Del"),
     (KeyName::Insert, "Ins"),
+    (KeyName::KeypadAdd, "Num+"),
+    (KeyName::KeypadSubtract, "Num-"),
 ];
 
 /// The label on a keycap: a symbol for Enter, Backspace and the arrows, else a short name.
@@ -997,9 +999,13 @@ pub fn scroll_offset(step: u64, content: usize, viewport: usize, step_pixels: us
         .saturating_mul(step_pixels)
 }
 
-pub(crate) fn adjuster_entries(gauge: &crate::adjuster::Gauge, pad: PadFamily) -> Vec<Entry> {
+pub(crate) fn adjuster_entries(
+    gauge: &crate::adjuster::Gauge,
+    pad: PadFamily,
+    zoom: Option<&tehuti_protocol::ZoomConfig>,
+) -> Vec<Entry> {
     use crate::adjuster::{ControlAction, ControlInput};
-    let mut controls: Vec<_> = gauge.controls().collect();
+    let mut controls: Vec<_> = gauge.controls(zoom).collect();
     controls.sort_by_key(|(_, action)| match action {
         ControlAction::Leave => 0,
         ControlAction::Accept => 1,
@@ -1021,7 +1027,7 @@ pub(crate) fn adjuster_entries(gauge: &crate::adjuster::Gauge, pad: PadFamily) -
         if let Some((_, entry)) = entries.iter_mut().find(|(known, _)| known == action) {
             entry.trigger.push(piece);
         } else {
-            let label = if matches!(action, ControlAction::Leave) && !gauge.is_stack() {
+            let label = if matches!(action, ControlAction::Leave) && gauge.can_revert() {
                 "Revert and leave"
             } else {
                 action.label()

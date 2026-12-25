@@ -454,7 +454,7 @@ Key actions press and release one key in the Wayland client that has focus:
 Keys are `a`–`z`, `0`–`9`, `minus`, `equal`, `left_bracket`,
 `right_bracket`, `semicolon`, `apostrophe`, `grave`, `comma`, `period`,
 `slash`, `backslash`, `f1`–`f12`, `home`, `end`, `page_up`, `page_down`,
-`insert`, `delete`, `enter`, `escape`, `space`, `tab`, `backspace`,
+`insert`, `delete`, `keypad_add`, `keypad_subtract`, `enter`, `escape`, `space`, `tab`, `backspace`,
 `up`, `down`, `left`, and `right`. The core also accepts capitalized key labels
 such as `Left` and `F5`. Optional `mods` holds `ctrl`, `alt`, `shift`, or
 `super`. The core holds them while it taps the key, then releases them:
@@ -802,8 +802,8 @@ A manifest can register up to 32 named adjusters ahead of time:
 ```
 
 Names normalize like speech phrases. Each name must be unique within the
-manifest and must contain at most 24 characters after normalization. `volume`
-is reserved. Ranges use signed 32-bit integers, with `minimum < maximum`.
+manifest and must contain at most 24 characters after normalization. `volume`,
+`brightness` and `zoom` are reserved. Ranges use signed 32-bit integers, with `minimum < maximum`.
 `value` is inside the range. The core rejects a manifest with unknown
 fields or invalid ranges.
 
