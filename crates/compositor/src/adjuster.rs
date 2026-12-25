@@ -90,7 +90,16 @@ pub fn raster(gauge: &Gauge) -> Option<Vec<u8>> {
     let mut canvas = crate::settings::canvas::Canvas::new((WIDTH, HEIGHT))?;
     canvas.reference(280, 224);
     canvas.rectangle(0, 0, 280, 224, [32, 32, 32, 255]);
-    canvas.text(16, 10, &gauge.unit_label(), 2, [240, 236, 229, 255]);
+    let foreground = [240, 236, 229, 255];
+    canvas.text(16, 10, &gauge.unit_label(), 2, foreground);
+    if let Some((has_in, has_out)) = gauge.zoom_directions() {
+        let dim = [110, 110, 110, 255];
+        canvas.text(16, 56, "+  ZOOM IN", 2, if has_in { foreground } else { dim });
+        canvas.text(16, 108, "-  ZOOM OUT", 2, if has_out { foreground } else { dim });
+        canvas.text(16, 184, "DPAD: ZOOM", 1, foreground);
+        canvas.text(16, 198, "SOUTH / EAST: CLOSE", 1, foreground);
+        return Some(canvas.pixels);
+    }
     canvas.rectangle(TRACK_X, TRACK_Y, TRACK_W, TRACK_H, [80, 80, 80, 255]);
     let range = i64::from(gauge.maximum()).saturating_sub(i64::from(gauge.minimum()));
     let fill = i64::from(gauge.value())
@@ -112,8 +121,8 @@ pub fn raster(gauge: &Gauge) -> Option<Vec<u8>> {
     } else {
         "STICK: ADJUST"
     };
-    canvas.text(16, 184, adjust_hint, 1, [240, 236, 229, 255]);
-    canvas.text(16, 198, "SOUTH: KEEP  EAST: REVERT", 1, [240, 236, 229, 255]);
+    canvas.text(16, 184, adjust_hint, 1, foreground);
+    canvas.text(16, 198, "SOUTH: KEEP  EAST: REVERT", 1, foreground);
     Some(canvas.pixels)
 }
 
@@ -149,6 +158,27 @@ mod tests {
                 TRACK_Y.saturating_add(TRACK_H).saturating_sub(2)
             ),
             pixel(&low, 1, 1)
+        );
+    }
+
+    #[test]
+    fn zoom_adjuster_draws_no_value_track() {
+        let zoom = tehuti_protocol::ZoomConfig {
+            zoom_in: Some(tehuti_protocol::ZoomAction::Key {
+                key: tehuti_protocol::KeyName::Equal,
+                mods: vec![tehuti_protocol::Modifier::Ctrl],
+            }),
+            zoom_out: Some(tehuti_protocol::ZoomAction::Key {
+                key: tehuti_protocol::KeyName::Minus,
+                mods: vec![tehuti_protocol::Modifier::Ctrl],
+            }),
+        };
+        let rendered = raster(&Gauge::zoom_preview(zoom)).unwrap_or_default();
+        assert_eq!(rendered.len(), 280 * 224 * 4);
+        assert_eq!(
+            pixel(&rendered, TRACK_X, TRACK_Y),
+            pixel(&rendered, 1, 1),
+            "zoom adjuster leaves the value track area unpainted"
         );
     }
 }

@@ -1021,7 +1021,7 @@ pub(crate) fn adjuster_entries(gauge: &crate::adjuster::Gauge, pad: PadFamily) -
         if let Some((_, entry)) = entries.iter_mut().find(|(known, _)| known == action) {
             entry.trigger.push(piece);
         } else {
-            let label = if matches!(action, ControlAction::Leave) && !gauge.is_stack() {
+            let label = if matches!(action, ControlAction::Leave) && gauge.can_revert() {
                 "Revert and leave"
             } else {
                 action.label()

@@ -627,7 +627,49 @@ pub struct Context {
     ticker_buttons: TickerButtons,
     speech_matching: SpeechMatching,
     launcher: LauncherSettings,
+    zoom: ZoomConfig,
     projects: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ZoomAction {
+    Key { key: KeyName, mods: Vec<Modifier> },
+    Sequence { steps: SequenceSteps },
+}
+
+impl ZoomAction {
+    #[must_use]
+    pub fn action(&self) -> Action {
+        match self {
+            Self::Key { key, mods } => Action::Key {
+                key: *key,
+                mods: mods.clone(),
+            },
+            Self::Sequence { steps } => Action::Sequence { steps: steps.clone() },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ZoomConfig {
+    pub zoom_in: Option<ZoomAction>,
+    pub zoom_out: Option<ZoomAction>,
+}
+
+impl ZoomConfig {
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.zoom_in.is_none() && self.zoom_out.is_none()
+    }
+
+    #[must_use]
+    pub fn step(&self, delta: i32) -> Option<Action> {
+        match delta.cmp(&0) {
+            core::cmp::Ordering::Greater => self.zoom_in.as_ref().map(ZoomAction::action),
+            core::cmp::Ordering::Less => self.zoom_out.as_ref().map(ZoomAction::action),
+            core::cmp::Ordering::Equal => None,
+        }
+    }
 }
 
 /// A speech mapping with its spelling in the file, its fuzzy key and an optional ticker icon.
@@ -884,6 +926,11 @@ impl Context {
     #[must_use]
     pub const fn launcher(&self) -> &LauncherSettings {
         &self.launcher
+    }
+
+    #[must_use]
+    pub const fn zoom(&self) -> &ZoomConfig {
+        &self.zoom
     }
 
     #[must_use]
@@ -1257,6 +1304,31 @@ struct ContextFile {
     speech_matching: SpeechMatching,
     #[serde(default)]
     launcher: LauncherSettings,
+    #[serde(default)]
+    zoom: Option<ZoomFile>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ZoomFile {
+    #[serde(default, rename = "in")]
+    zoom_in: Option<toml::Value>,
+    #[serde(default, rename = "out")]
+    zoom_out: Option<toml::Value>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ZoomKeyFile {
+    key: KeyName,
+    #[serde(default)]
+    mods: Vec<Modifier>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ZoomSequenceFile {
+    sequence: SequenceSteps,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -1537,36 +1609,87 @@ fn validate_key_hold(value: Option<u32>) -> Result<Option<u32>, String> {
     Ok(value)
 }
 
+fn unknown_key_in_value(value: &toml::Value) -> Option<String> {
+    match value {
+        toml::Value::Table(table) => {
+            if let Some(toml::Value::String(name)) = table.get("key")
+                && <KeyName as serde::Deserialize>::deserialize(serde::de::value::StrDeserializer::<
+                    serde::de::value::Error,
+                >::new(name))
+                .is_err()
+            {
+                return Some(name.clone());
+            }
+            table.values().find_map(unknown_key_in_value)
+        }
+        toml::Value::Array(items) => items.iter().find_map(unknown_key_in_value),
+        toml::Value::String(_)
+        | toml::Value::Integer(_)
+        | toml::Value::Float(_)
+        | toml::Value::Boolean(_)
+        | toml::Value::Datetime(_) => None,
+    }
+}
+
 /// The first `key = "..."` value in `source` that names no key.
 fn unknown_key_name(source: &str) -> Option<String> {
-    fn walk(value: &toml::Value) -> Option<String> {
-        match value {
-            toml::Value::Table(table) => {
-                if let Some(toml::Value::String(name)) = table.get("key")
-                    && <KeyName as serde::Deserialize>::deserialize(serde::de::value::StrDeserializer::<
-                        serde::de::value::Error,
-                    >::new(name))
-                    .is_err()
-                {
-                    return Some(name.clone());
-                }
-                table.values().find_map(walk)
-            }
-            toml::Value::Array(items) => items.iter().find_map(walk),
-            toml::Value::String(_)
-            | toml::Value::Integer(_)
-            | toml::Value::Float(_)
-            | toml::Value::Boolean(_)
-            | toml::Value::Datetime(_) => None,
-        }
-    }
     let toml::Value::Table(root) = toml::from_str::<toml::Value>(source).ok()? else {
         return None;
     };
-    ["buttons", "speech", "sticks"]
+    ["buttons", "speech", "sticks", "zoom"]
         .iter()
         .filter_map(|section| root.get(*section))
-        .find_map(walk)
+        .find_map(unknown_key_in_value)
+}
+
+fn parse_zoom_action(field: &str, value: toml::Value) -> Result<ZoomAction, String> {
+    if let Some(bad) = unknown_key_in_value(&value) {
+        return Err(format!(
+            "zoom.{field}: unknown key name {bad:?}; see docs/contexts.md for the valid names"
+        ));
+    }
+    let Some(table) = value.as_table() else {
+        return Err(format!("zoom.{field} must be a key chord or a sequence"));
+    };
+    if table.contains_key("hold") {
+        return Err(format!("zoom.{field} cannot hold a key; hold is for buttons"));
+    }
+    if table.contains_key("sequence") {
+        let parsed: ZoomSequenceFile = value
+            .try_into()
+            .map_err(|error: toml::de::Error| format!("zoom.{field}: {error}"))?;
+        return Ok(ZoomAction::Sequence {
+            steps: parsed.sequence,
+        });
+    }
+    if table.contains_key("key") {
+        let parsed: ZoomKeyFile = value
+            .try_into()
+            .map_err(|error: toml::de::Error| format!("zoom.{field}: {error}"))?;
+        return Ok(ZoomAction::Key {
+            key: parsed.key,
+            mods: parsed.mods,
+        });
+    }
+    Err(format!("zoom.{field} must be a key chord or a sequence"))
+}
+
+fn parse_zoom(app_id: &str, file: Option<ZoomFile>) -> Result<ZoomConfig, String> {
+    let Some(file) = file else {
+        return Ok(ZoomConfig::default());
+    };
+    if app_id == "*" {
+        return Err("the global context cannot define [zoom]".into());
+    }
+    let zoom_in = file
+        .zoom_in
+        .map(|value| parse_zoom_action("in", value))
+        .transpose()?;
+    let zoom_out = file
+        .zoom_out
+        .map(|value| parse_zoom_action("out", value))
+        .transpose()?;
+    Ok(ZoomConfig { zoom_in, zoom_out })
 }
 
 /// The TOML error, or one naming the unknown key the untagged mapping enum hid.
@@ -1609,6 +1732,7 @@ pub fn parse_context(source: &str) -> Result<Context, String> {
     validate_keyboard_repeat(&context.keyboard)?;
     validate_app_id(&context.app_id)?;
     validate_title(&context.app_id, context.title.as_deref())?;
+    let zoom = parse_zoom(&context.app_id, context.zoom)?;
     let hotwords = take_hotwords(&mut context.speech)?;
     let mut speech: std::collections::HashMap<String, SpeechEntry> =
         std::collections::HashMap::with_capacity(context.speech.len());
@@ -1670,6 +1794,7 @@ pub fn parse_context(source: &str) -> Result<Context, String> {
         ticker: context.ticker,
         speech_matching: context.speech_matching,
         launcher: context.launcher,
+        zoom,
         projects: Vec::new(),
     })
 }

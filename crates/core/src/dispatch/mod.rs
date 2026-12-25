@@ -851,7 +851,7 @@ pub fn step(mut state: State, input: Input) -> (State, Vec<Effect>) {
         state.pending_read = crate::adjuster::PendingRead::Idle;
         if let Some(mut gauge) = state.adjuster.take() {
             gauge.revert();
-            closed.push(adjuster_effect(&gauge, true));
+            closed.extend(adjuster_effect(&gauge, true));
         }
     }
     let (mut state, mut effects, mut gap) = match focus_gap(&mut state, input) {
@@ -905,7 +905,7 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
         }
         if let Some(mut gauge) = state.adjuster.take() {
             gauge.revert();
-            released.push(adjuster_effect(&gauge, true));
+            released.extend(adjuster_effect(&gauge, true));
         }
     }
     let depth = state.frames.len();
@@ -1433,7 +1433,7 @@ fn release_layer(state: &mut State, layer: Overlay, handoff: Handoff, effects: &
             }
             if let Some(mut gauge) = state.adjuster.take() {
                 gauge.revert();
-                effects.push(adjuster_effect(&gauge, true));
+                effects.extend(adjuster_effect(&gauge, true));
             }
         }
         Overlay::Keyboard => {
@@ -1893,9 +1893,14 @@ fn adjuster_tick(state: &mut State, event: &Event, effects: &mut Vec<Effect>) ->
     }
     if state.core.menu().is_none()
         && let Some(gauge) = &mut state.adjuster
-        && gauge.tick(*elapsed)
     {
-        effects.push(adjuster_effect(gauge, false));
+        if gauge.is_zoom() {
+            for action in gauge.tick_zoom(*elapsed) {
+                effects.push(Effect::Apply(action));
+            }
+        } else if gauge.tick(*elapsed) {
+            effects.extend(adjuster_effect(gauge, false));
+        }
     }
     if state
         .adjuster
@@ -1903,7 +1908,7 @@ fn adjuster_tick(state: &mut State, event: &Event, effects: &mut Vec<Effect>) ->
         .is_some_and(crate::adjuster::Gauge::expired)
     {
         if let Some(gauge) = &state.adjuster {
-            effects.push(adjuster_effect(gauge, true));
+            effects.extend(adjuster_effect(gauge, true));
         }
         remember_adjuster(state);
         state.adjuster = None;

@@ -426,6 +426,13 @@ impl State {
         self.refresh_ticker();
     }
 
+    #[must_use]
+    pub fn focused_zoom(&self) -> Option<&tehuti_protocol::ZoomConfig> {
+        focused_context(self)
+            .map(Context::zoom)
+            .filter(|zoom| !zoom.is_empty())
+    }
+
     /// Resolves the focused app's dimming policy over the global context.
     #[must_use]
     pub fn dim_config(&self) -> (bool, f32, core::time::Duration) {

@@ -106,6 +106,7 @@ commands! {
     VOLUME: "volume", Whole, None, Nowhere, ["volume"];
     BRIGHTNESS: "brightness", Whole, Some(Brightness), Nowhere, ["brightness"];
     SET_BRIGHTNESS: "set_brightness", Tail, Some(Brightness), Nowhere, ["brightness"];
+    ZOOM: "zoom", Whole, None, Nowhere, ["zoom"];
     WALLPAPERS: "birds_of_a_feather", Whole, None, Nowhere, ["birds of a feather"];
     ENABLE: "input_on", Named, None, Settings, ["on"];
     DISABLE: "input_off", Named, None, Settings, ["off"];
