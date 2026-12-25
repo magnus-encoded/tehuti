@@ -1550,6 +1550,29 @@ time.sleep(60)
             self.assertEqual(len(local_received), 1)
             self.assertLessEqual(abs(module.peak(local_received[0]) - module.TARGET_PEAK), 1)
 
+    def test_silent_interim_window_reaches_the_decoder_unchanged(self):
+        received = []
+
+        class Model:
+            def transcribe(self, path, **options):
+                with wave.open(path) as clip:
+                    received.append(clip.readframes(clip.getnframes()))
+                return iter([]), None
+
+        speech = module.Speech(Model(), remotes=dict)
+        speech_part = self.pcm([5000, -5000]) * (module.INTERIM_WINDOW_BYTES // 4)
+        for level in (40, module.SILENCE_PEAK):
+            with self.subTest(level=level):
+                received.clear()
+                quiet_window = self.pcm([level, -level]) * (module.INTERIM_WINDOW_BYTES // 4)
+                take = module.Take(6)
+                speech.capture = take
+                with contextlib.redirect_stdout(io.StringIO()):
+                    speech.interim(6, speech_part + quiet_window, take)
+                    self.assertTrue(speech.interims.acquire(timeout=3))
+                    speech.interims.release()
+                self.assertEqual(received, [quiet_window])
+
 
 if __name__ == "__main__":
     unittest.main()

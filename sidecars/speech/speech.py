@@ -138,7 +138,7 @@ def peak(audio):
 def normalise(audio, raw_peak=None):
     if raw_peak is None:
         raw_peak = peak(audio)
-    if raw_peak <= 0 or raw_peak >= TARGET_PEAK:
+    if raw_peak <= SILENCE_PEAK or raw_peak >= TARGET_PEAK:
         return audio
     gain = min(TARGET_PEAK / raw_peak, MAX_GAIN)
     samples = memoryview(audio[:len(audio) - len(audio) % 2]).cast("h")
