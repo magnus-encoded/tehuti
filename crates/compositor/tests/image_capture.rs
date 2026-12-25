@@ -1,7 +1,62 @@
-//! Clients capture a whole output through ext-image-copy-capture-v1 into shm buffers.
+#![cfg(test)]
 
-#[cfg(test)]
-mod image_capture {
+#[path = "obligations/quiet.rs"]
+pub mod quiet;
+#[path = "obligations/screencopy.rs"]
+pub mod screencopy;
+
+use screencopy::{Request, copy};
+use smithay::reexports::wayland_protocols_wlr::screencopy::v1::client::zwlr_screencopy_frame_v1::Event;
+
+#[test]
+fn wlr_screencopy_captures_the_headless_output_into_an_shm_buffer() {
+    let (events, pixels) = copy(3, Request::Exact, |_| {});
+    assert!(
+        matches!(events.as_slice(), [Event::Flags { .. }, Event::Ready { .. }]),
+        "{events:?}"
+    );
+    assert_eq!(pixels.len(), 1280 * 720 * 4);
+    assert!(
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|pixel| *pixel == [30, 20, 10, 255]),
+        "expected the headless output in ARGB8888"
+    );
+}
+
+#[test]
+fn wlr_screencopy_fails_without_pixels_while_a_secret_confirmation_is_on_screen() {
+    let (events, pixels) = copy(3, Request::DuringSecret, image_capture::show_secret);
+    assert!(matches!(events.as_slice(), [Event::Failed]), "{events:?}");
+    assert!(
+        pixels.iter().all(|byte| *byte == 0x55),
+        "capture overwrote the buffer"
+    );
+}
+
+#[test]
+fn wlr_screencopy_rejects_a_buffer_of_another_size() {
+    for request in [Request::Narrower, Request::Taller] {
+        let (events, pixels) = copy(3, request, |_| {});
+        assert!(matches!(events.as_slice(), [Event::Failed]), "{events:?}");
+        assert!(
+            pixels.iter().all(|byte| *byte == 0x55),
+            "capture overwrote the buffer"
+        );
+    }
+}
+
+#[test]
+fn wlr_screencopy_frames_count_toward_the_session_limit() {
+    quiet::quietly(
+        "wlr_screencopy_frames_count_toward_the_session_limit",
+        screencopy::session_limit,
+    );
+}
+
+pub mod image_capture {
     use core::{cell::RefCell, time::Duration};
     use std::{
         io::{Read, Seek, SeekFrom, Write},
@@ -128,7 +183,8 @@ mod image_capture {
     }
 
     #[derive(Debug, Default)]
-    struct App {
+    pub(super) struct App {
+        pub(super) events: Vec<super::Event>,
         size: Option<(u32, u32)>,
         formats: Vec<wl_shm::Format>,
         done: bool,
@@ -266,7 +322,7 @@ mod image_capture {
         file
     }
 
-    fn map_window(globals: &GlobalList, queue: &mut EventQueue<App>, app: &mut App, shm: &WlShm) {
+    pub(super) fn map_window(globals: &GlobalList, queue: &mut EventQueue<App>, app: &mut App, shm: &WlShm) {
         let handle = queue.handle();
         let compositor: WlCompositor = globals.bind(&handle, 1..=4, ()).unwrap();
         let wm_base: XdgWmBase = globals.bind(&handle, 2..=6, ()).unwrap();
@@ -449,8 +505,26 @@ mod image_capture {
         }
     }
 
-    /// Runs one client against a headless Tehuti; `between` runs once when the client signals.
     fn run(plan: Plan, between: impl FnOnce(&mut Compositor) + 'static) -> Report {
+        let (report, companion) = run_clients(
+            matches!(plan, Plan::SourceLimit | Plan::SessionLimit),
+            move |stream, signal, resume, barrier| client(stream, plan, signal, resume, barrier),
+            between,
+        );
+        if let Some(companion) = companion {
+            assert!(companion.limit_refused);
+        }
+        report
+    }
+
+    pub(super) fn run_clients<T: Send + 'static>(
+        pair: bool,
+        connect: impl Fn(UnixStream, &mpsc::Sender<()>, &mpsc::Receiver<()>, Option<Arc<Barrier>>) -> T
+        + Copy
+        + Send
+        + 'static,
+        between: impl FnOnce(&mut Compositor),
+    ) -> (T, Option<T>) {
         let mut display = Display::<Compositor>::new().unwrap();
         let mut compositor = Compositor::new(&display.handle()).unwrap();
         tehuti::driver::headless_output(&display.handle(), &mut compositor).unwrap();
@@ -466,8 +540,7 @@ mod image_capture {
             .unwrap();
         let (signal, signalled) = mpsc::channel();
         let (resume, resumed) = mpsc::channel();
-        let quota_barrier =
-            matches!(plan, Plan::SourceLimit | Plan::SessionLimit).then(|| Arc::new(Barrier::new(2)));
+        let quota_barrier = pair.then(|| Arc::new(Barrier::new(2)));
         let companion = quota_barrier.as_ref().map(|barrier| {
             let (peer_server, peer_stream) = UnixStream::pair().unwrap();
             let _peer = display
@@ -478,10 +551,10 @@ mod image_capture {
             thread::spawn(move || {
                 let (mute, _) = mpsc::channel();
                 let (_, deaf) = mpsc::channel();
-                client(peer_stream, plan, &mute, &deaf, Some(barrier))
+                connect(peer_stream, &mute, &deaf, Some(barrier))
             })
         });
-        let thread = thread::spawn(move || client(stream, plan, &signal, &resumed, quota_barrier));
+        let thread = thread::spawn(move || connect(stream, &signal, &resumed, quota_barrier));
         let mut between = Some(between);
         let started = Instant::now();
         while !thread.is_finished() || companion.as_ref().is_some_and(|peer| !peer.is_finished()) {
@@ -497,10 +570,7 @@ mod image_capture {
             display.flush_clients().unwrap();
             thread::sleep(Duration::from_millis(1));
         }
-        if let Some(companion) = companion {
-            assert!(companion.join().unwrap().limit_refused);
-        }
-        thread.join().unwrap()
+        (thread.join().unwrap(), companion.map(|peer| peer.join().unwrap()))
     }
 
     #[test]
@@ -554,20 +624,22 @@ mod image_capture {
         }
     }
 
+    pub(super) fn show_secret(compositor: &mut Compositor) {
+        assert!(
+            compositor.request_secret_delivery(SecretReference {
+                entry: "example".into()
+            }),
+            "secret request was refused"
+        );
+        assert!(
+            compositor.secret_confirmation_text().is_some(),
+            "confirmation not shown"
+        );
+    }
+
     #[test]
     fn capture_fails_without_pixels_while_a_secret_confirmation_is_on_screen() {
-        let report = run(Plan::CaptureDuringSecret, |compositor| {
-            assert!(
-                compositor.request_secret_delivery(SecretReference {
-                    entry: "example".into()
-                }),
-                "secret request was refused"
-            );
-            assert!(
-                compositor.secret_confirmation_text().is_some(),
-                "confirmation not shown"
-            );
-        });
+        let report = run(Plan::CaptureDuringSecret, show_secret);
         assert!(!report.ready, "frame was captured during a secret confirmation");
         assert_eq!(
             report.failed,

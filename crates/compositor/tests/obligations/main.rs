@@ -1,10 +1,12 @@
 #![cfg(test)]
 
+pub mod quiet;
 pub mod session;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use session::{Seen, quietly, run};
+use quiet::quietly;
+use session::{Seen, run};
 use tehuti::registry::{ADVERTISED_WITHOUT_COMPLIANCE_GUARANTEE, GLOBALS};
 use wayland_client::{
     backend::protocol::{Interface, ProtocolError},
