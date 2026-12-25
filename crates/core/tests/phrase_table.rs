@@ -193,6 +193,29 @@ fn settings_reservations_match_only_the_fixed_phrases() {
 }
 
 #[test]
+fn desktop_phrases_are_reserved_in_the_phrase_table() {
+    let listing = command_listing();
+    for line in [
+        "show_desktop\tshow desktop, minimise everything, minimize everything\twhole phrase\tyes\tcommand overlay",
+        "hide_desktop\thide desktop\twhole phrase\tyes\tcommand overlay",
+        "toggle_desktop\ttoggle desktop\twhole phrase\tyes\tcommand overlay",
+    ] {
+        assert!(listing.lines().any(|row| row == line), "missing {line}");
+    }
+    for phrase in [
+        "show desktop",
+        "Minimise everything.",
+        "Minimize everything!",
+        "hide desktop",
+        "Toggle desktop?",
+    ] {
+        assert!(!tehuti_core::phrase_reaches_contexts(phrase), "{phrase}");
+        let reason = tehuti_core::phrases::reserved_reason(phrase).unwrap();
+        assert!(reason.contains("desktop phrase"), "{phrase}: {reason}");
+    }
+}
+
+#[test]
 fn reserved_commands_do_not_fall_through() {
     for phrase in [
         "screenshot",

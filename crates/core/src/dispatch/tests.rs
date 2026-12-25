@@ -151,7 +151,8 @@ impl World {
                     | Effect::ApplyUpdate
                     | Effect::ApplyRollback
                     | Effect::RestartIntoUpdate
-                    | Effect::UpdateNotice(_) => {}
+                    | Effect::UpdateNotice(_)
+                    | Effect::Desktop(_) => {}
                 }
             }
             if state.busy() <= depth {

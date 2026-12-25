@@ -38,6 +38,7 @@ pub enum EntryAction {
     ToggleMicrophoneMute,
     ConfigureCurrentContext,
     OpenSettings,
+    Desktop(crate::desktop::DesktopAction),
     None,
 }
 
@@ -463,6 +464,30 @@ fn builtin_layout_items() -> [Item; 7] {
     ]
 }
 
+fn builtin_desktop_items() -> [Item; 3] {
+    use crate::desktop::DesktopAction;
+    [
+        builtin_item(
+            Vec::new(),
+            Some(crate::phrases::SHOW_DESKTOP.primary),
+            "Show desktop",
+            EntryAction::Desktop(DesktopAction::Show),
+        ),
+        builtin_item(
+            Vec::new(),
+            Some(crate::phrases::HIDE_DESKTOP.primary),
+            "Hide desktop",
+            EntryAction::Desktop(DesktopAction::Hide),
+        ),
+        builtin_item(
+            Vec::new(),
+            Some(crate::phrases::TOGGLE_DESKTOP.primary),
+            "Toggle desktop",
+            EntryAction::Desktop(DesktopAction::Toggle),
+        ),
+    ]
+}
+
 fn builtin_global_items(pad: PadFamily, level: crate::Level, passthrough_app: bool) -> Vec<Item> {
     let keyboard_pad = if passthrough_app {
         Vec::new()
@@ -498,6 +523,7 @@ fn builtin_global_items(pad: PadFamily, level: crate::Level, passthrough_app: bo
         ));
     }
     items.extend(builtin_layout_items());
+    items.extend(builtin_desktop_items());
     items.extend(builtin_sound_items(pad));
     items.extend(builtin_info_and_settings_items());
     items

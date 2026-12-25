@@ -3,6 +3,7 @@
 use core::{num::NonZeroU8, time::Duration};
 use tehuti_core::{
     adjuster::SizeAxis,
+    desktop::DesktopAction,
     dispatch::{Effect, Input, Page, State, UpdatesRow, step},
     menu::Command,
     quick_info::InfoItem,
@@ -231,6 +232,11 @@ fn effect_cases() -> Vec<(&'static str, Effect)> {
         ("what time is it", Effect::ShowInfo(InfoItem::Time)),
         ("date", Effect::ShowInfo(InfoItem::Date)),
         ("battery", Effect::ShowInfo(InfoItem::Battery)),
+        ("show desktop", Effect::Desktop(DesktopAction::Show)),
+        ("minimise everything", Effect::Desktop(DesktopAction::Show)),
+        ("minimize everything", Effect::Desktop(DesktopAction::Show)),
+        ("hide desktop", Effect::Desktop(DesktopAction::Hide)),
+        ("toggle desktop", Effect::Desktop(DesktopAction::Toggle)),
         ("birds of a feather", Effect::UnlockWallpapers),
     ]
 }

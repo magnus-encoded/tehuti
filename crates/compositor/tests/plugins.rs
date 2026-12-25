@@ -415,6 +415,7 @@ for line in sys.stdin:
             | Effect::ApplyRollback
             | Effect::RestartIntoUpdate
             | Effect::UpdateNotice(_)
+            | Effect::Desktop(_)
             | Effect::PasswordSpeechIgnored => {}
         }
         None
