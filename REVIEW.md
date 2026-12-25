@@ -27,6 +27,10 @@ Each rule's source, with its reason, is [CODING_STANDARDS.md](CODING_STANDARDS.m
 - Anything `scripts/check` enforces: rustfmt, clippy, failing tests, prose-lint and comment-lint
 - `Cargo.lock` files and the `target/` folder
 
+## Run single tests
+
+CI runs the whole test suite on every pull request. To check a claim, run the one test that covers it, by package, file and name. Leave full workspace, package and lint runs to CI.
+
 ## Cap the nits
 
 Report at most 20 Nits per review.
