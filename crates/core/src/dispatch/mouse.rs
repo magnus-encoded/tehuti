@@ -8,6 +8,7 @@ const VIEW_DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(300);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PointerButton {
     Left,
+    Middle,
     Right,
 }
 

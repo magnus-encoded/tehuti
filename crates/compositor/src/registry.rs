@@ -11,6 +11,7 @@ use smithay::{
             wp::{
                 fractional_scale::v1::server::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
                 linux_dmabuf::zv1::server::zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
+                primary_selection::zv1::server::zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1,
                 text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3,
                 viewporter::server::wp_viewporter::WpViewporter,
             },
@@ -36,7 +37,7 @@ use smithay::{
         dmabuf::{DmabufFeedback, DmabufGlobal, DmabufState},
         fractional_scale::FractionalScaleManagerState,
         output::OutputManagerState,
-        selection::data_device::DataDeviceState,
+        selection::{data_device::DataDeviceState, primary_selection::PrimarySelectionState},
         shell::xdg::{XdgShellState, decoration::XdgDecorationState},
         shm::ShmState,
         viewporter::ViewporterState,
@@ -78,6 +79,7 @@ impl Global {
             "wp_fractional_scale_manager_v1" => WpFractionalScaleManagerV1::interface(),
             "zxdg_output_manager_v1" => ZxdgOutputManagerV1::interface(),
             "wl_data_device_manager" => WlDataDeviceManager::interface(),
+            "zwp_primary_selection_device_manager_v1" => ZwpPrimarySelectionDeviceManagerV1::interface(),
             "zwp_text_input_manager_v3" => ZwpTextInputManagerV3::interface(),
             "wl_output" => WlOutput::interface(),
             "zxdg_decoration_manager_v1" => ZxdgDecorationManagerV1::interface(),
@@ -129,6 +131,7 @@ pub const GLOBALS: &[Global] = &[
     global("wp_fractional_scale_manager_v1", 1, Advertised::Always),
     global("zxdg_output_manager_v1", 3, Advertised::Always),
     global("wl_data_device_manager", 3, Advertised::Always),
+    global("zwp_primary_selection_device_manager_v1", 1, Advertised::Always),
     global(
         "zwp_text_input_manager_v3",
         TEXT_INPUT_VERSION,
@@ -163,6 +166,7 @@ pub(crate) struct StartupGlobals {
     pub(crate) fractional_scale: FractionalScaleManagerState,
     pub(crate) output_manager: OutputManagerState,
     pub(crate) data_device: DataDeviceState,
+    pub(crate) primary_selection: PrimarySelectionState,
 }
 
 pub(crate) fn create_startup_globals(display: &DisplayHandle) -> StartupGlobals {
@@ -180,6 +184,7 @@ pub(crate) fn create_startup_globals(display: &DisplayHandle) -> StartupGlobals 
     let fractional_scale = FractionalScaleManagerState::new::<Compositor>(display);
     let output_manager = OutputManagerState::new_with_xdg_output::<Compositor>(display);
     let data_device = DataDeviceState::new::<Compositor>(display);
+    let primary_selection = PrimarySelectionState::new::<Compositor>(display);
     let _text_input = display.create_global::<Compositor, ZwpTextInputManagerV3, _>(TEXT_INPUT_VERSION, ());
     StartupGlobals {
         seat_state,
@@ -191,6 +196,7 @@ pub(crate) fn create_startup_globals(display: &DisplayHandle) -> StartupGlobals 
         fractional_scale,
         output_manager,
         data_device,
+        primary_selection,
     }
 }
 

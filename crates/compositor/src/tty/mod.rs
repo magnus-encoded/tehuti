@@ -209,15 +209,6 @@ fn scroll_pixels(amount: Option<f64>, v120: Option<f64>) -> f64 {
         .unwrap_or(0.0)
 }
 
-/// The evdev button codes a physical mouse forwards: left (0x110) and right (0x111).
-const fn pointer_button(code: u32) -> Option<tehuti_core::dispatch::PointerButton> {
-    match code {
-        0x110 => Some(tehuti_core::dispatch::PointerButton::Left),
-        0x111 => Some(tehuti_core::dispatch::PointerButton::Right),
-        _ => None,
-    }
-}
-
 /// Routes a physical mouse event to the focused application's pointer.
 fn host_pointer_event(
     data: &mut LoopData,
@@ -233,7 +224,7 @@ fn host_pointer_event(
         data.compositor
             .host_pointer_absolute(event.x_transformed(1), event.y_transformed(1));
     } else if let InputEvent::PointerButton { event } = event {
-        let Some(button) = pointer_button(event.button_code()) else {
+        let Some(button) = tehuti::input::pointer_button(event.button_code()) else {
             return;
         };
         data.compositor
@@ -1064,17 +1055,7 @@ fn plane(surface: &DrmSurface, framebuffer: framebuffer::Handle) -> PlaneState<'
 
 #[cfg(test)]
 mod tests {
-    use super::{pointer_button, scroll_pixels};
-    use tehuti_core::dispatch::PointerButton;
-
-    #[test]
-    fn left_and_right_mouse_buttons_map_and_others_are_dropped() {
-        assert_eq!(pointer_button(0x110), Some(PointerButton::Left));
-        assert_eq!(pointer_button(0x111), Some(PointerButton::Right));
-        for code in [0x112, 0x113, 0x10f, 0] {
-            assert_eq!(pointer_button(code), None);
-        }
-    }
+    use super::scroll_pixels;
 
     #[test]
     fn scroll_prefers_pixels_then_wheel_notches() {
