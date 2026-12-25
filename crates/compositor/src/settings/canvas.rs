@@ -8,6 +8,14 @@ use fontdue::{
 
 type Glyph = (i32, i32, usize, usize, Vec<u8>, f32);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Arrow {
+    Upward,
+    Downward,
+    Leftward,
+    Rightward,
+}
+
 #[expect(
     clippy::redundant_pub_crate,
     reason = "the canvas is shared by desktop shell artwork"
@@ -530,6 +538,48 @@ impl Canvas {
             {
                 let distance = (column as f32 + 0.5 - x).hypot(row as f32 + 0.5 - y);
                 self.blend(column, row, colour, (radius + 0.5 - distance).clamp(0.0, 1.0));
+            }
+        }
+    }
+
+    pub(super) fn arrow(&mut self, bounds: (usize, usize, usize, usize), direction: Arrow, colour: [u8; 4]) {
+        let (x, y, width, height) = bounds;
+        if width == 0 || height == 0 {
+            return;
+        }
+        let left = x as f32 * self.scale.0;
+        let top = y as f32 * self.scale.1;
+        let right = x.saturating_add(width) as f32 * self.scale.0;
+        let bottom = y.saturating_add(height) as f32 * self.scale.1;
+        let mid_x = f32::midpoint(left, right);
+        let mid_y = f32::midpoint(top, bottom);
+        let (first, second, third) = match direction {
+            Arrow::Upward => ((mid_x, top), (right, bottom), (left, bottom)),
+            Arrow::Downward => ((left, top), (right, top), (mid_x, bottom)),
+            Arrow::Leftward => ((left, mid_y), (right, top), (right, bottom)),
+            Arrow::Rightward => ((left, top), (right, mid_y), (left, bottom)),
+        };
+        let edges = [(first, second), (second, third), (third, first)];
+        for row in (top.floor() as usize)..(bottom.ceil() as usize).min(self.height) {
+            for column in (left.floor() as usize)..(right.ceil() as usize).min(self.width) {
+                let sample_x = column as f32 + 0.5;
+                let sample_y = row as f32 + 0.5;
+                let distance = edges
+                    .iter()
+                    .map(|&(start, end)| {
+                        let edge_x = end.0 - start.0;
+                        let edge_y = end.1 - start.1;
+                        let length = edge_x.hypot(edge_y);
+                        if length == 0.0 {
+                            return -1.0;
+                        }
+                        (sample_x - start.0).mul_add(-edge_y, (sample_y - start.1) * edge_x) / length
+                    })
+                    .fold(f32::MAX, f32::min);
+                let coverage = (distance + 0.5).clamp(0.0, 1.0);
+                if coverage > 0.0 {
+                    self.blend(column, row, colour, coverage);
+                }
             }
         }
     }
