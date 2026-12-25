@@ -6,7 +6,9 @@ pub mod quiet;
 pub mod screencopy;
 
 use screencopy::{Request, copy};
-use smithay::reexports::wayland_protocols_wlr::screencopy::v1::client::zwlr_screencopy_frame_v1::Event;
+use smithay::reexports::wayland_protocols_wlr::screencopy::v1::client::zwlr_screencopy_frame_v1::{
+    Event, Flags,
+};
 
 #[test]
 fn wlr_screencopy_captures_the_headless_output_into_an_shm_buffer() {
@@ -23,6 +25,29 @@ fn wlr_screencopy_captures_the_headless_output_into_an_shm_buffer() {
             .iter()
             .all(|pixel| *pixel == [30, 20, 10, 255]),
         "expected the headless output in ARGB8888"
+    );
+}
+
+#[test]
+fn wlr_screencopy_signals_y_invert_for_the_nested_output_transform() {
+    use smithay::utils::Transform;
+    use wayland_client::WEnum;
+
+    let (events, _) = copy(1, Request::Exact, |compositor| {
+        let output = compositor.output.as_ref().unwrap();
+        output.change_current_state(None, Some(Transform::Flipped180), None, None);
+    });
+    assert!(
+        matches!(
+            events.as_slice(),
+            [
+                Event::Flags {
+                    flags: WEnum::Value(Flags::YInvert)
+                },
+                Event::Ready { .. }
+            ]
+        ),
+        "{events:?}"
     );
 }
 

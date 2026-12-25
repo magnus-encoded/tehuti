@@ -12,6 +12,7 @@ use smithay::{
             protocol::wl_shm::Format,
         },
     },
+    utils::Transform,
 };
 
 use super::{CaptureTarget, capture, presentation_time};
@@ -132,7 +133,12 @@ impl Dispatch<ZwlrScreencopyFrameV1, Mutex<Frame>> for Compositor {
             frame.failed();
             return;
         }
-        frame.flags(frame::Flags::empty());
+        let flags = if target.output.current_transform() == Transform::Flipped180 {
+            frame::Flags::YInvert
+        } else {
+            frame::Flags::empty()
+        };
+        frame.flags(flags);
         if damage {
             frame.damage(0, 0, target.size.0, target.size.1);
         }

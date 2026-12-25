@@ -26,10 +26,17 @@ The owner accepted the single unsafe shm access in principle and records its ADR
 On a running desktop, put the build of `tehuti` under test on `PATH`. From the
 repository root, launch grim as Tehuti's client so it connects to the nested
 Wayland socket. Close the nested window after grim finishes. Check that the
-file is a nonempty PNG of the nested output.
+file is a nonempty PNG, then open it and check that the text is upright and
+the powerline is at the bottom.
 
 ```sh
 shot=$(mktemp -d)/output.png
 tehuti examples grim -o tehuti "$shot"
 test -s "$shot" && file "$shot"
 ```
+
+To trace the capture, prefix the `tehuti` command with `WAYLAND_DEBUG=client`.
+Grim 1.4.1 binds version 1 of `zwlr_screencopy_manager_v1`. On the nested
+output, look for `capture_output`, then `flags(1)` and `ready` on the frame.
+The `y_invert` flag accounts for the vertical flip in the nested output's
+`wl_output` transform.
