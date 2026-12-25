@@ -89,3 +89,36 @@ The settings view embeds the vendored Liberation Sans font from
 `crates/compositor/assets/LiberationSans-Regular.ttf`, licensed under the
 SIL Open Font License (OFL) 1.1. The licence and copyright notices are in
 `crates/compositor/assets/Liberation-LICENSE`.
+
+## Process priority
+
+The compositor should run at nice 0 (or lower). Wayland key repeat runs in
+clients, so a compositor running at a positive nice value can be starved under
+load, deliver key releases late, and leave held keys repeating.
+
+When `tehuti` starts at a nice value above 0, it logs a warning naming that
+nice value to `~/.local/state/tehuti/session.log` (or under `XDG_STATE_HOME`).
+Host configuration stays the owner's call.
+
+To keep the compositor at nice 0:
+
+- Start the display manager and session at nice 0. If the display manager
+  inherits or sets a positive nice value (for example, `ly` passing a higher
+  nice value through `tehuti-session`), add a systemd drop-in with
+  `sudo systemctl edit <display-manager>.service` containing:
+
+  ```ini
+  [Service]
+  Nice=0
+  ```
+
+- Exempt `tehuti` from any process-priority service that raises its nice value.
+  For `ananicy-cpp`, add `/etc/ananicy.d/99-tehuti.rules` with:
+
+  ```json
+  {"name": "tehuti", "nice": 0}
+  ```
+
+  and reload or restart `ananicy-cpp`. If the service renices the display
+  manager too, exempt the display manager or start it at nice 0 so `tehuti`
+  starts at nice 0 as well.
