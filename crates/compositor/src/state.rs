@@ -139,6 +139,13 @@ impl core::fmt::Debug for InjectedClock {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum DesktopView {
+    #[default]
+    Windows,
+    Desktop,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Restart {
     None,
@@ -224,6 +231,7 @@ pub struct Compositor {
     warned_hotwords: crate::speech_vocabulary::OverCapWarned,
     launch_socket: Option<std::ffi::OsString>,
     placement: crate::window_placement::Placement<WlSurface, LayoutWindow>,
+    desktop_view: DesktopView,
     surfaces: CompositorState,
     xdg_shell_state: XdgShellState,
     decoration_state: Option<XdgDecorationState>,
@@ -462,6 +470,7 @@ impl Compositor {
             launcher: crate::launcher::Session::new()?,
             context_files: Vec::new(),
             placement: crate::window_placement::Placement::new(),
+            desktop_view: DesktopView::Windows,
             launch_socket: None,
             speech_context: None,
             speech_resolver: None,
@@ -582,16 +591,18 @@ impl Compositor {
 
     pub(crate) fn driver_scene(&self) -> serde_json::Value {
         use serde_json::json;
-        let focused = self.placement.focused_destination();
+        let desktop_shown = self.desktop_shown();
+        let focused = self.focused_identity();
         let windows: Vec<_> = self.placement.placed(|_| 0.0).iter().map(|placed| {
             let window = placed.window;
             let (app_id, title) = window.toplevel().and_then(|surface| self.focus_event(surface)).and_then(|event| {
                 if let Event::Focus { app_id, title } = event { Some((app_id, title)) } else { None }
             }).unwrap_or_default();
+            let visible = self.space.element_location(window).is_some();
             let location = self.space.element_location(window).unwrap_or_default();
             let size = window.layout_size();
-            json!({"id": placed.identity, "app_id": app_id, "title": title, "mapped": window.mapped(),
-                "focused": placed.focused, "geometry": {"x": location.x, "y": location.y, "width": size.w, "height": size.h}})
+            json!({"id": placed.identity, "app_id": app_id, "title": title, "mapped": window.mapped(), "visible": visible,
+                "focused": !desktop_shown && placed.focused, "geometry": {"x": location.x, "y": location.y, "width": size.w, "height": size.h}})
         }).collect();
         let launcher = self.choice_list().filter(|list| list.is_open()).map(|list| {
             let rows: Vec<_> = list
@@ -628,6 +639,7 @@ impl Compositor {
             "notices": tehuti_core::overlay::STACK.into_iter().filter_map(|layer| self.overlay_notice(layer)).collect::<Vec<_>>(),
             "update": self.update_scene(),
             "update_confirmation": self.dispatch.update_confirmation_text(),
+            "desktop_shown": self.desktop_shown(),
             "recording": self.recording_active()})
     }
 
@@ -3265,7 +3277,8 @@ impl Compositor {
             | DispatchEffect::ApplyUpdate
             | DispatchEffect::ApplyRollback
             | DispatchEffect::RestartIntoUpdate
-            | DispatchEffect::UpdateNotice(_)) => {
+            | DispatchEffect::UpdateNotice(_)
+            | DispatchEffect::Desktop(_)) => {
                 self.carry_out(effect);
                 None
             }
@@ -3442,28 +3455,31 @@ impl Compositor {
                 Target::Action(action) => {
                     self.apply(&action);
                 }
-                Target::Window(identity) => {
-                    if let Err(error) = self.placement.focus_destination(identity) {
-                        tracing::warn!(%error, "launcher focus failed");
-                    }
-                    self.place_layout();
-                }
+                Target::Window(identity) => self.focus_launcher_window(identity),
                 Target::Application(app_id) => {
-                    if let Some(window) = self
+                    if let Some(identity) = self
                         .launcher
                         .windows()
                         .iter()
                         .find(|window| window.app_id == app_id)
+                        .map(|window| window.identity)
                     {
-                        let identity = window.identity;
-                        if let Err(error) = self.placement.focus_destination(identity) {
-                            tracing::warn!(%error, "launcher focus failed");
-                        }
-                        self.place_layout();
+                        self.focus_launcher_window(identity);
                     }
                 }
                 Target::Url(url) => self.launch_url(&url),
             }
+        }
+    }
+
+    fn focus_launcher_window(&mut self, identity: u64) {
+        if let Err(error) = self.placement.focus_destination(identity) {
+            tracing::warn!(%error, "launcher focus failed");
+        }
+        let ended_desktop = self.end_desktop_view();
+        self.place_layout();
+        if ended_desktop {
+            self.move_pointer();
         }
     }
 
@@ -3520,7 +3536,9 @@ impl Compositor {
                 self.brightness_request(crate::brightness::Request::Set(value));
             }
             DispatchEffect::ReadWindowSize(axis) => {
-                let size = axis.read(&self.placement.snapshot());
+                let size = (!self.desktop_shown())
+                    .then(|| axis.read(&self.placement.snapshot()))
+                    .flatten();
                 let _rejection = self.dispatch(DispatchInput::WindowSize(size));
             }
             DispatchEffect::SetWindowSize { axis, millionths } => {
@@ -3529,6 +3547,7 @@ impl Compositor {
             DispatchEffect::LayoutCommand(step) => {
                 self.apply_layout_command(step.command());
             }
+            DispatchEffect::Desktop(action) => self.apply_desktop(action),
             DispatchEffect::AdjusterValue {
                 plugin,
                 name,
@@ -3913,7 +3932,9 @@ impl Compositor {
             }
             Action::Launch { desktop_entry } => self.launch_application(desktop_entry),
             Action::Close => {
-                if let Some(key) = self.placement.focused().cloned() {
+                if !self.desktop_shown()
+                    && let Some(key) = self.placement.focused().cloned()
+                {
                     self.remove_layout_window(&key, true);
                 }
             }
@@ -4012,11 +4033,55 @@ impl Compositor {
     }
 
     pub(crate) fn focused_window(&self) -> Option<&LayoutWindow> {
+        if self.desktop_shown() {
+            return None;
+        }
         self.placement
             .placed(|_| 0.0)
             .into_iter()
             .find(|placed| placed.focused)
             .map(|placed| placed.window)
+    }
+
+    #[must_use]
+    pub const fn desktop_shown(&self) -> bool {
+        matches!(self.desktop_view, DesktopView::Desktop)
+    }
+
+    pub(crate) fn focused_identity(&self) -> Option<u64> {
+        (!self.desktop_shown())
+            .then(|| self.placement.focused_destination())
+            .flatten()
+    }
+
+    const fn end_desktop_view(&mut self) -> bool {
+        let was_shown = self.desktop_shown();
+        self.desktop_view = DesktopView::Windows;
+        was_shown
+    }
+
+    fn apply_desktop(&mut self, action: tehuti_core::desktop::DesktopAction) {
+        let next = action.apply(self.desktop_shown());
+        if next == self.desktop_shown() {
+            return;
+        }
+        self.desktop_view = if next {
+            DesktopView::Desktop
+        } else {
+            DesktopView::Windows
+        };
+        if next {
+            self.dispatch.close_keyboard();
+            self.finish_control_keyboard();
+            self.release_all_held();
+            if self.pointer.is_grabbed() {
+                self.pointer
+                    .clone()
+                    .unset_grab(self, SERIAL_COUNTER.next_serial(), self.pointer_time());
+            }
+        }
+        self.place_layout();
+        self.move_pointer();
     }
 
     /// App id and title of the window holding keyboard focus, for delivery logs.
@@ -4746,6 +4811,9 @@ impl Compositor {
         output: &Output,
     ) -> Vec<smithay::backend::renderer::element::solid::SolidColorRenderElement> {
         use smithay::utils::Rectangle;
+        if self.desktop_shown() {
+            return Vec::new();
+        }
         let placed = self.placement.placed(|_| 0.0);
         let Some(focused) = placed.iter().find(|placed| placed.focused) else {
             return Vec::new();
@@ -4808,7 +4876,7 @@ impl Compositor {
             .clone()
             .with_windows(self.window_bar_titles())
             .with_update_marker(update.available().is_some());
-        if let Some(identity) = self.placement.focused_destination()
+        if let Some(identity) = self.focused_identity()
             && let Some(name) = self
                 .launcher
                 .table()
@@ -4842,6 +4910,9 @@ impl Compositor {
     }
 
     fn window_bar_titles(&self) -> Vec<(String, bool)> {
+        if self.desktop_shown() {
+            return Vec::new();
+        }
         self.placement
             .active_tiles()
             .into_iter()
@@ -4999,6 +5070,10 @@ impl Compositor {
             .placed(|window| f64::from(window.client_geometry().size.w))
         {
             let window = placed.window;
+            if self.desktop_shown() {
+                self.space.unmap_elem(window);
+                continue;
+            }
             if let Some(position) = placed.helper_position {
                 if let Some(size) = Self::place_helper(
                     &mut self.space,
@@ -5529,10 +5604,18 @@ impl Compositor {
 
     fn sync_window_focus(&mut self) {
         self.sync_destination_windows();
-        let focus = self.placement.focused().cloned();
+        let focus = (!self.desktop_shown())
+            .then(|| self.placement.focused().cloned())
+            .flatten();
+        let had_focus = self.keyboard.current_focus().is_some();
         self.keyboard
             .clone()
             .set_focus(self, focus.clone(), SERIAL_COUNTER.next_serial());
+        // https://docs.rs/smithay/0.7.0/src/smithay/input/keyboard/mod.rs.html#1364 omits focus_changed on None.
+        if had_focus && focus.is_none() {
+            let seat = self.seat.clone();
+            self.focus_changed(&seat, None);
+        }
         self.flush_focus_change();
         if let Some(window) = focus
             .as_ref()
@@ -5875,11 +5958,15 @@ impl Compositor {
         let window = LayoutWindow::new(Window::new_wayland_window(surface));
         match self.placement.map(key.clone(), window, rules) {
             Ok(()) => {
+                let ended_desktop = self.end_desktop_view();
                 if let Some(identity) = self.placement.identity(&key) {
                     self.observe_window_added(identity, app_id, window_title);
                 }
                 let _focus_changed = self.restore_prior_focus();
                 self.place_layout();
+                if ended_desktop {
+                    self.move_pointer();
+                }
             }
             Err(error) => tracing::warn!(%error, "window layout failed"),
         }

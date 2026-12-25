@@ -30,6 +30,7 @@ enum Reservation {
     Screenshot,
     Overlay,
     SettingsPanel,
+    Desktop,
 }
 
 type Patterns = std::sync::OnceLock<Vec<(&'static str, String)>>;
@@ -47,8 +48,8 @@ pub(super) struct Entry {
 
 use Kind::{Named, Tail, Whole};
 use Reservation::{
-    Brightness, Configure, Invoke, Launcher, Overlay, Recording, Rollback, Screenshot, SettingsPanel, Sound,
-    Undo,
+    Brightness, Configure, Desktop, Invoke, Launcher, Overlay, Recording, Rollback, Screenshot,
+    SettingsPanel, Sound, Undo,
 };
 use Surface::{CommandOverlay, Menu, Nowhere, Settings};
 
@@ -124,6 +125,10 @@ commands! {
     BATTERY: "battery", Whole, None, CommandOverlay, ["battery"];
     FULLSCREEN: "full_screen", Whole, None, CommandOverlay, ["full screen", "fullscreen"];
     FULL_WIDTH: "full_width", Whole, None, CommandOverlay, ["full width"];
+    SHOW_DESKTOP: "show_desktop", Whole, Some(Desktop), CommandOverlay,
+        ["show desktop", "minimise everything", "minimize everything"];
+    HIDE_DESKTOP: "hide_desktop", Whole, Some(Desktop), CommandOverlay, ["hide desktop"];
+    TOGGLE_DESKTOP: "toggle_desktop", Whole, Some(Desktop), CommandOverlay, ["toggle desktop"];
     MOVE_LEFT: "move_left", Whole, None, CommandOverlay, ["move left"];
     MOVE_RIGHT: "move_right", Whole, None, CommandOverlay, ["move right"];
     WORKSPACE: "workspace", Tail, None, CommandOverlay, ["workspace"];
@@ -212,7 +217,7 @@ fn reservation(phrase: &str, include: impl Fn(Reservation) -> bool) -> Option<Cl
         }
         Configure => words.split_whitespace().next()?,
         Launcher(_) | Undo | Invoke | Sound | Brightness | Rollback | Recording | Screenshot | Overlay
-        | SettingsPanel => words,
+        | SettingsPanel | Desktop => words,
     };
     Some(Claim {
         owner,
@@ -259,6 +264,7 @@ pub fn reserved_reason(phrase: &str) -> Option<String> {
         Recording => "recording ",
         Screenshot => "screenshot ",
         SettingsPanel => "settings ",
+        Desktop => "desktop ",
         Overlay => "",
     };
     Some(format!("core takes this {kind}phrase before any context"))

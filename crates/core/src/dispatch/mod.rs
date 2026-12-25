@@ -182,6 +182,7 @@ pub enum Effect {
         millionths: u32,
     },
     LayoutCommand(crate::adjuster::StackStep),
+    Desktop(crate::desktop::DesktopAction),
     SetVolume(u8),
     /// Sets default audio sink mute state ("mute" / "unmute").
     SetMute(bool),
@@ -2243,6 +2244,7 @@ fn reserved_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -
     let dictation = state.keyboard.is_open() && matches!(event, Event::Speech { .. });
     if adjuster_phrase(state, event, dictation, effects)
         || sound_phrase(state, event, dictation, effects)
+        || desktop_phrase(state, event, dictation, effects)
         || command_overlay_phrase(state, event, dictation)
         || quick_info_phrase(state, event, dictation, effects)
         || settings_phrase(state, event, dictation, effects)
@@ -2354,8 +2356,50 @@ fn run_command_overlay_action(
             state.settings.open = true;
             state.settings.page = Page::Categories;
         }
+        EntryAction::Desktop(action) => {
+            if matches!(
+                action,
+                crate::desktop::DesktopAction::Show | crate::desktop::DesktopAction::Toggle
+            ) && pad_passed_through(state)
+            {
+                state.focus_gap = FocusGap::Leaving;
+            }
+            effects.push(Effect::Desktop(action));
+        }
         EntryAction::None => {}
     }
+}
+
+fn desktop_phrase(state: &mut State, event: &Event, dictation: bool, effects: &mut Vec<Effect>) -> bool {
+    let Event::Speech { text } = event else {
+        return false;
+    };
+    let Some(action) = crate::desktop::DesktopAction::parse(text.as_str()) else {
+        return false;
+    };
+    if dictation
+        || state.keyboard.password_field_active()
+        || state.settings.open
+        || state.choice_open()
+        || state
+            .choice_list
+            .as_ref()
+            .is_some_and(crate::choice_list::List::is_open)
+        || state.core.menu().is_some()
+    {
+        return false;
+    }
+    state.launcher = None;
+    state.command_overlay = None;
+    if matches!(
+        action,
+        crate::desktop::DesktopAction::Show | crate::desktop::DesktopAction::Toggle
+    ) && pad_passed_through(state)
+    {
+        state.focus_gap = FocusGap::Leaving;
+    }
+    effects.push(Effect::Desktop(action));
+    true
 }
 
 fn quick_info_phrase(state: &mut State, event: &Event, dictation: bool, effects: &mut Vec<Effect>) -> bool {
@@ -2955,6 +2999,15 @@ fn app_record_press(state: &mut State, event: &Event, effects: &mut Vec<Effect>)
     state.core.record_override_active() && record_press(state, event, effects)
 }
 
+fn passthrough_phrase(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
+    let dictation = state.keyboard.is_open() && matches!(event, Event::Speech { .. });
+    adjuster_phrase(state, event, dictation, effects)
+        || sound_phrase(state, event, dictation, effects)
+        || desktop_phrase(state, event, dictation, effects)
+        || command_overlay_phrase(state, event, dictation)
+        || quick_info_phrase(state, event, false, effects)
+}
+
 fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
     if system_voice_request(state, &event, effects) {
         return;
@@ -2969,12 +3022,7 @@ fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>)
         effects.push(Effect::Apply(release));
     }
     if state.core.passthrough() {
-        let dictation = state.keyboard.is_open() && matches!(event, Event::Speech { .. });
-        if adjuster_phrase(state, &event, dictation, effects)
-            || sound_phrase(state, &event, dictation, effects)
-            || command_overlay_phrase(state, &event, dictation)
-            || quick_info_phrase(state, &event, false, effects)
-        {
+        if passthrough_phrase(state, &event, effects) {
             return;
         }
         if !state.overlay_owns_pad() {
