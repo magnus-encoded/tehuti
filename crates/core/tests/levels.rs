@@ -216,8 +216,8 @@ mod levels {
             .unwrap();
         layout.add_window(WindowId(0), WindowRules::default()).unwrap();
         layout.apply(Command::MaximizeColumn);
-        let width = |layout: &Layout| {
-            layout.snapshot().outputs[0].workspaces[0].columns[0].tiles[0]
+        let width = |current: &Layout| {
+            current.snapshot().outputs[0].workspaces[0].columns[0].tiles[0]
                 .tile
                 .width
         };

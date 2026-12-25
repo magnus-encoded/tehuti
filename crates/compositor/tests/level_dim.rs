@@ -669,11 +669,11 @@ mod level_dim {
             assert_eq!(compositor.voice_bar().segments()[0].text, "Workspace 2");
             press_button(compositor, ButtonName::LeftTrigger);
             assert_eq!(compositor.layout_snapshot().outputs[0].active_workspace, 0);
+            let full_width = Some(tehuti_core::layout::PresetSize::Proportion(1.0));
+            say_phrase(compositor, "Full width.");
+            assert_eq!(focused_column(compositor).width, full_width);
             press_button(compositor, ButtonName::LeftStick);
-            assert_eq!(
-                focused_column(compositor).width,
-                Some(tehuti_core::layout::PresetSize::Proportion(1.0))
-            );
+            assert_ne!(focused_column(compositor).width, full_width);
             press_button(compositor, ButtonName::RightStick);
             assert_eq!(
                 focused_column(compositor).tiles[0].mode,
