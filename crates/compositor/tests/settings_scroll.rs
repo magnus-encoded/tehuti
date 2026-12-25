@@ -11,7 +11,9 @@ use smithay::{
 };
 use tehuti::state::Compositor;
 use tehuti_core::{
-    dispatch::{ControllerInfo, Origin, Page},
+    dispatch::{
+        ControllerInfo, Effect, Input as DispatchInput, Origin, Page, Settings, State as DispatchState, step,
+    },
     pad::PadSighting,
 };
 use tehuti_protocol::{ButtonName, ButtonState, Event, Text};
@@ -34,6 +36,20 @@ impl Frame {
         let mut buffer = compositor
             .settings_buffer(size)
             .ok_or("missing settings artwork")?;
+        let mut pixels = Vec::new();
+        buffer.render().draw(|bytes| {
+            pixels = bytes.as_chunks::<4>().0.to_vec();
+            Ok::<_, core::convert::Infallible>(Vec::new())
+        })?;
+        Ok(Self {
+            width: usize::try_from(size.0)?,
+            height: usize::try_from(size.1)?,
+            pixels,
+        })
+    }
+
+    fn from_settings(settings: &Settings, size: (i32, i32)) -> Result<Self, Box<dyn core::error::Error>> {
+        let mut buffer = tehuti::settings::buffer(settings, "", size).ok_or("missing settings artwork")?;
         let mut pixels = Vec::new();
         buffer.render().draw(|bytes| {
             pixels = bytes.as_chunks::<4>().0.to_vec();
@@ -274,6 +290,88 @@ fn open_input_fixture(compositor: &mut Compositor) -> TestResult {
     Ok(())
 }
 
+fn run_dispatch(state: DispatchState, input: DispatchInput) -> DispatchState {
+    let depth = state.busy();
+    let (mut state, mut effects) = step(state, input);
+    while state.busy() > depth {
+        let mut reply = DispatchInput::Resume;
+        for effect in effects {
+            if matches!(effect, Effect::ConfirmSecret(_)) {
+                reply = DispatchInput::SecretConfirmation(false);
+            } else if matches!(effect, Effect::ReadClock) {
+                reply = DispatchInput::ClockRead(core::time::Duration::from_millis(16));
+            } else if matches!(effect, Effect::QueryPlugin(_)) {
+                reply = DispatchInput::PluginActive(false);
+            } else if matches!(effect, Effect::DispatchPlugin { .. }) {
+                reply = DispatchInput::PluginRequest(None);
+            } else if matches!(effect, Effect::SpeechCommand(_)) {
+                reply = DispatchInput::SpeechSent(true);
+            } else if matches!(effect, Effect::Supervise) {
+                reply = DispatchInput::Supervised(Vec::new());
+            } else if matches!(effect, Effect::PollSpeech(_)) {
+                reply = DispatchInput::SpeechPolled(Vec::new());
+            } else if let Effect::Handle(event) = effect {
+                state = run_dispatch(
+                    state,
+                    DispatchInput::Event {
+                        event,
+                        elapsed: core::time::Duration::ZERO,
+                    },
+                );
+            }
+        }
+        (state, effects) = step(state, reply);
+    }
+    state
+}
+
+fn tap_dispatch(mut state: DispatchState, name: ButtonName) -> DispatchState {
+    for button_state in [ButtonState::Released, ButtonState::Pressed] {
+        state = run_dispatch(
+            state,
+            DispatchInput::Event {
+                event: Event::Button {
+                    name,
+                    state: button_state,
+                },
+                elapsed: core::time::Duration::ZERO,
+            },
+        );
+    }
+    state
+}
+
+fn open_wallpaper(count: usize) -> Result<DispatchState, Box<dyn core::error::Error>> {
+    let names = (0..count).map(|index| format!("wallpaper-{index}")).collect();
+    let locked = vec![false; count];
+    let state = run_dispatch(
+        DispatchState::default(),
+        DispatchInput::Wallpapers {
+            names,
+            locked,
+            current: 0,
+        },
+    );
+    let state = run_dispatch(
+        state,
+        DispatchInput::Event {
+            event: Event::Speech {
+                text: Text::new("Pop the hood.".into())?,
+            },
+            elapsed: core::time::Duration::ZERO,
+        },
+    );
+    let state = tap_dispatch(state, ButtonName::DpadDown);
+    let state = tap_dispatch(state, ButtonName::DpadDown);
+    let state = tap_dispatch(state, ButtonName::South);
+    assert_eq!(
+        state.settings().page,
+        Page::Wallpaper,
+        "Wallpaper page must be open"
+    );
+    Ok(state)
+}
+
 fn many_controllers(count: usize) -> Vec<ControllerInfo> {
     let sightings = (0..count).map(|index| PadSighting {
         path: format!("/dev/input/event{index}").into(),
@@ -284,6 +382,85 @@ fn many_controllers(count: usize) -> Vec<ControllerInfo> {
         origin: Origin::Usb,
     });
     tehuti::controller::numbered_controllers(sightings)
+}
+
+fn wallpaper_bar(state: &DispatchState) -> Result<ScrollBarMetrics, Box<dyn core::error::Error>> {
+    find_scroll_bar(&Frame::from_settings(state.settings(), (1920, 1080))?)
+        .ok_or_else(|| "missing vertical scroll bar on Wallpaper".into())
+}
+
+fn assert_wallpaper_scroll_bar_matches_rows() -> TestResult {
+    let mut wallpaper = open_wallpaper(13)?;
+    let wp_top = wallpaper_bar(&wallpaper)?;
+    let track = wp_top.track_run.1.saturating_sub(wp_top.track_run.0);
+    let share = |rows: usize| track.saturating_mul(rows) / 13;
+    let span = |bar: &ScrollBarMetrics| bar.thumb_run.1.saturating_sub(bar.thumb_run.0);
+    assert!(
+        span(&wp_top).abs_diff(share(5)) <= 3 && wp_top.thumb_run.0.abs_diff(wp_top.track_run.0) <= 2,
+        "Wallpaper thumb must cover 5/13 of track from top"
+    );
+    for _ in 0..5 {
+        wallpaper = tap_dispatch(wallpaper, ButtonName::DpadDown);
+    }
+    let wp_middle = wallpaper_bar(&wallpaper)?;
+    assert!(
+        span(&wp_middle).abs_diff(share(5)) <= 3 && wp_middle.thumb_run.0 > wp_top.thumb_run.0,
+        "Wallpaper thumb must keep 5/13 share and move down in middle"
+    );
+    for _ in 0..5 {
+        wallpaper = tap_dispatch(wallpaper, ButtonName::DpadDown);
+    }
+    let wp_end = wallpaper_bar(&wallpaper)?;
+    assert!(
+        wp_end.thumb_run.0 > wp_middle.thumb_run.0 && wp_end.thumb_run.1.abs_diff(wp_end.track_run.1) <= 2,
+        "Wallpaper thumb must reach bottom of track when last row is in view"
+    );
+    for _ in 0..2 {
+        wallpaper = tap_dispatch(wallpaper, ButtonName::DpadDown);
+    }
+    let wp_last = wallpaper_bar(&wallpaper)?;
+    assert!(
+        span(&wp_last).abs_diff(share(3)) <= 3 && wp_last.thumb_run.1.abs_diff(wp_last.track_run.1) <= 2,
+        "Wallpaper thumb must match 3/13 of track at the last wallpaper"
+    );
+    Ok(())
+}
+
+fn assert_wallpaper_scroll_arrows() -> TestResult {
+    let mut wallpaper = open_wallpaper(13)?;
+    let wp_top = find_scroll_bar(&Frame::from_settings(wallpaper.settings(), (1920, 1080))?)
+        .ok_or("missing Wallpaper scroll bar at top")?;
+    assert!(
+        !wp_top.up_bright && wp_top.down_bright,
+        "Wallpaper at top must show only the down arrow bright"
+    );
+    assert!(
+        wp_top.up_peak > brightness(SCREEN) && wp_top.up_peak < wp_top.down_peak,
+        "Wallpaper dim up arrow must still be drawn and dimmer than the bright down arrow"
+    );
+    for _ in 0..5 {
+        wallpaper = tap_dispatch(wallpaper, ButtonName::DpadDown);
+    }
+    let wp_middle = find_scroll_bar(&Frame::from_settings(wallpaper.settings(), (1920, 1080))?)
+        .ok_or("missing Wallpaper scroll bar in middle")?;
+    assert!(
+        wp_middle.up_bright && wp_middle.down_bright,
+        "Wallpaper in middle must show both arrows bright"
+    );
+    for _ in 0..5 {
+        wallpaper = tap_dispatch(wallpaper, ButtonName::DpadDown);
+    }
+    let wp_bottom = find_scroll_bar(&Frame::from_settings(wallpaper.settings(), (1920, 1080))?)
+        .ok_or("missing Wallpaper scroll bar at bottom")?;
+    assert!(
+        wp_bottom.up_bright && !wp_bottom.down_bright,
+        "Wallpaper at bottom must show only the up arrow bright"
+    );
+    assert!(
+        wp_bottom.down_peak > brightness(SCREEN) && wp_bottom.down_peak < wp_bottom.up_peak,
+        "Wallpaper dim down arrow must still be drawn and dimmer than the bright up arrow"
+    );
+    Ok(())
 }
 
 #[test]
@@ -336,7 +513,7 @@ fn settings_scroll_bar_matches_the_rows_in_view() -> TestResult {
         at_bottom.thumb_run.1.abs_diff(at_bottom.track_run.1) <= 2,
         "thumb must reach bottom of track when last row is in view"
     );
-    Ok(())
+    assert_wallpaper_scroll_bar_matches_rows()
 }
 
 #[test]
@@ -385,7 +562,7 @@ fn settings_scroll_arrows_are_dim_at_each_end() -> TestResult {
         at_bottom.down_peak > brightness(SCREEN) && at_bottom.down_peak < at_bottom.up_peak,
         "dim down arrow must still be drawn and dimmer than the bright up arrow"
     );
-    Ok(())
+    assert_wallpaper_scroll_arrows()
 }
 
 fn row_arrow_presence(frame: &Frame, row_index: usize) -> Result<(bool, bool), Box<dyn core::error::Error>> {
@@ -487,6 +664,22 @@ fn settings_pages_that_fit_have_no_scroll_indicators() -> TestResult {
             "no fitting row may draw a right arrow"
         );
     }
+
+    let fitting_wallpaper = open_wallpaper(3)?;
+    let wallpaper_frame = Frame::from_settings(fitting_wallpaper.settings(), (1920, 1080))?;
+    assert!(
+        find_scroll_bar(&wallpaper_frame).is_none(),
+        "a Wallpaper page whose rows all fit must draw no scroll bar"
+    );
+    assert!(
+        !wallpaper_frame.has_lit_in(
+            wallpaper_frame.scale_x(1202),
+            wallpaper_frame.width,
+            y_start,
+            y_end
+        ),
+        "a fitting Wallpaper page must draw no vertical scroll bar or arrows"
+    );
     Ok(())
 }
 

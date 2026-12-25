@@ -36,6 +36,50 @@ pub(super) struct VerticalScroll {
 }
 
 impl VerticalScroll {
+    pub(super) fn for_window(first: usize, shown: usize, total: usize) -> Option<Self> {
+        if total == 0 {
+            return None;
+        }
+        let first = first.min(total);
+        let shown = shown.min(total.saturating_sub(first));
+        if shown == 0 || (first == 0 && shown >= total) {
+            return None;
+        }
+        let track_x = SCROLL_BAR_CENTER_X.saturating_sub(SCROLL_BAR_WIDTH / 2);
+        let track_y = AREA
+            .1
+            .saturating_add(SCROLL_BAR_ARROW_HEIGHT)
+            .saturating_add(SCROLL_BAR_ARROW_GAP);
+        let arrow_x = SCROLL_BAR_CENTER_X.saturating_sub(SCROLL_BAR_ARROW_WIDTH / 2);
+        let down_y = track_y
+            .saturating_add(SCROLL_BAR_TRACK_HEIGHT)
+            .saturating_add(SCROLL_BAR_ARROW_GAP);
+        let thumb_start = first
+            .saturating_mul(SCROLL_BAR_TRACK_HEIGHT)
+            .checked_div(total)
+            .unwrap_or(0);
+        let thumb_end = first
+            .saturating_add(shown)
+            .saturating_mul(SCROLL_BAR_TRACK_HEIGHT)
+            .checked_div(total)
+            .unwrap_or(SCROLL_BAR_TRACK_HEIGHT);
+        let thumb_height = thumb_end.saturating_sub(thumb_start).max(1);
+        let thumb_y = track_y.saturating_add(thumb_start).min(
+            track_y
+                .saturating_add(SCROLL_BAR_TRACK_HEIGHT)
+                .saturating_sub(thumb_height),
+        );
+        Some(Self {
+            first,
+            shown,
+            total,
+            track: (track_x, track_y, SCROLL_BAR_WIDTH, SCROLL_BAR_TRACK_HEIGHT),
+            thumb: (track_x, thumb_y, SCROLL_BAR_WIDTH, thumb_height),
+            up_arrow: (arrow_x, AREA.1, SCROLL_BAR_ARROW_WIDTH, SCROLL_BAR_ARROW_HEIGHT),
+            down_arrow: (arrow_x, down_y, SCROLL_BAR_ARROW_WIDTH, SCROLL_BAR_ARROW_HEIGHT),
+        })
+    }
+
     pub(super) const fn more_above(self) -> bool {
         self.first > 0
     }
@@ -150,47 +194,9 @@ impl Grid {
 
     pub(super) fn vertical_scroll(&self) -> Option<VerticalScroll> {
         let total = self.total_bands();
-        if total == 0 {
-            return None;
-        }
         let first = self.first_band().min(total);
         let shown = total.saturating_sub(first).min(self.visible_bands());
-        if first == 0 && shown >= total {
-            return None;
-        }
-        let track_x = SCROLL_BAR_CENTER_X.saturating_sub(SCROLL_BAR_WIDTH / 2);
-        let track_y = AREA
-            .1
-            .saturating_add(SCROLL_BAR_ARROW_HEIGHT)
-            .saturating_add(SCROLL_BAR_ARROW_GAP);
-        let arrow_x = SCROLL_BAR_CENTER_X.saturating_sub(SCROLL_BAR_ARROW_WIDTH / 2);
-        let down_y = track_y
-            .saturating_add(SCROLL_BAR_TRACK_HEIGHT)
-            .saturating_add(SCROLL_BAR_ARROW_GAP);
-        let thumb_start = first
-            .saturating_mul(SCROLL_BAR_TRACK_HEIGHT)
-            .checked_div(total)
-            .unwrap_or(0);
-        let thumb_end = first
-            .saturating_add(shown)
-            .saturating_mul(SCROLL_BAR_TRACK_HEIGHT)
-            .checked_div(total)
-            .unwrap_or(SCROLL_BAR_TRACK_HEIGHT);
-        let thumb_height = thumb_end.saturating_sub(thumb_start).max(1);
-        let thumb_y = track_y.saturating_add(thumb_start).min(
-            track_y
-                .saturating_add(SCROLL_BAR_TRACK_HEIGHT)
-                .saturating_sub(thumb_height),
-        );
-        Some(VerticalScroll {
-            first,
-            shown,
-            total,
-            track: (track_x, track_y, SCROLL_BAR_WIDTH, SCROLL_BAR_TRACK_HEIGHT),
-            thumb: (track_x, thumb_y, SCROLL_BAR_WIDTH, thumb_height),
-            up_arrow: (arrow_x, AREA.1, SCROLL_BAR_ARROW_WIDTH, SCROLL_BAR_ARROW_HEIGHT),
-            down_arrow: (arrow_x, down_y, SCROLL_BAR_ARROW_WIDTH, SCROLL_BAR_ARROW_HEIGHT),
-        })
+        VerticalScroll::for_window(first, shown, total)
     }
 
     pub(super) fn row_scroll(&self, row: usize) -> Option<RowScroll> {
@@ -315,7 +321,7 @@ pub(super) fn wrap(label: &str, per_line: usize, max_lines: usize) -> Vec<String
 
 #[cfg(test)]
 mod tests {
-    use super::{AREA, GAP, Grid, ellipsize, per_line, wrap};
+    use super::{AREA, GAP, Grid, VerticalScroll, ellipsize, per_line, wrap};
     use proptest::prelude::*;
     use tehuti_core::tiles::{Focus, clamp};
 
@@ -519,6 +525,39 @@ mod tests {
                 prop_assert!(indicator.1.saturating_add(indicator.3) <= 720);
                 for tile in &tiles {
                     prop_assert!(!boxes_overlap(*indicator, *tile), "indicator {indicator:?} overlapped tile {tile:?}");
+                }
+            }
+        }
+
+        #[test]
+        fn vertical_scroll_window_matches_hidden_rows_and_clears_content_area(
+            total in 0_usize..30,
+            first in 0_usize..35,
+            shown in 0_usize..15,
+        ) {
+            let clamped_first = first.min(total);
+            let clamped_shown = shown.min(total.saturating_sub(clamped_first));
+            let result = VerticalScroll::for_window(first, shown, total);
+            if total == 0 || clamped_shown == 0 || (clamped_first == 0 && clamped_shown >= total) {
+                prop_assert!(result.is_none());
+            } else {
+                prop_assert!(result.is_some());
+                if let Some(vertical) = result {
+                    prop_assert_eq!(vertical.first, clamped_first);
+                    prop_assert_eq!(vertical.shown, clamped_shown);
+                    prop_assert_eq!(vertical.total, total);
+                    prop_assert_eq!(vertical.more_above(), clamped_first > 0);
+                    prop_assert_eq!(vertical.more_below(), clamped_first.saturating_add(clamped_shown) < total);
+                    prop_assert!(vertical.thumb.1 >= vertical.track.1);
+                    prop_assert!(
+                        vertical.thumb.1.saturating_add(vertical.thumb.3)
+                            <= vertical.track.1.saturating_add(vertical.track.3)
+                    );
+                    for box_area in [vertical.track, vertical.thumb, vertical.up_arrow, vertical.down_arrow] {
+                        prop_assert!(box_area.0 > AREA.0.saturating_add(AREA.2));
+                        prop_assert!(box_area.0.saturating_add(box_area.2) <= 1280);
+                        prop_assert!(box_area.1.saturating_add(box_area.3) <= 720);
+                    }
                 }
             }
         }

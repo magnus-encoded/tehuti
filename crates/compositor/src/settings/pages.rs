@@ -3,7 +3,7 @@
 use super::{
     AMBER, CYAN, WHITE,
     canvas::{Arrow, Canvas},
-    tiles::{DISPLAY_SIDE, Grid, ellipsize, per_line, wrap},
+    tiles::{DISPLAY_SIDE, Grid, VerticalScroll, ellipsize, per_line, wrap},
 };
 use tehuti_core::{
     dispatch::{
@@ -305,21 +305,25 @@ impl Canvas {
         );
     }
 
+    pub(super) fn vertical_scroll_indicator(&mut self, vertical: VerticalScroll) {
+        let radius = vertical.track.2 / 2;
+        self.rounded_rectangle(vertical.track, radius, EDGE);
+        self.rounded_rectangle(vertical.thumb, radius, CYAN);
+        self.arrow(
+            vertical.up_arrow,
+            Arrow::Upward,
+            if vertical.more_above() { CYAN } else { EDGE },
+        );
+        self.arrow(
+            vertical.down_arrow,
+            Arrow::Downward,
+            if vertical.more_below() { CYAN } else { EDGE },
+        );
+    }
+
     fn scroll_indicators(&mut self, grid: &Grid) {
         if let Some(vertical) = grid.vertical_scroll() {
-            let radius = vertical.track.2 / 2;
-            self.rounded_rectangle(vertical.track, radius, EDGE);
-            self.rounded_rectangle(vertical.thumb, radius, CYAN);
-            self.arrow(
-                vertical.up_arrow,
-                Arrow::Upward,
-                if vertical.more_above() { CYAN } else { EDGE },
-            );
-            self.arrow(
-                vertical.down_arrow,
-                Arrow::Downward,
-                if vertical.more_below() { CYAN } else { EDGE },
-            );
+            self.vertical_scroll_indicator(vertical);
         }
         for row in grid.row_scrolls() {
             if let Some(left) = row.left_arrow {
