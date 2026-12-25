@@ -2,10 +2,20 @@
 
 use std::{collections::VecDeque, io};
 
-use tehuti_core::dispatch::ControllerChoice;
+use tehuti_core::dispatch::{ControllerChoice, PointerButton};
 use tehuti_protocol::{ButtonName, ButtonState, Event};
 
 use crate::state::Compositor;
+
+#[must_use]
+pub const fn pointer_button(code: u32) -> Option<PointerButton> {
+    match code {
+        0x110 => Some(PointerButton::Left),
+        0x111 => Some(PointerButton::Right),
+        0x112 => Some(PointerButton::Middle),
+        _ => None,
+    }
+}
 
 /// Something that produces controller events for the core.
 pub trait InputSource {

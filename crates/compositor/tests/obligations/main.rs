@@ -405,3 +405,213 @@ fn obligation_wl_pointer_set_cursor_null_surface() {
         );
     });
 }
+
+#[test]
+fn obligation_zwp_primary_selection_device_manager_v1_create_source() {
+    // https://wayland.app/protocols/primary-selection-unstable-v1#zwp_primary_selection_device_manager_v1:request:create_source
+    run(|shell| {
+        let (_seat, _keyboard, _window, manager, device, serial) = shell.focused_primary_selection();
+        let source = manager.create_source(&shell.handle, ());
+        source.offer("text/plain".into());
+        device.set_selection(Some(&source), serial);
+        shell.roundtrip().unwrap();
+        assert_eq!(
+            shell.app.current_primary_types(),
+            ["text/plain"],
+            "a created source advertises its offered mime type"
+        );
+    });
+}
+
+#[test]
+fn obligation_zwp_primary_selection_device_manager_v1_get_device() {
+    // https://wayland.app/protocols/primary-selection-unstable-v1#zwp_primary_selection_device_manager_v1:request:get_device
+    run(|shell| {
+        let (_seat, _keyboard, _window, manager, device, serial) = shell.focused_primary_selection();
+        let source = manager.create_source(&shell.handle, ());
+        source.offer("text/plain".into());
+        device.set_selection(Some(&source), serial);
+        shell.roundtrip().unwrap();
+        assert!(
+            shell.app.primary_selection.is_some(),
+            "the seat device receives selection offers"
+        );
+    });
+}
+
+#[test]
+fn obligation_zwp_primary_selection_device_manager_v1_destroy() {
+    // https://wayland.app/protocols/primary-selection-unstable-v1#zwp_primary_selection_device_manager_v1:request:destroy
+    run(|shell| {
+        let (_seat, _keyboard, _window, manager, device, serial) = shell.focused_primary_selection();
+        let source = manager.create_source(&shell.handle, ());
+        manager.destroy();
+        source.offer("text/plain".into());
+        device.set_selection(Some(&source), serial);
+        shell.roundtrip().unwrap();
+        assert_eq!(
+            shell.app.current_primary_types(),
+            ["text/plain"],
+            "destroying the manager keeps existing device and source usable"
+        );
+    });
+}
+
+#[test]
+fn obligation_zwp_primary_selection_device_v1_set_selection() {
+    // https://wayland.app/protocols/primary-selection-unstable-v1#zwp_primary_selection_device_v1:request:set_selection
+    run(|shell| {
+        let (_seat, _keyboard, _window, manager, device, serial) = shell.focused_primary_selection();
+        let first = manager.create_source(&shell.handle, ());
+        first.offer("text/plain".into());
+        device.set_selection(Some(&first), serial);
+        shell.roundtrip().unwrap();
+        assert_eq!(
+            shell.app.current_primary_types(),
+            ["text/plain"],
+            "initial primary selection is offered"
+        );
+        assert_eq!(shell.app.primary_cancelled, 0, "first source is still active");
+
+        let second = manager.create_source(&shell.handle, ());
+        second.offer("text/plain;charset=utf-8".into());
+        device.set_selection(Some(&second), serial);
+        shell.roundtrip().unwrap();
+        assert_eq!(
+            shell.app.primary_cancelled, 1,
+            "replacing the primary selection cancels the previous source"
+        );
+        assert_eq!(
+            shell.app.current_primary_types(),
+            ["text/plain;charset=utf-8"],
+            "replacement primary selection is offered"
+        );
+
+        device.set_selection(None, serial);
+        shell.roundtrip().unwrap();
+        assert_eq!(
+            shell.app.primary_cancelled, 2,
+            "unsetting the primary selection cancels the active source"
+        );
+        assert!(
+            shell.app.primary_selection.is_none(),
+            "unsetting the primary selection sends a null offer"
+        );
+    });
+}
+
+#[test]
+fn obligation_zwp_primary_selection_device_v1_destroy() {
+    // https://wayland.app/protocols/primary-selection-unstable-v1#zwp_primary_selection_device_v1:request:destroy
+    run(|shell| {
+        let (seat, _keyboard, _window, manager, device, serial) = shell.focused_primary_selection();
+        device.destroy();
+        shell.roundtrip().unwrap();
+        let replacement = manager.get_device(&seat, &shell.handle, ());
+        let source = manager.create_source(&shell.handle, ());
+        source.offer("text/plain".into());
+        replacement.set_selection(Some(&source), serial);
+        shell.roundtrip().unwrap();
+        assert_eq!(
+            shell.app.current_primary_types(),
+            ["text/plain"],
+            "a replacement device works after destroying the first device"
+        );
+    });
+}
+
+#[test]
+fn obligation_zwp_primary_selection_offer_v1_receive() {
+    // https://wayland.app/protocols/primary-selection-unstable-v1#zwp_primary_selection_offer_v1:request:receive
+    use std::{fs::File, io::Read, os::fd::AsFd};
+    run(|shell| {
+        let (_seat, _keyboard, _window, manager, device, serial) = shell.focused_primary_selection();
+        shell.app.primary_payload = "primary bytes".into();
+        let source = manager.create_source(&shell.handle, ());
+        source.offer("text/plain".into());
+        device.set_selection(Some(&source), serial);
+        shell.roundtrip().unwrap();
+
+        let offer = shell
+            .app
+            .primary_selection
+            .take()
+            .expect("primary selection offer present");
+        let (read_end, write_end) = rustix::pipe::pipe().unwrap();
+        offer.receive("text/plain".into(), write_end.as_fd());
+        drop(write_end);
+        shell.roundtrip().unwrap();
+        let mut received = String::new();
+        let _bytes = File::from(read_end).read_to_string(&mut received).unwrap();
+        assert_eq!(received, "primary bytes", "receive transfers source bytes");
+        assert_eq!(shell.app.primary_sent, ["text/plain"], "source received send");
+    });
+}
+
+#[test]
+fn obligation_zwp_primary_selection_offer_v1_destroy() {
+    // https://wayland.app/protocols/primary-selection-unstable-v1#zwp_primary_selection_offer_v1:request:destroy
+    run(|shell| {
+        let (_seat, _keyboard, _window, manager, device, serial) = shell.focused_primary_selection();
+        let source = manager.create_source(&shell.handle, ());
+        source.offer("text/plain".into());
+        device.set_selection(Some(&source), serial);
+        shell.roundtrip().unwrap();
+        let offer = shell
+            .app
+            .primary_selection
+            .take()
+            .expect("primary selection offer present");
+        offer.destroy();
+        shell.roundtrip().unwrap();
+        assert!(
+            shell.app.primary_selection.is_none(),
+            "destroyed offer was dropped without protocol error"
+        );
+    });
+}
+
+#[test]
+fn obligation_zwp_primary_selection_source_v1_offer() {
+    // https://wayland.app/protocols/primary-selection-unstable-v1#zwp_primary_selection_source_v1:request:offer
+    run(|shell| {
+        let (_seat, _keyboard, _window, manager, device, serial) = shell.focused_primary_selection();
+        let source = manager.create_source(&shell.handle, ());
+        source.offer("text/plain".into());
+        source.offer("text/plain;charset=utf-8".into());
+        device.set_selection(Some(&source), serial);
+        shell.roundtrip().unwrap();
+        assert_eq!(
+            shell.app.current_primary_types(),
+            ["text/plain", "text/plain;charset=utf-8"],
+            "all offered mime types arrive on the offer"
+        );
+    });
+}
+
+#[test]
+fn obligation_zwp_primary_selection_source_v1_destroy() {
+    // https://wayland.app/protocols/primary-selection-unstable-v1#zwp_primary_selection_source_v1:request:destroy
+    run(|shell| {
+        let (_seat, _keyboard, _window, manager, device, serial) = shell.focused_primary_selection();
+        let source = manager.create_source(&shell.handle, ());
+        source.offer("text/plain".into());
+        device.set_selection(Some(&source), serial);
+        shell.roundtrip().unwrap();
+        assert!(
+            shell.app.primary_selection.is_some(),
+            "selection is offered while source is alive"
+        );
+        source.destroy();
+        shell.roundtrip().unwrap();
+        assert!(
+            shell.app.primary_selection.is_none(),
+            "destroying the active source clears the primary selection"
+        );
+        assert_eq!(
+            shell.app.primary_selection_events.last(),
+            Some(&None),
+            "focused client receives a null selection event"
+        );
+    });
+}

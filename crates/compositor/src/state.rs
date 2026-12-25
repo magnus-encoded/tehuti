@@ -26,17 +26,24 @@ use smithay::{
     },
     output::Output,
     reexports::{
-        wayland_protocols::xdg::{
-            decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode,
-            shell::server::{
-                xdg_surface::{self, XdgSurface},
-                xdg_toplevel,
-                xdg_wm_base::XdgWmBase,
+        wayland_protocols::{
+            wp::primary_selection::zv1::server::{
+                zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1,
+                zwp_primary_selection_device_v1::{self, ZwpPrimarySelectionDeviceV1},
+                zwp_primary_selection_source_v1::{self, ZwpPrimarySelectionSourceV1},
+            },
+            xdg::{
+                decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode,
+                shell::server::{
+                    xdg_surface::{self, XdgSurface},
+                    xdg_toplevel,
+                    xdg_wm_base::XdgWmBase,
+                },
             },
         },
         wayland_server::{
             Client, DisplayHandle,
-            backend::{ClientData, ClientId, DisconnectReason},
+            backend::{ClientData, ClientId, DisconnectReason, ObjectId},
             protocol::{wl_buffer::WlBuffer, wl_seat::WlSeat, wl_surface::WlSurface},
         },
     },
@@ -49,10 +56,14 @@ use smithay::{
         fractional_scale::{FractionalScaleHandler, FractionalScaleManagerState, with_fractional_scale},
         output::{OutputHandler, OutputManagerState},
         selection::{
-            SelectionHandler,
+            SelectionHandler, SelectionSource, SelectionTarget,
             data_device::{
                 ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
                 set_data_device_focus,
+            },
+            primary_selection::{
+                PrimaryDeviceManagerGlobalData, PrimaryDeviceUserData, PrimarySelectionHandler,
+                PrimarySelectionState, PrimarySourceUserData, clear_primary_selection, set_primary_focus,
             },
         },
         shell::xdg::{
@@ -250,6 +261,9 @@ pub struct Compositor {
     _output_manager_state: OutputManagerState,
     seat_state: SeatState<Self>,
     data_device_state: DataDeviceState,
+    primary_selection_state: PrimarySelectionState,
+    primary_selection_source: Option<ObjectId>,
+    pending_primary_source: Option<ObjectId>,
     keyboard: KeyboardHandle<Self>,
     window_focus: Option<(WlSurface, Option<String>)>,
     /// The window focus last left for no window, until a window takes focus.
@@ -388,6 +402,7 @@ impl Compositor {
             fractional_scale,
             output_manager,
             data_device,
+            primary_selection,
         } = crate::registry::create_startup_globals(display);
         let keymap = default_keymap()?;
         // Clients repeat held keys themselves; a slow client can miss the release and repeat for a long time.
@@ -501,6 +516,9 @@ impl Compositor {
             _output_manager_state: output_manager,
             seat_state,
             data_device_state: data_device,
+            primary_selection_state: primary_selection,
+            primary_selection_source: None,
+            pending_primary_source: None,
             keyboard,
             controller_session: tehuti_core::controller::State::default(),
             seat,
@@ -2232,6 +2250,7 @@ impl Compositor {
             time: self.pointer_time(),
             button: match button {
                 tehuti_core::dispatch::PointerButton::Left => 0x110,
+                tehuti_core::dispatch::PointerButton::Middle => 0x112,
                 tehuti_core::dispatch::PointerButton::Right => 0x111,
             },
             state: if pressed {
@@ -6292,11 +6311,9 @@ impl SeatHandler for Compositor {
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         tracing::debug!(target: "pad_latency", stage = "window_focus", at_us = crate::controller::timestamp_us(std::time::SystemTime::now()));
-        set_data_device_focus(
-            &self.display,
-            seat,
-            focused.and_then(smithay::reexports::wayland_server::Resource::client),
-        );
+        let client = focused.and_then(smithay::reexports::wayland_server::Resource::client);
+        set_data_device_focus(&self.display, seat, client.clone());
+        set_primary_focus(&self.display, seat, client);
         self.text_input.focus(focused);
         self.taps.focus_changed();
         // smithay holds the keyboard lock here; a dispatch can relayout and call
@@ -6313,11 +6330,23 @@ impl SeatHandler for Compositor {
 
 impl SelectionHandler for Compositor {
     type SelectionUserData = ();
+
+    fn new_selection(&mut self, ty: SelectionTarget, source: Option<SelectionSource>, _seat: Seat<Self>) {
+        if ty == SelectionTarget::Primary {
+            self.primary_selection_source = source.and_then(|_| self.pending_primary_source.take());
+        }
+    }
 }
 
 impl DataDeviceHandler for Compositor {
     fn data_device_state(&self) -> &DataDeviceState {
         &self.data_device_state
+    }
+}
+
+impl PrimarySelectionHandler for Compositor {
+    fn primary_selection_state(&self) -> &PrimarySelectionState {
+        &self.primary_selection_state
     }
 }
 
@@ -6417,6 +6446,89 @@ fn configure_pending(surface: &WlSurface, serial: Serial) -> bool {
 delegate_xdg_decoration!(Compositor);
 delegate_seat!(Compositor);
 delegate_data_device!(Compositor);
+smithay::reexports::wayland_server::delegate_global_dispatch!(Compositor: [
+    ZwpPrimarySelectionDeviceManagerV1: PrimaryDeviceManagerGlobalData
+] => PrimarySelectionState);
+smithay::reexports::wayland_server::delegate_dispatch!(Compositor: [
+    ZwpPrimarySelectionDeviceManagerV1: ()
+] => PrimarySelectionState);
+
+/// Smithay tracks source liveness lazily, so clearing on destroy tells the focused client immediately: <https://wayland.app/protocols/primary-selection-unstable-v1#zwp_primary_selection_device_v1:event:selection>
+impl smithay::reexports::wayland_server::Dispatch<ZwpPrimarySelectionDeviceV1, PrimaryDeviceUserData>
+    for Compositor
+{
+    fn request(
+        state: &mut Self,
+        client: &Client,
+        resource: &ZwpPrimarySelectionDeviceV1,
+        request: zwp_primary_selection_device_v1::Request,
+        data: &PrimaryDeviceUserData,
+        display: &DisplayHandle,
+        data_init: &mut smithay::reexports::wayland_server::DataInit<'_, Self>,
+    ) {
+        use smithay::reexports::wayland_server::Resource;
+        if let zwp_primary_selection_device_v1::Request::SetSelection { ref source, .. } = request {
+            state.pending_primary_source = source.as_ref().map(Resource::id);
+        }
+        <PrimarySelectionState as smithay::reexports::wayland_server::Dispatch<
+            ZwpPrimarySelectionDeviceV1,
+            PrimaryDeviceUserData,
+            Self,
+        >>::request(state, client, resource, request, data, display, data_init);
+        state.pending_primary_source = None;
+    }
+
+    fn destroyed(
+        state: &mut Self,
+        client: ClientId,
+        resource: &ZwpPrimarySelectionDeviceV1,
+        data: &PrimaryDeviceUserData,
+    ) {
+        <PrimarySelectionState as smithay::reexports::wayland_server::Dispatch<
+            ZwpPrimarySelectionDeviceV1,
+            PrimaryDeviceUserData,
+            Self,
+        >>::destroyed(state, client, resource, data);
+    }
+}
+
+impl smithay::reexports::wayland_server::Dispatch<ZwpPrimarySelectionSourceV1, PrimarySourceUserData>
+    for Compositor
+{
+    fn request(
+        state: &mut Self,
+        client: &Client,
+        resource: &ZwpPrimarySelectionSourceV1,
+        request: zwp_primary_selection_source_v1::Request,
+        data: &PrimarySourceUserData,
+        display: &DisplayHandle,
+        data_init: &mut smithay::reexports::wayland_server::DataInit<'_, Self>,
+    ) {
+        <PrimarySelectionState as smithay::reexports::wayland_server::Dispatch<
+            ZwpPrimarySelectionSourceV1,
+            PrimarySourceUserData,
+            Self,
+        >>::request(state, client, resource, request, data, display, data_init);
+    }
+
+    fn destroyed(
+        state: &mut Self,
+        client: ClientId,
+        resource: &ZwpPrimarySelectionSourceV1,
+        data: &PrimarySourceUserData,
+    ) {
+        use smithay::reexports::wayland_server::Resource as _;
+        <PrimarySelectionState as smithay::reexports::wayland_server::Dispatch<
+            ZwpPrimarySelectionSourceV1,
+            PrimarySourceUserData,
+            Self,
+        >>::destroyed(state, client, resource, data);
+        if state.primary_selection_source.as_ref() == Some(&resource.id()) {
+            state.primary_selection_source = None;
+            clear_primary_selection(&state.display, &state.seat);
+        }
+    }
+}
 delegate_output!(Compositor);
 
 /// An action for the log, with typed and noticed text reduced to its length.
