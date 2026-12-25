@@ -135,9 +135,7 @@ def peak(audio):
     return max((abs(sample) for sample in samples), default=0)
 
 
-def normalise(audio, raw_peak=None):
-    if raw_peak is None:
-        raw_peak = peak(audio)
+def normalise(audio, raw_peak):
     if raw_peak <= SILENCE_PEAK or raw_peak >= TARGET_PEAK:
         return audio
     gain = min(TARGET_PEAK / raw_peak, MAX_GAIN)

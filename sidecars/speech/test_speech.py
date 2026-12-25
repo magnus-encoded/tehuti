@@ -1426,7 +1426,6 @@ time.sleep(60)
                 self.assertEqual(received[-1], raw)
 
     def test_silence_check_reads_the_raw_peak(self):
-        self.assertGreater(module.SILENCE_PEAK * module.MAX_GAIN, module.SILENCE_PEAK)
         received = []
 
         class Model:
@@ -1470,20 +1469,12 @@ time.sleep(60)
         self.assertEqual(replies, [{"session": 4, "text": "hi"}])
         self.assertEqual(len(received), 1)
         scaled_peak = module.peak(received[0])
-        self.assertGreater(scaled_peak, raw_level)
-        self.assertLessEqual(scaled_peak, raw_level * module.MAX_GAIN)
+        self.assertEqual(scaled_peak, raw_level * module.MAX_GAIN)
         self.assertLess(scaled_peak, module.TARGET_PEAK)
         scaled_samples = array.array("h")
         scaled_samples.frombytes(received[0])
         for original, scaled in zip(raw_samples, scaled_samples, strict=True):
-            self.assertGreaterEqual(scaled, -32768)
-            self.assertLessEqual(scaled, 32767)
-            if original > 0:
-                self.assertGreater(scaled, 0)
-            elif original < 0:
-                self.assertLess(scaled, 0)
-            else:
-                self.assertEqual(scaled, 0)
+            self.assertEqual(scaled, original * module.MAX_GAIN)
 
         with patch.object(module, "TARGET_PEAK", 32768), patch.object(module, "MAX_GAIN", 100):
             self.final_take(speech, session=5, audio=self.pcm([700, -700] * 100))
@@ -1571,7 +1562,7 @@ time.sleep(60)
                     speech.interim(6, speech_part + quiet_window, take)
                     self.assertTrue(speech.interims.acquire(timeout=3))
                     speech.interims.release()
-                self.assertEqual(received, [quiet_window])
+                self.assertTrue(received == [quiet_window], "the silent window was changed")
 
 
 if __name__ == "__main__":
