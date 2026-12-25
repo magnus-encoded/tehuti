@@ -243,7 +243,7 @@ Check the app's mappings as well as these default and example-global conflicts:
 | A chord containing face buttons | Confirm sends Enter; the keyboard button opens the keyboard in a text field. Overlays use confirm and back; Guide+face opens tools. |
 | A chord containing D-pad | App mappings, overlay navigation and Guide+D-pad layout chords. |
 | A chord containing triggers | No ordinary app or example-global default; Columns uses them for workspace focus. |
-| A chord containing stick clicks | No ordinary app or example-global default; Columns uses them for full width and fullscreen. |
+| A chord containing stick clicks | No ordinary app or example-global default; Columns uses them for column width and fullscreen. |
 
 Prefer an unmapped paddle. Without paddles, LT+RT or LS+RS are supported
 chords with no ordinary app or example-global defaults; check the app's own
@@ -888,7 +888,7 @@ The controller steps relatively and never needs a workspace name. Default chords
 | --- | --- | --- |
 | `LB` / `RB` | Columns | Focuses the column to the left or right |
 | `LT` / `RT` | Columns | Focuses the previous or next workspace |
-| `LS` | Columns | Toggles full width (`maximize-column`) |
+| `LS` | Columns | Cycles the column width (`switch-preset-column-width`) |
 | `RS` | Columns | Toggles full screen (`toggle-fullscreen`) |
 | `Guide + D-pad` | App | Focuses the neighbouring column (left/right) or workspace (up/down) |
 | `Guide + D-pad` | Columns | Moves the focused column left/right or to the workspace above/below |

@@ -190,13 +190,60 @@ mod levels {
         let expected: Vec<Action> = [
             LayoutAction::FocusWorkspaceUp,
             LayoutAction::FocusWorkspaceDown,
-            LayoutAction::MaximizeColumn,
+            LayoutAction::SwitchPresetColumnWidth,
             LayoutAction::ToggleFullscreen,
         ]
         .into_iter()
         .map(|action| Action::Layout { action })
         .collect();
         assert_eq!(actions, expected);
+    }
+
+    #[test]
+    fn left_stick_at_the_columns_level_steps_a_full_width_column_through_the_presets() {
+        use tehuti_core::layout::{
+            Command, Layout, LayoutConfig, OutputGeometry, OutputId, Rect, WindowId, WindowRules, command_for,
+        };
+        let mut layout = Layout::new(LayoutConfig::default());
+        let area = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
+        layout
+            .add_output(OutputId(0), OutputGeometry { area, usable: area }, None)
+            .unwrap();
+        layout.add_window(WindowId(0), WindowRules::default()).unwrap();
+        layout.apply(Command::MaximizeColumn);
+        let width = |current: &Layout| {
+            current.snapshot().outputs[0].workspaces[0].columns[0].tiles[0]
+                .tile
+                .width
+        };
+        let mut widths = vec![width(&layout)];
+        let (mut state, _) = run(State::new(), &tap());
+        for _ in 0..4 {
+            let (next, actions) = run(
+                state,
+                &[
+                    button(ButtonName::LeftStick, ButtonState::Pressed),
+                    button(ButtonName::LeftStick, ButtonState::Released),
+                ],
+            );
+            state = next;
+            for action in actions {
+                if let Action::Layout { action } = action {
+                    layout.apply(command_for(action));
+                }
+            }
+            widths.push(width(&layout));
+        }
+        let [full, narrow, middle, wide, wrapped] = widths[..] else {
+            panic!("expected five widths, got {widths:?}");
+        };
+        assert!(narrow < middle && middle < wide && wide < full, "{widths:?}");
+        assert!((wrapped - narrow).abs() < 0.001, "{widths:?}");
     }
 
     #[test]

@@ -1257,18 +1257,7 @@ impl Compositor {
     }
 
     pub fn speech_input(&mut self, input: tehuti_core::speech::SpeechInput) {
-        if let tehuti_core::speech::SpeechInput::Transcript { text, .. } = &input
-            && self.modality_log.is_some()
-        {
-            let outcome = self.speech_outcome(text.as_str());
-            let stamp = self.modality_stamp();
-            if let Some(log) = self.modality_log.as_mut() {
-                log.speech(outcome, self.speech_context.as_deref(), stamp);
-            }
-        }
-        self.recording_modality(crate::modality_log::Modality::Voice, |compositor| {
-            let _rejection = compositor.dispatch(DispatchInput::Speech(input));
-        });
+        let _rejection = self.dispatch(DispatchInput::Speech(input));
     }
 
     fn speech_outcome(&self, text: &str) -> crate::modality_log::SpeechOutcome {
@@ -3717,7 +3706,13 @@ impl Compositor {
             | DispatchEffect::PollSpeech(_)
             | DispatchEffect::UnlockWallpapers => {}
             DispatchEffect::Handle(event) => {
-                self.handle(&event);
+                if matches!(event, Event::Speech { .. }) {
+                    self.recording_modality(crate::modality_log::Modality::Voice, |compositor| {
+                        compositor.handle(&event);
+                    });
+                } else {
+                    self.handle(&event);
+                }
                 if let Some(take) = self.speech_take.take() {
                     self.record_speech_take(take);
                 }
@@ -3743,6 +3738,11 @@ impl Compositor {
                 text,
                 admitted,
             } => {
+                let outcome = self.speech_outcome(text.as_str());
+                let stamp = self.modality_stamp();
+                if let Some(log) = self.modality_log.as_mut() {
+                    log.speech(outcome, self.speech_context.as_deref(), stamp);
+                }
                 if admitted && self.speech_log.is_some() {
                     self.speech_take_plugin = None;
                     self.speech_take = Some(self.speech_take_before(Some(text.as_str())));

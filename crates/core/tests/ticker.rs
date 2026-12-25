@@ -234,7 +234,7 @@ right_stick = { ticker = "toggle" }
             "RB -> Column right",
             "LT -> Workspace up",
             "RT -> Workspace down",
-            "LS -> Full width",
+            "LS -> Wider",
             "RS -> \u{26f6}",
             "Guide + Up -> Move up",
             "Guide + Down -> Move down",
@@ -262,7 +262,7 @@ right_stick = { ticker = "toggle" }
             "R1 -> Column right",
             "L2 -> Workspace up",
             "R2 -> Workspace down",
-            "L3 -> Full width",
+            "L3 -> Wider",
             "R3 -> \u{26f6}",
             "Guide + Left -> Move left",
         ] {

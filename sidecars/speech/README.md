@@ -42,7 +42,8 @@ may download model weights. The sidecar emits readiness after initialization.
 Each press records from every PipeWire capture source at once (monitors are
 excluded). On release the sidecar transcribes the source with the highest
 peak and logs the winner once per released capture session to the Tehuti log. A source that fails
-to start is skipped. The Input page of Tehuti's settings writes
+to start is skipped. The local model reads a copy of a quiet clip with its volume raised;
+the source choice, the silence check, the log and remote speech servers use the audio as recorded. The Input page of Tehuti's settings writes
 `$XDG_CONFIG_HOME/tehuti/speech-source`: `all` (or no file) keeps this,
 `auto` records the default source, and a PipeWire node name records that
 source while it is listed. Sources listed in `tehuti/microphones-disabled.json` (a JSON array of node names) are

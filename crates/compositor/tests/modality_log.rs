@@ -105,6 +105,83 @@ mod modality_log {
         Ok(())
     }
 
+    const SIDECAR: &str = r"import sys,json
+print(json.dumps({'ready':True}),flush=True)
+for line in sys.stdin:
+ command=json.loads(line)
+ if 'stop' in command:
+  print(json.dumps({'session':command['stop'],'text':'keyboard'}),flush=True)
+";
+
+    fn pump_until(compositor: &mut Compositor, done: fn(&Compositor) -> bool) -> bool {
+        for _ in 0..1000 {
+            if done(compositor) {
+                return true;
+            }
+            std::thread::sleep(core::time::Duration::from_millis(5));
+            compositor.handle(&Event::Tick {
+                elapsed: core::time::Duration::from_millis(5),
+            });
+        }
+        false
+    }
+
+    #[test]
+    fn a_transcript_from_the_microphone_is_counted_and_credited_with_the_keyboard()
+    -> Result<(), Box<dyn core::error::Error>> {
+        use tehuti_core::speech::SpeechInput;
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("modality.jsonl");
+        let display = Display::<Compositor>::new()?;
+        let mut compositor = Compositor::new(&display.handle())?;
+        compositor.set_speech(tehuti::speech::SpeechProcess::new(vec![
+            "python3".into(),
+            "-u".into(),
+            "-c".into(),
+            SIDECAR.into(),
+        ]));
+        compositor.set_modality_log(Recorder::start(
+            FileSink::open(path.clone(), FileSink::DEFAULT_CAP_BYTES)?,
+            Stamp {
+                elapsed: compositor.start_time.elapsed(),
+                unix_ms: 1,
+            },
+        ));
+        assert!(
+            pump_until(&mut compositor, Compositor::speech_ready),
+            "sidecar ready"
+        );
+        compositor.speech_input(SpeechInput::Press);
+        compositor.speech_input(SpeechInput::Release);
+        assert!(
+            pump_until(&mut compositor, |compositor| compositor
+                .on_screen_keyboard()
+                .is_open()),
+            "the spoken phrase opens the keyboard"
+        );
+        drop(compositor.end_modality_log());
+        let records = std::fs::read_to_string(&path)?
+            .lines()
+            .map(|line| serde_json::from_str::<Line>(line).map(|parsed| parsed.record))
+            .collect::<Result<Vec<_>, _>>()?;
+        let spoken = records
+            .iter()
+            .filter(|record| matches!(record, Record::Speech { .. }))
+            .count();
+        assert_eq!(spoken, 1, "{records:?}");
+        assert!(
+            records.iter().any(|record| matches!(
+                record,
+                Record::SurfaceOpened {
+                    modality: Modality::Voice,
+                    ..
+                }
+            )),
+            "{records:?}"
+        );
+        Ok(())
+    }
+
     #[test]
     fn without_a_log_nothing_is_written() -> Result<(), Box<dyn core::error::Error>> {
         let display = Display::<Compositor>::new()?;
