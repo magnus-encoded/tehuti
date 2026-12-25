@@ -114,6 +114,8 @@ the protocol parser by the key-name tests. Names are case-sensitive.
 | `page_down` | `PageDown` |
 | `insert` | `Insert` |
 | `delete` | `Delete` |
+| `keypad_add` | `KeypadAdd` |
+| `keypad_subtract` | `KeypadSubtract` |
 <!-- key-names:end -->
 
 A mapping sends a complete
@@ -836,9 +838,12 @@ An application context can declare the chords that zoom it in a `[zoom]` table:
 app_id = "org.example.Reader"
 
 [zoom]
-in = { key = "equal", mods = ["ctrl"] }
-out = { key = "minus", mods = ["ctrl"] }
+in = { key = "keypad_add", mods = ["ctrl"] }
+out = { key = "keypad_subtract", mods = ["ctrl"] }
 ```
+
+The keypad keys work on every keyboard layout. `equal` works only where the
+layout types it without Shift.
 
 `in` and `out` each take a key chord without `hold`, or a `sequence`. Text,
 launch, close and other actions are rejected. Only the focused application's

@@ -247,6 +247,8 @@ key_names! {
     (PageDown, "page_down", 109, "Next", "PageDown"),
     (Insert, "insert", 110, "Insert", "Insert"),
     (Delete, "delete", 111, "Delete", "Delete"),
+    (KeypadAdd, "keypad_add", 78, "KP_Add", "KeypadAdd"),
+    (KeypadSubtract, "keypad_subtract", 74, "KP_Subtract", "KeypadSubtract"),
 }
 
 #[cfg(feature = "arbitrary")]

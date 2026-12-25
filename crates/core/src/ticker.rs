@@ -277,7 +277,7 @@ fn key_text(key: KeyName) -> String {
 }
 
 /// Keycaps that show a symbol or a short name instead of the key's own name.
-const KEY_CAPS: [(KeyName, &str); 9] = [
+const KEY_CAPS: [(KeyName, &str); 11] = [
     (KeyName::Enter, "\u{23ce}"),
     (KeyName::Backspace, "\u{232b}"),
     (KeyName::Up, "\u{2191}"),
@@ -287,6 +287,8 @@ const KEY_CAPS: [(KeyName, &str); 9] = [
     (KeyName::Escape, "Esc"),
     (KeyName::Delete, "Del"),
     (KeyName::Insert, "Ins"),
+    (KeyName::KeypadAdd, "Num+"),
+    (KeyName::KeypadSubtract, "Num-"),
 ];
 
 /// The label on a keycap: a symbol for Enter, Backspace and the arrows, else a short name.

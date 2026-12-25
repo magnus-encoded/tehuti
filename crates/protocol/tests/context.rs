@@ -377,6 +377,32 @@ restart = { restart = false }"
     }
 
     #[test]
+    fn shipped_contexts_zoom_with_keypad_chords() {
+        use tehuti_protocol::{Action, Modifier};
+        for (source, mods) in [
+            (
+                include_str!("../../../dist/contexts/firefox/context.toml"),
+                vec![Modifier::Ctrl],
+            ),
+            (
+                include_str!("../../../dist/contexts/kitty/context.toml"),
+                vec![Modifier::Ctrl, Modifier::Shift],
+            ),
+        ] {
+            let context = parse_context(source).unwrap();
+            for (delta, key) in [(1, KeyName::KeypadAdd), (-1, KeyName::KeypadSubtract)] {
+                assert_eq!(
+                    context.zoom().step(delta),
+                    Some(Action::Key {
+                        key,
+                        mods: mods.clone()
+                    })
+                );
+            }
+        }
+    }
+
+    #[test]
     fn key_modifiers_are_optional_and_unknown_modifiers_are_rejected() {
         use tehuti_protocol::{Action, Modifier};
         let chord: Action = serde_json::from_str(r#"{"type":"key","key":"Left","mods":["alt"]}"#).unwrap();
