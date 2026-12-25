@@ -20,6 +20,7 @@ use smithay::{
                 xdg_output::zv1::server::zxdg_output_manager_v1::ZxdgOutputManagerV1,
             },
         },
+        wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
         wayland_server::{
             DisplayHandle, Resource,
             backend::{GlobalId, protocol::Interface},
@@ -68,6 +69,7 @@ impl Global {
             "wl_seat" => WlSeat::interface(),
             "ext_output_image_capture_source_manager_v1" => ExtOutputImageCaptureSourceManagerV1::interface(),
             "ext_image_copy_capture_manager_v1" => ExtImageCopyCaptureManagerV1::interface(),
+            "zwlr_screencopy_manager_v1" => ZwlrScreencopyManagerV1::interface(),
             "wl_compositor" => WlCompositor::interface(),
             "wl_subcompositor" => WlSubcompositor::interface(),
             "xdg_wm_base" => XdgWmBase::interface(),
@@ -95,6 +97,7 @@ const fn global(interface: &'static str, version: u32, advertised: Advertised) -
 }
 
 const IMAGE_CAPTURE_VERSION: u32 = 1;
+const SCREENCOPY_VERSION: u32 = 3;
 const TEXT_INPUT_VERSION: u32 = 1;
 
 /// Each connection starts with this object. <https://wayland.app/protocols/wayland#wl_display>
@@ -111,6 +114,11 @@ pub const GLOBALS: &[Global] = &[
     global(
         "ext_image_copy_capture_manager_v1",
         IMAGE_CAPTURE_VERSION,
+        Advertised::Always,
+    ),
+    global(
+        "zwlr_screencopy_manager_v1",
+        SCREENCOPY_VERSION,
         Advertised::Always,
     ),
     global("wl_compositor", 6, Advertised::Always),
@@ -164,6 +172,7 @@ pub(crate) fn create_startup_globals(display: &DisplayHandle) -> StartupGlobals 
         .create_global::<Compositor, ExtOutputImageCaptureSourceManagerV1, _>(IMAGE_CAPTURE_VERSION, ());
     let _capture =
         display.create_global::<Compositor, ExtImageCopyCaptureManagerV1, _>(IMAGE_CAPTURE_VERSION, ());
+    let _screencopy = display.create_global::<Compositor, ZwlrScreencopyManagerV1, _>(SCREENCOPY_VERSION, ());
     let surfaces = CompositorState::new_v6::<Compositor>(display);
     let xdg_shell = XdgShellState::new::<Compositor>(display);
     let shm = ShmState::new::<Compositor>(display, vec![]);

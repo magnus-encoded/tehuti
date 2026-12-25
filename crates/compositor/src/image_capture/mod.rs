@@ -1,8 +1,6 @@
-//! Whole-output screen capture for clients through ext-image-copy-capture-v1 into shm buffers.
-//!
-//! Trust rule: every client on Tehuti's socket may capture, since the socket is the user's own.
-//! Each client may hold at most four sessions and sixteen sources; exceeding either limit disconnects it.
-//! No frame is copied while a secret confirmation is on screen.
+//! Whole-output capture shares the trust rule and limits in docs/protocol/screen-capture.md.
+
+mod screencopy;
 
 use core::sync::atomic::{AtomicBool, Ordering};
 use smithay::{
@@ -20,6 +18,7 @@ use smithay::{
                 ext_image_copy_capture_session_v1::{self, ExtImageCopyCaptureSessionV1},
             },
         },
+        wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_frame_v1::ZwlrScreencopyFrameV1,
         wayland_server::{
             Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
             protocol::{wl_buffer::WlBuffer, wl_output::Transform, wl_shm::Format},
@@ -105,40 +104,49 @@ struct SessionState {
     frame: Option<ExtImageCopyCaptureFrameV1>,
 }
 
-/// The output a session captures and the mode size it announced; `None` for sessions that can only stop.
+#[derive(Debug)]
+struct CaptureTarget {
+    output: Output,
+    size: (u32, u32),
+}
+
+impl CaptureTarget {
+    fn new(output: Output) -> Option<Self> {
+        let size = mode_size(&output)?;
+        Some(Self { output, size })
+    }
+
+    fn current(&self, output: Option<&Output>) -> bool {
+        output == Some(&self.output) && mode_size(&self.output) == Some(self.size)
+    }
+}
+
+fn mode_size(output: &Output) -> Option<(u32, u32)> {
+    let size = output.current_mode()?.size;
+    Some((u32::try_from(size.w).ok()?, u32::try_from(size.h).ok()?))
+}
+
 #[derive(Debug)]
 pub struct SessionData {
-    output: Option<Output>,
-    size: Option<(i32, i32)>,
+    target: Option<CaptureTarget>,
     stopped: AtomicBool,
     state: Mutex<SessionState>,
 }
 
 impl SessionData {
-    fn new(output: Option<Output>) -> Self {
-        let size = output
+    fn active_target(&self) -> Option<&CaptureTarget> {
+        self.target
             .as_ref()
-            .and_then(Output::current_mode)
-            .map(|mode| (mode.size.w, mode.size.h));
-        Self {
-            output,
-            size,
-            stopped: AtomicBool::new(false),
-            state: Mutex::default(),
-        }
+            .filter(|_| !self.stopped.load(Ordering::Relaxed))
     }
 
-    /// Whether the session's output is still Tehuti's output at the size the client was told.
-    fn current(&self, compositor: &Compositor) -> bool {
-        !self.stopped.load(Ordering::Relaxed)
-            && self.output.is_some()
-            && compositor.output.as_ref() == self.output.as_ref()
-            && self
-                .output
-                .as_ref()
-                .and_then(Output::current_mode)
-                .map(|mode| (mode.size.w, mode.size.h))
-                == self.size
+    fn new(output: Option<Output>) -> Self {
+        let target = output.and_then(CaptureTarget::new);
+        Self {
+            stopped: AtomicBool::new(target.is_none()),
+            target,
+            state: Mutex::default(),
+        }
     }
 }
 
@@ -154,6 +162,7 @@ pub(crate) struct Sessions {
     outputs: Vec<ExtImageCopyCaptureSessionV1>,
     sources: Vec<ExtImageCaptureSourceV1>,
     cursors: Vec<ExtImageCopyCaptureCursorSessionV1>,
+    screencopies: Vec<ZwlrScreencopyFrameV1>,
 }
 
 /// Most capture sessions one client may hold, including stopped and cursor sessions.
@@ -161,21 +170,20 @@ pub const MAX_SESSIONS_PER_CLIENT: usize = 4;
 /// Most capture sources one client may hold across manager bindings.
 pub const MAX_SOURCES_PER_CLIENT: usize = 16;
 
+fn held_by_client(resources: &mut Vec<impl Resource>, client: &Client) -> usize {
+    resources.retain(Resource::is_alive);
+    resources
+        .iter()
+        .filter(|resource| resource.client().is_some_and(|owner| owner.id() == client.id()))
+        .count()
+}
+
 impl Sessions {
     fn allow_session(&mut self, client: &Client) -> bool {
-        self.outputs.retain(Resource::is_alive);
-        self.cursors.retain(Resource::is_alive);
-        let sessions = self
-            .outputs
-            .iter()
-            .filter(|session| session.client().is_some_and(|owner| owner.id() == client.id()))
-            .count();
-        let cursors = self
-            .cursors
-            .iter()
-            .filter(|session| session.client().is_some_and(|owner| owner.id() == client.id()))
-            .count();
-        sessions.saturating_add(cursors) < MAX_SESSIONS_PER_CLIENT
+        held_by_client(&mut self.outputs, client)
+            .saturating_add(held_by_client(&mut self.cursors, client))
+            .saturating_add(held_by_client(&mut self.screencopies, client))
+            < MAX_SESSIONS_PER_CLIENT
     }
 }
 
@@ -183,24 +191,20 @@ impl Compositor {
     pub(crate) fn stop_stale_captures(&mut self) {
         self.capture_sessions.sources.retain(Resource::is_alive);
         self.capture_sessions.cursors.retain(Resource::is_alive);
-        let sessions = core::mem::take(&mut self.capture_sessions.outputs);
-        self.capture_sessions.outputs = sessions
-            .into_iter()
-            .filter(|session| {
-                let Some(data) = session.data::<SessionData>() else {
-                    return false;
-                };
-                if !session.is_alive() {
-                    return false;
-                }
-                if data.stopped.load(Ordering::Relaxed) || data.current(self) {
-                    return true;
-                }
-                data.stopped.store(true, Ordering::Relaxed);
+        self.capture_sessions.screencopies.retain(Resource::is_alive);
+        for frame in &self.capture_sessions.screencopies {
+            screencopy::fail_if_stale(frame, self.output.as_ref());
+        }
+        self.capture_sessions.outputs.retain(Resource::is_alive);
+        for session in &self.capture_sessions.outputs {
+            if let Some(data) = session.data::<SessionData>()
+                && let Some(target) = &data.target
+                && !target.current(self.output.as_ref())
+                && !data.stopped.swap(true, Ordering::Relaxed)
+            {
                 session.stopped();
-                true
-            })
-            .collect();
+            }
+        }
     }
 }
 
@@ -230,15 +234,7 @@ impl Dispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Compositor {
         if let ext_output_image_capture_source_manager_v1::Request::CreateSource { source, output } = request
         {
             let source = data_init.init(source, Output::from_resource(&output));
-            state.capture_sessions.sources.retain(Resource::is_alive);
-            if state
-                .capture_sessions
-                .sources
-                .iter()
-                .filter(|held| held.client().is_some_and(|owner| owner.id() == client.id()))
-                .count()
-                >= MAX_SOURCES_PER_CLIENT
-            {
+            if held_by_client(&mut state.capture_sessions.sources, client) >= MAX_SOURCES_PER_CLIENT {
                 manager.post_error(0_u32, "capture source limit exceeded");
                 return;
             }
@@ -277,10 +273,7 @@ fn source_output(source: &ExtImageCaptureSourceV1) -> Option<Output> {
     source.data::<Option<Output>>().cloned().flatten()
 }
 
-fn announce(session: &ExtImageCopyCaptureSessionV1, output: Option<&Output>) {
-    let size = output
-        .and_then(Output::current_mode)
-        .and_then(|mode| Some((u32::try_from(mode.size.w).ok()?, u32::try_from(mode.size.h).ok()?)));
+fn announce(session: &ExtImageCopyCaptureSessionV1, size: Option<(u32, u32)>) {
     let Some((width, height)) = size else {
         session.stopped();
         return;
@@ -308,8 +301,9 @@ impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for Compositor {
                 source,
                 options,
             } => {
-                let output = source_output(&source);
-                let session = data_init.init(session, SessionData::new(output.clone()));
+                let data = SessionData::new(source_output(&source));
+                let size = data.target.as_ref().map(|target| target.size);
+                let session = data_init.init(session, data);
                 if options.into_result().is_err() {
                     manager.post_error(
                         ext_image_copy_capture_manager_v1::Error::InvalidOption,
@@ -321,7 +315,7 @@ impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for Compositor {
                     manager.post_error(0_u32, "capture session limit exceeded");
                     return;
                 }
-                announce(&session, output.as_ref());
+                announce(&session, size);
                 state.capture_sessions.outputs.push(session);
             }
             ext_image_copy_capture_manager_v1::Request::CreatePointerCursorSession { session, .. } => {
@@ -428,12 +422,16 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, FrameData> for Compositor {
                 };
                 frame_state.captured = true;
                 drop(frame_state);
-                let Some(session) = data.session.data::<SessionData>() else {
+                let Some(target) = data
+                    .session
+                    .data::<SessionData>()
+                    .and_then(SessionData::active_target)
+                else {
                     frame.failed(FailureReason::Stopped);
                     return;
                 };
-                match capture(state, session, &buffer) {
-                    Ok(()) => ready(frame, session.output.as_ref()),
+                match capture(state, target, &buffer, None) {
+                    Ok(()) => ready(frame, &target.output),
                     Err(reason) => frame.failed(reason),
                 }
             }
@@ -444,8 +442,13 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, FrameData> for Compositor {
     }
 }
 
-fn capture(compositor: &Compositor, session: &SessionData, buffer: &WlBuffer) -> Result<(), FailureReason> {
-    if !session.current(compositor) {
+fn capture(
+    compositor: &Compositor,
+    target: &CaptureTarget,
+    buffer: &WlBuffer,
+    layout: Option<(Format, u32)>,
+) -> Result<(), FailureReason> {
+    if !target.current(compositor.output.as_ref()) {
         return Err(FailureReason::Stopped);
     }
     // The refusal reads as `unknown` on purpose: the client must not learn a secret prompt is open.
@@ -458,15 +461,27 @@ fn capture(compositor: &Compositor, session: &SessionData, buffer: &WlBuffer) ->
         tracing::warn!(%error, "screen capture failed");
         FailureReason::Unknown
     })?;
-    write(&image, buffer)
+    if image.dimensions() != target.size {
+        return Err(FailureReason::BufferConstraints);
+    }
+    write(&image, buffer, layout)
 }
 
-fn write(image: &image::RgbaImage, buffer: &WlBuffer) -> Result<(), FailureReason> {
+fn write(
+    image: &image::RgbaImage,
+    buffer: &WlBuffer,
+    layout: Option<(Format, u32)>,
+) -> Result<(), FailureReason> {
     let written = smithay::wayland::shm::with_buffer_contents_mut(buffer, |pointer, length, data| {
         let size = (u32::try_from(data.width).ok()?, u32::try_from(data.height).ok()?);
         let offset = usize::try_from(data.offset).ok()?;
         let stride = usize::try_from(data.stride).ok()?;
         let format = data.format;
+        if let Some((expected_format, expected_stride)) = layout
+            && (format != expected_format || u32::try_from(stride).ok()? != expected_stride)
+        {
+            return None;
+        }
         if offset > length {
             return None;
         }
@@ -486,18 +501,23 @@ const fn pool_bytes<'pool>(pointer: *mut u8, length: usize) -> &'pool mut [u8] {
     unsafe { core::slice::from_raw_parts_mut(pointer, length) }
 }
 
-fn ready(frame: &ExtImageCopyCaptureFrameV1, output: Option<&Output>) {
+fn ready(frame: &ExtImageCopyCaptureFrameV1, output: &Output) {
     let size = output
-        .and_then(Output::current_mode)
+        .current_mode()
         .map_or((0, 0), |mode| (mode.size.w, mode.size.h));
     frame.transform(Transform::Normal);
     frame.damage(0, 0, size.0, size.1);
+    let (seconds_high, seconds_low, nanos) = presentation_time();
+    frame.presentation_time(seconds_high, seconds_low, nanos);
+    frame.ready();
+}
+
+fn presentation_time() -> (u32, u32, u32) {
     let now = core::time::Duration::from(smithay::utils::Clock::<smithay::utils::Monotonic>::new().now());
     let seconds = now.as_secs();
-    frame.presentation_time(
+    (
         u32::try_from(seconds >> 32).unwrap_or(u32::MAX),
         u32::try_from(seconds & u64::from(u32::MAX)).unwrap_or(u32::MAX),
         now.subsec_nanos(),
-    );
-    frame.ready();
+    )
 }
