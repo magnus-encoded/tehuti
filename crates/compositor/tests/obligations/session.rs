@@ -7,7 +7,7 @@
 
 use core::time::Duration;
 use std::{
-    os::unix::net::UnixStream,
+    os::{fd::AsFd, unix::net::UnixStream},
     process::{Command, Stdio},
     sync::{Arc, mpsc},
     thread,
@@ -19,17 +19,27 @@ use smithay::{
     reexports::wayland_server::Display,
 };
 use tehuti::{
+    input::{SyntheticPad, route},
     scale,
     state::{ClientState, Compositor},
 };
+use tehuti_protocol::{ButtonName, ButtonState, Event};
 use wayland_client::{
     Connection, Dispatch, EventQueue, QueueHandle,
     backend::protocol::ProtocolError,
     delegate_noop,
-    globals::{GlobalList, GlobalListContents, registry_queue_init},
+    globals::{Global, GlobalList, GlobalListContents, registry_queue_init},
     protocol::{
-        wl_compositor::WlCompositor, wl_output::WlOutput, wl_pointer::WlPointer, wl_registry::WlRegistry,
-        wl_seat::WlSeat, wl_surface::WlSurface,
+        wl_buffer::WlBuffer,
+        wl_callback::{self, WlCallback},
+        wl_compositor::WlCompositor,
+        wl_output::WlOutput,
+        wl_pointer::{self, WlPointer},
+        wl_registry::{self, WlRegistry},
+        wl_seat::WlSeat,
+        wl_shm::{self, WlShm},
+        wl_shm_pool::WlShmPool,
+        wl_surface::WlSurface,
     },
 };
 use wayland_protocols::xdg::shell::client::{
@@ -42,9 +52,9 @@ use wayland_protocols::xdg::shell::client::{
 
 const CLIENT_LIMIT: Duration = Duration::from_secs(10);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Seen {
-    SurfaceConfigure(u32),
+    SurfaceConfigure { surface: XdgSurface, serial: u32 },
     PopupConfigure,
     Repositioned(u32),
     PopupDone,
@@ -54,6 +64,65 @@ pub enum Seen {
 pub struct App {
     pub seen: Vec<Seen>,
     pub manual_ack: bool,
+    pub sync_done: Vec<u32>,
+    pub announced: Vec<Global>,
+    pointer_enter: Option<(WlSurface, u32)>,
+}
+
+impl Dispatch<WlCallback, u32> for App {
+    fn event(
+        app: &mut Self,
+        _: &WlCallback,
+        event: wl_callback::Event,
+        tag: &u32,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            app.sync_done.push(*tag);
+        }
+    }
+}
+
+impl Dispatch<WlRegistry, ()> for App {
+    fn event(
+        app: &mut Self,
+        _: &WlRegistry,
+        event: wl_registry::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_registry::Event::Global {
+            name,
+            interface,
+            version,
+        } = event
+        {
+            app.announced.push(Global {
+                name,
+                interface,
+                version,
+            });
+        }
+    }
+}
+
+impl Dispatch<WlPointer, ()> for App {
+    fn event(
+        app: &mut Self,
+        _: &WlPointer,
+        event: wl_pointer::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_pointer::Event::Enter { surface, serial, .. } = event {
+            app.pointer_enter = Some((surface, serial));
+        } else if matches!(event, wl_pointer::Event::Leave { .. }) {
+            app.pointer_enter = None;
+        }
+    }
 }
 
 impl Dispatch<WlRegistry, GlobalListContents> for App {
@@ -91,7 +160,10 @@ impl Dispatch<XdgSurface, ()> for App {
         _: &QueueHandle<Self>,
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
-            app.seen.push(Seen::SurfaceConfigure(serial));
+            app.seen.push(Seen::SurfaceConfigure {
+                surface: surface.clone(),
+                serial,
+            });
             if !app.manual_ack {
                 surface.ack_configure(serial);
             }
@@ -119,7 +191,9 @@ delegate_noop!(App: ignore WlSurface);
 delegate_noop!(App: ignore WlCompositor);
 delegate_noop!(App: ignore WlOutput);
 delegate_noop!(App: ignore WlSeat);
-delegate_noop!(App: ignore WlPointer);
+delegate_noop!(App: ignore WlShm);
+delegate_noop!(App: ignore WlShmPool);
+delegate_noop!(App: ignore WlBuffer);
 delegate_noop!(App: ignore XdgToplevel);
 delegate_noop!(App: ignore XdgPositioner);
 
@@ -132,10 +206,11 @@ pub struct Shell {
     pub app: App,
     pub compositor: WlCompositor,
     pub wm_base: XdgWmBase,
+    move_pointer: mpsc::Sender<()>,
 }
 
 impl Shell {
-    fn connect(stream: UnixStream) -> Self {
+    fn connect(stream: UnixStream, move_pointer: mpsc::Sender<()>) -> Self {
         let connection = Connection::from_socket(stream).unwrap();
         let (globals, queue) = registry_queue_init::<App>(&connection).unwrap();
         let handle = queue.handle();
@@ -149,6 +224,7 @@ impl Shell {
             app: App::default(),
             compositor,
             wm_base,
+            move_pointer,
         }
     }
 
@@ -167,6 +243,41 @@ impl Shell {
         surface.commit();
         self.roundtrip().unwrap();
         (surface, xdg, toplevel)
+    }
+
+    pub fn commit_buffer(&self, surface: &WlSurface, width: i32, height: i32) {
+        let shm: WlShm = self.globals.bind(&self.handle, 1..=1, ()).unwrap();
+        let stride = width.checked_mul(4).unwrap();
+        let bytes = stride.checked_mul(height).unwrap();
+        let file = tempfile::tempfile().unwrap();
+        file.set_len(u64::try_from(bytes).unwrap()).unwrap();
+        let pool = shm.create_pool(file.as_fd(), bytes, &self.handle, ());
+        let buffer = pool.create_buffer(
+            0,
+            width,
+            height,
+            stride,
+            wl_shm::Format::Xrgb8888,
+            &self.handle,
+            (),
+        );
+        surface.attach(Some(&buffer), 0, 0);
+        surface.commit();
+    }
+
+    pub fn focused_pointer(&mut self) -> (WlPointer, u32, WlSurface) {
+        let seat: WlSeat = self.globals.bind(&self.handle, 1..=9, ()).unwrap();
+        let pointer = seat.get_pointer(&self.handle, ());
+        let (surface, _xdg, _toplevel) = self.toplevel();
+        self.commit_buffer(&surface, 800, 600);
+        self.roundtrip().unwrap();
+        self.move_pointer.send(()).unwrap();
+        while self.app.pointer_enter.is_none() {
+            let _events = self.queue.blocking_dispatch(&mut self.app).unwrap();
+        }
+        let (entered, serial) = self.app.pointer_enter.take().unwrap();
+        assert_eq!(entered, surface, "the pointer entered the mapped toplevel");
+        (pointer, serial, surface)
     }
 
     pub fn positioner(&self, offset: (i32, i32)) -> XdgPositioner {
@@ -205,6 +316,20 @@ fn headless() -> (Display<Compositor>, Compositor) {
     (display, compositor)
 }
 
+fn enter_window(compositor: &mut Compositor) {
+    let mut pad = SyntheticPad::default();
+    for _ in 0..2 {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            pad.push(Event::Button {
+                name: ButtonName::Select,
+                state,
+            });
+        }
+    }
+    route(compositor, &mut pad).unwrap();
+    compositor.host_pointer_absolute(0.25, 0.25);
+}
+
 pub fn run<T: Send + 'static>(body: impl FnOnce(&mut Shell) -> T + Send + 'static) -> T {
     let (mut display, mut compositor) = headless();
     let (server, stream) = UnixStream::pair().unwrap();
@@ -212,24 +337,20 @@ pub fn run<T: Send + 'static>(body: impl FnOnce(&mut Shell) -> T + Send + 'stati
         .handle()
         .insert_client(server, Arc::new(ClientState::default()))
         .unwrap();
-    let (done, received) = mpsc::channel();
-    let thread = thread::spawn(move || {
-        let mut shell = Shell::connect(stream);
-        done.send(body(&mut shell)).unwrap();
-    });
+    let (move_pointer, mapped) = mpsc::channel();
+    let thread = thread::spawn(move || body(&mut Shell::connect(stream, move_pointer)));
     let started = Instant::now();
-    let result = loop {
-        if let Ok(result) = received.try_recv() {
-            break result;
-        }
+    while !thread.is_finished() {
         assert!(started.elapsed() < CLIENT_LIMIT, "client timed out");
         let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
         compositor.space.refresh();
+        if mapped.try_recv().is_ok() {
+            enter_window(&mut compositor);
+        }
         display.flush_clients().unwrap();
         thread::sleep(Duration::from_millis(1));
-    };
-    thread.join().unwrap();
-    result
+    }
+    thread.join().unwrap()
 }
 
 const QUIET: &str = "TEHUTI_OBLIGATION_QUIET";
