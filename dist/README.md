@@ -119,6 +119,7 @@ To keep the compositor at nice 0:
   {"name": "tehuti", "nice": 0}
   ```
 
-  and reload or restart `ananicy-cpp`. If the service renices the display
-  manager too, exempt the display manager or start it at nice 0 so `tehuti`
-  starts at nice 0 as well.
+  and restart `ananicy-cpp`. If the service also raises the display manager's
+  nice value, add the same kind of rule for the display manager's process name.
+  The drop-in above does not help there, because the service changes the value
+  after the display manager starts.
