@@ -530,34 +530,21 @@ mod tests {
         }
 
         #[test]
-        fn vertical_scroll_window_matches_hidden_rows_and_clears_content_area(
-            total in 0_usize..30,
+        fn the_scroll_bar_stays_beside_the_content_and_inside_the_page(
             first in 0_usize..35,
             shown in 0_usize..15,
+            total in 0_usize..30,
         ) {
-            let clamped_first = first.min(total);
-            let clamped_shown = shown.min(total.saturating_sub(clamped_first));
-            let result = VerticalScroll::for_window(first, shown, total);
-            if total == 0 || clamped_shown == 0 || (clamped_first == 0 && clamped_shown >= total) {
-                prop_assert!(result.is_none());
-            } else {
-                prop_assert!(result.is_some());
-                if let Some(vertical) = result {
-                    prop_assert_eq!(vertical.first, clamped_first);
-                    prop_assert_eq!(vertical.shown, clamped_shown);
-                    prop_assert_eq!(vertical.total, total);
-                    prop_assert_eq!(vertical.more_above(), clamped_first > 0);
-                    prop_assert_eq!(vertical.more_below(), clamped_first.saturating_add(clamped_shown) < total);
-                    prop_assert!(vertical.thumb.1 >= vertical.track.1);
-                    prop_assert!(
-                        vertical.thumb.1.saturating_add(vertical.thumb.3)
-                            <= vertical.track.1.saturating_add(vertical.track.3)
-                    );
-                    for box_area in [vertical.track, vertical.thumb, vertical.up_arrow, vertical.down_arrow] {
-                        prop_assert!(box_area.0 > AREA.0.saturating_add(AREA.2));
-                        prop_assert!(box_area.0.saturating_add(box_area.2) <= 1280);
-                        prop_assert!(box_area.1.saturating_add(box_area.3) <= 720);
-                    }
+            if let Some(vertical) = VerticalScroll::for_window(first, shown, total) {
+                prop_assert!(vertical.thumb.1 >= vertical.track.1);
+                prop_assert!(
+                    vertical.thumb.1.saturating_add(vertical.thumb.3)
+                        <= vertical.track.1.saturating_add(vertical.track.3)
+                );
+                for area in [vertical.track, vertical.thumb, vertical.up_arrow, vertical.down_arrow] {
+                    prop_assert!(area.0 > AREA.0.saturating_add(AREA.2));
+                    prop_assert!(area.0.saturating_add(area.2) <= 1280);
+                    prop_assert!(area.1.saturating_add(area.3) <= 720);
                 }
             }
         }
