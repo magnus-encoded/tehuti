@@ -14,6 +14,42 @@ const INPUT_SIDE_MAX: usize = 180;
 pub(super) const INPUT_SIDE_MIN: usize = 100;
 /// The height kept under every Input tile; the pad row's slot carries the settings row heading.
 pub(super) const INPUT_CAPTION: usize = 28;
+const SCROLL_BAR_CENTER_X: usize = 1244;
+const SCROLL_BAR_WIDTH: usize = 8;
+const SCROLL_BAR_ARROW_WIDTH: usize = 18;
+const SCROLL_BAR_ARROW_HEIGHT: usize = 14;
+const SCROLL_BAR_ARROW_GAP: usize = 12;
+const SCROLL_BAR_TRACK_HEIGHT: usize = 360;
+const ROW_ARROW_WIDTH: usize = 14;
+const ROW_ARROW_HEIGHT: usize = 24;
+const ROW_ARROW_GAP: usize = 14;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct VerticalScroll {
+    pub(super) first: usize,
+    pub(super) shown: usize,
+    pub(super) total: usize,
+    pub(super) track: (usize, usize, usize, usize),
+    pub(super) thumb: (usize, usize, usize, usize),
+    pub(super) up_arrow: (usize, usize, usize, usize),
+    pub(super) down_arrow: (usize, usize, usize, usize),
+}
+
+impl VerticalScroll {
+    pub(super) const fn more_above(self) -> bool {
+        self.first > 0
+    }
+
+    pub(super) const fn more_below(self) -> bool {
+        self.first.saturating_add(self.shown) < self.total
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct RowScroll {
+    pub(super) left_arrow: Option<(usize, usize, usize, usize)>,
+    pub(super) right_arrow: Option<(usize, usize, usize, usize)>,
+}
 
 /// The square tiles of a page: one side for every tile, rows filled from the left.
 ///
@@ -100,6 +136,102 @@ impl Grid {
         }
     }
 
+    fn first_band(&self) -> usize {
+        let last_band = self.total_bands().saturating_sub(1);
+        self.band(self.focus.row)
+            .min(last_band)
+            .saturating_add(1)
+            .saturating_sub(self.visible_bands())
+    }
+
+    fn total_bands(&self) -> usize {
+        self.rows.iter().filter(|length| **length > 0).count()
+    }
+
+    pub(super) fn vertical_scroll(&self) -> Option<VerticalScroll> {
+        let total = self.total_bands();
+        if total == 0 {
+            return None;
+        }
+        let first = self.first_band().min(total);
+        let shown = total.saturating_sub(first).min(self.visible_bands());
+        if first == 0 && shown >= total {
+            return None;
+        }
+        let track_x = SCROLL_BAR_CENTER_X.saturating_sub(SCROLL_BAR_WIDTH / 2);
+        let track_y = AREA
+            .1
+            .saturating_add(SCROLL_BAR_ARROW_HEIGHT)
+            .saturating_add(SCROLL_BAR_ARROW_GAP);
+        let arrow_x = SCROLL_BAR_CENTER_X.saturating_sub(SCROLL_BAR_ARROW_WIDTH / 2);
+        let down_y = track_y
+            .saturating_add(SCROLL_BAR_TRACK_HEIGHT)
+            .saturating_add(SCROLL_BAR_ARROW_GAP);
+        let thumb_start = first
+            .saturating_mul(SCROLL_BAR_TRACK_HEIGHT)
+            .checked_div(total)
+            .unwrap_or(0);
+        let thumb_end = first
+            .saturating_add(shown)
+            .saturating_mul(SCROLL_BAR_TRACK_HEIGHT)
+            .checked_div(total)
+            .unwrap_or(SCROLL_BAR_TRACK_HEIGHT);
+        let thumb_height = thumb_end.saturating_sub(thumb_start).max(1);
+        let thumb_y = track_y.saturating_add(thumb_start).min(
+            track_y
+                .saturating_add(SCROLL_BAR_TRACK_HEIGHT)
+                .saturating_sub(thumb_height),
+        );
+        Some(VerticalScroll {
+            first,
+            shown,
+            total,
+            track: (track_x, track_y, SCROLL_BAR_WIDTH, SCROLL_BAR_TRACK_HEIGHT),
+            thumb: (track_x, thumb_y, SCROLL_BAR_WIDTH, thumb_height),
+            up_arrow: (arrow_x, AREA.1, SCROLL_BAR_ARROW_WIDTH, SCROLL_BAR_ARROW_HEIGHT),
+            down_arrow: (arrow_x, down_y, SCROLL_BAR_ARROW_WIDTH, SCROLL_BAR_ARROW_HEIGHT),
+        })
+    }
+
+    pub(super) fn row_scroll(&self, row: usize) -> Option<RowScroll> {
+        let length = self.rows.get(row).copied().filter(|count| *count > 0)?;
+        let shown_band = self.band(row).checked_sub(self.first_band())?;
+        if shown_band >= self.visible_bands() {
+            return None;
+        }
+        let visible = self.visible();
+        let first = self.first_shown(row);
+        let hidden_left = first > 0;
+        let hidden_right = first.saturating_add(visible) < length;
+        if !hidden_left && !hidden_right {
+            return None;
+        }
+        let step = self.side.saturating_add(GAP);
+        let band_step = step.saturating_add(self.caption);
+        let row_top = AREA.1.saturating_add(shown_band.saturating_mul(band_step));
+        let arrow_height = ROW_ARROW_HEIGHT.min(self.side).max(1);
+        let arrow_y = row_top.saturating_add(self.side.saturating_sub(arrow_height) / 2);
+        let left_arrow_x = AREA
+            .0
+            .saturating_sub(ROW_ARROW_GAP)
+            .saturating_sub(ROW_ARROW_WIDTH);
+        let last_tile_right = AREA
+            .0
+            .saturating_add(visible.saturating_sub(1).saturating_mul(step))
+            .saturating_add(self.side);
+        let right_arrow_x = last_tile_right.saturating_add(ROW_ARROW_GAP);
+        Some(RowScroll {
+            left_arrow: hidden_left.then_some((left_arrow_x, arrow_y, ROW_ARROW_WIDTH, arrow_height)),
+            right_arrow: hidden_right.then_some((right_arrow_x, arrow_y, ROW_ARROW_WIDTH, arrow_height)),
+        })
+    }
+
+    pub(super) fn row_scrolls(&self) -> Vec<RowScroll> {
+        (0..self.rows.len())
+            .filter_map(|row| self.row_scroll(row))
+            .collect()
+    }
+
     /// The top-left corner of a tile, or none when the row has no such tile or it is scrolled out of view.
     pub(super) fn origin(&self, row: usize, col: usize) -> Option<(usize, usize)> {
         if col >= self.rows.get(row).copied()? {
@@ -109,11 +241,7 @@ impl Grid {
         if shown >= self.visible() {
             return None;
         }
-        let first_band = self
-            .band(self.focus.row)
-            .saturating_add(1)
-            .saturating_sub(self.visible_bands());
-        let shown_band = self.band(row).checked_sub(first_band)?;
+        let shown_band = self.band(row).checked_sub(self.first_band())?;
         if shown_band >= self.visible_bands() {
             return None;
         }
@@ -197,6 +325,14 @@ mod tests {
             .flat_map(|(row, length)| (0..*length).map(move |col| (row, col)))
             .filter_map(|(row, col)| grid.origin(row, col))
             .collect()
+    }
+
+    fn boxes_overlap(first: (usize, usize, usize, usize), second: (usize, usize, usize, usize)) -> bool {
+        let first_right = first.0.saturating_add(first.2);
+        let first_bottom = first.1.saturating_add(first.3);
+        let second_right = second.0.saturating_add(second.2);
+        let second_bottom = second.1.saturating_add(second.3);
+        first.0 < second_right && second.0 < first_right && first.1 < second_bottom && second.1 < first_bottom
     }
 
     proptest! {
@@ -309,6 +445,82 @@ mod tests {
             let lines = wrap(&label, per_line, max_lines);
             prop_assert!(lines.len() <= max_lines);
             prop_assert!(lines.iter().all(|line| line.chars().count() <= per_line));
+        }
+
+        #[test]
+        fn scroll_indicators_match_visible_tiles_and_never_overlap_them(
+            rows in prop::collection::vec(0_usize..16, 1..8),
+            caption in 0_usize..30,
+            fixed in prop::option::of(1_usize..260),
+            spot in (0_usize..8, 0_usize..16),
+        ) {
+            let focus = clamp(&rows, Focus { row: spot.0, col: spot.1 });
+            let grid = Grid::new(&rows, caption, focus, fixed);
+            let side = grid.side();
+            let visible_rows: Vec<usize> = rows
+                .iter()
+                .enumerate()
+                .filter(|(row, length)| **length > 0 && (0..**length).any(|col| grid.origin(*row, col).is_some()))
+                .map(|(row, _)| row)
+                .collect();
+            let non_empty_rows: Vec<usize> = rows
+                .iter()
+                .enumerate()
+                .filter(|(_, length)| **length > 0)
+                .map(|(row, _)| row)
+                .collect();
+            let hidden_rows = non_empty_rows.len().saturating_sub(visible_rows.len());
+            let mut indicator_boxes = Vec::new();
+            if let Some(vertical) = grid.vertical_scroll() {
+                prop_assert!(hidden_rows > 0);
+                prop_assert_eq!(vertical.total, non_empty_rows.len());
+                prop_assert_eq!(vertical.shown, visible_rows.len());
+                let first_visible = visible_rows.first().copied();
+                let last_visible = visible_rows.last().copied();
+                prop_assert_eq!(
+                    vertical.more_above(),
+                    first_visible.is_some_and(|first| non_empty_rows.iter().any(|row| *row < first))
+                );
+                prop_assert_eq!(
+                    vertical.more_below(),
+                    last_visible.is_some_and(|last| non_empty_rows.iter().any(|row| *row > last))
+                );
+                prop_assert!(vertical.thumb.1 >= vertical.track.1);
+                prop_assert!(
+                    vertical.thumb.1.saturating_add(vertical.thumb.3)
+                        <= vertical.track.1.saturating_add(vertical.track.3)
+                );
+                indicator_boxes.extend([vertical.track, vertical.thumb, vertical.up_arrow, vertical.down_arrow]);
+            } else {
+                prop_assert_eq!(hidden_rows, 0);
+            }
+            for (row, &length) in rows.iter().enumerate() {
+                let row_visible = visible_rows.contains(&row);
+                let scroll = grid.row_scroll(row);
+                if !row_visible || length == 0 {
+                    prop_assert!(scroll.is_none());
+                    continue;
+                }
+                let hidden_left = grid.origin(row, 0).is_none();
+                let hidden_right = grid.origin(row, length.saturating_sub(1)).is_none();
+                prop_assert_eq!(scroll.and_then(|item| item.left_arrow).is_some(), hidden_left);
+                prop_assert_eq!(scroll.and_then(|item| item.right_arrow).is_some(), hidden_right);
+                if let Some(item) = scroll {
+                    indicator_boxes.extend(item.left_arrow);
+                    indicator_boxes.extend(item.right_arrow);
+                }
+            }
+            let tiles: Vec<(usize, usize, usize, usize)> = cells(&grid, &rows)
+                .into_iter()
+                .map(|(x, y)| (x, y, side, side))
+                .collect();
+            for indicator in &indicator_boxes {
+                prop_assert!(indicator.0.saturating_add(indicator.2) <= 1280);
+                prop_assert!(indicator.1.saturating_add(indicator.3) <= 720);
+                for tile in &tiles {
+                    prop_assert!(!boxes_overlap(*indicator, *tile), "indicator {indicator:?} overlapped tile {tile:?}");
+                }
+            }
         }
     }
 }

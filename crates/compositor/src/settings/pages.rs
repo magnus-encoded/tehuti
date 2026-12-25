@@ -2,7 +2,7 @@
 
 use super::{
     AMBER, CYAN, WHITE,
-    canvas::Canvas,
+    canvas::{Arrow, Canvas},
     tiles::{DISPLAY_SIDE, Grid, ellipsize, per_line, wrap},
 };
 use tehuti_core::{
@@ -293,6 +293,7 @@ impl Canvas {
                 WHITE,
             );
         }
+        self.scroll_indicators(&grid);
         self.text(760, 58, "SPEECH RUNS ON", 2, WHITE);
         let speech: String = speech.chars().take(26).collect();
         self.text(
@@ -302,6 +303,32 @@ impl Canvas {
             3,
             if speech.starts_with("CPU") { AMBER } else { CYAN },
         );
+    }
+
+    fn scroll_indicators(&mut self, grid: &Grid) {
+        if let Some(vertical) = grid.vertical_scroll() {
+            let radius = vertical.track.2 / 2;
+            self.rounded_rectangle(vertical.track, radius, EDGE);
+            self.rounded_rectangle(vertical.thumb, radius, CYAN);
+            self.arrow(
+                vertical.up_arrow,
+                Arrow::Upward,
+                if vertical.more_above() { CYAN } else { EDGE },
+            );
+            self.arrow(
+                vertical.down_arrow,
+                Arrow::Downward,
+                if vertical.more_below() { CYAN } else { EDGE },
+            );
+        }
+        for row in grid.row_scrolls() {
+            if let Some(left) = row.left_arrow {
+                self.arrow(left, Arrow::Leftward, CYAN);
+            }
+            if let Some(right) = row.right_arrow {
+                self.arrow(right, Arrow::Rightward, CYAN);
+            }
+        }
     }
 
     fn pad_drawing(&mut self, corner: (usize, usize), side: usize, kind: PadKind, colour: [u8; 4]) {
