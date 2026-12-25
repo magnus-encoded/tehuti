@@ -1,5 +1,79 @@
 use tehuti_protocol::ButtonName;
 
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Symbol {
+    Speaker { muted: bool },
+    Mic { muted: bool },
+    Battery,
+    Sun,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reading {
+    Clock(String),
+    Date(String),
+    Battery(u8),
+    Brightness(u8),
+    Sound { muted: bool },
+    Mic { muted: bool },
+}
+
+impl Reading {
+    #[must_use]
+    pub const fn symbol(&self) -> Option<Symbol> {
+        match self {
+            Self::Clock(_) | Self::Date(_) => None,
+            Self::Battery(_) => Some(Symbol::Battery),
+            Self::Brightness(_) => Some(Symbol::Sun),
+            Self::Sound { muted } => Some(Symbol::Speaker { muted: *muted }),
+            Self::Mic { muted } => Some(Symbol::Mic { muted: *muted }),
+        }
+    }
+
+    #[must_use]
+    pub fn text(&self) -> Option<String> {
+        match self {
+            Self::Clock(value) | Self::Date(value) => Some(value.clone()),
+            Self::Battery(percent) | Self::Brightness(percent) => Some(format!("{percent}%")),
+            Self::Sound { .. } | Self::Mic { .. } => None,
+        }
+    }
+}
+
+#[must_use]
+pub fn short_date(date: &str) -> String {
+    let mut parts = date.split_ascii_whitespace();
+    let (Some(weekday), Some(iso), None) = (parts.next(), parts.next(), parts.next()) else {
+        return date.to_owned();
+    };
+    let mut fields = iso.split('-');
+    let (Some(year), Some(month), Some(day), None) =
+        (fields.next(), fields.next(), fields.next(), fields.next())
+    else {
+        return date.to_owned();
+    };
+    if year.len() != 4 || !year.bytes().all(|byte| byte.is_ascii_digit()) {
+        return date.to_owned();
+    }
+    let Ok(month_index) = month.parse::<usize>() else {
+        return date.to_owned();
+    };
+    let Some(month_name) = month_index.checked_sub(1).and_then(|index| MONTHS.get(index)) else {
+        return date.to_owned();
+    };
+    let Ok(day_number) = day.parse::<u8>() else {
+        return date.to_owned();
+    };
+    if !(1..=31).contains(&day_number) {
+        return date.to_owned();
+    }
+    format!("{weekday} {day_number} {month_name}")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Item {
     Clock,

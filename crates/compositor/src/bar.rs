@@ -1,5 +1,8 @@
 //! Shared raster bar for GLES and pixman output rendering.
 
+#[path = "corner_symbols.rs"]
+mod corner_symbols;
+
 use smithay::{
     backend::{
         allocator::Fourcc,
@@ -16,6 +19,7 @@ use smithay::{
 };
 use tehuti_core::{
     bar::{Bar, Segment, Tone},
+    bar_corner::Reading,
     ticker,
 };
 
@@ -23,7 +27,7 @@ use tehuti_core::{
 type Key = (
     Vec<Segment>,
     tehuti_core::Level,
-    String,
+    Vec<Reading>,
     i32,
     i32,
     i32,
@@ -59,7 +63,24 @@ impl Buffer {
         R: Renderer + ImportMem,
         R::TextureId: Send + Clone + 'static,
     {
-        let Some((buffer, position)) = self.update(output, bar, corner) else {
+        let readings = text_corner(corner);
+        self.element_corner(renderer, output, bar, &readings)
+    }
+
+    /// # Errors
+    /// The renderer could not import the raster buffer.
+    pub fn element_corner<R>(
+        &mut self,
+        renderer: &mut R,
+        output: &Output,
+        bar: &Bar,
+        corner: &[Reading],
+    ) -> Result<Option<MemoryRenderBufferRenderElement<R>>, R::Error>
+    where
+        R: Renderer + ImportMem,
+        R::TextureId: Send + Clone + 'static,
+    {
+        let Some((buffer, position)) = self.update_corner(output, bar, corner) else {
             return Ok(None);
         };
         MemoryRenderBufferRenderElement::from_buffer(
@@ -79,6 +100,16 @@ impl Buffer {
         output: &Output,
         bar: &Bar,
         corner: &str,
+    ) -> Option<(&MemoryRenderBuffer, (f64, f64))> {
+        let readings = text_corner(corner);
+        self.update_corner(output, bar, &readings)
+    }
+
+    pub fn update_corner(
+        &mut self,
+        output: &Output,
+        bar: &Bar,
+        corner: &[Reading],
     ) -> Option<(&MemoryRenderBuffer, (f64, f64))> {
         if self.font != bar.font {
             self.font = bar.font;
@@ -103,7 +134,7 @@ impl Buffer {
         let key = (
             segments,
             bar.level(),
-            corner.to_owned(),
+            corner.to_vec(),
             mode.size.w,
             scale,
             height,
@@ -165,11 +196,55 @@ impl Buffer {
     }
 }
 
-fn corner_width(text: &str, marker: bool) -> usize {
+const CORNER_LEFT_PADDING: usize = 16;
+const CORNER_RIGHT_PADDING: usize = 8;
+const SYMBOL_TEXT_GAP: usize = 6;
+const DIVIDER_MARGIN: usize = 8;
+const DIVIDER_WIDTH: usize = 1;
+const DIVIDER_HEIGHT: usize = 16;
+const DIVIDER_SLOT: usize = DIVIDER_MARGIN * 2 + DIVIDER_WIDTH;
+
+fn text_corner(text: &str) -> Vec<Reading> {
     if text.is_empty() {
-        return if marker { 16 } else { 0 };
+        Vec::new()
+    } else {
+        vec![Reading::Clock(text.to_owned())]
     }
-    text.chars().count().saturating_mul(16).saturating_add(24)
+}
+
+const fn percent_chars(percent: u8) -> usize {
+    if percent >= 100 {
+        4
+    } else if percent >= 10 {
+        3
+    } else {
+        2
+    }
+}
+
+fn reading_width(reading: &Reading) -> usize {
+    match reading {
+        Reading::Clock(text) | Reading::Date(text) => text.chars().count().saturating_mul(16),
+        Reading::Battery(percent) | Reading::Brightness(percent) => corner_symbols::SIZE
+            .saturating_add(SYMBOL_TEXT_GAP)
+            .saturating_add(percent_chars(*percent).saturating_mul(16)),
+        Reading::Sound { .. } | Reading::Mic { .. } => corner_symbols::SIZE,
+    }
+}
+
+fn corner_width(readings: &[Reading], marker: bool) -> usize {
+    if readings.is_empty() {
+        return if marker { CORNER_LEFT_PADDING } else { 0 };
+    }
+    let content = readings
+        .iter()
+        .map(reading_width)
+        .fold(0usize, usize::saturating_add);
+    let dividers = DIVIDER_SLOT.saturating_mul(readings.len().saturating_sub(1));
+    CORNER_LEFT_PADDING
+        .saturating_add(content)
+        .saturating_add(dividers)
+        .saturating_add(CORNER_RIGHT_PADDING)
 }
 
 const CLOCK_WIDTH: usize = 104;
@@ -332,9 +407,11 @@ fn raster(
     }
     let unit = layout.unit;
     canvas.rectangle(layout.corner_start, layout.width, colour(Tone::Context));
-    canvas.text(
+    canvas.corner(
         corner,
-        layout.corner_start.saturating_add(16usize.saturating_mul(unit)),
+        layout
+            .corner_start
+            .saturating_add(CORNER_LEFT_PADDING.saturating_mul(unit)),
         layout.width,
         unit,
     );
@@ -460,6 +537,85 @@ impl Canvas {
 
     fn text(&mut self, text: &str, start: usize, end: usize, unit: usize) {
         self.scrolled_text(text, (start, end), unit, 0);
+    }
+
+    fn corner(&mut self, readings: &[Reading], start: usize, end: usize, unit: usize) {
+        let mut cursor = start;
+        let divider_span = DIVIDER_SLOT.saturating_mul(unit);
+        let symbol_span = corner_symbols::SIZE.saturating_mul(unit);
+        for (index, reading) in readings.iter().enumerate() {
+            if index > 0 {
+                let minimum_next = match reading {
+                    Reading::Clock(_) | Reading::Date(_) => 16usize.saturating_mul(unit),
+                    Reading::Battery(_)
+                    | Reading::Brightness(_)
+                    | Reading::Sound { .. }
+                    | Reading::Mic { .. } => symbol_span,
+                };
+                if cursor.saturating_add(divider_span).saturating_add(minimum_next) > end {
+                    break;
+                }
+                self.divider(cursor.saturating_add(DIVIDER_MARGIN.saturating_mul(unit)), unit);
+                cursor = cursor.saturating_add(divider_span);
+            }
+            match reading {
+                Reading::Clock(text) | Reading::Date(text) => {
+                    self.text(text, cursor, end, unit);
+                }
+                Reading::Battery(percent) | Reading::Brightness(percent) => {
+                    if cursor.saturating_add(symbol_span) > end {
+                        break;
+                    }
+                    self.corner_symbol(reading, cursor, unit);
+                    let label = format!("{percent}%");
+                    let text_start = cursor
+                        .saturating_add(symbol_span)
+                        .saturating_add(SYMBOL_TEXT_GAP.saturating_mul(unit));
+                    self.text(&label, text_start, end, unit);
+                }
+                Reading::Sound { .. } | Reading::Mic { .. } => {
+                    if cursor.saturating_add(symbol_span) > end {
+                        break;
+                    }
+                    self.corner_symbol(reading, cursor, unit);
+                }
+            }
+            cursor = cursor.saturating_add(reading_width(reading).saturating_mul(unit));
+        }
+    }
+
+    fn divider(&mut self, left: usize, unit: usize) {
+        let height = DIVIDER_HEIGHT.saturating_mul(unit);
+        let top = self.height.saturating_sub(height) / 2;
+        let width = DIVIDER_WIDTH.saturating_mul(unit);
+        for row in top..top.saturating_add(height) {
+            for column in left..left.saturating_add(width) {
+                self.pixel(column, row, corner_symbols::DIVIDER_COLOUR);
+            }
+        }
+    }
+
+    fn corner_symbol(&mut self, reading: &Reading, left: usize, unit: usize) {
+        let size = corner_symbols::SIZE;
+        let top = self.height.saturating_sub(size.saturating_mul(unit)) / 2;
+        for row in 0..size {
+            for column in 0..size {
+                let Some(colour) = corner_symbols::pixel(reading, column, row) else {
+                    continue;
+                };
+                let base_x = left.saturating_add(column.saturating_mul(unit));
+                let base_y = top.saturating_add(row.saturating_mul(unit));
+                for vertical in 0..unit {
+                    for horizontal in 0..unit {
+                        self.pixel(
+                            base_x.saturating_add(horizontal),
+                            base_y.saturating_add(vertical),
+                            colour,
+                        );
+                    }
+                }
+            }
+        }
     }
 
     fn scrolled_text(&mut self, text: &str, clip: (usize, usize), unit: usize, offset: usize) {

@@ -174,16 +174,46 @@ mod tests {
         result
     }
 
-    const FULL_CORNER: &str = "12:34  Wed 2026-11-25  BAT 82%  SOUND ON  MIC MUTED  BRT 40%";
+    fn corner_pixels(
+        buffer: &mut Buffer,
+        output: &Output,
+        bar: &tehuti_core::bar::Bar,
+        corner: &[tehuti_core::bar_corner::Reading],
+    ) -> Vec<u8> {
+        let (memory, _) = buffer.update_corner(output, bar, corner).unwrap();
+        let mut copy = memory.clone();
+        let mut result = Vec::new();
+        copy.render()
+            .draw(|bytes| {
+                result.extend_from_slice(bytes);
+                Ok::<_, core::convert::Infallible>(Vec::new())
+            })
+            .unwrap();
+        result
+    }
+
+    fn full_corner() -> Vec<tehuti_core::bar_corner::Reading> {
+        use tehuti_core::bar_corner::Reading;
+        vec![
+            Reading::Clock("12:34".into()),
+            Reading::Date("Wed 25 Nov".into()),
+            Reading::Battery(82),
+            Reading::Sound { muted: false },
+            Reading::Mic { muted: true },
+            Reading::Brightness(40),
+        ]
+    }
 
     #[test]
     fn the_last_reading_is_visible_when_the_full_corner_fits() {
         let mut buffer = Buffer::default();
         let output = output(1280, 720, 1);
         let state = State::new();
-        let before = bar_pixels(&mut buffer, &output, state.bar(), FULL_CORNER);
-        let brighter = FULL_CORNER.replace("40%", "45%");
-        let after = bar_pixels(&mut buffer, &output, state.bar(), &brighter);
+        let corner = full_corner();
+        let before = corner_pixels(&mut buffer, &output, state.bar(), &corner);
+        let mut brighter = corner;
+        brighter[5] = tehuti_core::bar_corner::Reading::Brightness(45);
+        let after = corner_pixels(&mut buffer, &output, state.bar(), &brighter);
         assert!(before != after, "the brightness change reaches the screen");
     }
 
@@ -192,6 +222,9 @@ mod tests {
         use tehuti_core::bar::{Bar, Segment, Tone};
 
         let mut buffer = Buffer::default();
+        let corner = full_corner();
+        let mut later_corner = corner.clone();
+        later_corner[0] = tehuti_core::bar_corner::Reading::Clock("15:00".into());
         for (width, scale) in [(640, 1), (1280, 1), (1280, 2)] {
             let output = output(width, 720, scale);
             let stride = usize::try_from(width).unwrap() * 4;
@@ -202,7 +235,7 @@ mod tests {
                     tone,
                 });
                 let clock = bar_pixels(&mut buffer, &output, &bar, "12:34");
-                let full = bar_pixels(&mut buffer, &output, &bar, FULL_CORNER);
+                let full = corner_pixels(&mut buffer, &output, &bar, &corner);
                 assert!(
                     clock
                         .chunks_exact(stride)
@@ -210,7 +243,7 @@ mod tests {
                         .all(|(before, after)| before[..left] == after[..left]),
                     "{tone:?} text changed at width {width}, scale {scale}"
                 );
-                let later = bar_pixels(&mut buffer, &output, &bar, &FULL_CORNER.replace("12:34", "15:00"));
+                let later = corner_pixels(&mut buffer, &output, &bar, &later_corner);
                 assert!(full != later, "the leading reading remains visible");
             }
         }
@@ -245,8 +278,9 @@ mod tests {
         let (state, advanced) = scrolling_columns();
         let output = output(1280, 720, 2);
         let mut buffer = Buffer::default();
-        let before = bar_pixels(&mut buffer, &output, state.bar(), FULL_CORNER);
-        let after = bar_pixels(&mut buffer, &output, advanced.bar(), FULL_CORNER);
+        let corner = full_corner();
+        let before = corner_pixels(&mut buffer, &output, state.bar(), &corner);
+        let after = corner_pixels(&mut buffer, &output, advanced.bar(), &corner);
         assert!(before != after, "the ticker still moves beside the readings");
     }
 
