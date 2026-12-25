@@ -1026,8 +1026,8 @@ mod desktop_visibility {
         assert_eq!(session.total_open_windows(), 1);
 
         session.say("hide desktop");
-        let status = session.compositor.control(Control::Status, directory).unwrap();
-        assert_eq!(status["focused"], true);
+        let restored = session.compositor.control(Control::Status, directory).unwrap();
+        assert_eq!(restored["focused"], true);
     }
 
     #[test]
