@@ -1,3 +1,4 @@
+import array
 import contextlib
 import importlib.util
 import io
@@ -52,7 +53,7 @@ class SpeechTests(unittest.TestCase):
         class CPU(RecordingModel):
             def transcribe(self, path, **options):
                 with wave.open(path) as clip:
-                    self_test.assertEqual(clip.readframes(clip.getnframes()), b"\x00\x10" * 32000)
+                    self_test.assertEqual(clip.readframes(clip.getnframes()), b"\x00\x40" * 32000)
                 return super().transcribe(path, **options)
 
         self_test = self
@@ -155,7 +156,7 @@ class SpeechTests(unittest.TestCase):
         speech = module.Speech(model, remotes=dict)
         take = module.Take(1, "", "no")
         take.verbs = [{"word": "invoke", "locale": "en", "hints": ["chat", "channel"]}]
-        audio = b"\x00\x10" * 100
+        audio = b"\x00\x40" * 100
         self.assertEqual(speech.transcribe_take(take, audio, final=True), "invoke chat with say")
         self.assertEqual([call[0] for call in model.calls], [audio, audio])
         self.assertEqual([call[1]["language"] for call in model.calls], ["no", "en"])
@@ -605,7 +606,7 @@ sys.stdout.buffer.write(b'\\x00\\x01'*10)
 sys.stdout.buffer.flush()
 while not pathlib.Path('released').exists(): time.sleep(0.005)
 time.sleep(0.7)
-sys.stdout.buffer.write(b'\\x00\\x30'*10)
+sys.stdout.buffer.write(b'\\x00\\x40'*10)
 sys.stdout.buffer.flush()
 time.sleep(60)
 """)
@@ -646,7 +647,7 @@ time.sleep(60)
                             time.sleep(0.01)
                         self.assertEqual(json.loads(output.getvalue()),
                                          {"session": 42, "text": "late words"})
-                        self.assertEqual(model.samples, b"\x00\x01" * 10 + b"\x00\x30" * 10)
+                        self.assertEqual(model.samples, b"\x00\x01" * 10 + b"\x00\x40" * 10)
                 finally:
                     speech.close()
 
@@ -758,7 +759,7 @@ time.sleep(60)
 
         with tempfile.TemporaryDirectory() as directory:
             recorder = Path(directory) / "pw-record"
-            recorder.write_text("#!/usr/bin/env python3\nimport sys,time,signal\nsignal.signal(signal.SIGINT,lambda *_:sys.exit(0))\nsys.stdout.buffer.write(b'\\x00\\x10'*320)\nsys.stdout.buffer.flush()\ntime.sleep(60)\n")
+            recorder.write_text("#!/usr/bin/env python3\nimport sys,time,signal\nsignal.signal(signal.SIGINT,lambda *_:sys.exit(0))\nsys.stdout.buffer.write(b'\\x00\\x40'*320)\nsys.stdout.buffer.flush()\ntime.sleep(60)\n")
             recorder.chmod(0o700)
             previous_path = os.environ["PATH"]
             os.environ["PATH"] = directory + os.pathsep + previous_path
@@ -776,7 +777,7 @@ time.sleep(60)
                         time.sleep(0.01)
                 self.assertEqual(json.loads(output.getvalue()), {"session": 7, "text": "confirm"})
                 self.assertEqual(model.format, (16000, 1, 2))
-                self.assertEqual(model.samples, b"\x00\x10" * 320)
+                self.assertEqual(model.samples, b"\x00\x40" * 320)
                 self.assertEqual(model.options, {
                     "beam_size": 5, "language": "en", "vad_filter": True,
                     "vad_parameters": {"threshold": 0.3, "min_speech_duration_ms": 80,
@@ -885,7 +886,7 @@ time.sleep(60)
         self.assertEqual([json.loads(l) for l in output.getvalue().splitlines()],
                          [{"session": 4, "text": "w"}])
 
-    def final_take(self, speech, session=4, reader_alive=False):
+    def final_take(self, speech, session=4, reader_alive=False, audio=b"\x00\x40" * 32000):
         class Process:
             stdout = io.BytesIO()
 
@@ -897,7 +898,7 @@ time.sleep(60)
 
         take = module.Take(session)
         recording = module.Recording("default", Process())
-        recording.extend(b"\x00\x10" * 32000)
+        recording.extend(audio)
         gate = threading.Event()
         recording.reader = threading.Thread(target=lambda: gate.wait(10), daemon=True)
         recording.reader.start()
@@ -1325,7 +1326,7 @@ time.sleep(60)
 
         with tempfile.TemporaryDirectory() as directory:
             recorder = Path(directory) / "pw-record"
-            recorder.write_text("#!/usr/bin/env python3\nimport sys,time,signal\nsignal.signal(signal.SIGINT,lambda *_:sys.exit(0))\ntarget=sys.argv[2]\nif target=='broken': sys.exit(1)\nsys.stdout.buffer.write((b'\\x00\\x30' if target=='front' else b'\\x01\\x00')*320)\nsys.stdout.buffer.flush()\ntime.sleep(60)\n")
+            recorder.write_text("#!/usr/bin/env python3\nimport sys,time,signal\nsignal.signal(signal.SIGINT,lambda *_:sys.exit(0))\ntarget=sys.argv[2]\nif target=='broken': sys.exit(1)\nsys.stdout.buffer.write((b'\\x00\\x40' if target=='front' else b'\\x01\\x00')*320)\nsys.stdout.buffer.flush()\ntime.sleep(60)\n")
             recorder.chmod(0o700)
             previous_path = os.environ["PATH"]
             os.environ["PATH"] = directory + os.pathsep + previous_path
@@ -1342,10 +1343,10 @@ time.sleep(60)
                     while not output.getvalue() and time.monotonic() < deadline:
                         time.sleep(0.01)
                 self.assertEqual(json.loads(output.getvalue()), {"session": 5, "text": "hi"})
-                self.assertEqual(model.samples, b"\x00\x30" * 320)
-                self.assertEqual(model.calls, [(b"\x00\x30" * 320, True)])
+                self.assertEqual(model.samples, b"\x00\x40" * 320)
+                self.assertEqual(model.calls, [(b"\x00\x40" * 320, True)])
                 self.assertEqual(log_path.read_text().splitlines()[0],
-                                 "INFO speech: session 5: source front, 640 bytes, peak 12288")
+                                 "INFO speech: session 5: source front, 640 bytes, peak 16384")
                 self.assertNotIn("front", log.getvalue())
                 self.assertNotIn("quiet", log.getvalue())
             finally:
@@ -1371,6 +1372,183 @@ time.sleep(60)
             with self.assertRaises(ValueError):
                 module.run(io.StringIO('{"stop":0,"transcribe":true,"unexpected":1}\n'), capture)
         self.assertTrue(capture.closed)
+
+    def pcm(self, samples):
+        return array.array("h", samples).tobytes()
+
+    def test_quiet_clip_reaches_the_decoder_at_the_target_peak(self):
+        received = []
+
+        class Model:
+            def transcribe(self, path, **options):
+                with wave.open(path) as clip:
+                    received.append(clip.readframes(clip.getnframes()))
+                return iter([types.SimpleNamespace(text="hi", no_speech_prob=0, avg_logprob=0)]), None
+
+        speech = module.Speech(Model(), remotes=dict)
+        raw = self.pcm([0, 350, -700, 700, -175] * 640)
+        self.final_take(speech, audio=raw)
+        replies, log = self.run_stop(speech)
+        self.assertEqual(replies, [{"session": 4, "text": "hi"}])
+        self.assertEqual(len(received), 1)
+        self.assertLessEqual(abs(module.peak(received[0]) - module.TARGET_PEAK), 1)
+        self.assertIn("peak 700", log)
+
+        take = module.Take(5)
+        speech.capture = take
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            speech.interim(5, raw, take)
+            self.assertTrue(speech.interims.acquire(timeout=3))
+            speech.interims.release()
+        self.assertEqual(json.loads(output.getvalue()), {"session": 5, "interim": "hi"})
+        self.assertEqual(len(received), 2)
+        self.assertLessEqual(abs(module.peak(received[1]) - module.TARGET_PEAK), 1)
+
+    def test_loud_clip_reaches_the_decoder_unchanged(self):
+        received = []
+
+        class Model:
+            def transcribe(self, path, **options):
+                with wave.open(path) as clip:
+                    received.append(clip.readframes(clip.getnframes()))
+                return iter([types.SimpleNamespace(text="hi", no_speech_prob=0, avg_logprob=0)]), None
+
+        speech = module.Speech(Model(), remotes=dict)
+        clips = [
+            self.pcm([0, module.TARGET_PEAK, -module.TARGET_PEAK // 2, 1234] * 100),
+            self.pcm([0, 30000, -32768, 5000] * 100),
+        ]
+        for session, raw in enumerate(clips, start=10):
+            with self.subTest(raw_peak=module.peak(raw)):
+                self.final_take(speech, session=session, audio=raw)
+                replies, _ = self.run_stop(speech, session=session)
+                self.assertEqual(replies, [{"session": session, "text": "hi"}])
+                self.assertEqual(received[-1], raw)
+
+    def test_silence_check_reads_the_raw_peak(self):
+        self.assertGreater(module.SILENCE_PEAK * module.MAX_GAIN, module.SILENCE_PEAK)
+        received = []
+
+        class Model:
+            def transcribe(self, path, **options):
+                with wave.open(path) as clip:
+                    received.append(clip.readframes(clip.getnframes()))
+                return iter([types.SimpleNamespace(text="hi", no_speech_prob=0, avg_logprob=0)]), None
+
+        speech = module.Speech(Model(), remotes=dict)
+        raw = self.pcm([module.SILENCE_PEAK, -module.SILENCE_PEAK] * 320)
+        self.final_take(speech, audio=raw)
+        replies, log = self.run_stop(speech)
+        self.assertEqual(replies, [{"session": 4, "error": "silent"}])
+        self.assertEqual(received, [])
+        self.assertIn(f"peak {module.SILENCE_PEAK}", log)
+
+        take = module.Take(5)
+        speech.capture = take
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            speech.interim(5, raw, take)
+            self.assertTrue(speech.interims.acquire(timeout=3))
+            speech.interims.release()
+        self.assertEqual(output.getvalue(), "")
+        self.assertEqual(received, [])
+
+    def test_gain_is_capped_for_near_silent_clips(self):
+        received = []
+
+        class Model:
+            def transcribe(self, path, **options):
+                with wave.open(path) as clip:
+                    received.append(clip.readframes(clip.getnframes()))
+                return iter([types.SimpleNamespace(text="hi", no_speech_prob=0, avg_logprob=0)]), None
+
+        speech = module.Speech(Model(), remotes=dict)
+        raw_level = module.SILENCE_PEAK + 1
+        raw_samples = [0, raw_level, -raw_level, raw_level // 2] * 320
+        raw = self.pcm(raw_samples)
+        self.final_take(speech, audio=raw)
+        replies, _ = self.run_stop(speech)
+        self.assertEqual(replies, [{"session": 4, "text": "hi"}])
+        self.assertEqual(len(received), 1)
+        scaled_peak = module.peak(received[0])
+        self.assertGreater(scaled_peak, raw_level)
+        self.assertLessEqual(scaled_peak, raw_level * module.MAX_GAIN)
+        self.assertLess(scaled_peak, module.TARGET_PEAK)
+        scaled_samples = array.array("h")
+        scaled_samples.frombytes(received[0])
+        for original, scaled in zip(raw_samples, scaled_samples, strict=True):
+            self.assertGreaterEqual(scaled, -32768)
+            self.assertLessEqual(scaled, 32767)
+            if original > 0:
+                self.assertGreater(scaled, 0)
+            elif original < 0:
+                self.assertLess(scaled, 0)
+            else:
+                self.assertEqual(scaled, 0)
+
+        with patch.object(module, "TARGET_PEAK", 32768), patch.object(module, "MAX_GAIN", 100):
+            self.final_take(speech, session=5, audio=self.pcm([700, -700] * 100))
+            replies, _ = self.run_stop(speech, session=5)
+        self.assertEqual(replies, [{"session": 5, "text": "hi"}])
+        clamped = array.array("h")
+        clamped.frombytes(received[-1])
+        self.assertEqual(max(clamped), 32767)
+        self.assertEqual(min(clamped), -32768)
+
+    def test_retry_without_vad_judges_the_raw_peak(self):
+        calls = []
+
+        class Model:
+            def transcribe(self, path, **options):
+                with wave.open(path) as clip:
+                    calls.append((clip.readframes(clip.getnframes()), options))
+                return iter([]), None
+
+        speech = module.Speech(Model(), remotes=dict)
+        quiet_raw = self.pcm([module.SILENCE_PEAK * 4, -(module.SILENCE_PEAK * 4)] * 12000)
+        self.final_take(speech, session=4, audio=quiet_raw)
+        replies, log = self.run_stop(speech, session=4)
+        self.assertEqual(replies, [{"session": 4, "text": ""}])
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(calls[0][1]["vad_filter"])
+        self.assertGreater(module.peak(calls[0][0]), module.SILENCE_PEAK * 4)
+        self.assertIn("retry no", log)
+
+        calls.clear()
+        above_threshold = self.pcm([module.SILENCE_PEAK * 4 + 1, -(module.SILENCE_PEAK * 4 + 1)] * 12000)
+        self.final_take(speech, session=5, audio=above_threshold)
+        replies, log = self.run_stop(speech, session=5)
+        self.assertEqual(replies, [{"session": 5, "text": ""}])
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(calls[0][1]["vad_filter"])
+        self.assertFalse(calls[1][1]["vad_filter"])
+        self.assertEqual(calls[0][0], calls[1][0])
+        self.assertIn("retry yes", log)
+
+    def test_remote_speech_keeps_quiet_audio_raw_and_local_fallback_scales_it(self):
+        remote_received = []
+        local_received = []
+
+        class Model:
+            def transcribe(self, path, **options):
+                with wave.open(path) as clip:
+                    local_received.append(clip.readframes(clip.getnframes()))
+                return iter([types.SimpleNamespace(text="fallback", no_speech_prob=0, avg_logprob=0)]), None
+
+        raw = self.pcm([0, 700, -700, 350] * 100)
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+                os.environ, {"TEHUTI_LOG_FILE": directory + "/log"}):
+            path = self.serve(directory, b'{"text": "hei"}\n', 2, remote_received)
+            speech = module.Speech(Model(), remotes=lambda: {"no": path})
+            take = self.take(speech, "no")
+            self.assertEqual(speech.transcribe_take(take, raw, final=True), "hei")
+            self.assertEqual(speech.transcribe_take(take, raw, final=False), "hei")
+            self.assertEqual(remote_received, [b"Gchat\0" + raw, b"Jchat\0" + raw])
+            self.assertEqual(local_received, [])
+
+            dead_take = module.Take(2, "chat", "no", directory + "/dead.sock")
+            self.assertEqual(speech.transcribe_take(dead_take, raw, final=True), "fallback")
+            self.assertEqual(len(local_received), 1)
+            self.assertLessEqual(abs(module.peak(local_received[0]) - module.TARGET_PEAK), 1)
 
 
 if __name__ == "__main__":

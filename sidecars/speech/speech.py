@@ -2,6 +2,7 @@
 """Capture on core commands; return transcription without delivering input."""
 from difflib import SequenceMatcher
 from pathlib import Path
+import array
 import copy
 import queue
 import json
@@ -24,6 +25,8 @@ MAX_LINE = 65536
 MAX_AUDIO_SECONDS = 60
 INTERIM_BYTES = 16000 * 2
 SILENCE_PEAK = 64
+TARGET_PEAK = 16384
+MAX_GAIN = 32
 GPU_DEADLINE_SECONDS = 3
 MAX_PENDING_FINALS = 4
 INTERIM_WINDOW_BYTES = 16000 * 2 * 5
@@ -130,6 +133,18 @@ def until(segments, abort):
 def peak(audio):
     samples = memoryview(audio[:len(audio) - len(audio) % 2]).cast("h")
     return max((abs(sample) for sample in samples), default=0)
+
+
+def normalise(audio, raw_peak=None):
+    if raw_peak is None:
+        raw_peak = peak(audio)
+    if raw_peak <= 0 or raw_peak >= TARGET_PEAK:
+        return audio
+    gain = min(TARGET_PEAK / raw_peak, MAX_GAIN)
+    samples = memoryview(audio[:len(audio) - len(audio) % 2]).cast("h")
+    return array.array(
+        "h", (max(-32768, min(32767, round(sample * gain))) for sample in samples),
+    ).tobytes()
 
 
 def reply(value):
@@ -514,12 +529,13 @@ class Speech:
         priming = {"hotwords": words} if words else {}
         if prompt:
             priming["initial_prompt"] = prompt
+        raw_peak = peak(audio)
         with tempfile.NamedTemporaryFile(suffix=".wav") as recording:
             with wave.open(recording.name, "wb") as output:
                 output.setnchannels(1)
                 output.setsampwidth(2)
                 output.setframerate(16000)
-                output.writeframes(audio)
+                output.writeframes(normalise(audio, raw_peak))
             segments, _ = self.model.transcribe(
                 recording.name, beam_size=beam_size, language=language, vad_filter=True,
                 # One decoder pass: the default fallback re-samples up to six times.
@@ -532,7 +548,7 @@ class Speech:
             if text or (abort is not None and abort.is_set()):
                 return text
             log(f"VAD returned empty text for clip ({len(audio)} bytes)")
-            if not retry or len(audio) < 16000 * 2 * 1.5 or peak(audio) <= SILENCE_PEAK * 4:
+            if not retry or len(audio) < 16000 * 2 * 1.5 or raw_peak <= SILENCE_PEAK * 4:
                 return ""
             log("retrying clip without VAD")
             if stats is not None:
