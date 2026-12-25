@@ -2,7 +2,7 @@ use super::{Compositor, DispatchInput, send_work};
 use crate::{brightness, pacing::Interval, volume};
 use core::time::Duration;
 use std::{io, sync::mpsc, time::Instant};
-use tehuti_core::bar_corner::{Corner, Item};
+use tehuti_core::bar_corner::{Corner, Item, Reading, short_date};
 
 #[derive(Debug, Default)]
 pub(super) struct Sample<T> {
@@ -155,32 +155,25 @@ impl Compositor {
     }
 
     #[must_use]
-    pub fn bar_corner(&self, clock: &str) -> String {
+    pub fn bar_corner_readings(&self, clock: &str) -> Vec<Reading> {
         self.settings()
             .bar_corner
             .items()
             .iter()
             .filter_map(|item| {
                 Some(match item {
-                    Item::Clock => clock.to_owned(),
-                    Item::Date => self.quick_info.date(),
-                    Item::Battery => format!("BAT {}%", self.corner.battery.value?),
-                    Item::Brightness => format!("BRT {}%", self.corner.brightness.value?),
-                    Item::Sound => if self.corner.sound.value? {
-                        "SOUND MUTED"
-                    } else {
-                        "SOUND ON"
-                    }
-                    .into(),
-                    Item::Mic => if self.corner.mic.value? {
-                        "MIC MUTED"
-                    } else {
-                        "MIC ON"
-                    }
-                    .into(),
+                    Item::Clock => Reading::Clock(clock.to_owned()),
+                    Item::Date => Reading::Date(short_date(&self.quick_info.date())),
+                    Item::Battery => Reading::Battery(self.corner.battery.value?),
+                    Item::Brightness => Reading::Brightness(self.corner.brightness.value?),
+                    Item::Sound => Reading::Sound {
+                        muted: self.corner.sound.value?,
+                    },
+                    Item::Mic => Reading::Mic {
+                        muted: self.corner.mic.value?,
+                    },
                 })
             })
-            .collect::<Vec<_>>()
-            .join("  ")
+            .collect()
     }
 }

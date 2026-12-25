@@ -174,16 +174,46 @@ mod tests {
         result
     }
 
-    const FULL_CORNER: &str = "12:34  Wed 2026-11-25  BAT 82%  SOUND ON  MIC MUTED  BRT 40%";
+    fn corner_pixels(
+        buffer: &mut Buffer,
+        output: &Output,
+        bar: &tehuti_core::bar::Bar,
+        corner: &[tehuti_core::bar_corner::Reading],
+    ) -> Vec<u8> {
+        let (memory, _) = buffer.update_corner(output, bar, corner).unwrap();
+        let mut copy = memory.clone();
+        let mut result = Vec::new();
+        copy.render()
+            .draw(|bytes| {
+                result.extend_from_slice(bytes);
+                Ok::<_, core::convert::Infallible>(Vec::new())
+            })
+            .unwrap();
+        result
+    }
+
+    fn full_corner() -> Vec<tehuti_core::bar_corner::Reading> {
+        use tehuti_core::bar_corner::Reading;
+        vec![
+            Reading::Clock("12:34".into()),
+            Reading::Date("Wed 25 Nov".into()),
+            Reading::Battery(82),
+            Reading::Sound { muted: false },
+            Reading::Mic { muted: true },
+            Reading::Brightness(40),
+        ]
+    }
 
     #[test]
     fn the_last_reading_is_visible_when_the_full_corner_fits() {
         let mut buffer = Buffer::default();
         let output = output(1280, 720, 1);
         let state = State::new();
-        let before = bar_pixels(&mut buffer, &output, state.bar(), FULL_CORNER);
-        let brighter = FULL_CORNER.replace("40%", "45%");
-        let after = bar_pixels(&mut buffer, &output, state.bar(), &brighter);
+        let corner = full_corner();
+        let before = corner_pixels(&mut buffer, &output, state.bar(), &corner);
+        let mut brighter = corner;
+        brighter[5] = tehuti_core::bar_corner::Reading::Brightness(45);
+        let after = corner_pixels(&mut buffer, &output, state.bar(), &brighter);
         assert!(before != after, "the brightness change reaches the screen");
     }
 
@@ -192,6 +222,9 @@ mod tests {
         use tehuti_core::bar::{Bar, Segment, Tone};
 
         let mut buffer = Buffer::default();
+        let corner = full_corner();
+        let mut later_corner = corner.clone();
+        later_corner[0] = tehuti_core::bar_corner::Reading::Clock("15:00".into());
         for (width, scale) in [(640, 1), (1280, 1), (1280, 2)] {
             let output = output(width, 720, scale);
             let stride = usize::try_from(width).unwrap() * 4;
@@ -202,7 +235,7 @@ mod tests {
                     tone,
                 });
                 let clock = bar_pixels(&mut buffer, &output, &bar, "12:34");
-                let full = bar_pixels(&mut buffer, &output, &bar, FULL_CORNER);
+                let full = corner_pixels(&mut buffer, &output, &bar, &corner);
                 assert!(
                     clock
                         .chunks_exact(stride)
@@ -210,7 +243,7 @@ mod tests {
                         .all(|(before, after)| before[..left] == after[..left]),
                     "{tone:?} text changed at width {width}, scale {scale}"
                 );
-                let later = bar_pixels(&mut buffer, &output, &bar, &FULL_CORNER.replace("12:34", "15:00"));
+                let later = corner_pixels(&mut buffer, &output, &bar, &later_corner);
                 assert!(full != later, "the leading reading remains visible");
             }
         }
@@ -245,8 +278,9 @@ mod tests {
         let (state, advanced) = scrolling_columns();
         let output = output(1280, 720, 2);
         let mut buffer = Buffer::default();
-        let before = bar_pixels(&mut buffer, &output, state.bar(), FULL_CORNER);
-        let after = bar_pixels(&mut buffer, &output, advanced.bar(), FULL_CORNER);
+        let corner = full_corner();
+        let before = corner_pixels(&mut buffer, &output, state.bar(), &corner);
+        let after = corner_pixels(&mut buffer, &output, advanced.bar(), &corner);
         assert!(before != after, "the ticker still moves beside the readings");
     }
 
@@ -525,5 +559,180 @@ mod tests {
         let result = pixels(&mut buffer, &output, &state);
         assert_ne!(result, error, "successful results use a distinct chip");
         assert_ne!(result, listening, "successful results differ from live text");
+    }
+
+    fn squeezed_live_bar() -> tehuti_core::bar::Bar {
+        use tehuti_core::bar::{Bar, Segment, Tone};
+        Bar::new().with_feedback(Segment {
+            text: "A long live transcript ".repeat(100),
+            tone: Tone::Live,
+        })
+    }
+
+    fn corner_slice(pixels: &[u8], width: usize, start_x: usize, end_x: usize) -> Vec<[u8; 4]> {
+        let mut slice = Vec::new();
+        for row in pixels.chunks_exact(width.saturating_mul(4)) {
+            for pixel in row[start_x.saturating_mul(4)..end_x.saturating_mul(4)]
+                .as_chunks::<4>()
+                .0
+            {
+                slice.push(*pixel);
+            }
+        }
+        slice
+    }
+
+    #[test]
+    fn squeezed_corner_marks_omitted_readings_with_an_ellipsis() {
+        use tehuti_core::bar_corner::Reading;
+        const DIVIDER: [u8; 4] = [160, 142, 128, 255];
+
+        let bar = squeezed_live_bar();
+        let mut buffer = Buffer::default();
+        for scale in [1i32, 2] {
+            let unit = usize::try_from(scale).unwrap();
+            let width = 1280 * unit;
+            let corner_start = width - 104 * unit;
+            let output = output(1280 * scale, 720 * scale, scale);
+
+            let clock_only = corner_pixels(&mut buffer, &output, &bar, &[Reading::Clock("10:18".into())]);
+            let clock_and_mic = corner_pixels(
+                &mut buffer,
+                &output,
+                &bar,
+                &[Reading::Clock("10:18".into()), Reading::Mic { muted: true }],
+            );
+            let truncated_clock = bar_pixels(&mut buffer, &output, &bar, "10:1…");
+            assert_ne!(
+                clock_only, clock_and_mic,
+                "omitting the mic changes the clock corner at scale {scale}"
+            );
+            assert_eq!(
+                corner_slice(&clock_and_mic, width, corner_start, width),
+                corner_slice(&truncated_clock, width, corner_start, width),
+                "squeezed clock plus mic ends in an ellipsis at scale {scale}"
+            );
+
+            let battery_only = corner_pixels(&mut buffer, &output, &bar, &[Reading::Battery(82)]);
+            let battery_and_mic = corner_pixels(
+                &mut buffer,
+                &output,
+                &bar,
+                &[Reading::Battery(82), Reading::Mic { muted: true }],
+            );
+            assert_ne!(
+                battery_only, battery_and_mic,
+                "omitting the mic changes the battery corner at scale {scale}"
+            );
+            let tail = corner_slice(&battery_and_mic, width, corner_start + 36 * unit, width);
+            assert!(
+                tail.contains(&DIVIDER),
+                "squeezed battery plus mic separates the ellipsis with a divider at scale {scale}"
+            );
+            let ellipsis_cell = corner_slice(
+                &battery_and_mic,
+                width,
+                corner_start + 53 * unit,
+                corner_start + 69 * unit,
+            );
+            let reference_ellipsis = bar_pixels(&mut buffer, &output, &bar, "…");
+            let reference_cell =
+                corner_slice(&reference_ellipsis, width, width - 24 * unit, width - 8 * unit);
+            assert_eq!(
+                ellipsis_cell, reference_cell,
+                "squeezed battery plus mic draws an ellipsis after the divider at scale {scale}"
+            );
+        }
+    }
+
+    #[test]
+    fn squeezed_corner_keeps_fitting_symbols_before_the_ellipsis() {
+        use tehuti_core::bar_corner::Reading;
+        const CORNER_BG: [u8; 4] = [88, 65, 47, 255];
+
+        let bar = squeezed_live_bar();
+        let mut buffer = Buffer::default();
+        for scale in [1i32, 2] {
+            let unit = usize::try_from(scale).unwrap();
+            let width = 1280 * unit;
+            let corner_start = width - 104 * unit;
+            let output = output(1280 * scale, 720 * scale, scale);
+            let sound_mic_date = corner_pixels(
+                &mut buffer,
+                &output,
+                &bar,
+                &[
+                    Reading::Sound { muted: false },
+                    Reading::Mic { muted: true },
+                    Reading::Date("Fri 25 Dec".into()),
+                ],
+            );
+            let corner_box = corner_slice(&sound_mic_date, width, corner_start, width);
+            assert!(
+                corner_box
+                    .iter()
+                    .any(|pixel| pixel[2] > 200 && pixel[1] < 120 && pixel[0] < 120),
+                "muted mic stays visible before the ellipsis when it fits at scale {scale}"
+            );
+            assert!(
+                corner_slice(&sound_mic_date, width, width - 8 * unit, width)
+                    .iter()
+                    .all(|pixel| *pixel == CORNER_BG),
+                "right margin stays clear under squeeze at scale {scale}"
+            );
+        }
+    }
+
+    #[test]
+    fn squeezed_corner_omits_a_percentage_whole_instead_of_truncating_digits() {
+        use tehuti_core::bar_corner::Reading;
+        const CORNER_BG: [u8; 4] = [88, 65, 47, 255];
+
+        let bar = squeezed_live_bar();
+        let mut buffer = Buffer::default();
+        for scale in [1i32, 2] {
+            let unit = usize::try_from(scale).unwrap();
+            let width = 1280 * unit;
+            let corner_start = width - 104 * unit;
+            let output = output(1280 * scale, 720 * scale, scale);
+
+            for reading in [Reading::Battery(100), Reading::Brightness(100)] {
+                let pixels = corner_pixels(&mut buffer, &output, &bar, &[reading]);
+                let symbol_box =
+                    corner_slice(&pixels, width, corner_start + 16 * unit, corner_start + 36 * unit);
+                assert!(
+                    symbol_box.iter().any(|pixel| *pixel != CORNER_BG),
+                    "symbol stays visible when 100% does not fit at scale {scale}"
+                );
+                let after_symbol = corner_slice(&pixels, width, corner_start + 36 * unit, width);
+                assert!(
+                    after_symbol.iter().all(|pixel| *pixel == CORNER_BG),
+                    "percentage is omitted whole rather than truncated at scale {scale}"
+                );
+            }
+
+            let mic_and_battery = corner_pixels(
+                &mut buffer,
+                &output,
+                &bar,
+                &[Reading::Mic { muted: true }, Reading::Battery(100)],
+            );
+            let mic_and_date = corner_pixels(
+                &mut buffer,
+                &output,
+                &bar,
+                &[Reading::Mic { muted: true }, Reading::Date("Fri 25 Dec".into())],
+            );
+            assert_eq!(
+                corner_slice(&mic_and_battery, width, corner_start, width),
+                corner_slice(&mic_and_date, width, corner_start, width),
+                "battery reading that cannot fit whole is omitted for the ellipsis at scale {scale}"
+            );
+            let mic_only = corner_pixels(&mut buffer, &output, &bar, &[Reading::Mic { muted: true }]);
+            assert_ne!(
+                mic_only, mic_and_battery,
+                "omitted battery still leaves an ellipsis after the mic at scale {scale}"
+            );
+        }
     }
 }
