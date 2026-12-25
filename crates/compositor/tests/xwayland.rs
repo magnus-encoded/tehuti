@@ -84,6 +84,17 @@ mod xwayland {
         );
     }
     #[test]
+    fn x11_java_applications_are_told_that_windows_have_no_frame() {
+        let mut command = std::process::Command::new("application");
+        tehuti::child_process::set_display(&mut command, Some(std::ffi::OsStr::new(":2")));
+        let value = command
+            .get_envs()
+            .find(|(key, _)| *key == "_JAVA_AWT_WM_NONREPARENTING")
+            .and_then(|(_, value)| value);
+        assert_eq!(value, Some(std::ffi::OsStr::new("1")));
+    }
+
+    #[test]
     fn satellite_restarts_on_the_same_display_and_is_reaped_on_drop() {
         use core::time::Duration;
         use std::{os::unix::fs::PermissionsExt as _, time::Instant};

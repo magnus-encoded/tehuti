@@ -68,7 +68,8 @@ paste it.
   phrases to keys, text and commands. Contexts reload when you save them.
 - **Plugins.** Programs in any language speak JSON-RPC over stdio. See
   [the protocol](docs/protocol/README.md).
-- **X11 apps** run through `xwayland-satellite` when it is installed.
+- **X11 apps** run through `xwayland-satellite` when it is installed. Tehuti sets
+  `_JAVA_AWT_WM_NONREPARENTING=1` for them, so that Java windows fill their column.
   Install `xkbcomp` to keep their keyboard layout in sync with Tehuti.
 - **Rendering.** GPU (GLES) on the login session, with an automatic CPU
   fallback, or nested in a window on your current desktop.

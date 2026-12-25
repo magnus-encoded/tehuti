@@ -55,7 +55,9 @@ pub fn display() -> Option<&'static std::ffi::OsStr> {
 /// Applies the session display, clearing inherited X11 state in Wayland-only sessions.
 pub fn set_display(command: &mut std::process::Command, display: Option<&std::ffi::OsStr>) {
     if let Some(display) = display {
-        let _command = command.env("DISPLAY", display);
+        let _command = command
+            .env("DISPLAY", display)
+            .env("_JAVA_AWT_WM_NONREPARENTING", "1");
     } else {
         let _command = command.env_remove("DISPLAY");
     }
