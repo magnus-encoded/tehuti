@@ -25,8 +25,9 @@ use smithay::{
             DisplayHandle, Resource,
             backend::{GlobalId, protocol::Interface},
             protocol::{
-                wl_compositor::WlCompositor, wl_data_device_manager::WlDataDeviceManager,
-                wl_output::WlOutput, wl_seat::WlSeat, wl_shm::WlShm, wl_subcompositor::WlSubcompositor,
+                __interfaces::WL_DISPLAY_INTERFACE, wl_compositor::WlCompositor,
+                wl_data_device_manager::WlDataDeviceManager, wl_output::WlOutput, wl_seat::WlSeat,
+                wl_shm::WlShm, wl_subcompositor::WlSubcompositor,
             },
         },
     },
@@ -98,6 +99,9 @@ const fn global(interface: &'static str, version: u32, advertised: Advertised) -
 const IMAGE_CAPTURE_VERSION: u32 = 1;
 const SCREENCOPY_VERSION: u32 = 3;
 const TEXT_INPUT_VERSION: u32 = 1;
+
+/// Each connection starts with this object. <https://wayland.app/protocols/wayland#wl_display>
+pub const DISPLAY_PROTOCOL: &Interface = &WL_DISPLAY_INTERFACE;
 
 /// Smithay versions: <https://docs.rs/smithay/0.7.0/smithay/wayland/index.html>
 pub const GLOBALS: &[Global] = &[

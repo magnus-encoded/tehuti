@@ -7,15 +7,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use quiet::quietly;
 use session::{Seen, run};
-use tehuti::registry::{ADVERTISED_WITHOUT_COMPLIANCE_GUARANTEE, GLOBALS};
+use tehuti::registry::{ADVERTISED_WITHOUT_COMPLIANCE_GUARANTEE, DISPLAY_PROTOCOL, GLOBALS};
 use wayland_client::{
     backend::protocol::{Interface, ProtocolError},
-    protocol::wl_seat::WlSeat,
+    protocol::{wl_compositor::WlCompositor, wl_display, wl_pointer, wl_seat::WlSeat},
 };
-use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_surface};
+use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_surface, xdg_wm_base};
 
 fn advertised_requests() -> BTreeSet<String> {
     let mut versions: BTreeMap<&'static str, (&'static Interface, u32)> = BTreeMap::new();
+    reach(DISPLAY_PROTOCOL, DISPLAY_PROTOCOL.version, &mut versions);
     for global in GLOBALS {
         if ADVERTISED_WITHOUT_COMPLIANCE_GUARANTEE
             .iter()
@@ -86,7 +87,13 @@ fn cases(advertised: &BTreeSet<String>) -> (BTreeSet<String>, Vec<String>) {
                 .chars()
                 .take_while(|character| character.is_alphanumeric() || *character == '_')
                 .collect();
-            match by_name.get(&name) {
+            let case = match name.as_str() {
+                "obligation_wl_pointer_set_cursor_role"
+                | "obligation_wl_pointer_set_cursor_valid_serial"
+                | "obligation_wl_pointer_set_cursor_null_surface" => "obligation_wl_pointer_set_cursor",
+                other => other,
+            };
+            match by_name.get(case) {
                 Some(request) => {
                     let _new = covered.insert((*request).clone());
                 }
@@ -111,6 +118,14 @@ fn gaps() -> Vec<String> {
 fn excluded_protocols() {
     for exclusion in ADVERTISED_WITHOUT_COMPLIANCE_GUARANTEE {
         println!("excluded: {} ({})", exclusion.interface, exclusion.reason);
+    }
+}
+
+#[test]
+fn advertised_requests_include_display_and_registry() {
+    let advertised = advertised_requests();
+    for request in ["wl_display.sync", "wl_display.get_registry", "wl_registry.bind"] {
+        assert!(advertised.contains(request), "missing request: {request}");
     }
 }
 
@@ -146,6 +161,71 @@ fn every_advertised_request_has_an_obligation_case() {
 }
 
 #[test]
+fn obligation_wl_display_sync() {
+    // https://wayland.app/protocols/wayland#wl_display:request:sync
+    let done = run(|shell| {
+        let display = shell.connection.display();
+        let _first = display.sync(&shell.handle, 1);
+        let _second = display.sync(&shell.handle, 2);
+        shell.roundtrip().unwrap();
+        shell.app.sync_done.clone()
+    });
+    assert_eq!(done, [1, 2], "each callback completes once in request order");
+}
+
+#[test]
+fn obligation_wl_display_get_registry() {
+    // https://wayland.app/protocols/wayland#wl_display:request:get_registry
+    run(|shell| {
+        let mut expected = shell.globals.contents().clone_list();
+        let registry = shell.connection.display().get_registry(&shell.handle, ());
+        shell.roundtrip().unwrap();
+        expected.sort_by_key(|global| global.name);
+        shell.app.announced.sort_by_key(|global| global.name);
+        assert_eq!(
+            shell.app.announced, expected,
+            "a new registry announces every global"
+        );
+        let global = shell
+            .app
+            .announced
+            .iter()
+            .find(|global| global.interface == "wl_compositor")
+            .unwrap();
+        let compositor: WlCompositor = registry.bind(global.name, global.version, &shell.handle, ());
+        let _surface = compositor.create_surface(&shell.handle, ());
+        shell.roundtrip().expect("the newly bound compositor is usable");
+    });
+}
+
+#[test]
+fn obligation_wl_registry_bind() {
+    // https://wayland.app/protocols/wayland#wl_registry:request:bind
+    quietly("obligation_wl_registry_bind", || {
+        let error = run(|shell| {
+            shell.roundtrip().unwrap();
+            let unknown = u32::MAX;
+            assert!(
+                shell
+                    .globals
+                    .contents()
+                    .with_list(|globals| globals.iter().all(|global| global.name != unknown)),
+                "the registry never announced {unknown}"
+            );
+            let _invalid: WlCompositor = shell.globals.registry().bind(unknown, 1, &shell.handle, ());
+            shell
+                .roundtrip()
+                .expect_err("binding an unknown global raises a protocol error")
+        });
+        assert_eq!(
+            error.code,
+            u32::from(wl_display::Error::InvalidObject),
+            "{error:?}"
+        );
+    });
+}
+
+#[test]
 fn obligation_xdg_popup_reposition() {
     // https://wayland.app/protocols/xdg-shell#xdg_popup:request:reposition
     let seen = run(|shell| {
@@ -166,7 +246,7 @@ fn obligation_xdg_popup_reposition() {
             [
                 Seen::Repositioned(7),
                 Seen::PopupConfigure,
-                Seen::SurfaceConfigure(_)
+                Seen::SurfaceConfigure { .. }
             ]
         ),
         "{seen:?}"
@@ -213,7 +293,7 @@ fn obligation_xdg_surface_ack_configure() {
             surface.commit();
             shell.roundtrip().unwrap();
             let sent = shell.app.seen.iter().find_map(|event| match *event {
-                Seen::SurfaceConfigure(serial) => Some(serial),
+                Seen::SurfaceConfigure { serial, .. } => Some(serial),
                 Seen::PopupConfigure | Seen::Repositioned(_) | Seen::PopupDone => None,
             });
             let sent = sent.expect("the initial commit is answered with a configure");
@@ -253,7 +333,75 @@ fn obligation_wl_pointer_set_cursor() {
         outcome.unwrap_or_else(|error: ProtocolError| panic!("the request is ignored: {error:?}"));
     assert!(
         seen.iter()
-            .any(|event| matches!(event, Seen::SurfaceConfigure(_))),
+            .any(|event| matches!(event, Seen::SurfaceConfigure { .. })),
         "{seen:?}"
     );
+}
+
+#[test]
+fn obligation_wl_pointer_set_cursor_role() {
+    // https://wayland.app/protocols/wayland#wl_pointer:request:set_cursor
+    quietly("obligation_wl_pointer_set_cursor_role", || {
+        let error = run(|shell| {
+            let (pointer, serial, toplevel) = shell.focused_pointer();
+            pointer.set_cursor(serial, Some(&toplevel), 0, 0);
+            shell.roundtrip().expect_err("a toplevel cannot become a cursor")
+        });
+        assert_eq!(error.object_interface, "wl_pointer", "{error:?}");
+        assert_eq!(error.code, u32::from(wl_pointer::Error::Role), "{error:?}");
+    });
+}
+
+#[test]
+fn obligation_wl_pointer_set_cursor_valid_serial() {
+    // https://wayland.app/protocols/wayland#wl_pointer:request:set_cursor
+    quietly("obligation_wl_pointer_set_cursor_valid_serial", || {
+        let error = run(|shell| {
+            let (pointer, serial, _entered) = shell.focused_pointer();
+            let cursor = shell.compositor.create_surface(&shell.handle, ());
+            pointer.set_cursor(serial, Some(&cursor), 0, 0);
+            shell.roundtrip().expect("the enter serial is accepted");
+            cursor.commit();
+            shell.roundtrip().expect("the cursor surface can be committed");
+
+            let xdg = shell.wm_base.get_xdg_surface(&cursor, &shell.handle, ());
+            let _toplevel = xdg.get_toplevel(&shell.handle, ());
+            shell
+                .roundtrip()
+                .expect_err("the surface already has the cursor role")
+        });
+        assert_eq!(error.object_interface, "xdg_wm_base", "{error:?}");
+        assert_eq!(error.code, u32::from(xdg_wm_base::Error::Role), "{error:?}");
+    });
+}
+
+#[test]
+fn obligation_wl_pointer_set_cursor_null_surface() {
+    // https://wayland.app/protocols/wayland#wl_pointer:request:set_cursor
+    run(|shell| {
+        let (pointer, serial, _entered) = shell.focused_pointer();
+        let cursor = shell.compositor.create_surface(&shell.handle, ());
+        pointer.set_cursor(serial, Some(&cursor), 0, 0);
+        shell.commit_buffer(&cursor, 16, 16);
+        shell.roundtrip().unwrap();
+
+        let window = shell.compositor.create_surface(&shell.handle, ());
+        pointer.set_cursor(serial, None, 0, 0);
+        shell.roundtrip().expect("a null cursor surface is accepted");
+        let xdg = shell.wm_base.get_xdg_surface(&window, &shell.handle, ());
+        let _toplevel = xdg.get_toplevel(&shell.handle, ());
+        window.commit();
+        shell
+            .roundtrip()
+            .expect("the unused surface can take the toplevel role");
+        assert!(
+            shell
+                .app
+                .seen
+                .iter()
+                .any(|event| matches!(event, Seen::SurfaceConfigure { surface, .. } if *surface == xdg)),
+            "the toplevel receives a configure: {:?}",
+            shell.app.seen
+        );
+    });
 }
