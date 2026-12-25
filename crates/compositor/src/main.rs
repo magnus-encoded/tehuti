@@ -151,6 +151,17 @@ fn initialize_tracing() {
         .init();
 }
 
+fn warn_if_niced() {
+    match tehuti::process_priority::current_nice() {
+        Ok(nice) => {
+            if let Some(warning) = tehuti::process_priority::warning(nice) {
+                warn!("{warning}");
+            }
+        }
+        Err(error) => warn!(%error, "could not read compositor nice value"),
+    }
+}
+
 fn print_version() -> Result<ExitCode, Box<dyn Error>> {
     use std::io::Write;
     writeln!(
@@ -415,6 +426,7 @@ fn start_session(
 ) -> Result<ExitCode, Box<dyn Error>> {
     initialize_tracing();
     segv_backtrace::install_if_requested()?;
+    warn_if_niced();
 
     let mut event_loop: EventLoop<LoopData> = EventLoop::try_new()?;
     let mut driver = if backend == tehuti::backend::Backend::Nested {
