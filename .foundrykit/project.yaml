@@ -3,6 +3,7 @@ required:
   - XDG_RUNTIME_DIR=/tmp scripts/check
 acceptance:
   rust: 'command -v cargo >/dev/null || exit 127; out=$(XDG_RUNTIME_DIR=/tmp XKB_DEFAULT_LAYOUT=us cargo test --workspace --locked -- --exact "$1" --test-threads=1 2>&1 | tee /dev/stderr); printf "%s\n" "$out" | grep -q -F -- "test $1 ... ok"'
+  python: 'command -v python3 >/dev/null || exit 127; out=$(python3 -m unittest discover -v -s sidecars/speech -p "test_*.py" -k "*.$1" 2>&1 | tee /dev/stderr); printf "%s\n" "$out" | grep -q -F -- "$1 (" && printf "%s\n" "$out" | grep -q -E "^Ran 1 test in " && printf "%s\n" "$out" | grep -q -x "OK"'
 test_files:
   - "crates/*/tests/**"
   - "sidecars/**/test_*.py"
