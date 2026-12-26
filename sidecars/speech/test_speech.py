@@ -5,6 +5,7 @@ import io
 import json
 import os
 import socket
+import sys
 from pathlib import Path
 import tempfile
 import time
@@ -1743,6 +1744,109 @@ time.sleep(60)
                             self.assertIn(f"--device={expected_device}", args)
                     self.assertIn("parec", log_text)
 
+        for case, help_body, with_parec, expected_log, expected_program in (
+            (
+                "probe timeout without parec keeps pw-record",
+                "import time\ntime.sleep(5)\n",
+                False,
+                "timed out",
+                "pw-record",
+            ),
+            (
+                "probe non-zero exit without parec keeps pw-record",
+                "sys.stderr.write('help unavailable\\n')\nsys.exit(1)\n",
+                False,
+                "help unavailable",
+                "pw-record",
+            ),
+            (
+                "probe non-zero exit with parec uses parec",
+                "sys.stderr.write('help unavailable\\n')\nsys.exit(1)\n",
+                True,
+                "help unavailable",
+                "parec",
+            ),
+        ):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                pw_calls = Path(directory) / "pw_calls.jsonl"
+                parec_calls = Path(directory) / "parec_calls.jsonl"
+                started = Path(directory) / "started"
+                log_path = Path(directory) / "speech.log"
+
+                pw_record = Path(directory) / "pw-record"
+                pw_record.write_text(
+                    f"#!{sys.executable}\n"
+                    "import json, signal, sys, time\n"
+                    f"with open({str(pw_calls)!r}, 'a', encoding='utf-8') as out:\n"
+                    " out.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+                    "if '--help' in sys.argv:\n"
+                    + "".join(f" {line}\n" for line in help_body.splitlines())
+                    + "def done(*_):\n"
+                    " sys.stdout.buffer.write(b'\\x00\\x40' * 160)\n"
+                    " sys.stdout.buffer.flush()\n"
+                    " sys.exit(0)\n"
+                    "signal.signal(signal.SIGINT, done)\n"
+                    "sys.stdout.buffer.write(b'\\x00\\x20' * 160)\n"
+                    "sys.stdout.buffer.flush()\n"
+                    f"with open({str(started)!r}, 'a', encoding='utf-8') as out: out.write('1\\n')\n"
+                    "time.sleep(60)\n"
+                )
+                pw_record.chmod(0o700)
+
+                if with_parec:
+                    parec = Path(directory) / "parec"
+                    parec.write_text(
+                        f"#!{sys.executable}\n"
+                        "import json, signal, sys, time\n"
+                        f"with open({str(parec_calls)!r}, 'a', encoding='utf-8') as out:\n"
+                        " out.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+                        "def done(*_):\n"
+                        " sys.stdout.buffer.write(b'\\x00\\x40' * 160)\n"
+                        " sys.stdout.buffer.flush()\n"
+                        " sys.exit(0)\n"
+                        "signal.signal(signal.SIGINT, done)\n"
+                        "sys.stdout.buffer.write(b'\\x00\\x20' * 160)\n"
+                        "sys.stdout.buffer.flush()\n"
+                        f"with open({str(started)!r}, 'a', encoding='utf-8') as out: out.write('1\\n')\n"
+                        "time.sleep(60)\n"
+                    )
+                    parec.chmod(0o700)
+
+                model = Model()
+                with patch.object(module, "RECORDER_PROBE_TIMEOUT_SECONDS", 0.15), \
+                        patch.dict(os.environ, {
+                            "PATH": directory,
+                            "TEHUTI_LOG_FILE": str(log_path),
+                            "TEHUTI_SPEECH_TAIL_MS": "default=20",
+                        }):
+                    speech = module.Speech(model, sources=lambda: [None], remotes=dict)
+                    writer, captured, thread = self.start_sidecar_loop(speech)
+                    try:
+                        self.assertEqual(captured.wait_count(1), [{"ready": True}])
+                        writer.write('{"start": 1}\n')
+                        writer.flush()
+                        deadline = time.monotonic() + 3
+                        while not started.exists():
+                            self.assertLess(time.monotonic(), deadline)
+                            time.sleep(0.005)
+                        writer.write('{"stop": 1, "transcribe": true}\n')
+                        writer.flush()
+                        replies = captured.wait_count(2)
+                        self.assertEqual(replies[-1], {"session": 1, "text": "heard"})
+                    finally:
+                        writer.close()
+                        thread.join(timeout=5)
+                        self.assertFalse(thread.is_alive())
+
+                self.assertEqual(model.clips, [expected_audio])
+                log_text = log_path.read_text()
+                self.assertIn(expected_log, log_text)
+                self.assertIn(f"recorder: {expected_program}", log_text)
+                if expected_program == "parec":
+                    self.assertTrue(parec_calls.exists())
+                else:
+                    self.assertFalse(parec_calls.exists())
+
     def test_recorder_failure(self):
         class Model:
             def __init__(self):
@@ -1817,10 +1921,19 @@ time.sleep(60)
                 finally:
                     writer.close()
                     thread.join(timeout=5)
+            self.assertIn("neither pw-record nor parec is installed", log_path.read_text())
 
-        for samples in ("b''", "b'\\x00\\x00' * 320"):
-            with self.subTest(case="running recorder with zero samples", samples=samples), \
-                    tempfile.TemporaryDirectory() as directory:
+        for samples, sigint_exit in (
+            ("b''", 0),
+            ("b''", 1),
+            ("b'\\x00\\x00' * 320", 0),
+            ("b'\\x00\\x00' * 320", 1),
+        ):
+            with self.subTest(
+                case="running recorder with zero samples",
+                samples=samples,
+                sigint_exit=sigint_exit,
+            ), tempfile.TemporaryDirectory() as directory:
                 log_path = Path(directory) / "speech.log"
                 started = Path(directory) / "started"
                 pw_record = Path(directory) / "pw-record"
@@ -1828,7 +1941,7 @@ time.sleep(60)
                     "#!/usr/bin/env python3\n"
                     "import pathlib, signal, sys, time\n"
                     "if '--help' in sys.argv: print('--raw'); sys.exit(0)\n"
-                    "signal.signal(signal.SIGINT, lambda *_: sys.exit(0))\n"
+                    f"signal.signal(signal.SIGINT, lambda *_: sys.exit({sigint_exit}))\n"
                     f"sys.stdout.buffer.write({samples})\n"
                     "sys.stdout.buffer.flush()\n"
                     f"pathlib.Path({str(started)!r}).touch()\n"
@@ -1857,6 +1970,7 @@ time.sleep(60)
                     finally:
                         writer.close()
                         thread.join(timeout=5)
+                self.assertNotIn("recorder pw-record failed", log_path.read_text())
 
         with self.subTest(case="failed source beside working source is skipped"), \
                 tempfile.TemporaryDirectory() as directory:
@@ -1905,6 +2019,98 @@ time.sleep(60)
             log_text = log_path.read_text()
             self.assertIn("broken mic cannot open", log_text)
             self.assertIn("exit 3", log_text)
+
+        with self.subTest(case="cancelled take logs failed recorder"), \
+                tempfile.TemporaryDirectory() as directory:
+            log_path = Path(directory) / "speech.log"
+            pid_file = Path(directory) / "pid"
+            pw_record = Path(directory) / "pw-record"
+            pw_record.write_text(
+                "#!/usr/bin/env python3\n"
+                "import os, pathlib, sys\n"
+                "if '--help' in sys.argv: print('--raw'); sys.exit(0)\n"
+                f"pathlib.Path({str(pid_file)!r}).write_text(str(os.getpid()))\n"
+                "sys.stderr.write('boom\\n')\n"
+                "sys.exit(2)\n"
+            )
+            pw_record.chmod(0o700)
+            with patch.dict(os.environ, {
+                "PATH": directory + os.pathsep + os.environ["PATH"],
+                "TEHUTI_LOG_FILE": str(log_path),
+                "TEHUTI_SPEECH_TAIL_MS": "default=20",
+            }):
+                speech = module.Speech(Model(), sources=lambda: [None], remotes=dict)
+                writer, captured, thread = self.start_sidecar_loop(speech)
+                try:
+                    self.assertEqual(captured.wait_count(1), [{"ready": True}])
+                    writer.write('{"start": 4}\n')
+                    writer.flush()
+                    deadline = time.monotonic() + 3
+                    while not pid_file.exists() or not pid_file.read_text().strip():
+                        self.assertLess(time.monotonic(), deadline)
+                        time.sleep(0.005)
+                    pid = int(pid_file.read_text().strip())
+                    while self.pid_alive(pid):
+                        self.assertLess(time.monotonic(), deadline)
+                        time.sleep(0.005)
+                    writer.write('{"stop": 4, "transcribe": false}\n')
+                    writer.flush()
+                finally:
+                    writer.close()
+                    thread.join(timeout=5)
+                self.assertEqual(captured.wait_count(1, timeout=0), [{"ready": True}])
+            log_text = log_path.read_text()
+            self.assertIn("pw-record", log_text)
+            self.assertIn("exit 2", log_text)
+            self.assertIn("boom", log_text)
+
+        with self.subTest(case="busy take logs failed source beside working source"), \
+                tempfile.TemporaryDirectory() as directory:
+            log_path = Path(directory) / "speech.log"
+            started = Path(directory) / "started"
+            pw_record = Path(directory) / "pw-record"
+            pw_record.write_text(
+                "#!/usr/bin/env python3\n"
+                "import pathlib, signal, sys, time\n"
+                "if '--help' in sys.argv: print('--raw'); sys.exit(0)\n"
+                "signal.signal(signal.SIGINT, lambda *_: sys.exit(0))\n"
+                "target = sys.argv[2]\n"
+                "if target == 'broken':\n"
+                " sys.stderr.write('broken busy mic\\n')\n"
+                " sys.exit(4)\n"
+                "sys.stdout.buffer.write(b'\\x00\\x40' * 320)\n"
+                "sys.stdout.buffer.flush()\n"
+                f"pathlib.Path({str(started)!r}).touch()\n"
+                "time.sleep(60)\n"
+            )
+            pw_record.chmod(0o700)
+            with patch.dict(os.environ, {
+                "PATH": directory + os.pathsep + os.environ["PATH"],
+                "TEHUTI_LOG_FILE": str(log_path),
+                "TEHUTI_SPEECH_TAIL_MS": "default=20",
+            }):
+                speech = module.Speech(Model(), sources=lambda: ["broken", "working"], remotes=dict)
+                for _ in range(module.MAX_PENDING_FINALS):
+                    self.assertTrue(speech.transcriptions.acquire(blocking=False))
+                writer, captured, thread = self.start_sidecar_loop(speech)
+                try:
+                    self.assertEqual(captured.wait_count(1), [{"ready": True}])
+                    writer.write('{"start": 5}\n')
+                    writer.flush()
+                    deadline = time.monotonic() + 3
+                    while not started.exists():
+                        self.assertLess(time.monotonic(), deadline)
+                        time.sleep(0.005)
+                    writer.write('{"stop": 5, "transcribe": true}\n')
+                    writer.flush()
+                    replies = captured.wait_count(2)
+                    self.assertEqual(replies[-1], {"session": 5, "error": "busy"})
+                finally:
+                    writer.close()
+                    thread.join(timeout=5)
+            log_text = log_path.read_text()
+            self.assertIn("broken busy mic", log_text)
+            self.assertIn("exit 4", log_text)
 
     def test_recorder_privacy(self):
         for name, pw_has_raw in (("pw-record", True), ("parec", False)):
