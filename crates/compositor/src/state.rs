@@ -12,6 +12,7 @@ mod control;
 use crate::pending_sequence::{PendingSequence, PendingStep};
 use std::time::Instant;
 
+use crate::keyboard_layout::{CompiledLayout, EnvironmentLayout, resolve_layout, resolve_startup_layout};
 use crate::layout_window::LayoutWindow;
 
 use smithay::{
@@ -22,7 +23,7 @@ use smithay::{
     desktop::{Space, Window},
     input::{
         Seat, SeatHandler, SeatState,
-        keyboard::{FilterResult, KeyboardHandle, KeyboardTarget, Keycode, ModifiersState, XkbConfig, xkb},
+        keyboard::{FilterResult, KeyboardHandle, KeyboardTarget, Keycode, ModifiersState, xkb},
         pointer::CursorImageStatus,
     },
     output::Output,
@@ -277,6 +278,7 @@ pub struct Compositor {
     seat: Seat<Self>,
     shortcut_keycodes: Vec<(Keycode, u32)>,
     text_keys: std::collections::HashMap<char, (Keycode, ModifiersState)>,
+    dead_text_keys: std::collections::HashMap<char, (Keycode, ModifiersState)>,
     keymap: String,
     pub(crate) text_input: crate::text_input::TextInput,
     pub(crate) capture_sessions: crate::image_capture::Sessions,
@@ -355,12 +357,6 @@ pub enum SetupError {
     DesktopEntries(#[from] std::io::Error),
 }
 
-fn default_keymap() -> Result<xkb::Keymap, SetupError> {
-    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-    xkb::Keymap::new_from_names(&context, "", "", "", "", None, xkb::KEYMAP_COMPILE_NO_FLAGS)
-        .ok_or(SetupError::KeymapCompilation)
-}
-
 impl Compositor {
     /// The compiled map shared by Wayland and X11 clients.
     #[must_use]
@@ -378,6 +374,7 @@ impl Compositor {
             .clone()
             .set_keymap_from_string(self, serialized.clone())?;
         self.text_keys = text_keys(keymap);
+        self.dead_text_keys = dead_text_keys(keymap);
         self.shortcut_keycodes = (keymap.min_keycode().raw()..=keymap.max_keycode().raw())
             .map(|code| {
                 let keycode = Keycode::new(code);
@@ -392,11 +389,27 @@ impl Compositor {
     ///
     /// # Errors
     /// The keyboard keymap fails to load or the desktop entry worker cannot start.
+    pub fn new(display: &DisplayHandle) -> Result<Self, SetupError> {
+        let compiled = resolve_startup_layout().map_err(|_| SetupError::KeymapCompilation)?;
+        Self::with_compiled_layout(display, &compiled)
+    }
+
+    /// # Errors
+    /// The keyboard keymap fails to load or the desktop entry worker cannot start.
+    pub fn new_with_keyboard_layout(
+        display: &DisplayHandle,
+        environment: &EnvironmentLayout,
+        connection: Option<&zbus::blocking::Connection>,
+    ) -> Result<Self, SetupError> {
+        let compiled = resolve_layout(environment, connection).map_err(|_| SetupError::KeymapCompilation)?;
+        Self::with_compiled_layout(display, &compiled)
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "one flat list of Wayland globals; splitting hides the setup order"
     )]
-    pub fn new(display: &DisplayHandle) -> Result<Self, SetupError> {
+    fn with_compiled_layout(display: &DisplayHandle, compiled: &CompiledLayout) -> Result<Self, SetupError> {
         let crate::registry::StartupGlobals {
             seat_state,
             mut seat,
@@ -411,7 +424,6 @@ impl Compositor {
             ext_data_control,
             wlr_data_control,
         } = crate::registry::create_startup_globals(display);
-        let keymap = default_keymap()?;
         // Clients repeat held keys themselves; a slow client can miss the release and repeat for a long time.
         // TEHUTI_KEY_REPEAT_RATE=0 turns repeat off.
         let repeat = |name: &str, default: i32| {
@@ -422,11 +434,10 @@ impl Compositor {
                 .unwrap_or(default)
         };
         let keyboard = seat.add_keyboard(
-            XkbConfig::default(),
+            compiled.chosen.names.to_xkb_config(),
             repeat("TEHUTI_KEY_REPEAT_DELAY", 200),
             repeat("TEHUTI_KEY_REPEAT_RATE", 25),
         )?;
-        let text_keys = text_keys(&keymap);
         let pointer = seat.add_pointer();
         let mut compositor = Self {
             menu_config: crate::system_menu::Config::default(),
@@ -532,7 +543,8 @@ impl Compositor {
             controller_session: tehuti_core::controller::State::default(),
             seat,
             shortcut_keycodes: Vec::new(),
-            text_keys,
+            text_keys: std::collections::HashMap::new(),
+            dead_text_keys: std::collections::HashMap::new(),
             keymap: String::new(),
             text_input: crate::text_input::TextInput::default(),
             capture_sessions: crate::image_capture::Sessions::default(),
@@ -547,7 +559,7 @@ impl Compositor {
             virtual_pad_talk: Vec::new(),
             display: display.clone(),
         };
-        compositor.set_keymap(&keymap)?;
+        compositor.set_keymap(&compiled.keymap)?;
         let (names, locked, current) = crate::wallpaper::choices();
         let _rejection = compositor.dispatch(DispatchInput::Wallpapers {
             names,
@@ -4806,16 +4818,21 @@ impl Compositor {
                 ));
                 continue;
             }
-            let Some((keycode, modifiers)) = self.text_keys.get(&character).copied() else {
+            if let Some((keycode, modifiers)) = self.text_keys.get(&character).copied() {
+                self.tap_keycode_with_keysyms(keycode, &modifier_keys(modifiers));
+            } else if let Some((keycode, modifiers)) = self.dead_text_keys.get(&character).copied()
+                && let Some((space, _)) = self.text_keys.get(&' ').copied()
+            {
+                self.tap_keycode_with_keysyms(keycode, &modifier_keys(modifiers));
+                self.tap_keycode(space);
+            } else {
                 tracing::warn!(
                     ?client,
                     ?surface,
                     ?character,
                     "text character unavailable in client keymap; skipped"
                 );
-                continue;
-            };
-            self.tap_keycode_with_keysyms(keycode, &modifier_keys(modifiers));
+            }
         }
     }
 
@@ -5767,22 +5784,39 @@ fn modifier_keys(modifiers: ModifiersState) -> Vec<&'static str> {
 }
 
 fn text_keys(keymap: &xkb::Keymap) -> std::collections::HashMap<char, (Keycode, ModifiersState)> {
+    keys_by_character(keymap, |state, keycode| {
+        let text = state.key_get_utf8(keycode);
+        let mut characters = text.chars();
+        characters.next().filter(|_| characters.next().is_none())
+    })
+}
+
+/// Characters a layout reaches with a dead key followed by Space (<https://www.x.org/releases/current/doc/libX11/i18n/compose/en_US.UTF-8.html>).
+fn dead_text_keys(keymap: &xkb::Keymap) -> std::collections::HashMap<char, (Keycode, ModifiersState)> {
+    keys_by_character(keymap, |state, keycode| match state.key_get_one_sym(keycode) {
+        xkb::Keysym::dead_tilde => Some('~'),
+        xkb::Keysym::dead_circumflex => Some('^'),
+        xkb::Keysym::dead_grave => Some('`'),
+        xkb::Keysym::dead_acute => Some('\''),
+        xkb::Keysym::dead_diaeresis => Some('"'),
+        _ => None,
+    })
+}
+
+fn keys_by_character(
+    keymap: &xkb::Keymap,
+    character: impl Fn(&xkb::State, Keycode) -> Option<char>,
+) -> std::collections::HashMap<char, (Keycode, ModifiersState)> {
     let mut keys = std::collections::HashMap::new();
     let mut state = xkb::State::new(keymap);
-    for layout in 0..keymap.num_layouts() {
-        for mask in 0..256 {
-            let _changed = state.update_mask(mask, 0, 0, 0, 0, layout);
-            let mut modifiers = ModifiersState::default();
-            modifiers.update_with(&state);
-            for code in keymap.min_keycode().raw()..=keymap.max_keycode().raw() {
-                let keycode = Keycode::new(code);
-                let text = state.key_get_utf8(keycode);
-                let mut characters = text.chars();
-                if let Some(character) = characters.next()
-                    && characters.next().is_none()
-                {
-                    let _entry = keys.entry(character).or_insert((keycode, modifiers));
-                }
+    for mask in 0..256 {
+        let _changed = state.update_mask(mask, 0, 0, 0, 0, 0);
+        let mut modifiers = ModifiersState::default();
+        modifiers.update_with(&state);
+        for code in keymap.min_keycode().raw()..=keymap.max_keycode().raw() {
+            let keycode = Keycode::new(code);
+            if let Some(character) = character(&state, keycode) {
+                let _entry = keys.entry(character).or_insert((keycode, modifiers));
             }
         }
     }
