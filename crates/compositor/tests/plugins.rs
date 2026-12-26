@@ -1391,9 +1391,10 @@ for line in sys.stdin:
     }
 }
 
+use core::time::Duration;
 use plugins::{Harness, focus, manifest, speech};
 use serde_json::Value;
-use std::{fs, os::unix::fs::PermissionsExt, path::Path};
+use std::{fs, os::unix::fs::PermissionsExt, path::Path, time::Instant};
 use tehuti_protocol::{ButtonName, ButtonState, Event, Manifest, Permission, PluginKind, Subscription};
 
 const SCRIPT: &str = include_str!("fixtures/plugins/reload.py");
@@ -2328,4 +2329,52 @@ fn dropping_the_event_loop_frees_the_plugin_reader() {
         !reader.session_alive(),
         "event loop still holds the plugin reader session"
     );
+}
+
+#[test]
+fn a_plugin_that_queues_too_many_notices_is_stopped_with_its_queue() {
+    use key_text_gap::{Seen, plugin_script, pump_until, run_ready};
+    let notice = serde_json::json!([
+        { "type": "key", "key": "a" },
+        { "type": "text", "text": "again" }
+    ]);
+    let script = plugin_script("gate", &vec![notice; 200]);
+    let (directory, mut display, mut compositor, mut event_loop, client) =
+        run_ready(&[("plugin", &script)], &["gate"]);
+    fs::write(directory.path().join("gate"), b"x").unwrap();
+    pump_until(&mut event_loop, &mut display, &mut compositor, |compositor| {
+        compositor.initialized_plugins() == 0
+    });
+    let stopped = Instant::now();
+    pump_until(&mut event_loop, &mut display, &mut compositor, |_| {
+        stopped.elapsed() > Duration::from_millis(300)
+    });
+    let texts = client
+        .seen()
+        .iter()
+        .filter(|(_, event)| matches!(event, Seen::Text(_)))
+        .count();
+    client.finish();
+    assert!(texts < 3, "the stopped plugin typed {texts} more times");
+}
+
+#[test]
+fn the_delayed_text_of_a_plugin_that_exits_still_applies() {
+    use key_text_gap::{Seen, key_a, plugin_script, pump_until, run_ready};
+    let script = plugin_script(
+        "gate",
+        &[serde_json::json!([
+            { "type": "key", "key": "a" },
+            { "type": "text", "text": "last" }
+        ])],
+    ) + "        sys.exit()\n";
+    let (directory, mut display, mut compositor, mut event_loop, client) =
+        run_ready(&[("plugin", &script)], &["gate"]);
+    fs::write(directory.path().join("gate"), b"x").unwrap();
+    pump_until(&mut event_loop, &mut display, &mut compositor, |_| {
+        client.seen().len() >= 2
+    });
+    let kinds: Vec<Seen> = client.seen().into_iter().map(|(_, event)| event).collect();
+    client.finish();
+    assert_eq!(kinds, [Seen::Key(key_a()), Seen::Text("last".into())]);
 }

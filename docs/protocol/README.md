@@ -82,10 +82,11 @@ these notices: `actions`, `speech.hints`, `speech.language`, `invoke.words`, `ve
 `pad_overrides`, `status` and `notice`. It can also send `submit_actions` requests.
 
 Sometimes an `actions` notice lists a `key` action directly followed by a
-`text` action. Then the core waits 50 ms after the key, while later notices from
-the same plugin wait their turn. After that, it applies the rest of the list in
-order to the client that has focus at that time. This lets the client react to
-the key first.
+`text` action. Then the core waits 50 ms after the key. After that, it applies
+the rest of the list in order to the client that has focus at that time. This
+lets the client react to the key first. Later `actions` and `notice` notices
+from the same plugin wait their turn; the other notices apply at once. A plugin
+with more than 64 waiting notices is stopped, and its queue is dropped.
 
 Ids are unsigned integers from 0 through 18446744073709551615. An id is never
 a string, a fraction or a negative number. A reply requires an id. A notice

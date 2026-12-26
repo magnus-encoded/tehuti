@@ -982,9 +982,9 @@ fn enqueue_notice(
     }
     let waiting = {
         let mut session = session.borrow_mut();
-        let was_empty = session.waiting_actions.is_empty();
-        session.waiting_actions.push_back(actions);
-        !was_empty
+        let waiting = session.has_waiting_actions();
+        session.queue_actions(actions);
+        waiting
     };
     if !waiting {
         drain_notices(session, compositor, schedule);
@@ -993,7 +993,7 @@ fn enqueue_notice(
 
 fn drain_notices(session: &Rc<RefCell<Session>>, compositor: &mut Compositor, schedule: &mut dyn FnMut()) {
     loop {
-        let Some(actions) = session.borrow_mut().waiting_actions.pop_front() else {
+        let Some(actions) = session.borrow_mut().next_actions() else {
             break;
         };
         let (now, rest) = split_at_key_text(actions);
@@ -1001,7 +1001,7 @@ fn drain_notices(session: &Rc<RefCell<Session>>, compositor: &mut Compositor, sc
             compositor.apply_plugin_action(&action);
         }
         if !rest.is_empty() {
-            session.borrow_mut().waiting_actions.push_front(rest);
+            session.borrow_mut().resume_actions_with(rest);
             schedule();
             return;
         }
@@ -1014,7 +1014,7 @@ fn schedule_rest<Data: 'static>(
     compositor_of: fn(&mut Data) -> &mut Compositor,
 ) {
     let Some(loop_handle) = upgrade_loop() else {
-        session.borrow_mut().waiting_actions.clear();
+        session.borrow_mut().drop_waiting_actions();
         return;
     };
     let next_upgrade = Rc::clone(upgrade_loop);
@@ -1030,7 +1030,7 @@ fn schedule_rest<Data: 'static>(
     );
     if let Err(error) = inserted {
         tracing::warn!(%error, "plugin delayed actions dropped");
-        session.borrow_mut().waiting_actions.clear();
+        session.borrow_mut().drop_waiting_actions();
     }
 }
 
