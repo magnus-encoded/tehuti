@@ -147,8 +147,8 @@ or project name on the focus chip. Labels are trimmed and must contain a
 non-whitespace character; NUL is rejected. The first context
 for an application id decides its label. The `*` context's label is ignored.
 Reloading contexts updates the label without another focus change.
-A titled context with its own `label` names its window on the bar while that
-window has focus, so a launcher and a game sharing one application id can read
+A titled context with its own `label` names its windows on the
+bar, in the launcher and for voice, so a launcher and a game sharing one application id can read
 differently. A titled context without a `label` falls back to the application's
 untitled label, then to the desktop entry name, then to the application id.
 
