@@ -107,6 +107,7 @@ pub mod brightness;
 pub mod driver;
 mod driver_shot;
 pub mod key_release;
+pub mod keyboard_layout;
 pub mod menu_watch;
 pub mod volume;
 

@@ -12,6 +12,7 @@ mod control;
 use crate::pending_sequence::{PendingSequence, PendingStep};
 use std::time::Instant;
 
+use crate::keyboard_layout::{CompiledLayout, EnvironmentLayout, resolve_layout, resolve_startup_layout};
 use crate::layout_window::LayoutWindow;
 
 use smithay::{
@@ -22,7 +23,7 @@ use smithay::{
     desktop::{Space, Window},
     input::{
         Seat, SeatHandler, SeatState,
-        keyboard::{FilterResult, KeyboardHandle, KeyboardTarget, Keycode, ModifiersState, XkbConfig, xkb},
+        keyboard::{FilterResult, KeyboardHandle, KeyboardTarget, Keycode, ModifiersState, xkb},
         pointer::CursorImageStatus,
     },
     output::Output,
@@ -355,12 +356,6 @@ pub enum SetupError {
     DesktopEntries(#[from] std::io::Error),
 }
 
-fn default_keymap() -> Result<xkb::Keymap, SetupError> {
-    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-    xkb::Keymap::new_from_names(&context, "", "", "", "", None, xkb::KEYMAP_COMPILE_NO_FLAGS)
-        .ok_or(SetupError::KeymapCompilation)
-}
-
 impl Compositor {
     /// The compiled map shared by Wayland and X11 clients.
     #[must_use]
@@ -392,11 +387,27 @@ impl Compositor {
     ///
     /// # Errors
     /// The keyboard keymap fails to load or the desktop entry worker cannot start.
+    pub fn new(display: &DisplayHandle) -> Result<Self, SetupError> {
+        let compiled = resolve_startup_layout().map_err(|_| SetupError::KeymapCompilation)?;
+        Self::with_compiled_layout(display, &compiled)
+    }
+
+    /// # Errors
+    /// The keyboard keymap fails to load or the desktop entry worker cannot start.
+    pub fn new_with_keyboard_layout(
+        display: &DisplayHandle,
+        environment: &EnvironmentLayout,
+        connection: Option<&zbus::blocking::Connection>,
+    ) -> Result<Self, SetupError> {
+        let compiled = resolve_layout(environment, connection).map_err(|_| SetupError::KeymapCompilation)?;
+        Self::with_compiled_layout(display, &compiled)
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "one flat list of Wayland globals; splitting hides the setup order"
     )]
-    pub fn new(display: &DisplayHandle) -> Result<Self, SetupError> {
+    fn with_compiled_layout(display: &DisplayHandle, compiled: &CompiledLayout) -> Result<Self, SetupError> {
         let crate::registry::StartupGlobals {
             seat_state,
             mut seat,
@@ -411,7 +422,6 @@ impl Compositor {
             ext_data_control,
             wlr_data_control,
         } = crate::registry::create_startup_globals(display);
-        let keymap = default_keymap()?;
         // Clients repeat held keys themselves; a slow client can miss the release and repeat for a long time.
         // TEHUTI_KEY_REPEAT_RATE=0 turns repeat off.
         let repeat = |name: &str, default: i32| {
@@ -422,11 +432,10 @@ impl Compositor {
                 .unwrap_or(default)
         };
         let keyboard = seat.add_keyboard(
-            XkbConfig::default(),
+            compiled.chosen.names.to_xkb_config(),
             repeat("TEHUTI_KEY_REPEAT_DELAY", 200),
             repeat("TEHUTI_KEY_REPEAT_RATE", 25),
         )?;
-        let text_keys = text_keys(&keymap);
         let pointer = seat.add_pointer();
         let mut compositor = Self {
             menu_config: crate::system_menu::Config::default(),
@@ -532,7 +541,7 @@ impl Compositor {
             controller_session: tehuti_core::controller::State::default(),
             seat,
             shortcut_keycodes: Vec::new(),
-            text_keys,
+            text_keys: std::collections::HashMap::new(),
             keymap: String::new(),
             text_input: crate::text_input::TextInput::default(),
             capture_sessions: crate::image_capture::Sessions::default(),
@@ -547,7 +556,7 @@ impl Compositor {
             virtual_pad_talk: Vec::new(),
             display: display.clone(),
         };
-        compositor.set_keymap(&keymap)?;
+        compositor.set_keymap(&compiled.keymap)?;
         let (names, locked, current) = crate::wallpaper::choices();
         let _rejection = compositor.dispatch(DispatchInput::Wallpapers {
             names,
