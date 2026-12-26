@@ -1,6 +1,7 @@
 //! The speech resolver runs off the compositor loop, and its real curl path holds up.
 
-#[cfg(test)]
+#![cfg(test)]
+
 mod tests {
     use core::{cell::Cell, time::Duration};
     use std::rc::Rc;
@@ -115,7 +116,11 @@ mod tests {
         }
     }
 
-    fn lines(path: &Path) -> Vec<serde_json::Value> {
+    #[expect(
+        clippy::redundant_pub_crate,
+        reason = "test helpers also satisfy unreachable_pub"
+    )]
+    pub(super) fn lines(path: &Path) -> Vec<serde_json::Value> {
         std::fs::read_to_string(path)
             .unwrap_or_default()
             .lines()
@@ -141,16 +146,24 @@ mod tests {
         (display, compositor)
     }
 
-    struct Rig {
+    #[expect(
+        clippy::redundant_pub_crate,
+        reason = "test helpers also satisfy unreachable_pub"
+    )]
+    pub(super) struct Rig {
         _display: Display<Compositor>,
-        compositor: Compositor,
+        pub(super) compositor: Compositor,
         event_loop: EventLoop<'static, Compositor>,
-        log_path: PathBuf,
+        pub(super) log_path: PathBuf,
         arrived: Rc<Cell<usize>>,
         directory: tempfile::TempDir,
     }
 
-    fn rig(delays: Vec<(&'static str, Duration)>) -> Rig {
+    #[expect(
+        clippy::redundant_pub_crate,
+        reason = "test helpers also satisfy unreachable_pub"
+    )]
+    pub(super) fn rig(delays: Vec<(&'static str, Duration)>) -> Rig {
         let directory = tempfile::tempdir().unwrap();
         let (display, mut compositor) = editor_compositor(directory.path());
         let opt_in = OptIn::stored_at(Store::new(directory.path().join("opt-in")));
@@ -185,7 +198,7 @@ mod tests {
     }
 
     impl Rig {
-        fn say(&mut self, text: &str) {
+        pub(super) fn say(&mut self, text: &str) {
             self.compositor.handle(&Event::Speech {
                 text: tehuti_protocol::Text::new(text.into()).unwrap(),
             });
@@ -561,4 +574,37 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
         }
         assert!(ApiKey::new("sk-abc_123".into()).is_some());
     }
+}
+
+#[test]
+fn built_in_phrases_bypass_the_speech_resolver() {
+    use tehuti_protocol::{ButtonName, ButtonState, Event};
+
+    let mut rig = tests::rig(Vec::new());
+    rig.say("stack");
+    assert!(
+        !rig.compositor.speech_resolver_waiting(),
+        "stack must bypass the speech resolver"
+    );
+    assert!(
+        rig.compositor
+            .adjuster()
+            .is_some_and(tehuti_core::adjuster::Gauge::is_stack),
+        "stack must open its gauge immediately"
+    );
+    assert_eq!(tests::lines(&rig.log_path), Vec::<serde_json::Value>::new());
+
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        rig.compositor.handle(&Event::Button {
+            name: ButtonName::East,
+            state,
+        });
+    }
+    assert!(rig.compositor.adjuster().is_none());
+
+    rig.say("zebra quartz umbrella");
+    assert!(
+        rig.compositor.speech_resolver_waiting(),
+        "an unknown phrase must wait for the speech resolver"
+    );
 }
