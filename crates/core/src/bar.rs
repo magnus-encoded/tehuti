@@ -226,7 +226,8 @@ impl Bar {
         }
     }
 
-    fn label(&self, app_id: Option<&str>, title: &str) -> Option<&str> {
+    #[must_use]
+    pub fn label(&self, app_id: Option<&str>, title: &str) -> Option<&str> {
         let app_id = app_id?;
         crate::select_title_match(
             self.titled_labels

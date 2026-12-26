@@ -4973,15 +4973,16 @@ impl Compositor {
                     let attributes = attributes
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    Some(self.dispatch.core().bar().window_label(
-                        self.dispatch.core().label(attributes.app_id.as_deref()),
-                        attributes.title.as_deref(),
-                        attributes.app_id.as_deref(),
-                    ))
+                    Some(self.window_chip(attributes.app_id.as_deref(), attributes.title.as_deref()))
                 })?;
                 Some((title, focused))
             })
             .collect()
+    }
+
+    fn window_chip(&self, app_id: Option<&str>, title: Option<&str>) -> String {
+        let bar = self.dispatch.core().bar();
+        bar.window_label(bar.label(app_id, title.unwrap_or_default()), title, app_id)
     }
 
     fn recording_bar(&self, bar: tehuti_core::bar::Bar) -> tehuti_core::bar::Bar {
@@ -5631,11 +5632,7 @@ impl Compositor {
                     let attributes = attributes
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let chip = self.dispatch.core().bar().window_label(
-                        self.dispatch.core().label(attributes.app_id.as_deref()),
-                        attributes.title.as_deref(),
-                        attributes.app_id.as_deref(),
-                    );
+                    let chip = self.window_chip(attributes.app_id.as_deref(), attributes.title.as_deref());
                     Some(crate::destinations::Window {
                         identity: placed.identity,
                         app_id: attributes.app_id.clone().unwrap_or_default(),
