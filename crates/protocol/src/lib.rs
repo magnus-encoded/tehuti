@@ -1540,26 +1540,24 @@ struct ButtonMapping {
 }
 
 impl MappingAction {
-    fn validate_confirm(&self, confirm: Option<bool>, name: &str) -> Result<bool, String> {
-        match confirm {
-            None => Ok(false),
-            Some(true)
-                if matches!(
-                    self,
-                    Self::Key { hold: None, .. }
-                        | Self::Sequence { .. }
-                        | Self::Text { .. }
-                        | Self::Launch { .. }
-                        | Self::Close { .. }
-                        | Self::Restart { .. }
-                ) =>
-            {
-                Ok(true)
-            }
-            Some(_) => Err(format!(
+    fn validate_confirm(&self, confirm: Option<bool>, name: &str) -> Result<(), String> {
+        let allowed = matches!(
+            self,
+            Self::Key { hold: None, .. }
+                | Self::Sequence { .. }
+                | Self::Text { .. }
+                | Self::Launch { .. }
+                | Self::Close { .. }
+                | Self::Restart { .. }
+        );
+        if let Some(enabled) = confirm
+            && (!enabled || !allowed)
+        {
+            return Err(format!(
                 "{name}: confirm must be true beside key without hold, sequence, text, launch, close or restart"
-            )),
+            ));
         }
+        Ok(())
     }
 
     fn action(&self) -> Action {
@@ -1644,8 +1642,10 @@ fn validate_push_to_talk(buttons: Option<&[ButtonName]>) -> Result<(), String> {
 fn validate_buttons(context: &ContextFile) -> Result<(), String> {
     for (button, mapping) in &context.buttons {
         let action = &mapping.action;
-        let name = toml::Value::try_from(button).map_err(|error| error.to_string())?;
-        action.validate_confirm(mapping.confirm, &format!("buttons.{name}"))?;
+        if mapping.confirm.is_some() {
+            let name = toml::Value::try_from(button).map_err(|error| error.to_string())?;
+            action.validate_confirm(mapping.confirm, &format!("buttons.{name}"))?;
+        }
         if matches!(action, MappingAction::Key { hold: Some(true), mods, .. } if !mods.is_empty()) {
             return Err(format!("button {button:?} cannot hold a key with mods"));
         }
@@ -1983,7 +1983,7 @@ fn speech_entry(
     let entry: SpeechEntryFile = value
         .try_into()
         .map_err(|error: toml::de::Error| format!("{name}: {error}"))?;
-    let confirm = entry.action.validate_confirm(entry.confirm, &name)?;
+    entry.action.validate_confirm(entry.confirm, &name)?;
     if matches!(entry.action, MappingAction::Key { hold: Some(true), .. }) {
         return Err(format!(
             "speech phrase {mapped:?} cannot hold a key; hold is for buttons"
@@ -1997,7 +1997,7 @@ fn speech_entry(
     record_launch_phrase(launch_phrases, &entry.action, mapped);
     speech_templates::validate(mapped, &entry.action)?;
     Ok(SpeechEntry {
-        confirm,
+        confirm: entry.confirm.is_some(),
         folded: fold_phrase(mapped),
         phrase: mapped.to_owned(),
         action: entry.action,

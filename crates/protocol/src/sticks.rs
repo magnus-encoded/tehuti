@@ -131,7 +131,7 @@ pub(crate) fn parse_sticks(file: SticksFile) -> Result<Vec<StickMapping>, String
                 StickEntries::Many(entries) => entries,
             };
             for entry in entries {
-                let confirm = entry.action.validate_confirm(entry.confirm, &name)?;
+                entry.action.validate_confirm(entry.confirm, &name)?;
                 if entry.with.is_some_and(|button| !FACE_BUTTONS.contains(&button)) {
                     return Err(format!("stick {name}: with must be a face button"));
                 }
@@ -148,7 +148,7 @@ pub(crate) fn parse_sticks(file: SticksFile) -> Result<Vec<StickMapping>, String
                     direction,
                     with: entry.with,
                     repeat: entry.repeat,
-                    confirm,
+                    confirm: entry.confirm.is_some(),
                     action: entry.action.action(),
                 });
             }
