@@ -86,6 +86,15 @@ impl Canvas {
         );
     }
 
+    pub(super) fn text_width(&self, text: &str, size: usize) -> usize {
+        let pixels = size as f32 * self.scale.1;
+        let width: f32 = text
+            .chars()
+            .map(|character| self.font.metrics(character, pixels).advance_width.ceil())
+            .sum();
+        (width / self.scale.0).round() as usize
+    }
+
     pub(crate) fn line(
         &mut self,
         bounds: (usize, usize, usize, usize),

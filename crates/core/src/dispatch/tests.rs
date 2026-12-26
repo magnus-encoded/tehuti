@@ -2617,20 +2617,38 @@ proptest! {
     }
 }
 
+fn settings_hints(state: &State) -> Vec<String> {
+    state
+        .settings()
+        .button_hint()
+        .iter()
+        .map(|piece| piece.text(&|_| true))
+        .collect()
+}
+
 #[test]
-fn settings_button_hints_name_a_and_b_through_navigation_and_confirmation() {
+fn settings_button_hints_show_a_and_b_through_navigation_and_confirmation() {
     let mut world = World::default();
     let state = open_display(&mut world);
-    assert_eq!(state.settings().button_hint(), "D-PAD: MOVE   A: APPLY   B: BACK");
+    assert_eq!(
+        settings_hints(&state),
+        ["D-pad", "Move", "A", "Apply", "B", "Back"]
+    );
     let state = settings_button(&mut world, state, ButtonName::DpadRight);
     let state = settings_button(&mut world, state, ButtonName::South);
     let state = world.run(state, Input::ModeApplied(Some(1)));
-    assert_eq!(state.settings().button_hint(), "A: KEEP THIS MODE");
+    assert_eq!(settings_hints(&state), ["A", "Keep this mode"]);
     let state = settings_button(&mut world, state, ButtonName::South);
-    assert_eq!(state.settings().button_hint(), "D-PAD: MOVE   A: APPLY   B: BACK");
+    assert_eq!(
+        settings_hints(&state),
+        ["D-pad", "Move", "A", "Apply", "B", "Back"]
+    );
     let state = settings_button(&mut world, state, ButtonName::East);
     let state = settings_button(&mut world, state, ButtonName::East);
-    assert_eq!(state.settings().button_hint(), "D-PAD: MOVE   A: OPEN   B: CLOSE");
+    assert_eq!(
+        settings_hints(&state),
+        ["D-pad", "Move", "A", "Open", "B", "Close"]
+    );
 }
 
 proptest! {
@@ -3793,7 +3811,10 @@ fn disabling_the_controller_in_use_takes_a_second_confirm() {
         "the first confirm only asks"
     );
     assert!(state.settings().input.controller_enabled("Wireless Controller"));
-    assert!(state.settings().button_hint().contains("DISABLE THE PAD IN USE"));
+    assert_eq!(
+        settings_hints(&state),
+        ["A", "Disable the pad in use", "B", "Keep it"]
+    );
     let state = settings_button(&mut world, state, ButtonName::South);
     assert_eq!(
         input_effects(&world),
@@ -4898,7 +4919,10 @@ fn nintendo_settings_confirm_on_east_and_go_back_on_south() {
     let mut state = State::default();
     state.core_mut().set_pad_family(crate::pad::PadFamily::Nintendo);
     let state = world.run(state, speech_event("pop the hood"));
-    assert_eq!(state.settings().button_hint(), "D-PAD: MOVE   A: OPEN   B: CLOSE");
+    assert_eq!(
+        settings_hints(&state),
+        ["D-pad", "Move", "A", "Open", "B", "Close"]
+    );
     let state = tap_button(&mut world, state, ButtonName::East);
     assert_eq!(state.settings().page, Page::Display);
     let state = tap_button(&mut world, state, ButtonName::South);
@@ -4914,14 +4938,14 @@ fn settings_hints_and_navigation_follow_the_connected_pad_family() {
     state.core_mut().set_pad_family(crate::pad::PadFamily::Symbols);
     let state = world.run(state, speech_event("pop the hood"));
     assert_eq!(
-        state.settings().button_hint(),
-        "D-PAD: MOVE   Cross: OPEN   Circle: CLOSE"
+        settings_hints(&state),
+        ["D-pad", "Move", "Cross", "Open", "Circle", "Close"]
     );
     let state = tap_button(&mut world, state, ButtonName::South);
     assert_eq!(state.settings().page, Page::Display);
     assert_eq!(
-        state.settings().button_hint(),
-        "D-PAD: MOVE   Cross: APPLY   Circle: BACK"
+        settings_hints(&state),
+        ["D-pad", "Move", "Cross", "Apply", "Circle", "Back"]
     );
     let state = tap_button(&mut world, state, ButtonName::East);
     assert_eq!(state.settings().page, Page::Categories);
@@ -5104,8 +5128,8 @@ fn wallpaper_hints_and_save_follow_the_connected_pad_family() {
     let state = tap_button(&mut world, state, ButtonName::South);
     assert_eq!(state.settings().page, Page::Wallpaper);
     assert_eq!(
-        state.settings().button_hint(),
-        "D-PAD: PREVIEW   Cross: SAVE   Circle: CANCEL"
+        settings_hints(&state),
+        ["D-pad", "Preview", "Cross", "Save", "Circle", "Cancel"]
     );
     let state = tap_button(&mut world, state, ButtonName::DpadDown);
     let state = tap_button(&mut world, state, ButtonName::South);

@@ -51,6 +51,7 @@ pub enum Shape {
     Triangle,
     /// A D-pad with one arm lit.
     Dpad(Direction),
+    NeutralDpad,
     /// View: two overlapping windows.
     View,
     /// Menu: three lines.
@@ -67,6 +68,7 @@ impl Shape {
             Self::Ring => "Circle".into(),
             Self::Square => "Square".into(),
             Self::Triangle => "Triangle".into(),
+            Self::NeutralDpad => "D-pad".into(),
             Self::Dpad(Direction::Upward) => "Up".into(),
             Self::Dpad(direction) => format!("{direction:?}"),
             Self::View => "View".into(),

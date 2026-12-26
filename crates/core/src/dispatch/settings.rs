@@ -8,6 +8,7 @@ use super::{
     },
 };
 use crate::pad::{PadFamily, Role};
+use crate::ticker::{Piece, Rgb, Shape};
 use crate::tiles::{Direction, Focus, clamp, first, settle, step};
 use core::time::Duration;
 use tehuti_protocol::{ButtonName, ButtonState, Event};
@@ -92,37 +93,50 @@ impl Settings {
     }
 
     #[must_use]
-    pub fn button_hint(&self) -> String {
-        let confirm = self.pad_family.label(self.pad_family.button(Role::Confirm));
-        let back = self.pad_family.label(self.pad_family.button(Role::Back));
+    pub fn button_hint(&self) -> Vec<Piece> {
+        use super::UpdatesRow;
+        let word = |text: &str| Piece::Text(text.into());
+        let confirm = self.pad_family.glyph(Role::Confirm);
         if self.remaining.is_some() {
-            format!("{confirm}: KEEP THIS MODE")
-        } else {
-            match self.page {
-                Page::Updates if self.updates.pending == Some(super::UpdatesRow::PreviousVersion) => {
-                    format!("{confirm}: CONFIRM PREVIOUS VERSION   {back}: CANCEL")
-                }
-                Page::Updates if self.updates.row == super::UpdatesRow::Channel => {
-                    format!("D-PAD: MOVE / CHOOSE   {back}: BACK")
-                }
-                Page::Updates => format!("D-PAD: MOVE   {confirm}: SELECT   {back}: BACK"),
-                Page::Categories => format!("D-PAD: MOVE   {confirm}: OPEN   {back}: CLOSE"),
-                Page::Input if self.input.pending_disable.is_some() => {
-                    format!("{confirm}: DISABLE THE PAD IN USE   {back}: KEEP IT")
-                }
-                Page::Display if self.display_focus.row == Self::CORNER_ROW => {
-                    let left = self.pad_family.label(ButtonName::LeftBumper);
-                    let right = self.pad_family.label(ButtonName::RightBumper);
-                    let tile = self.display_focus.col.saturating_add(1);
-                    let total = crate::bar_corner::Item::ALL.len();
-                    format!(
-                        "D-PAD: MOVE ({tile}/{total})   {confirm}: ADD/REMOVE   {left}/{right}: ORDER   {back}: BACK"
-                    )
-                }
-                Page::Display | Page::Input => format!("D-PAD: MOVE   {confirm}: APPLY   {back}: BACK"),
-                Page::Wallpaper => format!("D-PAD: PREVIEW   {confirm}: SAVE   {back}: CANCEL"),
-            }
+            return vec![confirm, word("Keep this mode")];
         }
+        let back = self.pad_family.glyph(Role::Back);
+        let dpad = Piece::Glyph {
+            shape: Shape::NeutralDpad,
+            colour: Rgb::WHITE,
+        };
+        let (movement, action, exit) = match self.page {
+            Page::Categories => ("Move", "Open", "Close"),
+            Page::Updates if self.updates.pending == Some(UpdatesRow::PreviousVersion) => {
+                return vec![confirm, word("Confirm previous version"), back, word("Cancel")];
+            }
+            Page::Updates => match self.updates.row {
+                UpdatesRow::Channel => return vec![dpad, word("Move / Choose"), back, word("Back")],
+                UpdatesRow::PreviousVersion => ("Move", "Roll back", "Back"),
+                UpdatesRow::Install | UpdatesRow::Restart => ("Move", "Select", "Back"),
+            },
+            Page::Input if self.input.pending_disable.is_some() => {
+                return vec![confirm, word("Disable the pad in use"), back, word("Keep it")];
+            }
+            Page::Display if self.display_focus.row == Self::CORNER_ROW => {
+                let tile = self.display_focus.col.saturating_add(1);
+                let total = crate::bar_corner::Item::ALL.len();
+                return vec![
+                    dpad,
+                    Piece::Text(format!("Move ({tile}/{total})")),
+                    confirm,
+                    word("Add/remove"),
+                    self.pad_family.piece(ButtonName::LeftBumper),
+                    self.pad_family.piece(ButtonName::RightBumper),
+                    word("Order"),
+                    back,
+                    word("Back"),
+                ];
+            }
+            Page::Display | Page::Input => ("Move", "Apply", "Back"),
+            Page::Wallpaper => ("Preview", "Save", "Cancel"),
+        };
+        vec![dpad, word(movement), confirm, word(action), back, word(exit)]
     }
 
     /// Sets the connected pads shown on the Input page; a new pad joins the end of the row.
