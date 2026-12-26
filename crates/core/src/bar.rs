@@ -252,7 +252,7 @@ impl Bar {
         self.level
     }
 
-    fn shows_focus_title(&self) -> Option<&str> {
+    fn visible_focus_title(&self) -> Option<&str> {
         if self.level != crate::Level::App {
             return None;
         }
@@ -276,7 +276,7 @@ impl Bar {
                 tone: Tone::Context,
             }]
         };
-        if let Some(title) = self.shows_focus_title() {
+        if let Some(title) = self.visible_focus_title() {
             segments.push(Segment {
                 text: title.into(),
                 tone: Tone::Unfocused,
@@ -412,7 +412,7 @@ impl Bar {
         } else {
             1
         };
-        if self.shows_focus_title().is_some() {
+        if self.visible_focus_title().is_some() {
             start = start.saturating_add(1);
         }
         if self.level == crate::Level::App && self.status.is_some() {

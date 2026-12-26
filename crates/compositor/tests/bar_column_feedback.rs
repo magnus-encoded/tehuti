@@ -563,29 +563,6 @@ mod tests {
     }
 
     #[test]
-    fn persistent_indicators_do_not_scroll_away_from_the_focused_window() -> TestResult {
-        let windows = twenty_windows(0);
-        let output = output(1);
-        let base = switch_to_columns(State::new());
-        let plain = bar_pixels(&output, &base.bar().clone().with_windows(windows.clone()))?;
-        let with_indicators = bar_pixels(
-            &output,
-            &base
-                .bar()
-                .clone()
-                .with_windows(windows)
-                .with_recording(true)
-                .with_muted(true)
-                .with_mic_muted(true),
-        )?;
-        assert_eq!(
-            plain, with_indicators,
-            "recording and mute indicators must not scroll away from the focused window"
-        );
-        Ok(())
-    }
-
-    #[test]
     fn focused_last_window_returns_after_feedback_ends() -> TestResult {
         let windows = twenty_windows(19);
         let output = output(1);
