@@ -29,6 +29,7 @@ impl GroupKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntryAction {
     Protocol(Action),
+    Confirm { action: Action, label: String },
     OpenKeyboard,
     ToggleMouseMode,
     ShowInfo(InfoItem),
@@ -289,7 +290,11 @@ fn from_ticker(command: CommandEntry) -> Item {
         pad: command.pad,
         voice: command.voice,
         result: command.entry.result,
-        action: command.action.map_or(EntryAction::None, EntryAction::Protocol),
+        action: match (command.action, command.confirmation) {
+            (Some(action), Some(label)) => EntryAction::Confirm { action, label },
+            (Some(action), None) => EntryAction::Protocol(action),
+            (None, _) => EntryAction::None,
+        },
     }
 }
 

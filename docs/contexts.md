@@ -259,6 +259,7 @@ fields are rejected.
 | Value | Effect |
 | --- | --- |
 | `{ key = "tab", mods = ["ctrl"], hold = true }` | Taps a key. `mods` lists `ctrl`, `alt`, `shift` or `super`. `hold` keeps the key down while the button is held (buttons only; no `mods`). |
+| `{ key = "delete", confirm = true }` | Asks before running a button, stick or phrase mapping. Use `confirm = true` with `key` without `hold`, or with `sequence`, `text`, `launch`, `close` or `restart`. Omit the flag to skip the question. Other actions and `confirm = false` are errors. |
 | `{ sequence = [{ key = "b", mods = ["ctrl"] }, { key = "n" }] }` | Sends 1 to 32 key or text steps in order, releasing each step's keys and modifiers before the next (for prefix chords such as tmux). |
 | `{ text = "Hello" }` | Types Unicode text. |
 | `{ launch = "org.example.App.desktop" }` | Launches an installed desktop entry. |
@@ -270,6 +271,12 @@ fields are rejected.
 | `{ quick_info = "cycle" }` | Cycles the quick info notice through time, date and battery (buttons and sticks only). Core phrases `what time is it`, `date` and `battery` show each item directly; context phrases override them. |
 | `{ undo_dictation = true }` | Deletes the last dictated phrase. `false` is rejected. |
 | `{ secret = { entry = "mail" } }` | Asks for confirmation, then delivers the named secret entry. |
+
+The question shows the phrase, the button label or the action followed by `?`.
+Tehuti takes the pad even in passthrough mode. A fresh press of Confirm runs
+the action. Back cancels it. A stick asks once per deflection.
+A focus change, a new phrase or ten seconds without an answer cancels the action.
+The new phrase routes as usual.
 
 A phrase may also carry `icon = "..."` beside its value (see the ticker).
 

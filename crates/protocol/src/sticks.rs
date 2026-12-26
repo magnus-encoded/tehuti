@@ -66,6 +66,7 @@ impl StickDirection {
 /// One `[sticks]` entry as written: an action, an optional modifier and repeat.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 struct StickEntryFile {
+    confirm: Option<bool>,
     #[serde(default)]
     with: Option<ButtonName>,
     #[serde(default = "repeat_default")]
@@ -101,6 +102,7 @@ pub struct StickMapping {
     /// The face button that must be held, or `None` for the unmodified layer.
     pub with: Option<ButtonName>,
     pub repeat: bool,
+    pub confirm: bool,
     pub action: Action,
 }
 
@@ -120,19 +122,20 @@ pub(crate) fn parse_sticks(file: SticksFile) -> Result<Vec<StickMapping>, String
     let mut mappings: Vec<StickMapping> = Vec::new();
     for (stick, directions) in file {
         for (direction, value) in directions {
+            let name = format!("{stick:?} {direction:?}").to_lowercase();
             let entries: StickEntries = value
                 .try_into()
-                .map_err(|error: toml::de::Error| format!("sticks entry: {error}"))?;
+                .map_err(|error: toml::de::Error| format!("stick {name}: {error}"))?;
             let entries = match entries {
                 StickEntries::One(entry) => vec![entry],
                 StickEntries::Many(entries) => entries,
             };
             for entry in entries {
-                let name = format!("{stick:?} {direction:?}").to_lowercase();
+                entry.action.validate_confirm(entry.confirm, &name)?;
                 if entry.with.is_some_and(|button| !FACE_BUTTONS.contains(&button)) {
                     return Err(format!("stick {name}: with must be a face button"));
                 }
-                if matches!(entry.action, MappingAction::Key { hold: true, .. }) {
+                if matches!(entry.action, MappingAction::Key { hold: Some(true), .. }) {
                     return Err(format!("stick {name} cannot hold a key; hold is for buttons"));
                 }
                 if mappings.iter().any(|mapping| {
@@ -145,6 +148,7 @@ pub(crate) fn parse_sticks(file: SticksFile) -> Result<Vec<StickMapping>, String
                     direction,
                     with: entry.with,
                     repeat: entry.repeat,
+                    confirm: entry.confirm.is_some(),
                     action: entry.action.action(),
                 });
             }

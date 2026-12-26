@@ -413,6 +413,7 @@ pub struct State {
     launcher: Option<crate::launcher::Launcher>,
     choice_list: Option<crate::choice_list::List>,
     choice: Option<crate::choice::Open>,
+    mapping_choice: Option<crate::Confirmation>,
     audio_choice: Option<sound::OutputChoice>,
     capture_choice: Option<[crate::menu::Command; 3]>,
     settings_choice: Option<SettingsChoice>,
@@ -486,6 +487,7 @@ impl State {
             launcher: None,
             choice_list: None,
             choice: None,
+            mapping_choice: None,
             audio_choice: None,
             capture_choice: None,
             settings_choice: None,
@@ -530,6 +532,8 @@ impl State {
             || self.adjuster.is_some()
             || self.pending_read.is_pending()
             || self.audio_choice.is_some()
+            || self.mapping_choice.is_some()
+            || !self.choice_buttons.is_empty()
             || (self.tool_pad == ToolPad::Held
                 && (self.settings.open || self.keyboard.is_open() || self.mouse.active()))
     }
@@ -875,11 +879,9 @@ fn focus_gap(state: &mut State, input: Input) -> GapStep {
     GapStep::Route(Box::new(input), effects)
 }
 
-/// Advances routing by one input. Performs no I/O.
-#[must_use]
-pub fn step(mut state: State, input: Input) -> (State, Vec<Effect>) {
+fn prepare_input(state: &mut State, input: &Input) {
     if matches!(
-        &input,
+        input,
         Input::Event {
             event: Event::Button { .. },
             ..
@@ -887,6 +889,23 @@ pub fn step(mut state: State, input: Input) -> (State, Vec<Effect>) {
     ) {
         state.keyboard.record_input();
     }
+    if matches!(
+        input,
+        Input::FocusedWindowClosed
+            | Input::ControllerDisconnected
+            | Input::Event {
+                event: Event::Focus { .. },
+                ..
+            }
+    ) {
+        cancel_mapping(state);
+    }
+}
+
+/// Advances routing by one input. Performs no I/O.
+#[must_use]
+pub fn step(mut state: State, input: Input) -> (State, Vec<Effect>) {
+    prepare_input(&mut state, &input);
     let had_adjuster = state.adjuster.is_some();
     let mut closed = Vec::new();
     if matches!(input, Input::FocusedWindowClosed) {
@@ -903,6 +922,9 @@ pub fn step(mut state: State, input: Input) -> (State, Vec<Effect>) {
             (state, effects, gap)
         }
     };
+    if let Some(request) = state.core.confirmation.take() {
+        ask_mapping(&mut state, request, &mut effects);
+    }
     if matches!(state.focus_gap, FocusGap::Away(_)) && !pad_passed_through(&state) {
         gap.append(&mut leave_gap(&mut state));
     }
@@ -1150,12 +1172,48 @@ fn open_launcher(mut state: State, launcher: crate::launcher::Launcher) -> (Stat
 fn open_choice(mut state: State, choice: crate::choice::Choice) -> (State, Vec<Effect>) {
     state.audio_choice = None;
     state.capture_choice = None;
+    state.mapping_choice = None;
     state.settings_choice = None;
     state.choice_buttons.clear();
     state.choice = Some(crate::choice::Open::new(choice));
     let mut effects = Vec::new();
     release_pad(&mut state, Handoff::Open(Overlay::ChoiceList), &mut effects);
     (state, effects)
+}
+
+fn ask_mapping(state: &mut State, request: crate::Confirmation, effects: &mut Vec<Effect>) {
+    use crate::choice::{Choice, Entry, Timing};
+    let label = request.label.trim_end_matches(['.', '!', '?']);
+    let question = Choice::yes_no(format!("{label}?"), Entry::new("Yes"), Entry::new("No"))
+        .with_timing(Timing::AfterRelease(Duration::from_secs(10)));
+    let (next, opened) = open_choice(core::mem::take(state), question);
+    *state = next;
+    effects.extend(opened);
+    if let Some(choice) = &mut state.choice {
+        choice.opener_released();
+    }
+    state.choice_buttons.clone_from(&state.passthrough_buttons);
+    state.mapping_choice = Some(request);
+}
+
+fn cancel_mapping(state: &mut State) {
+    crate::plugin::cancel_confirmations(&mut state.core);
+    if state.mapping_choice.take().is_some() {
+        state.choice = None;
+    }
+}
+
+fn mapping_answer(state: &mut State, effects: &mut Vec<Effect>) {
+    if state.choice_open() {
+        return;
+    }
+    if let Some(request) = state.mapping_choice.take()
+        && let Some(choice) = state.choice.take()
+        && choice.outcome() == crate::choice::Outcome::Picked(0)
+    {
+        let actions = state.core.track_actions(request.spoken, vec![request.action]);
+        effects.extend(actions.into_iter().map(Effect::Apply));
+    }
 }
 
 fn frame_input(state: State, input: Input) -> (State, Vec<Effect>) {
@@ -2044,6 +2102,7 @@ fn route_event(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
     {
         choice.right_stick(state.choice_stick, *elapsed);
         choice.tick(*elapsed);
+        mapping_answer(state, effects);
     }
     if launcher_event(state, &event, effects) {
         return;
@@ -2095,6 +2154,7 @@ fn route_event(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
     if let Event::Tick { elapsed } = event
         && state.core.menu().is_none()
         && !state.settings.open
+        && state.mapping_choice.is_none()
         && state.choice_list.as_ref().is_none_or(|list| !list.is_open())
     {
         if state.keyboard.tick(elapsed) {
@@ -2289,6 +2349,10 @@ fn reserved_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -
                 gauge.release_button(*name);
             }
             state.adjuster_buttons.retain(|held| held != name);
+            if state.choice_buttons.contains(name) && state.core.sticks.holds(*name) {
+                let _tap = state.core.sticks.release_modifier(*name);
+                state.core.refresh_ticker();
+            }
             state.choice_buttons.retain(|held| held != name);
             state.command_overlay_buttons.retain(|held| held != name);
             if let Some(actions) = crate::escape_chord(&mut state.core, event) {
@@ -2388,6 +2452,13 @@ fn run_command_overlay_action(
         state.tool_pad = ToolPad::Held;
     }
     match action {
+        EntryAction::Confirm { action, label } => {
+            state.core.confirmation = Some(crate::Confirmation {
+                action,
+                label,
+                spoken: false,
+            });
+        }
         EntryAction::Protocol(action) => {
             let actions = state.core.track_dictation(event, vec![action]);
             emit_actions(&mut state.quick_info, actions, effects);
@@ -2736,6 +2807,7 @@ fn choice_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> 
                     sound::output_answer(state, before, effects);
                     capture_answer(state, effects);
                     settings_answer(state, effects);
+                    mapping_answer(state, effects);
                 }
             }
             true
@@ -3066,6 +3138,9 @@ fn passthrough_phrase(state: &mut State, event: &Event, effects: &mut Vec<Effect
 }
 
 fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
+    if matches!(event, Event::Speech { .. }) {
+        cancel_mapping(state);
+    }
     if system_voice_request(state, &event, effects) {
         return;
     }

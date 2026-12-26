@@ -527,6 +527,7 @@ fn passthrough_button_entries(
         Some(ResolvedButton::Command {
             scope: EntryScope::Context,
             entry: CommandEntry {
+                confirmation: None,
                 pad: entry.trigger.clone(),
                 entry,
                 voice: None,
@@ -583,6 +584,7 @@ fn resolve_mapped_button(
         return Some(ResolvedButton::Command {
             scope: EntryScope::Context,
             entry: CommandEntry {
+                confirmation: None,
                 entry: Entry::new(trigger.clone(), &action, None),
                 pad: trigger,
                 voice: None,
@@ -600,6 +602,7 @@ fn resolve_mapped_button(
         return Some(ResolvedButton::Command {
             scope: EntryScope::Global,
             entry: CommandEntry {
+                confirmation: None,
                 entry: Entry::new(trigger.clone(), &action, None),
                 pad: trigger,
                 voice: crate::layout_phrases::voice_name(layout).map(str::to_owned),
@@ -607,11 +610,26 @@ fn resolve_mapped_button(
             },
         });
     }
+    context_button(active, global, pad, button, passthrough, trigger)
+}
+
+fn context_button(
+    active: Option<&Context>,
+    global: Option<&Context>,
+    pad: PadFamily,
+    button: ButtonName,
+    passthrough: bool,
+    trigger: Vec<Piece>,
+) -> Option<ResolvedButton> {
     let (scope, context, action) = resolve_button_action(active, global, pad, button, passthrough);
+    let confirmation = context
+        .zip(action.as_ref())
+        .and_then(|(ctx, action)| crate::button_confirmation(active, ctx, button, action));
     if let Some(entry) = label_entry(active, button, pad) {
         return Some(ResolvedButton::Command {
             scope: EntryScope::Context,
             entry: CommandEntry {
+                confirmation,
                 pad: entry.trigger.clone(),
                 entry,
                 voice: None,
@@ -623,6 +641,7 @@ fn resolve_mapped_button(
     Some(ResolvedButton::Command {
         scope,
         entry: CommandEntry {
+            confirmation,
             entry: mapped_entry(trigger.clone(), context, button, &action),
             pad: trigger,
             voice: None,
@@ -702,6 +721,7 @@ fn guide_chord_command_entries(pad: PadFamily, level: crate::Level) -> Vec<Comma
                 pad.piece(direction),
             ];
             Some(CommandEntry {
+                confirmation: None,
                 entry: Entry::new(trigger.clone(), &action, None),
                 pad: trigger,
                 voice: crate::layout_phrases::voice_name(layout).map(str::to_owned),
@@ -738,7 +758,7 @@ fn mapped_entry(
 }
 
 /// What the context's `[ticker.names]` calls the key or chord an action sends.
-fn key_name<'context>(context: &'context Context, action: &Action) -> Option<&'context str> {
+pub(crate) fn key_name<'context>(context: &'context Context, action: &Action) -> Option<&'context str> {
     match action {
         Action::Key { key, mods } => context.ticker_name(*key, mods),
         Action::KeyDown { key } | Action::KeyUp { key } => context.ticker_name(*key, &[]),
@@ -780,6 +800,7 @@ fn chord_pieces(chord: &[ButtonName], pad: PadFamily) -> Vec<Piece> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandEntry {
+    pub(crate) confirmation: Option<String>,
     pub entry: Entry,
     pub pad: Vec<Piece>,
     pub voice: Option<String>,
@@ -840,6 +861,7 @@ fn context_stick_command_entries(
                 entry.result = vec![Piece::Text(name.into())];
             }
             items.push(CommandEntry {
+                confirmation: mapping.confirm.then(|| action_text(&mapping.action)),
                 entry,
                 pad: trigger,
                 voice: None,
@@ -857,16 +879,24 @@ fn merge_context_speech_entries(
 ) {
     for (action, icon, phrases) in collect_speech_groups_with_seen([Some(context)], TickerSpeech::All, seen) {
         let voice = speech_voice_label(&phrases);
+        let confirmation = phrases
+            .iter()
+            .find_map(|phrase| context.phrase_confirmation(phrase).flatten())
+            .map(str::to_owned);
         let mut attached = false;
         for item in items.iter_mut() {
             if item.action.as_ref() == Some(&action) && item.voice.is_none() {
                 item.voice = Some(voice.clone());
+                if item.confirmation.is_none() {
+                    item.confirmation.clone_from(&confirmation);
+                }
                 attached = true;
             }
         }
         if !attached {
             let trigger = speech_trigger_text(&phrases);
             items.push(CommandEntry {
+                confirmation,
                 entry: Entry::new(vec![Piece::Text(trigger)], &action, icon.as_deref()),
                 pad: Vec::new(),
                 voice: Some(voice),
