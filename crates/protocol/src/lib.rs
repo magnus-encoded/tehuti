@@ -599,7 +599,7 @@ pub struct Context {
     app_id: String,
     title: TitleMatch,
     label: Option<String>,
-    buttons: std::collections::HashMap<ButtonName, MappingAction>,
+    buttons: std::collections::HashMap<ButtonName, ButtonMapping>,
     sticks: Vec<StickMapping>,
     speech: std::collections::HashMap<String, SpeechEntry>,
     /// Words that prime speech recognition while this context is focused.
@@ -677,6 +677,7 @@ impl ZoomConfig {
 /// A speech mapping with its spelling in the file, its fuzzy key and an optional ticker icon.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SpeechEntry {
+    confirm: bool,
     phrase: String,
     folded: String,
     action: MappingAction,
@@ -693,6 +694,7 @@ impl SpeechEntry {
 
 #[derive(serde::Deserialize)]
 struct SpeechEntryFile {
+    confirm: Option<bool>,
     #[serde(default)]
     icon: Option<Text>,
     #[serde(flatten)]
@@ -1209,34 +1211,57 @@ impl Context {
     }
 
     #[must_use]
+    pub fn phrase_confirmation(&self, phrase: &str) -> Option<Option<&str>> {
+        self.speech
+            .get(&normalize_phrase(phrase))
+            .map(|entry| entry.confirm.then_some(entry.phrase.as_str()))
+    }
+
+    #[must_use]
+    pub fn confirm_button(&self, button: ButtonName) -> bool {
+        self.buttons
+            .get(&button)
+            .is_some_and(|mapping| mapping.confirm == Some(true))
+    }
+
+    #[must_use]
     pub fn key_for(&self, button: ButtonName) -> Option<KeyName> {
-        self.buttons.get(&button).and_then(|action| match action {
-            MappingAction::Key { key, mods, .. } => mods.is_empty().then_some(*key),
-            MappingAction::Text { .. }
-            | MappingAction::Secret { .. }
-            | MappingAction::Launch { .. }
-            | MappingAction::Close { .. }
-            | MappingAction::Restart { .. }
-            | MappingAction::Notify { .. }
-            | MappingAction::Layout { .. }
-            | MappingAction::Ticker { .. }
-            | MappingAction::UndoDictation { .. }
-            | MappingAction::Sequence { .. }
-            | MappingAction::QuickInfo { .. } => None,
-        })
+        self.buttons
+            .get(&button)
+            .and_then(|mapping| match &mapping.action {
+                MappingAction::Key { key, mods, .. } => mods.is_empty().then_some(*key),
+                MappingAction::Text { .. }
+                | MappingAction::Secret { .. }
+                | MappingAction::Launch { .. }
+                | MappingAction::Close { .. }
+                | MappingAction::Restart { .. }
+                | MappingAction::Notify { .. }
+                | MappingAction::Layout { .. }
+                | MappingAction::Ticker { .. }
+                | MappingAction::UndoDictation { .. }
+                | MappingAction::Sequence { .. }
+                | MappingAction::QuickInfo { .. } => None,
+            })
     }
 
     #[must_use]
     pub fn action_for(&self, button: ButtonName) -> Option<Action> {
-        self.buttons.get(&button).map(MappingAction::action)
+        self.buttons.get(&button).map(|mapping| mapping.action.action())
     }
 
     /// The key a `hold = true` mapping keeps down while `button` is held.
     #[must_use]
     pub fn held_key_for(&self, button: ButtonName) -> Option<KeyName> {
-        match self.buttons.get(&button)? {
-            MappingAction::Key { key, hold: true, .. } => Some(*key),
-            MappingAction::Key { hold: false, .. }
+        match &self.buttons.get(&button)?.action {
+            MappingAction::Key {
+                key,
+                hold: Some(true),
+                ..
+            } => Some(*key),
+            MappingAction::Key {
+                hold: None | Some(false),
+                ..
+            }
             | MappingAction::Text { .. }
             | MappingAction::Secret { .. }
             | MappingAction::Launch { .. }
@@ -1277,7 +1302,7 @@ struct ContextFile {
     #[serde(default)]
     invoke: Vec<String>,
     #[serde(default)]
-    buttons: std::collections::HashMap<ButtonName, MappingAction>,
+    buttons: std::collections::HashMap<ButtonName, ButtonMapping>,
     #[serde(default)]
     sticks: sticks::SticksFile,
     #[serde(default)]
@@ -1341,8 +1366,8 @@ enum MappingAction {
         key: KeyName,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         mods: Vec<Modifier>,
-        #[serde(default, skip_serializing_if = "core::ops::Not::not")]
-        hold: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hold: Option<bool>,
     },
     Text {
         text: Text,
@@ -1507,7 +1532,36 @@ enum QuickInfoMapping {
     Cycle,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+struct ButtonMapping {
+    confirm: Option<bool>,
+    #[serde(flatten)]
+    action: MappingAction,
+}
+
 impl MappingAction {
+    fn validate_confirm(&self, confirm: Option<bool>, name: &str) -> Result<bool, String> {
+        match confirm {
+            None => Ok(false),
+            Some(true)
+                if matches!(
+                    self,
+                    Self::Key { hold: None, .. }
+                        | Self::Sequence { .. }
+                        | Self::Text { .. }
+                        | Self::Launch { .. }
+                        | Self::Close { .. }
+                        | Self::Restart { .. }
+                ) =>
+            {
+                Ok(true)
+            }
+            Some(_) => Err(format!(
+                "{name}: confirm must be true beside key without hold, sequence, text, launch, close or restart"
+            )),
+        }
+    }
+
     fn action(&self) -> Action {
         match self {
             Self::Launch { launch } => Action::Launch {
@@ -1587,9 +1641,12 @@ fn validate_push_to_talk(buttons: Option<&[ButtonName]>) -> Result<(), String> {
 }
 
 /// A held key is one plain key on a button: speech has no release, and held modifiers would leak.
-fn validate_holds(context: &ContextFile) -> Result<(), String> {
-    for (button, action) in &context.buttons {
-        if matches!(action, MappingAction::Key { hold: true, mods, .. } if !mods.is_empty()) {
+fn validate_buttons(context: &ContextFile) -> Result<(), String> {
+    for (button, mapping) in &context.buttons {
+        let action = &mapping.action;
+        let name = toml::Value::try_from(button).map_err(|error| error.to_string())?;
+        action.validate_confirm(mapping.confirm, &format!("buttons.{name}"))?;
+        if matches!(action, MappingAction::Key { hold: Some(true), mods, .. } if !mods.is_empty()) {
             return Err(format!("button {button:?} cannot hold a key with mods"));
         }
     }
@@ -1728,7 +1785,7 @@ pub fn parse_context(source: &str) -> Result<Context, String> {
     }
     let record_action = validate_record_action(&context)?;
     validate_push_to_talk(context.pad.push_to_talk.as_deref())?;
-    validate_holds(&context)?;
+    validate_buttons(&context)?;
     validate_keyboard_button(context.keyboard.button)?;
     validate_word_picking(&context.keyboard)?;
     validate_keyboard_repeat(&context.keyboard)?;
@@ -1922,10 +1979,12 @@ fn speech_entry(
     value: toml::Value,
     launch_phrases: &mut Vec<(String, String)>,
 ) -> Result<SpeechEntry, String> {
+    let name = format!("speech phrase {mapped:?}");
     let entry: SpeechEntryFile = value
         .try_into()
-        .map_err(|error: toml::de::Error| error.to_string())?;
-    if matches!(entry.action, MappingAction::Key { hold: true, .. }) {
+        .map_err(|error: toml::de::Error| format!("{name}: {error}"))?;
+    let confirm = entry.action.validate_confirm(entry.confirm, &name)?;
+    if matches!(entry.action, MappingAction::Key { hold: Some(true), .. }) {
         return Err(format!(
             "speech phrase {mapped:?} cannot hold a key; hold is for buttons"
         ));
@@ -1938,6 +1997,7 @@ fn speech_entry(
     record_launch_phrase(launch_phrases, &entry.action, mapped);
     speech_templates::validate(mapped, &entry.action)?;
     Ok(SpeechEntry {
+        confirm,
         folded: fold_phrase(mapped),
         phrase: mapped.to_owned(),
         action: entry.action,

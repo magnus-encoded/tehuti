@@ -56,6 +56,7 @@ pub struct State {
     /// D-pad buttons pressed with Guide held, so a repeat does nothing and their release is consumed even after Guide.
     chord_buttons: Vec<ButtonName>,
     pending: Vec<plugin::Pending>,
+    confirmation: Option<Confirmation>,
     bar: bar::Bar,
     held_keys: Vec<(ButtonName, KeyName)>,
     pad_family: pad::PadFamily,
@@ -96,6 +97,10 @@ impl State {
         if matches!(event, Event::Focus { .. }) {
             self.dictated = None;
         }
+        self.track_actions(matches!(event, Event::Speech { .. }), actions)
+    }
+
+    fn track_actions(&mut self, spoken: bool, actions: Vec<Action>) -> Vec<Action> {
         let mut tracked = Vec::with_capacity(actions.len());
         for action in actions {
             match action {
@@ -109,8 +114,7 @@ impl State {
                 }
                 Action::Text { ref text } => {
                     let before = self.dictation_field.after_word;
-                    self.dictated = matches!(event, Event::Speech { .. })
-                        .then(|| (text.as_str().chars().count(), before));
+                    self.dictated = spoken.then(|| (text.as_str().chars().count(), before));
                     if self.dictation_field.after_word.is_some() {
                         self.dictation_field.after_word = text
                             .as_str()
@@ -704,8 +708,20 @@ impl State {
         right: (i16, i16),
     ) -> Vec<Action> {
         let mut sticks = core::mem::take(&mut self.sticks);
-        let actions =
-            focused_context(self).map_or_else(Vec::new, |context| sticks.tick(context, elapsed, left, right));
+        let mut actions = Vec::new();
+        if let Some(context) = focused_context(self) {
+            for mapping in sticks.tick_mappings(context, elapsed, left, right) {
+                if mapping.confirm {
+                    self.confirmation = Some(Confirmation {
+                        label: ticker::action_text(&mapping.action),
+                        action: mapping.action.clone(),
+                        spoken: false,
+                    });
+                    break;
+                }
+                actions.push(mapping.action.clone());
+            }
+        }
         self.sticks = sticks;
         actions
     }
@@ -919,17 +935,14 @@ fn route(mut state: State, event: &Event, plugin_active: bool) -> (State, Vec<Ac
     if let Some(actions) = spoken_key_actions(&state, event) {
         return (state, actions, false);
     }
-    let actions = active_context(&state, event)
-        .or_else(|| fallback(event))
-        .into_iter()
-        .collect();
+    let actions = context_actions(&mut state, event);
     (state, actions, false)
 }
 
 fn mapped_confirm(state: &mut State, event: &Event) -> Option<Vec<Action>> {
     let action = global_layer(state, event)?;
     Some(if focused_maps(state, event) {
-        hold_key(state, event).unwrap_or_else(|| active_context(state, event).into_iter().collect())
+        hold_key(state, event).unwrap_or_else(|| context_actions(state, event))
     } else {
         vec![action]
     })
@@ -1050,7 +1063,7 @@ fn route_dictated_speech(
     global: Option<&Context>,
     phrase: &str,
     field: dictation::DictationField,
-) -> Option<Action> {
+) -> Option<Mapping> {
     let marks = dictation::ContextMarks {
         terminal: focused
             .and_then(|context| context.keyboard().terminal)
@@ -1065,10 +1078,19 @@ fn route_dictated_speech(
             .ok()
             .map(|text| Action::Text { text })
     };
-    mapped_speech(focused, global, phrase)
-        .or_else(|| focused.and_then(dictate))
+    if let Some((verb, action)) = mapped_speech_match(focused, global, phrase) {
+        let label = focused
+            .into_iter()
+            .chain(global)
+            .find_map(|context| context.phrase_confirmation(&verb))
+            .flatten();
+        return Some(Mapping::new(action, label.map(str::to_owned), true));
+    }
+    focused
+        .and_then(dictate)
         .or_else(|| global.and_then(dictate))
         .or_else(no_mapping_notice)
+        .map(Mapping::Run)
 }
 
 fn mapped_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &str) -> Option<Action> {
@@ -1257,7 +1279,50 @@ fn global_layer(state: &State, event: &Event) -> Option<Action> {
     }
 }
 
-fn active_context(state: &State, event: &Event) -> Option<Action> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Confirmation {
+    action: Action,
+    label: String,
+    spoken: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Mapping {
+    Run(Action),
+    Ask(Confirmation),
+}
+
+impl Mapping {
+    fn new(action: Action, label: Option<String>, spoken: bool) -> Self {
+        match label {
+            Some(label) => Self::Ask(Confirmation {
+                action,
+                label,
+                spoken,
+            }),
+            None => Self::Run(action),
+        }
+    }
+
+    fn dispatch(self, confirmation: &mut Option<Confirmation>) -> Option<Action> {
+        match self {
+            Self::Run(action) => Some(action),
+            Self::Ask(request) => {
+                *confirmation = Some(request);
+                None
+            }
+        }
+    }
+}
+
+fn context_actions(state: &mut State, event: &Event) -> Vec<Action> {
+    active_context(state, event)
+        .and_then(|mapping| mapping.dispatch(&mut state.confirmation))
+        .into_iter()
+        .collect()
+}
+
+fn active_context(state: &State, event: &Event) -> Option<Mapping> {
     if let Event::Speech { text } = event {
         if text.as_str().trim().is_empty() {
             return None;
@@ -1293,7 +1358,7 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
             }
         }
         if state.level == Level::App && unit_verbs::is_scratch_that(phrase) {
-            return Some(Action::UndoDictation);
+            return Some(Mapping::Run(Action::UndoDictation));
         }
         let focused = focused_context(state);
         let global = global_context(state);
@@ -1306,9 +1371,28 @@ fn active_context(state: &State, event: &Event) -> Option<Action> {
     else {
         return None;
     };
-    focused_context(state)
-        .and_then(|context| context.action_for(*name))
-        .or_else(|| global_context(state).and_then(|context| context.action_for(*name)))
+    let focused = focused_context(state);
+    let context = focused
+        .filter(|context| context.action_for(*name).is_some())
+        .or_else(|| global_context(state))?;
+    let action = context.action_for(*name)?;
+    let label = button_confirmation(focused, context, *name, &action);
+    Some(Mapping::new(action, label, false))
+}
+
+fn button_confirmation(
+    focused: Option<&Context>,
+    context: &Context,
+    name: ButtonName,
+    action: &Action,
+) -> Option<String> {
+    context.confirm_button(name).then(|| {
+        focused
+            .and_then(|active| active.ticker_button(name))
+            .or_else(|| context.ticker_button(name))
+            .or_else(|| ticker::key_name(context, action))
+            .map_or_else(|| ticker::action_text(action), str::to_owned)
+    })
 }
 
 /// The phrase `phrase` matches only fuzzily, under the focused context's `fuzzy`
@@ -1438,10 +1522,6 @@ fn columns_level(state: &State, event: &Event) -> Option<Vec<Action>> {
         ButtonState::Pressed => vec![Action::Layout { action }],
         ButtonState::Released => Vec::new(),
     })
-}
-
-const fn fallback(_event: &Event) -> Option<Action> {
-    None
 }
 
 fn menu_button_release(state: &mut State, event: &Event) -> bool {
