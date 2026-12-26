@@ -348,7 +348,7 @@ fn startup_wm_class_compares_the_whole_value_with_exact_case() {
 }
 
 #[test]
-fn empty_absent_or_duplicate_startup_wm_class_behaves_cleanly() {
+fn an_entry_without_a_class_of_its_own_names_only_its_file_name() {
     let root = tempfile::tempdir().unwrap();
     write_desktop(
         root.path(),
@@ -387,7 +387,7 @@ fn entries_with_the_same_name_and_startup_wm_class_name_the_window() {
     write_desktop(
         root.path(),
         "first.desktop",
-        "[Desktop Entry]\nType=Application\nName=Player\nStartupWMClass=com-example-player-MainKt\nExec=first\n",
+        "[Desktop Entry]\nType=Application\nName=Player\nStartupWMClass = com-example-player-MainKt\nExec=first\n",
     );
     write_desktop(
         root.path(),
@@ -423,6 +423,54 @@ fn context_label_wins_over_startup_wm_class_and_reload_restores_it() {
             ]);
             assert_eq!(compositor.voice_bar().segments()[0].text, "Music");
             compositor.reload_contexts(Ok(Vec::new()));
+            assert_eq!(compositor.voice_bar().segments()[0].text, "Player");
+        },
+    );
+}
+
+#[test]
+fn an_entry_left_out_of_menus_keeps_its_app_id_from_other_entries() {
+    let root = tempfile::tempdir().unwrap();
+    write_desktop(
+        root.path(),
+        "alpha.desktop",
+        "[Desktop Entry]\nType=Application\nName=Alpha\nStartupWMClass=beta\nExec=alpha\n",
+    );
+    write_desktop(
+        root.path(),
+        "beta.desktop",
+        "[Desktop Entry]\nType=Application\nName=Beta\nNoDisplay=true\nExec=beta\n",
+    );
+    assert_eq!(read_app_names(root.path()), [("alpha".into(), "Alpha".into())]);
+    write_desktop(
+        root.path(),
+        "beta.desktop",
+        "[Desktop Entry]\nType=Application\nName=Beta\nHidden=true\nExec=beta\n",
+    );
+    assert_eq!(
+        read_app_names(root.path()),
+        [("alpha".into(), "Alpha".into()), ("beta".into(), "Alpha".into())],
+    );
+}
+
+#[test]
+fn an_open_window_takes_the_name_of_a_newly_installed_entry() {
+    let root = tempfile::tempdir().unwrap();
+    with_focused_window(
+        root.path(),
+        "com-example-player-MainKt",
+        "Now Playing",
+        |compositor| {
+            assert_eq!(
+                compositor.voice_bar().segments()[0].text,
+                "com-example-player-MainKt"
+            );
+            write_desktop(
+                root.path(),
+                "player.desktop",
+                "[Desktop Entry]\nType=Application\nName=Player\nStartupWMClass=com-example-player-MainKt\nExec=player\n",
+            );
+            compositor.refresh_destinations();
             assert_eq!(compositor.voice_bar().segments()[0].text, "Player");
         },
     );
