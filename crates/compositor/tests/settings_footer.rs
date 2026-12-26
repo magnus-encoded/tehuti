@@ -212,16 +212,14 @@ fn settings_footer_draws_its_buttons() -> TestResult {
     assert_ne!(letters, symbols, "switching pads redraws the same footer");
     assert!(letters.contains(&GREEN), "green A disc");
     let Rgb(red, green, blue) = Rgb::WHITE;
-    let centre = letters
-        .chunks_exact(1280)
-        .nth(15)
-        .ok_or("missing middle of row")?;
+    let (scanlines, _) = letters.as_chunks::<1280>();
+    let centre = scanlines.get(15).ok_or("missing middle of row")?;
     assert_eq!(
         centre.get(80..110),
         Some([[blue, green, red, 255]; 30].as_slice()),
         "horizontal D-pad arm"
     );
-    for scanline in letters.chunks_exact(1280) {
+    for scanline in scanlines {
         assert_eq!(
             scanline.get(95),
             Some(&[blue, green, red, 255]),
