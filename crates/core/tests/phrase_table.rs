@@ -299,3 +299,31 @@ fn every_tool_word_counts_as_handled_speech() {
         );
     }
 }
+
+#[test]
+fn tool_words_have_no_unmatched_speech_commands() {
+    use tehuti_core::{dispatch::State as DispatchState, step, tool_words::TOOL_WORDS};
+    use tehuti_protocol::Event;
+
+    let editor = parse_context(
+        "app_id = 'editor'\n[buttons]\n[speech]\n'mute' = { notify = 'muted' }\n'pause' = { notify = 'paused' }\n",
+    )
+    .unwrap();
+    let (focused_core, _) = step(
+        tehuti_core::State::with_contexts(vec![editor]),
+        &Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        },
+    );
+    let state = DispatchState::new(focused_core);
+    for (word, _) in TOOL_WORDS {
+        assert_eq!(state.unmatched_speech_commands(word), None, "{word}");
+        let decorated = format!("{}.", word.to_uppercase());
+        assert_eq!(state.unmatched_speech_commands(&decorated), None, "{decorated}");
+    }
+    assert_eq!(
+        state.unmatched_speech_commands("zebra quartz umbrella"),
+        Some(vec!["mute".into(), "pause".into()])
+    );
+}

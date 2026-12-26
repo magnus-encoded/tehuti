@@ -294,6 +294,62 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
         );
     }
 
+    fn speech_outcomes(path: &Path) -> Vec<tehuti::modality_log::SpeechOutcome> {
+        use tehuti::modality_log::{Line, Record};
+        std::fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .filter_map(|line| match serde_json::from_str::<Line>(line).unwrap().record {
+                Record::Speech { outcome, .. } => Some(outcome),
+                Record::SessionStart
+                | Record::SessionEnd
+                | Record::Input { .. }
+                | Record::Fallback { .. }
+                | Record::SurfaceOpened { .. } => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn tool_words_bypass_the_speech_resolver() {
+        use tehuti::modality_log::{FileSink, Recorder, SpeechOutcome, Stamp};
+        use tehuti_core::speech::SpeechInput;
+
+        let mut keyboard_rig = rig(Vec::new());
+        let log_path = keyboard_rig.directory.path().join("modality.jsonl");
+        keyboard_rig.compositor.set_modality_log(Recorder::start(
+            FileSink::open(log_path.clone(), FileSink::DEFAULT_CAP_BYTES).unwrap(),
+            Stamp {
+                elapsed: keyboard_rig.compositor.start_time.elapsed(),
+                unix_ms: 1,
+            },
+        ));
+        for input in [SpeechInput::Available, SpeechInput::Press, SpeechInput::Release] {
+            keyboard_rig.compositor.speech_input(input);
+        }
+        keyboard_rig.compositor.speech_input(SpeechInput::Transcript {
+            session: 0,
+            text: tehuti_protocol::Text::new("keyboard".into()).unwrap(),
+        });
+        assert!(!keyboard_rig.compositor.speech_resolver_waiting());
+        assert!(keyboard_rig.compositor.on_screen_keyboard().is_open());
+        assert_eq!(lines(&keyboard_rig.log_path), Vec::<serde_json::Value>::new());
+        drop(keyboard_rig.compositor.end_modality_log());
+        assert_eq!(speech_outcomes(&log_path), vec![SpeechOutcome::Matched]);
+
+        let mut mouse_rig = rig(Vec::new());
+        assert_eq!(mouse_rig.compositor.cursor_location(), None);
+        mouse_rig
+            .compositor
+            .say(tehuti_protocol::Text::new("mouse mode".into()).unwrap());
+        assert!(!mouse_rig.compositor.speech_resolver_waiting());
+        assert!(mouse_rig.compositor.cursor_location().is_some());
+        assert_eq!(lines(&mouse_rig.log_path), Vec::<serde_json::Value>::new());
+
+        mouse_rig.say("zebra quartz umbrella");
+        assert!(mouse_rig.compositor.speech_resolver_waiting());
+    }
+
     #[test]
     fn a_late_reply_for_a_superseded_utterance_is_dropped() {
         let mut rig = rig(vec![("first", Duration::from_millis(400))]);

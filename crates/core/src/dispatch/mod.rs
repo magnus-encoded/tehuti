@@ -602,6 +602,9 @@ impl State {
     /// [`crate::unmatched_speech_commands`].
     #[must_use]
     pub fn unmatched_speech_commands(&self, phrase: &str) -> Option<Vec<String>> {
+        if !self.speech_falls_through(phrase) {
+            return None;
+        }
         crate::unmatched_speech_commands(&self.core, phrase)
     }
 
