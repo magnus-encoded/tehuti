@@ -118,6 +118,7 @@ pub(crate) struct Session {
     pub(crate) invoke_words: Vec<String>,
     /// The standing dictation language this plugin set; gone with the session.
     pub(crate) language: Option<String>,
+    pub(crate) waiting_actions: VecDeque<Vec<Action>>,
 }
 
 impl Session {
@@ -149,6 +150,7 @@ impl Session {
             hints: Vec::new(),
             invoke_words: Vec::new(),
             language: None,
+            waiting_actions: VecDeque::new(),
         };
         session.queue_initialize()?;
         Ok(session)

@@ -1775,3 +1775,557 @@ fn a_deferred_manifest_does_not_swallow_an_executable_change() {
         "replacement"
     );
 }
+
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "unreachable_pub rejects bare pub in a private test module, so pub(super) is the only form both lints accept"
+)]
+mod key_text_gap {
+    use core::sync::atomic::{AtomicBool, Ordering};
+    use core::time::Duration;
+    use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
+    use std::{
+        io::Write,
+        os::{
+            fd::AsFd,
+            unix::{fs::PermissionsExt, net::UnixStream},
+        },
+        path::Path,
+        rc::Rc,
+        sync::{Arc, Mutex},
+        thread,
+        time::Instant,
+    };
+    use tehuti::{
+        plugins::install_with_clock,
+        state::{ClientState, Compositor},
+    };
+    use tehuti_protocol::{Manifest, Permission, PluginKind, StartPolicy, Subscription};
+    use wayland_client::{
+        Connection, Dispatch, QueueHandle, WEnum, delegate_noop,
+        globals::{GlobalListContents, registry_queue_init},
+        protocol::{
+            wl_buffer::WlBuffer,
+            wl_compositor::WlCompositor,
+            wl_keyboard::{self, KeyState, WlKeyboard},
+            wl_output::WlOutput,
+            wl_registry::WlRegistry,
+            wl_seat::WlSeat,
+            wl_shm::{self, WlShm},
+            wl_shm_pool::WlShmPool,
+            wl_surface::WlSurface,
+        },
+    };
+    use wayland_protocols::{
+        wp::text_input::zv3::client::{
+            zwp_text_input_manager_v3::ZwpTextInputManagerV3,
+            zwp_text_input_v3::{self, ZwpTextInputV3},
+        },
+        xdg::shell::client::{
+            xdg_surface::{self, XdgSurface},
+            xdg_toplevel::XdgToplevel,
+            xdg_wm_base::{self, XdgWmBase},
+        },
+    };
+
+    const KEY_A: u32 = 30;
+    const KEY_B: u32 = 48;
+    const MIN_GAP: Duration = Duration::from_millis(40);
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(super) enum Seen {
+        Key(u32),
+        Text(String),
+    }
+
+    struct ClientApp {
+        pending_text: String,
+        acked: bool,
+        events: Arc<Mutex<Vec<(Instant, Seen)>>>,
+    }
+
+    impl Dispatch<WlRegistry, GlobalListContents> for ClientApp {
+        fn event(
+            _: &mut Self,
+            _: &WlRegistry,
+            _: <WlRegistry as wayland_client::Proxy>::Event,
+            _: &GlobalListContents,
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+        }
+    }
+
+    impl Dispatch<XdgWmBase, ()> for ClientApp {
+        fn event(
+            _: &mut Self,
+            wm_base: &XdgWmBase,
+            event: xdg_wm_base::Event,
+            (): &(),
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+            if let xdg_wm_base::Event::Ping { serial } = event {
+                wm_base.pong(serial);
+            }
+        }
+    }
+
+    impl Dispatch<XdgSurface, ()> for ClientApp {
+        fn event(
+            app: &mut Self,
+            surface: &XdgSurface,
+            event: xdg_surface::Event,
+            (): &(),
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+            if let xdg_surface::Event::Configure { serial } = event {
+                surface.ack_configure(serial);
+                app.acked = true;
+            }
+        }
+    }
+
+    impl Dispatch<WlKeyboard, ()> for ClientApp {
+        fn event(
+            app: &mut Self,
+            _: &WlKeyboard,
+            event: wl_keyboard::Event,
+            (): &(),
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+            if let wl_keyboard::Event::Key {
+                key,
+                state: WEnum::Value(KeyState::Pressed),
+                ..
+            } = event
+            {
+                app.events.lock().unwrap().push((Instant::now(), Seen::Key(key)));
+            }
+        }
+    }
+
+    impl Dispatch<ZwpTextInputV3, ()> for ClientApp {
+        fn event(
+            app: &mut Self,
+            _: &ZwpTextInputV3,
+            event: zwp_text_input_v3::Event,
+            (): &(),
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+            if let zwp_text_input_v3::Event::CommitString { text: Some(text) } = &event {
+                app.pending_text.push_str(text);
+            }
+            if matches!(event, zwp_text_input_v3::Event::Done { .. }) && !app.pending_text.is_empty() {
+                let text = core::mem::take(&mut app.pending_text);
+                app.events
+                    .lock()
+                    .unwrap()
+                    .push((Instant::now(), Seen::Text(text)));
+            }
+        }
+    }
+
+    delegate_noop!(ClientApp: ignore WlSurface);
+    delegate_noop!(ClientApp: ignore WlCompositor);
+    delegate_noop!(ClientApp: ignore WlOutput);
+    delegate_noop!(ClientApp: ignore WlSeat);
+    delegate_noop!(ClientApp: ignore WlShm);
+    delegate_noop!(ClientApp: ignore WlShmPool);
+    delegate_noop!(ClientApp: ignore WlBuffer);
+    delegate_noop!(ClientApp: ignore XdgToplevel);
+    delegate_noop!(ClientApp: ignore ZwpTextInputManagerV3);
+
+    pub(super) struct InputClient {
+        events: Arc<Mutex<Vec<(Instant, Seen)>>>,
+        stop: Arc<AtomicBool>,
+        ready: Arc<AtomicBool>,
+        thread: thread::JoinHandle<()>,
+    }
+
+    fn paint_surface(shm: &WlShm, surface: &WlSurface, handle: &QueueHandle<ClientApp>) {
+        let (width, height) = (16_i32, 16_i32);
+        let stride = width.saturating_mul(4);
+        let bytes = stride.saturating_mul(height);
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(&vec![0xff_u8; usize::try_from(bytes).unwrap()])
+            .unwrap();
+        let pool = shm.create_pool(file.as_fd(), bytes, handle, ());
+        let buffer = pool.create_buffer(0, width, height, stride, wl_shm::Format::Argb8888, handle, ());
+        surface.attach(Some(&buffer), 0, 0);
+        surface.damage_buffer(0, 0, width, height);
+        surface.commit();
+    }
+
+    fn run_client(
+        stream: UnixStream,
+        events: Arc<Mutex<Vec<(Instant, Seen)>>>,
+        stop: &AtomicBool,
+        ready: &AtomicBool,
+    ) {
+        let connection = Connection::from_socket(stream).unwrap();
+        let (globals, mut queue) = registry_queue_init::<ClientApp>(&connection).unwrap();
+        let handle = queue.handle();
+        let compositor: WlCompositor = globals.bind(&handle, 1..=4, ()).unwrap();
+        let wm_base: XdgWmBase = globals.bind(&handle, 2..=6, ()).unwrap();
+        let shm: WlShm = globals.bind(&handle, 1..=1, ()).unwrap();
+        let seat: WlSeat = globals.bind(&handle, 1..=7, ()).unwrap();
+        let manager: ZwpTextInputManagerV3 = globals.bind(&handle, 1..=1, ()).unwrap();
+        let _keyboard = seat.get_keyboard(&handle, ());
+        let text_input = manager.get_text_input(&seat, &handle, ());
+        let surface = compositor.create_surface(&handle, ());
+        let xdg = wm_base.get_xdg_surface(&surface, &handle, ());
+        let toplevel = xdg.get_toplevel(&handle, ());
+        toplevel.set_app_id("test".into());
+        toplevel.set_title("Key text gap test".into());
+        surface.commit();
+        let mut app = ClientApp {
+            pending_text: String::new(),
+            acked: false,
+            events,
+        };
+        while !app.acked {
+            let _dispatched = queue.roundtrip(&mut app).unwrap();
+        }
+        paint_surface(&shm, &surface, &handle);
+        let _mapped = queue.roundtrip(&mut app).unwrap();
+        text_input.enable();
+        text_input.commit();
+        let _enabled = queue.roundtrip(&mut app).unwrap();
+        ready.store(true, Ordering::Release);
+        while !stop.load(Ordering::Acquire) {
+            drop(connection.flush());
+            if let Some(guard) = queue.prepare_read() {
+                let conn_fd = guard.connection_fd();
+                let mut fds = [rustix::event::PollFd::new(&conn_fd, rustix::event::PollFlags::IN)];
+                if let Ok(ready_fds) = rustix::event::poll(
+                    &mut fds,
+                    Some(&rustix::event::Timespec {
+                        tv_sec: 0,
+                        tv_nsec: 2_000_000,
+                    }),
+                ) && ready_fds > 0
+                {
+                    drop(guard.read());
+                }
+            }
+            drop(queue.dispatch_pending(&mut app));
+        }
+    }
+
+    impl InputClient {
+        fn start(display: &Display<Compositor>) -> Self {
+            let (server, stream) = UnixStream::pair().unwrap();
+            let _client = display
+                .handle()
+                .insert_client(server, Arc::new(ClientState::default()))
+                .unwrap();
+            let events = Arc::new(Mutex::new(Vec::new()));
+            let stop = Arc::new(AtomicBool::new(false));
+            let ready = Arc::new(AtomicBool::new(false));
+            let client_events = Arc::clone(&events);
+            let client_stop = Arc::clone(&stop);
+            let client_ready = Arc::clone(&ready);
+            let thread =
+                thread::spawn(move || run_client(stream, client_events, &client_stop, &client_ready));
+            Self {
+                events,
+                stop,
+                ready,
+                thread,
+            }
+        }
+
+        pub(super) fn seen(&self) -> Vec<(Instant, Seen)> {
+            self.events.lock().unwrap().clone()
+        }
+
+        pub(super) fn finish(self) {
+            self.stop.store(true, Ordering::Release);
+            self.thread.join().unwrap();
+        }
+    }
+
+    fn write_plugin(dir: &Path, name: &str, script: &str) {
+        let executable = dir.join(format!("{name}.py"));
+        std::fs::write(&executable, script).unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let manifest = Manifest {
+            adjusters: Vec::new(),
+            plugin_id: Some(name.into()),
+            author: None,
+            security_contact: None,
+            kind: PluginKind::Application,
+            verbs: Vec::new(),
+            executable: format!("./{name}.py"),
+            app_ids: vec!["test".into()],
+            events: vec![Subscription::Focus],
+            start: StartPolicy::Always,
+            permissions: vec![Permission::Key, Permission::Text],
+        };
+        std::fs::write(
+            dir.join(format!("{name}.json")),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+    }
+
+    fn make_fifo(path: &Path) {
+        rustix::fs::mknodat(
+            rustix::fs::CWD,
+            path,
+            rustix::fs::FileType::Fifo,
+            rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+            0,
+        )
+        .unwrap();
+    }
+
+    fn setup(
+        plugins: &[(&str, &str)],
+        fifos: &[&str],
+    ) -> (
+        tempfile::TempDir,
+        Display<Compositor>,
+        Compositor,
+        EventLoop<'static, Compositor>,
+        InputClient,
+    ) {
+        let directory = tempfile::tempdir().unwrap();
+        for fifo in fifos {
+            make_fifo(&directory.path().join(fifo));
+        }
+        for (name, script) in plugins {
+            write_plugin(directory.path(), name, script);
+        }
+        let mut display = Display::new().unwrap();
+        let mut compositor = Compositor::new(&display.handle()).unwrap();
+        tehuti::driver::headless_output(&display.handle(), &mut compositor).unwrap();
+        let client = InputClient::start(&display);
+        let started = Instant::now();
+        while !client.ready.load(Ordering::Acquire) {
+            assert!(started.elapsed() < Duration::from_secs(5), "client did not map");
+            let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
+            compositor.space.refresh();
+            display.flush_clients().unwrap();
+            thread::sleep(Duration::from_millis(1));
+        }
+        let event_loop = EventLoop::try_new().unwrap();
+        let clock: Rc<dyn Fn() -> Instant> = Rc::new(Instant::now);
+        compositor.set_clock(clock.clone());
+        compositor
+            .set_plugins(install_with_clock(&event_loop, directory.path(), |state| state, clock).unwrap());
+        (directory, display, compositor, event_loop, client)
+    }
+
+    pub(super) fn pump_until(
+        event_loop: &mut EventLoop<'static, Compositor>,
+        display: &mut Display<Compositor>,
+        compositor: &mut Compositor,
+        condition: impl Fn(&Compositor) -> bool,
+    ) {
+        let started = Instant::now();
+        while !condition(compositor) {
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "timed out waiting for actions"
+            );
+            compositor.advance_time();
+            event_loop.dispatch(Duration::from_millis(2), compositor).unwrap();
+            let _dispatched = display.dispatch_clients(compositor).unwrap();
+            display.flush_clients().unwrap();
+        }
+    }
+
+    pub(super) fn plugin_script(gate: &str, notices: &[serde_json::Value]) -> String {
+        let lines: String = notices
+            .iter()
+            .map(|actions| {
+                serde_json::to_string(&serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "method": "actions",
+                    "params": { "actions": actions },
+                }))
+                .unwrap()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        format!(
+            r#"#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+root = Path(__file__).parent
+for line in sys.stdin:
+    msg = json.loads(line)
+    if msg.get("method") == "initialize":
+        print(json.dumps({{"jsonrpc":"2.0","id":msg["id"],"result":{{"protocol_version":0,"encoding":"json","events":["focus"]}}}}), flush=True)
+        with (root / {gate:?}).open("rb", buffering=0) as g:
+            g.read(1)
+        sys.stdout.write({lines:?} + "\n")
+        sys.stdout.flush()
+"#
+        )
+    }
+
+    pub(super) fn run_ready(
+        plugins: &[(&str, &str)],
+        fifos: &[&str],
+    ) -> (
+        tempfile::TempDir,
+        Display<Compositor>,
+        Compositor,
+        EventLoop<'static, Compositor>,
+        InputClient,
+    ) {
+        let (directory, mut display, mut compositor, mut event_loop, client) = setup(plugins, fifos);
+        let expected = plugins.len();
+        pump_until(&mut event_loop, &mut display, &mut compositor, |compositor| {
+            compositor.initialized_plugins() == expected
+        });
+        (directory, display, compositor, event_loop, client)
+    }
+
+    pub(super) const fn key_a() -> u32 {
+        KEY_A
+    }
+
+    pub(super) const fn key_b() -> u32 {
+        KEY_B
+    }
+
+    pub(super) const fn min_gap() -> Duration {
+        MIN_GAP
+    }
+}
+
+#[test]
+fn a_notice_inside_the_key_text_gap_applies_after_the_delayed_rest() {
+    use key_text_gap::{Seen, key_a, key_b, min_gap, plugin_script, pump_until, run_ready};
+    let script = plugin_script(
+        "gate",
+        &[
+            serde_json::json!([
+                { "type": "key", "key": "a" },
+                { "type": "text", "text": "first" }
+            ]),
+            serde_json::json!([
+                { "type": "key", "key": "b" }
+            ]),
+        ],
+    );
+    let (directory, mut display, mut compositor, mut event_loop, client) =
+        run_ready(&[("plugin", &script)], &["gate"]);
+    fs::write(directory.path().join("gate"), b"x").unwrap();
+    pump_until(&mut event_loop, &mut display, &mut compositor, |_| {
+        client.seen().len() >= 3
+    });
+    let seen = client.seen();
+    client.finish();
+    let kinds: Vec<Seen> = seen.iter().map(|(_, event)| event.clone()).collect();
+    assert_eq!(
+        kinds,
+        vec![Seen::Key(key_a()), Seen::Text("first".into()), Seen::Key(key_b())]
+    );
+    assert!(
+        seen[1].0.duration_since(seen[0].0) >= min_gap(),
+        "first text did not wait for the gap: {seen:?}"
+    );
+}
+
+#[test]
+fn notices_from_another_plugin_do_not_wait_for_the_gap() {
+    use key_text_gap::{Seen, key_a, key_b, min_gap, plugin_script, pump_until, run_ready};
+    let first = plugin_script(
+        "gate_a",
+        &[serde_json::json!([
+            { "type": "key", "key": "a" },
+            { "type": "text", "text": "first" }
+        ])],
+    );
+    let second = plugin_script(
+        "gate_b",
+        &[serde_json::json!([
+            { "type": "key", "key": "b" }
+        ])],
+    );
+    let (directory, mut display, mut compositor, mut event_loop, client) =
+        run_ready(&[("first", &first), ("second", &second)], &["gate_a", "gate_b"]);
+    fs::write(directory.path().join("gate_a"), b"x").unwrap();
+    pump_until(&mut event_loop, &mut display, &mut compositor, |_| {
+        !client.seen().is_empty()
+    });
+    fs::write(directory.path().join("gate_b"), b"x").unwrap();
+    pump_until(&mut event_loop, &mut display, &mut compositor, |_| {
+        client.seen().len() >= 3
+    });
+    let seen = client.seen();
+    client.finish();
+    let kinds: Vec<Seen> = seen.iter().map(|(_, event)| event.clone()).collect();
+    assert_eq!(
+        kinds,
+        vec![Seen::Key(key_a()), Seen::Key(key_b()), Seen::Text("first".into())]
+    );
+    assert!(
+        seen[2].0.duration_since(seen[0].0) >= min_gap(),
+        "first plugin's rest did not wait for the gap: {seen:?}"
+    );
+}
+
+#[test]
+fn a_queued_notice_with_its_own_key_and_text_waits_its_own_gap() {
+    use key_text_gap::{Seen, key_a, key_b, min_gap, plugin_script, pump_until, run_ready};
+    let script = plugin_script(
+        "gate",
+        &[
+            serde_json::json!([
+                { "type": "key", "key": "a" },
+                { "type": "text", "text": "first" }
+            ]),
+            serde_json::json!([
+                { "type": "key", "key": "b" },
+                { "type": "text", "text": "second" }
+            ]),
+        ],
+    );
+    let (directory, mut display, mut compositor, mut event_loop, client) =
+        run_ready(&[("plugin", &script)], &["gate"]);
+    fs::write(directory.path().join("gate"), b"x").unwrap();
+    pump_until(&mut event_loop, &mut display, &mut compositor, |_| {
+        client.seen().len() >= 4
+    });
+    let seen = client.seen();
+    client.finish();
+    let kinds: Vec<Seen> = seen.iter().map(|(_, event)| event.clone()).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            Seen::Key(key_a()),
+            Seen::Text("first".into()),
+            Seen::Key(key_b()),
+            Seen::Text("second".into()),
+        ]
+    );
+    assert!(
+        seen[1].0.duration_since(seen[0].0) >= min_gap(),
+        "first notice did not wait for its gap: {seen:?}"
+    );
+    assert!(
+        seen[3].0.duration_since(seen[2].0) >= min_gap(),
+        "queued notice did not wait its own gap: {seen:?}"
+    );
+}
+
+#[test]
+fn dropping_the_event_loop_frees_the_plugin_reader() {
+    let event_loop = smithay::reexports::calloop::EventLoop::try_new().unwrap();
+    let reader = tehuti::plugins::insert_test_reader(&event_loop).unwrap();
+    assert!(reader.session_alive());
+    drop(event_loop);
+    assert!(
+        !reader.session_alive(),
+        "event loop still holds the plugin reader session"
+    );
+}
