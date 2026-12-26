@@ -24,17 +24,20 @@ use tehuti_core::{
 };
 
 /// What the bar shows; the buffer is redrawn only when this changes.
-type Key = (
-    Vec<Segment>,
-    tehuti_core::Level,
-    Vec<Reading>,
-    i32,
-    i32,
-    i32,
-    Option<(std::sync::Arc<[ticker::Entry]>, usize)>,
-    tehuti_core::bar::Font,
-    bool,
-);
+#[derive(Debug, PartialEq, Eq)]
+struct Key {
+    segments: Vec<Segment>,
+    level: tehuti_core::Level,
+    corner: Vec<Reading>,
+    width: i32,
+    scale: i32,
+    height: i32,
+    ticker: Option<(std::sync::Arc<[ticker::Entry]>, usize)>,
+    font: tehuti_core::bar::Font,
+    update_marker: bool,
+    scroll: usize,
+    feedback: Option<usize>,
+}
 
 #[derive(Debug, Default)]
 pub struct Buffer {
@@ -122,26 +125,26 @@ impl Buffer {
         let unit = usize::try_from(scale).ok()?;
         let width = usize::try_from(mode.size.w).ok()?;
         let layout = Layout::new(
+            bar,
             &segments,
             width,
             unit,
-            bar.level(),
-            bar.focused_window_segment(),
-            bar.ticker().is_some(),
             corner_width(corner, bar.update_marker()),
         );
         let ticker = self.ticker_key(bar, &layout, unit);
-        let key = (
+        let key = Key {
             segments,
-            bar.level(),
-            corner.to_vec(),
-            mode.size.w,
+            level: bar.level(),
+            corner: corner.to_vec(),
+            width: mode.size.w,
             scale,
             height,
             ticker,
-            self.font,
-            bar.update_marker(),
-        );
+            font: self.font,
+            update_marker: bar.update_marker(),
+            scroll: layout.scroll,
+            feedback: bar.feedback_segment(),
+        };
         if self.key.as_ref() != Some(&key) {
             self.image = raster(
                 &key,
@@ -264,21 +267,15 @@ struct Layout {
 }
 
 impl Layout {
-    fn new(
-        segments: &[Segment],
-        width: usize,
-        unit: usize,
-        level: tehuti_core::Level,
-        focused: Option<usize>,
-        ticker_visible: bool,
-        corner_width: usize,
-    ) -> Self {
+    fn new(bar: &Bar, segments: &[Segment], width: usize, unit: usize, corner_width: usize) -> Self {
         let chip_limit = width.saturating_sub(corner_width.min(CLOCK_WIDTH).saturating_mul(unit));
         let margin = 8usize.saturating_mul(unit);
         let ticker_space = TICKER_MIN_WIDTH
             .saturating_mul(unit)
             .saturating_add(margin.saturating_mul(2));
-        let columns = level == tehuti_core::Level::Columns;
+        let columns = bar.level() == tehuti_core::Level::Columns;
+        let ticker_visible = bar.ticker().is_some();
+        let feedback = bar.feedback_segment();
         let arrow = if columns { 0 } else { 12usize.saturating_mul(unit) };
         let chips = if columns {
             let chip_width = if ticker_visible {
@@ -289,14 +286,15 @@ impl Layout {
             } else {
                 chip_limit
             };
-            Self::columns(segments, unit, chip_width)
+            Self::columns(segments, unit, chip_width, feedback, chip_limit)
         } else {
             Self::app(segments, unit, chip_limit.saturating_sub(arrow))
         };
         let scroll = if columns {
+            let target = feedback.or_else(|| bar.focused_window_segment());
             chips
                 .iter()
-                .find(|(index, _, _)| Some(*index) == focused)
+                .find(|(index, _, _)| Some(*index) == target)
                 .map_or(0, |(_, _, end)| end.saturating_sub(chip_limit))
         } else {
             0
@@ -355,13 +353,24 @@ impl Layout {
         chips
     }
 
-    fn columns(segments: &[Segment], unit: usize, chip_width: usize) -> Vec<(usize, usize, usize)> {
+    fn columns(
+        segments: &[Segment],
+        unit: usize,
+        chip_width: usize,
+        feedback: Option<usize>,
+        feedback_limit: usize,
+    ) -> Vec<(usize, usize, usize)> {
         let mut next = 0usize;
         segments
             .iter()
             .enumerate()
             .map(|(index, segment)| {
                 let start = next;
+                let max_width = if Some(index) == feedback {
+                    feedback_limit
+                } else {
+                    chip_width
+                };
                 let wanted = segment
                     .text
                     .chars()
@@ -369,7 +378,7 @@ impl Layout {
                     .saturating_mul(16)
                     .saturating_add(36)
                     .saturating_mul(unit)
-                    .min(chip_width);
+                    .min(max_width);
                 next = next.saturating_add(wanted);
                 (index, start, next)
             })
@@ -398,10 +407,9 @@ fn raster(
     height: i32,
     strip: Option<&crate::ticker_strip::Strip>,
 ) -> Option<MemoryRenderBuffer> {
-    let (segments, _, corner, width, scale, _, ticker, font, update_marker) = key;
     let height_usize = usize::try_from(height).ok()?;
     let mut canvas = Canvas {
-        font: *font,
+        font: key.font,
         width: layout.width,
         height: height_usize,
         pixels: vec![0; layout.width.checked_mul(height_usize)?.checked_mul(4)?],
@@ -412,32 +420,32 @@ fn raster(
     let unit = layout.unit;
     canvas.rectangle(layout.corner_start, layout.width, colour(Tone::Context));
     canvas.corner(
-        corner,
+        &key.corner,
         layout
             .corner_start
             .saturating_add(CORNER_LEFT_PADDING.saturating_mul(unit)),
         layout.width,
         unit,
     );
-    if *update_marker {
+    if key.update_marker {
         canvas.dot(
             layout.corner_start.saturating_add(8usize.saturating_mul(unit)),
             3usize.saturating_mul(unit),
         );
     }
-    if let (Some((_, offset)), Some(strip)) = (ticker, strip) {
+    if let (Some((_, offset)), Some(strip)) = (&key.ticker, strip) {
         canvas.ticker(strip, *offset, layout.ticker, unit);
     }
     for (index, start, end) in layout.chips.iter().rev() {
-        if let Some(segment) = segments.get(*index) {
-            canvas.segment_chip(key.1, layout, (*start, *end), segment);
+        if let Some(segment) = key.segments.get(*index) {
+            canvas.segment_chip(key.level, layout, (*start, *end), segment);
         }
     }
     Some(MemoryRenderBuffer::from_slice(
         &canvas.pixels,
         Fourcc::Argb8888,
-        (*width, height),
-        *scale,
+        (key.width, height),
+        key.scale,
         Transform::Normal,
         None,
     ))

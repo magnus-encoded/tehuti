@@ -252,6 +252,14 @@ impl Bar {
         self.level
     }
 
+    fn shows_focus_title(&self) -> Option<&str> {
+        if self.level != crate::Level::App {
+            return None;
+        }
+        let (_, title) = self.focus.as_ref()?;
+        (!title.is_empty() && self.context.as_deref() != Some(title.as_str())).then_some(title.as_str())
+    }
+
     #[must_use]
     pub fn segments(&self) -> Vec<Segment> {
         let mut segments: Vec<Segment> = if self.level == crate::Level::Columns && !self.windows.is_empty() {
@@ -268,13 +276,9 @@ impl Bar {
                 tone: Tone::Context,
             }]
         };
-        if self.level == crate::Level::App
-            && let Some((_, title)) = &self.focus
-            && !title.is_empty()
-            && self.context.as_deref() != Some(title.as_str())
-        {
+        if let Some(title) = self.shows_focus_title() {
             segments.push(Segment {
-                text: title.clone(),
+                text: title.into(),
                 tone: Tone::Unfocused,
             });
         }
@@ -399,6 +403,31 @@ impl Bar {
     #[must_use]
     pub fn focused_window_segment(&self) -> Option<usize> {
         self.windows.iter().position(|(_, focused)| *focused)
+    }
+
+    #[must_use]
+    pub fn feedback_segment(&self) -> Option<usize> {
+        let feedback = self.feedback.as_ref()?;
+        if !matches!(feedback.tone, Tone::Live | Tone::Result | Tone::Error) {
+            return None;
+        }
+        let mut index = if self.level == crate::Level::Columns && !self.windows.is_empty() {
+            self.windows.len()
+        } else {
+            1
+        };
+        if self.shows_focus_title().is_some() {
+            index = index.saturating_add(1);
+        }
+        if self.level == crate::Level::App && self.status.is_some() {
+            index = index.saturating_add(1);
+        }
+        index = index
+            .saturating_add(usize::from(self.recording))
+            .saturating_add(usize::from(self.muted))
+            .saturating_add(usize::from(self.mic_muted))
+            .saturating_add(usize::from(self.adjuster.is_some()));
+        Some(index)
     }
 
     #[must_use]
@@ -677,5 +706,34 @@ mod tests {
             .with_navigation("UP · Writing".into());
         let texts: Vec<_> = bar.segments().into_iter().map(|segment| segment.text).collect();
         assert_eq!(texts, ["Desktop", "Listening…", "UP · Writing"]);
+    }
+
+    #[test]
+    fn feedback_segment_points_to_speech_feedback_past_indicators() {
+        let mut bar = Bar::new()
+            .with_windows(vec![("One".into(), true), ("Two".into(), false)])
+            .with_recording(true)
+            .with_muted(true)
+            .with_mic_muted(true)
+            .with_adjuster("volume".into())
+            .with_navigation("UP · Writing".into());
+        bar.set_level(crate::Level::Columns);
+        assert_eq!(bar.feedback_segment(), None);
+
+        let context_bar = bar.clone().with_feedback(Segment {
+            text: "Ready".into(),
+            tone: Tone::Context,
+        });
+        assert_eq!(context_bar.feedback_segment(), None);
+
+        for tone in [Tone::Live, Tone::Result, Tone::Error] {
+            let segment = Segment {
+                text: "hello".into(),
+                tone,
+            };
+            let with_feedback = bar.clone().with_feedback(segment.clone());
+            let index = with_feedback.feedback_segment().unwrap();
+            assert_eq!(with_feedback.segments().get(index), Some(&segment));
+        }
     }
 }
