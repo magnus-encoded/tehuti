@@ -403,3 +403,53 @@ fn key_presses_after_a_tool_word_are_not_after_failed_speech() -> Result<(), Box
     assert_eq!(after_unknown.after_unmatched_speech, 1, "{built:?}");
     Ok(())
 }
+
+#[test]
+fn the_activity_log_records_built_in_phrases_as_matched() -> Result<(), Box<dyn core::error::Error>> {
+    use smithay::reexports::wayland_server::Display;
+    use tehuti::{
+        modality_log::{FileSink, Record, Recorder, SpeechOutcome, Stamp},
+        state::Compositor,
+    };
+    use tehuti_protocol::Event;
+
+    for (phrase, expected) in [
+        ("stack", SpeechOutcome::Matched),
+        ("type hello", SpeechOutcome::Matched),
+        ("tab left", SpeechOutcome::Matched),
+        ("zebra quartz umbrella", SpeechOutcome::Unmatched),
+    ] {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("modality.jsonl");
+        let display = Display::<Compositor>::new()?;
+        let mut compositor = Compositor::new(&display.handle())?;
+        compositor.set_modality_log(Recorder::start(
+            FileSink::open(path.clone(), FileSink::DEFAULT_CAP_BYTES)?,
+            Stamp {
+                elapsed: compositor.start_time.elapsed(),
+                unix_ms: 1,
+            },
+        ));
+        compositor.handle(&Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        });
+        assert!(!compositor.on_screen_keyboard().is_open());
+        say_transcript(&mut compositor, 0, phrase)?;
+        drop(compositor.end_modality_log());
+        let records = read_modality_records(&path)?;
+        let actual_outcomes: Vec<SpeechOutcome> = records
+            .iter()
+            .filter_map(|record| match record {
+                Record::Speech { outcome, .. } => Some(*outcome),
+                Record::SessionStart
+                | Record::SessionEnd
+                | Record::Input { .. }
+                | Record::Fallback { .. }
+                | Record::SurfaceOpened { .. } => None,
+            })
+            .collect();
+        assert_eq!(actual_outcomes, vec![expected], "{phrase}: {records:?}");
+    }
+    Ok(())
+}
