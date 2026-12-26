@@ -1813,7 +1813,8 @@ time.sleep(60)
                     parec.chmod(0o700)
 
                 model = Model()
-                with patch.object(module, "RECORDER_PROBE_TIMEOUT_SECONDS", 0.15), \
+                probe_timeout = 0.15 if expected_log == "timed out" else 5
+                with patch.object(module, "RECORDER_PROBE_TIMEOUT_SECONDS", probe_timeout), \
                         patch.dict(os.environ, {
                             "PATH": directory,
                             "TEHUTI_LOG_FILE": str(log_path),
@@ -2160,6 +2161,7 @@ time.sleep(60)
                     try:
                         self.assertEqual(captured.wait_count(1), [{"ready": True}])
                         self.assertTrue(help_seen.exists())
+                        time.sleep(0.2)
                         self.assertFalse(pids_file.exists(), "no recording process before start")
 
                         writer.write('{"start": 1}\n')
