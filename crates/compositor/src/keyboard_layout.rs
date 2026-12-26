@@ -201,6 +201,28 @@ impl ChosenLayout {
             source: LayoutSource::Default,
         }
     }
+
+    fn with_environment(mut self, environment: &EnvironmentLayout) -> Self {
+        let set = |value: &Option<String>| {
+            value
+                .clone()
+                .filter(|value| !value.is_empty() && !value.contains('\0'))
+        };
+        let names = &mut self.names;
+        if let Some(rules) = set(&environment.rules) {
+            names.rules = rules;
+        }
+        if let Some(model) = set(&environment.model) {
+            names.model = model;
+        }
+        if let Some(variant) = set(&environment.variant) {
+            names.variant = variant;
+        }
+        if let Some(options) = set(&environment.options) {
+            names.options = Some(options);
+        }
+        self
+    }
 }
 
 pub struct CompiledLayout {
@@ -247,10 +269,10 @@ pub fn choose_layout(environment: &EnvironmentLayout, connection: Option<&Connec
             fallback_layout = DEFAULT_LAYOUT,
             "keyboard layout service unavailable; using default layout"
         );
-        return ChosenLayout::default_us();
+        return ChosenLayout::default_us().with_environment(environment);
     };
     let connection = connection.clone();
-    choose_from_query(run_locale_query(move || query_locale1(&connection)))
+    choose_from_query(run_locale_query(move || query_locale1(&connection))).with_environment(environment)
 }
 
 #[must_use]
@@ -265,6 +287,7 @@ pub fn choose_startup_layout() -> ChosenLayout {
             .build()?;
         query_locale1(&connection)
     }))
+    .with_environment(&environment)
 }
 
 /// # Errors
@@ -281,7 +304,7 @@ pub fn compile_or_default(chosen: ChosenLayout) -> Result<CompiledLayout, Compil
         );
         return Ok(CompiledLayout { chosen, keymap });
     }
-    if chosen.source == LayoutSource::Default {
+    if chosen == ChosenLayout::default_us() {
         return Err(CompilationError);
     }
     tracing::warn!(

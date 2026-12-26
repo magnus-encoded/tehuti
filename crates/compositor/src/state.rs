@@ -278,6 +278,7 @@ pub struct Compositor {
     seat: Seat<Self>,
     shortcut_keycodes: Vec<(Keycode, u32)>,
     text_keys: std::collections::HashMap<char, (Keycode, ModifiersState)>,
+    dead_text_keys: std::collections::HashMap<char, (Keycode, ModifiersState)>,
     keymap: String,
     pub(crate) text_input: crate::text_input::TextInput,
     pub(crate) capture_sessions: crate::image_capture::Sessions,
@@ -373,6 +374,7 @@ impl Compositor {
             .clone()
             .set_keymap_from_string(self, serialized.clone())?;
         self.text_keys = text_keys(keymap);
+        self.dead_text_keys = dead_text_keys(keymap);
         self.shortcut_keycodes = (keymap.min_keycode().raw()..=keymap.max_keycode().raw())
             .map(|code| {
                 let keycode = Keycode::new(code);
@@ -542,6 +544,7 @@ impl Compositor {
             seat,
             shortcut_keycodes: Vec::new(),
             text_keys: std::collections::HashMap::new(),
+            dead_text_keys: std::collections::HashMap::new(),
             keymap: String::new(),
             text_input: crate::text_input::TextInput::default(),
             capture_sessions: crate::image_capture::Sessions::default(),
@@ -4815,16 +4818,21 @@ impl Compositor {
                 ));
                 continue;
             }
-            let Some((keycode, modifiers)) = self.text_keys.get(&character).copied() else {
+            if let Some((keycode, modifiers)) = self.text_keys.get(&character).copied() {
+                self.tap_keycode_with_keysyms(keycode, &modifier_keys(modifiers));
+            } else if let Some((keycode, modifiers)) = self.dead_text_keys.get(&character).copied()
+                && let Some((space, _)) = self.text_keys.get(&' ').copied()
+            {
+                self.tap_keycode_with_keysyms(keycode, &modifier_keys(modifiers));
+                self.tap_keycode(space);
+            } else {
                 tracing::warn!(
                     ?client,
                     ?surface,
                     ?character,
                     "text character unavailable in client keymap; skipped"
                 );
-                continue;
-            };
-            self.tap_keycode_with_keysyms(keycode, &modifier_keys(modifiers));
+            }
         }
     }
 
@@ -5776,22 +5784,39 @@ fn modifier_keys(modifiers: ModifiersState) -> Vec<&'static str> {
 }
 
 fn text_keys(keymap: &xkb::Keymap) -> std::collections::HashMap<char, (Keycode, ModifiersState)> {
+    keys_by_character(keymap, |state, keycode| {
+        let text = state.key_get_utf8(keycode);
+        let mut characters = text.chars();
+        characters.next().filter(|_| characters.next().is_none())
+    })
+}
+
+/// Characters a layout reaches with a dead key followed by Space (<https://www.x.org/releases/current/doc/libX11/i18n/compose/en_US.UTF-8.html>).
+fn dead_text_keys(keymap: &xkb::Keymap) -> std::collections::HashMap<char, (Keycode, ModifiersState)> {
+    keys_by_character(keymap, |state, keycode| match state.key_get_one_sym(keycode) {
+        xkb::Keysym::dead_tilde => Some('~'),
+        xkb::Keysym::dead_circumflex => Some('^'),
+        xkb::Keysym::dead_grave => Some('`'),
+        xkb::Keysym::dead_acute => Some('\''),
+        xkb::Keysym::dead_diaeresis => Some('"'),
+        _ => None,
+    })
+}
+
+fn keys_by_character(
+    keymap: &xkb::Keymap,
+    character: impl Fn(&xkb::State, Keycode) -> Option<char>,
+) -> std::collections::HashMap<char, (Keycode, ModifiersState)> {
     let mut keys = std::collections::HashMap::new();
     let mut state = xkb::State::new(keymap);
-    for layout in 0..keymap.num_layouts() {
-        for mask in 0..256 {
-            let _changed = state.update_mask(mask, 0, 0, 0, 0, layout);
-            let mut modifiers = ModifiersState::default();
-            modifiers.update_with(&state);
-            for code in keymap.min_keycode().raw()..=keymap.max_keycode().raw() {
-                let keycode = Keycode::new(code);
-                let text = state.key_get_utf8(keycode);
-                let mut characters = text.chars();
-                if let Some(character) = characters.next()
-                    && characters.next().is_none()
-                {
-                    let _entry = keys.entry(character).or_insert((keycode, modifiers));
-                }
+    for mask in 0..256 {
+        let _changed = state.update_mask(mask, 0, 0, 0, 0, 0);
+        let mut modifiers = ModifiersState::default();
+        modifiers.update_with(&state);
+        for code in keymap.min_keycode().raw()..=keymap.max_keycode().raw() {
+            let keycode = Keycode::new(code);
+            if let Some(character) = character(&state, keycode) {
+                let _entry = keys.entry(character).or_insert((keycode, modifiers));
             }
         }
     }

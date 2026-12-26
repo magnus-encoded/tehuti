@@ -391,13 +391,29 @@ fn run_keyboard_client(stream: UnixStream, notes: &harness::Notifier<ClientNote>
 }
 
 fn decode_key_events(keymap: &xkb::Keymap, keys: &[(u32, KeyState)]) -> String {
+    let context = xkb::Context::new(xkb::CONTEXT_NO_ENVIRONMENT_NAMES);
+    let table = xkb::compose::Table::new_from_locale(
+        &context,
+        std::ffi::OsStr::new("en_US.UTF-8"),
+        xkb::compose::COMPILE_NO_FLAGS,
+    )
+    .expect("compose table");
+    let mut compose = xkb::compose::State::new(&table, xkb::compose::STATE_NO_FLAGS);
     let mut state = xkb::State::new(keymap);
     let mut text = String::new();
     for &(key, event) in keys {
         let code = xkb::Keycode::new(key.saturating_add(8));
         match event {
             KeyState::Pressed => {
-                text.push_str(&state.key_get_utf8(code));
+                let _fed = compose.feed(state.key_get_one_sym(code));
+                match compose.status() {
+                    xkb::compose::Status::Composed => {
+                        text.push_str(&compose.utf8().unwrap_or_default());
+                        compose.reset();
+                    }
+                    xkb::compose::Status::Nothing => text.push_str(&state.key_get_utf8(code)),
+                    xkb::compose::Status::Composing | xkb::compose::Status::Cancelled => {}
+                }
                 let _changed = state.update_key(code, xkb::KeyDirection::Down);
             }
             KeyState::Released => {
@@ -411,18 +427,33 @@ fn decode_key_events(keymap: &xkb::Keymap, keys: &[(u32, KeyState)]) -> String {
 
 #[test]
 fn layout_text_and_client_keymap_agree() {
-    let fixture = start_locale_service("no", "", "", "", true, false);
+    assert_eq!(typed_with_system_layout("no", "ø"), "ø");
+}
+
+#[test]
+fn text_only_a_dead_key_reaches_is_typed_with_a_space() {
+    assert_eq!(typed_with_system_layout("no", "~/^`a"), "~/^`a");
+    assert_eq!(typed_with_system_layout("de", "^`"), "^`");
+}
+
+#[test]
+fn text_from_a_second_layout_is_skipped_instead_of_mistyped() {
+    assert_eq!(typed_with_system_layout("us,ru", "aжb"), "ab");
+}
+
+fn typed_with_system_layout(layout: &str, typed: &str) -> String {
+    let fixture = start_locale_service(layout, "", "", "", true, false);
     let mut display: Display<Compositor> = Display::new().expect("wayland display");
     let mut compositor = Compositor::new_with_keyboard_layout(
         &display.handle(),
         &EnvironmentLayout::default(),
         Some(&fixture.client),
     )
-    .expect("compositor starts with Norwegian layout");
+    .expect("compositor starts with the system layout");
     let mut clock = harness::FakeClock::install(&mut compositor);
-    let context = tehuti_protocol::parse_context(
-        "app_id = 'notes'\n[buttons]\nsouth = { text = 'ø' }\neast = { key = 'escape' }\n",
-    )
+    let context = tehuti_protocol::parse_context(&format!(
+        "app_id = 'notes'\n[buttons]\nsouth = {{ text = '{typed}' }}\neast = {{ key = 'escape' }}\n",
+    ))
     .expect("parse test context");
     compositor.set_contexts(vec![context]);
 
@@ -464,11 +495,37 @@ fn layout_text_and_client_keymap_agree() {
     )
     .expect("compile client keymap");
 
-    assert!(
-        keymap_types_text(&client_keymap, "ø"),
-        "client keymap must hold ø"
-    );
-    assert_eq!(decode_key_events(&client_keymap, &client.keys), "ø");
+    if typed == "ø" {
+        assert!(
+            keymap_types_text(&client_keymap, "ø"),
+            "client keymap must hold ø"
+        );
+    }
+    decode_key_events(&client_keymap, &client.keys)
+}
+
+#[test]
+fn environment_values_without_a_layout_keep_applying() {
+    let environment = EnvironmentLayout {
+        options: Some("ctrl:swapcaps".to_owned()),
+        ..EnvironmentLayout::default()
+    };
+    let fixture = start_locale_service("no", "", "", "terminate:ctrl_alt_bksp", true, false);
+    for (connection, layout) in [(Some(&fixture.client), "no"), (None, DEFAULT_LAYOUT)] {
+        let chosen = choose_layout(&environment, connection);
+        assert_eq!(chosen.names.layout(), layout);
+        assert_eq!(chosen.names.options(), Some("ctrl:swapcaps"));
+    }
+}
+
+#[test]
+fn an_unusable_environment_variant_never_stops_the_start() {
+    let environment = EnvironmentLayout {
+        variant: Some("nonsense".to_owned()),
+        ..EnvironmentLayout::default()
+    };
+    let compiled = resolve_layout(&environment, None).expect("the default layout still compiles");
+    assert_eq!(compiled.chosen.names, LayoutNames::default_us());
 }
 
 #[test]
