@@ -1122,6 +1122,7 @@ impl Compositor {
         ) {
             Ok(app_names) => {
                 self.dispatch.core_mut().set_app_names(app_names);
+                self.sync_destination_windows();
             }
             Err(error) => {
                 tracing::warn!(%error, "destination reload failed");
