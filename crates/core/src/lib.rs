@@ -386,6 +386,7 @@ impl State {
             menu_buttons: Vec::new(),
             chord_buttons: Vec::new(),
             pending: Vec::new(),
+            confirmation: None,
             bar: bar::Bar::new(),
             held_keys: Vec::new(),
             pad_family: pad::PadFamily::Letters,
