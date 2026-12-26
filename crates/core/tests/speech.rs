@@ -10,7 +10,11 @@ mod speech {
 
     #[test]
     fn failure_reason_reaches_the_effect() {
-        for reason in [SpeechFailure::Silent, SpeechFailure::Transcription] {
+        for reason in [
+            SpeechFailure::Silent,
+            SpeechFailure::Recorder,
+            SpeechFailure::Transcription,
+        ] {
             let mut state = SpeechState::default();
             for step in [SpeechInput::Available, SpeechInput::Press, SpeechInput::Release] {
                 state = speech_step(state, step).0;
@@ -30,14 +34,15 @@ mod speech {
             Just(SpeechInput::Available),
             (0u64..100, any::<Text>()).prop_map(|(session, text)| SpeechInput::Interim { session, text }),
             (0u64..100, any::<Text>()).prop_map(|(session, text)| SpeechInput::Transcript { session, text }),
-            (0u64..100, proptest::bool::ANY).prop_map(|(session, silent)| SpeechInput::Failed {
-                session,
-                reason: if silent {
-                    SpeechFailure::Silent
-                } else {
-                    SpeechFailure::Transcription
-                },
-            }),
+            (
+                0u64..100,
+                prop_oneof![
+                    Just(SpeechFailure::Silent),
+                    Just(SpeechFailure::Recorder),
+                    Just(SpeechFailure::Transcription),
+                ],
+            )
+                .prop_map(|(session, reason)| SpeechInput::Failed { session, reason }),
         ]
     }
 

@@ -36,6 +36,7 @@ pub enum SpeechInput {
 pub enum SpeechFailure {
     /// The captured audio was empty or digital silence.
     Silent,
+    Recorder,
     /// Transcription itself failed.
     Transcription,
 }
