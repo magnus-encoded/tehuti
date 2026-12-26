@@ -362,10 +362,10 @@ fn a_titled_context_without_a_label_falls_back_to_desktop_entry_name_and_app_id(
 fn an_agent_launcher_title_keeps_its_name_over_a_titled_context_label() {
     let root = tempfile::tempdir().unwrap();
     let mut session = Session::new(root.path());
-    session.compositor.reload_contexts(Ok(vec![
+    session.compositor.set_contexts(vec![
         parse_context("app_id = 'kitty'\nlabel = 'Terminal'\nbuttons = {}").unwrap(),
         parse_context("app_id = 'kitty'\ntitle = 'Claude: atlas'\nlabel = 'Custom'\nbuttons = {}").unwrap(),
-    ]));
+    ]);
     let window = session.map_window("kitty", "Claude: atlas");
     assert_eq!(session.compositor.voice_bar().segments()[0].text, "atlas");
     assert_eq!(window_destination_names(&session.compositor), ["atlas"]);

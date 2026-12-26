@@ -442,7 +442,7 @@ impl Compositor {
             output: None,
             // Agent launchers title windows Claude/Codex[: project]; mirror them until compositor config exists.
             dispatch: tehuti_core::dispatch::State::new(
-                tehuti_core::State::new().with_bar_agents(vec!["Claude".into(), "Codex".into()]),
+                tehuti_core::State::new().with_bar_agents(bar_agents()),
             ),
             settings_display: crate::settings::Display::default(),
             bar_font_store: None,
@@ -953,7 +953,7 @@ impl Compositor {
     /// Installs contexts before accepting clients.
     pub fn set_contexts(&mut self, mut contexts: Vec<tehuti_protocol::Context>) {
         crate::speech_vocabulary::configure_projects(&mut contexts, &self.launcher.paths().projects);
-        *self.dispatch.core_mut() = tehuti_core::State::with_contexts(contexts);
+        *self.dispatch.core_mut() = tehuti_core::State::with_contexts(contexts).with_bar_agents(bar_agents());
         let hidden = self.menu_hidden();
         self.dispatch
             .core_mut()
@@ -6443,6 +6443,10 @@ impl
             Self,
         >>::destroyed(state, client, resource, data);
     }
+}
+
+fn bar_agents() -> Vec<String> {
+    vec!["Claude".into(), "Codex".into()]
 }
 
 fn configure_pending(surface: &WlSurface, serial: Serial) -> bool {
