@@ -48,10 +48,29 @@ pub struct Rejection {
 pub(crate) struct Pending {
     key: RequestKey,
     remaining: Duration,
-    fallback: Vec<Action>,
+    fallback: Option<crate::Mapping>,
     permissions: Vec<Permission>,
     speech: bool,
     bar_generation: u64,
+}
+
+fn run_fallback(
+    mapping: Option<crate::Mapping>,
+    confirmation: &mut Option<crate::Confirmation>,
+) -> Vec<Action> {
+    mapping
+        .and_then(|mapping| mapping.dispatch(confirmation))
+        .into_iter()
+        .collect()
+}
+
+pub(crate) fn cancel_confirmations(state: &mut State) {
+    state.confirmation = None;
+    for pending in &mut state.pending {
+        if matches!(pending.fallback, Some(crate::Mapping::Ask(_))) {
+            pending.fallback = None;
+        }
+    }
 }
 
 /// Advances plugin routing using only supplied inputs.
@@ -63,10 +82,7 @@ pub fn step(mut state: State, input: Input) -> (State, Vec<Action>, Option<Rejec
             event,
             permissions,
         } => {
-            let fallback: Vec<Action> = crate::active_context(&state, &event)
-                .or_else(|| crate::fallback(&event))
-                .into_iter()
-                .collect();
+            let fallback = crate::active_context(&state, &event);
             if state.pending.iter().any(|pending| pending.key == key) {
                 return (state, Vec::new(), None);
             }
@@ -77,6 +93,7 @@ pub fn step(mut state: State, input: Input) -> (State, Vec<Action>, Option<Rejec
                 .count()
                 >= 256
             {
+                let fallback = run_fallback(fallback, &mut state.confirmation);
                 if matches!(event, Event::Speech { .. }) {
                     state.bar.resolve(&fallback);
                 }
@@ -117,10 +134,11 @@ fn exit(state: &mut State, plugin: usize) -> Vec<Action> {
     let mut actions = Vec::new();
     state.pending.retain_mut(|pending| {
         if pending.key.plugin == plugin {
+            let fallback = run_fallback(pending.fallback.take(), &mut state.confirmation);
             if pending.speech && pending.bar_generation == state.bar.generation {
-                state.bar.resolve(&pending.fallback);
+                state.bar.resolve(&fallback);
             }
-            actions.append(&mut pending.fallback);
+            actions.extend(fallback);
             false
         } else {
             true
@@ -134,10 +152,11 @@ pub(crate) fn expire(state: &mut State, elapsed: Duration) -> Vec<Action> {
     state.pending.retain_mut(|pending| {
         pending.remaining = pending.remaining.saturating_sub(elapsed);
         if pending.remaining.is_zero() {
+            let fallback = run_fallback(pending.fallback.take(), &mut state.confirmation);
             if pending.speech && pending.bar_generation == state.bar.generation {
-                state.bar.resolve(&pending.fallback);
+                state.bar.resolve(&fallback);
             }
-            actions.append(&mut pending.fallback);
+            actions.extend(fallback);
             false
         } else {
             true
@@ -201,8 +220,14 @@ fn reply(
     let (mut next, actions, rejection) =
         match result.and_then(|actions| validate_actions(actions, &pending.permissions)) {
             Ok(actions) if !actions.is_empty() => (state, actions, None),
-            Ok(_) => (state, pending.fallback, None),
-            Err(reason) => (state, pending.fallback, Some(Rejection { key, reason })),
+            Ok(_) => {
+                let fallback = run_fallback(pending.fallback, &mut state.confirmation);
+                (state, fallback, None)
+            }
+            Err(reason) => {
+                let fallback = run_fallback(pending.fallback, &mut state.confirmation);
+                (state, fallback, Some(Rejection { key, reason }))
+            }
         };
     if pending.speech && pending.bar_generation == next.bar.generation {
         next.bar.resolve(&actions);

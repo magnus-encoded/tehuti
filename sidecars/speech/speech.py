@@ -9,6 +9,7 @@ import json
 import os
 import re
 import select
+import shutil
 import signal
 import socket
 import subprocess
@@ -32,6 +33,10 @@ MAX_PENDING_FINALS = 4
 INTERIM_WINDOW_BYTES = 16000 * 2 * 5
 DEFAULT_SPEECH_TAIL_MS = 150
 MAX_SPEECH_TAIL_MS = MAX_AUDIO_SECONDS * 1000
+PAREC_LATENCY_MSEC = 50
+RECORDER_PROBE_TIMEOUT_SECONDS = 10
+MAX_RECORDER_ERROR_CHARS = 200
+_UNSET = object()
 
 
 VERB_LOCALES = set(Path(__file__).with_name("verb-locales.txt").read_text().split())
@@ -346,20 +351,137 @@ def speech_tails(value):
     return tails
 
 
+class Recorder:
+    def __init__(self, program, command_builder):
+        self.program = program
+        self._command_builder = command_builder
+
+    def command(self, source):
+        return self._command_builder(source)
+
+
+def pw_record_command(source):
+    target = [] if source is None else ["--target", source]
+    return ["pw-record", *target, "--raw", "--format", "s16", "--rate", "16000", "--channels", "1", "-"]
+
+
+def parec_command(source):
+    device = [] if source is None else [f"--device={source}"]
+    return [
+        "parec", *device, "--raw", "--format=s16le", "--rate=16000", "--channels=1",
+        f"--latency-msec={PAREC_LATENCY_MSEC}",
+    ]
+
+
+PW_RECORD = Recorder("pw-record", pw_record_command)
+PAREC = Recorder("parec", parec_command)
+
+
+def last_error_line(text, limit=MAX_RECORDER_ERROR_CHARS):
+    if isinstance(text, (bytes, bytearray)):
+        text = text.decode("utf-8", errors="replace")
+    lines = [line.strip() for line in str(text).splitlines() if line.strip()]
+    return lines[-1][:limit] if lines else ""
+
+
+def probe_pw_record():
+    try:
+        result = subprocess.run(
+            ["pw-record", "--help"],
+            capture_output=True, text=True, errors="replace",
+            timeout=RECORDER_PROBE_TIMEOUT_SECONDS,
+        )
+    except FileNotFoundError:
+        return "missing", None
+    except subprocess.TimeoutExpired:
+        return "failed", f"pw-record --help timed out after {RECORDER_PROBE_TIMEOUT_SECONDS}s"
+    except (OSError, subprocess.SubprocessError) as error:
+        detail = last_error_line(error)
+        message = f"pw-record --help failed: {detail}" if detail else "pw-record --help failed"
+        return "failed", message
+    if result.returncode != 0:
+        detail = last_error_line(result.stderr or "") or last_error_line(result.stdout or "")
+        message = f"pw-record --help failed (exit {result.returncode})"
+        if detail:
+            message += f": {detail}"
+        return "failed", message
+    help_text = (result.stdout or "") + "\n" + (result.stderr or "")
+    if re.search(r"(?:^|[\s,])--raw(?=$|[\s,=])", help_text) is not None:
+        return "supported", None
+    return "unsupported", None
+
+
+def _choose_recorder():
+    status, probe_error = probe_pw_record()
+    if status == "supported":
+        return PW_RECORD, (("INFO", "recorder: pw-record"),)
+    notes = [("WARN", probe_error)] if probe_error else []
+    if shutil.which("parec") is not None:
+        notes.append(("INFO", "recorder: parec"))
+        return PAREC, tuple(notes)
+    if status == "failed":
+        notes.append(("WARN", "recorder: pw-record (probe failed and parec is not installed)"))
+        return PW_RECORD, tuple(notes)
+    if status == "missing":
+        notes.append(("WARN", "recorder: none (neither pw-record nor parec is installed)"))
+    else:
+        notes.append(("WARN", "recorder: none (pw-record lacks --raw and parec is not installed)"))
+    return None, tuple(notes)
+
+
+def _log_recorder_notes(notes, log_fn=log):
+    for level, message in notes:
+        if level == "INFO":
+            log_fn(message)
+        else:
+            log_fn(message, level=level)
+
+
+def select_recorder(log_fn=None):
+    recorder, notes = _choose_recorder()
+    if log_fn is not None:
+        _log_recorder_notes(notes, log_fn)
+    return recorder
+
+
+def log_recorder_failure(recording):
+    detail = last_error_line(recording.stderr_tail)
+    if detail:
+        log(f"recorder {recording.program} failed (exit {recording.returncode}): {detail}", level="WARN")
+    else:
+        log(f"recorder {recording.program} failed (exit {recording.returncode})", level="WARN")
+
+
+def log_start_failure(program, error):
+    detail = last_error_line(error)
+    if detail:
+        log(f"recorder {program} failed to start: {detail}", level="WARN")
+    else:
+        log(f"recorder {program} failed to start", level="WARN")
+
+
 class Recording:
-    def __init__(self, source, process):
+    def __init__(self, source, process, program="pw-record"):
         self.source = source
         self.process = process
+        self.program = program
         self.audio = bytearray()
         self.peak = 0
         self.scanned = 0
         self.reader = None
+        self.stderr_reader = None
+        self.stderr_tail = b""
+        self.stopped_by_sidecar = False
+        self.returncode = None
 
     def extend(self, chunk):
         self.audio.extend(chunk)
         whole = len(self.audio) - len(self.audio) % 2
         self.peak = max(self.peak, peak(self.audio[self.scanned:whole]))
         self.scanned = whole
+
+    def failed(self):
+        return not self.audio and not self.stopped_by_sidecar
 
 
 class Take:
@@ -372,6 +494,8 @@ class Take:
         self.prompt = prompt
         self.language = language
         self.recordings = []
+        self.recorder_failed = False
+        self.start_failures = []
         self.completed = threading.Event()
         self.cancelled = threading.Event()
         self.interim_abort = threading.Event()
@@ -397,7 +521,7 @@ def choose(recordings):
 
 class Speech:
     def __init__(self, model, sources=None, remotes=None, clock=time.monotonic,
-                 cpu_factory=None, gpu_deadline=GPU_DEADLINE_SECONDS):
+                 cpu_factory=None, gpu_deadline=GPU_DEADLINE_SECONDS, recorder=_UNSET):
         self.cpu_factory = cpu_factory
         self.cpu = None
         self.cpu_lock = threading.Lock()
@@ -409,6 +533,11 @@ class Speech:
         self.warned_missing = False
         self.sources = sources or (lambda: list_sources(self.warn_missing_source))
         self.tails = speech_tails(os.environ.get("TEHUTI_SPEECH_TAIL_MS"))
+        if recorder is _UNSET:
+            self.recorder, self._recorder_notes = _choose_recorder()
+        else:
+            self.recorder = recorder
+            self._recorder_notes = ()
         self.releasing = None
         self.capture = None
         self.session = None
@@ -480,28 +609,32 @@ class Speech:
         if self.capture is not None:
             return
         take = Take(session, prompt, language, self.remotes().get(language), verbs)
+        if self.recorder is None:
+            take.recorder_failed = True
+            self.capture = take
+            self.session = session
+            return
         for source in self.sources():
-            target = [] if source is None else ["--target", source]
             try:
                 process = subprocess.Popen(
-                    ["pw-record", *target, "--raw", "--format", "s16", "--rate", "16000",
-                     "--channels", "1", "-"],
-                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    self.recorder.command(source),
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 )
-            except OSError:
-                print("speech capture source failed to start", file=sys.stderr, flush=True)
+            except OSError as error:
+                take.start_failures.append((self.recorder.program, error))
                 continue
-            take.recordings.append(Recording(source or "default", process))
-        if not take.recordings:
-            reply({"session": session, "error": "no capture source"})
-            return
+            take.recordings.append(Recording(source or "default", process, self.recorder.program))
         self.capture = take
         self.session = session
         for recording in take.recordings:
             recording.reader = threading.Thread(
                 target=self.drain, args=(session, take, recording), daemon=True,
             )
+            recording.stderr_reader = threading.Thread(
+                target=self.drain_stderr, args=(recording,), daemon=True,
+            )
             recording.reader.start()
+            recording.stderr_reader.start()
 
     def drain(self, session, take, recording):
         capture = recording.process
@@ -518,7 +651,37 @@ class Speech:
                     self.interim(session, bytes(recording.audio), take)
                 next_interim = len(recording.audio) + INTERIM_BYTES
         if remaining == 0 and capture.poll() is None:
-            capture.send_signal(signal.SIGINT)
+            try:
+                capture.send_signal(signal.SIGINT)
+                recording.stopped_by_sidecar = True
+            except OSError:
+                pass
+
+    def drain_stderr(self, recording):
+        stderr = getattr(recording.process, "stderr", None)
+        if stderr is None:
+            return
+        last_line = b""
+        current = bytearray()
+        try:
+            while True:
+                chunk = stderr.read1(4096)
+                if not chunk:
+                    break
+                parts = chunk.replace(b"\r\n", b"\n").replace(b"\r", b"\n").split(b"\n")
+                if len(current) < 4096:
+                    current.extend(parts[0][:4096 - len(current)])
+                for part in parts[1:]:
+                    stripped = bytes(current).strip()
+                    if stripped:
+                        last_line = stripped
+                    current = bytearray(part[:4096])
+        except OSError:
+            pass
+        stripped = bytes(current).strip()
+        if stripped:
+            last_line = stripped
+        recording.stderr_tail = last_line
 
     def transcribe_audio(self, audio, prompt="", *, retry=True, abort=None, beam_size=5,
                          language=DEFAULT_LANGUAGE, stats=None, hotwords=None,
@@ -608,7 +771,8 @@ class Speech:
                 if path == "cpu":
                     with self.cpu_lock:
                         if self.cpu is None:
-                            self.cpu = Speech(self.cpu_factory(), remotes=dict, clock=self.clock)
+                            self.cpu = Speech(self.cpu_factory(), remotes=dict, clock=self.clock,
+                                              recorder=self.recorder)
                         decoder = self.cpu
                 text = decoder.scheduled_final_decode(attempt, audio, first, abandoned, hotwords)
                 results.put((attempt, text, None, path))
@@ -730,20 +894,41 @@ class Speech:
             if transcribe:
                 take.cancelled.wait(max(0, released + tail - self.clock()))
             if recording.process.poll() is None:
-                recording.process.send_signal(signal.SIGINT)
+                try:
+                    recording.process.send_signal(signal.SIGINT)
+                    recording.stopped_by_sidecar = True
+                except OSError:
+                    pass
         for recording in take.recordings:
             try:
-                recording.process.wait(timeout=3)
+                recording.returncode = recording.process.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 recording.process.kill()
-                recording.process.wait()
+                recording.returncode = recording.process.wait()
         finished = []
         for recording in take.recordings:
             recording.reader.join(timeout=3)
+            if recording.stderr_reader is not None:
+                recording.stderr_reader.join(timeout=3)
             recording.process.stdout.close()
+            stderr = getattr(recording.process, "stderr", None)
+            if stderr is not None:
+                stderr.close()
             if not recording.reader.is_alive():
                 finished.append(recording)
+        failed = [recording for recording in finished if recording.failed()]
+        working = [recording for recording in finished if not recording.failed()]
+
+        def log_failures():
+            if take.recorder_failed:
+                log("recorder failed: no supported recorder installed", level="WARN")
+            for recording in failed:
+                log_recorder_failure(recording)
+            for program, error in take.start_failures:
+                log_start_failure(program, error)
+
         if not transcribe or take.cancelled.is_set():
+            log_failures()
             return
 
         def answer(value):
@@ -762,18 +947,32 @@ class Speech:
                 f"stop to reply {self.clock() - take.stopped:.2f}s")
             take.completed.set()
 
+        if not take.recordings:
+            log_failures()
+            if take.recorder_failed or take.start_failures:
+                answer({"error": "recorder failed"})
+            else:
+                answer({"error": "no capture source"})
+            return
         if not finished:
+            log_failures()
             answer({"error": "capture did not finish"})
             return
+        if not working:
+            log_failures()
+            answer({"error": "recorder failed"})
+            return
         if not self.transcriptions.acquire(blocking=False):
+            log_failures()
             answer({"error": "busy"})
             return
 
         def finish():
             try:
-                winner = choose(finished)
+                winner = choose(working)
                 log(f"session {session}: source {winner.source}, "
                     f"{len(winner.audio)} bytes, peak {winner.peak}", private=True)
+                log_failures()
                 if winner.peak <= SILENCE_PEAK:
                     answer({"error": "silent"})
                     return
@@ -794,6 +993,9 @@ class Speech:
 
 
 def run(stream, speech, device=None):
+    if isinstance(speech, Speech) and speech._recorder_notes:
+        _log_recorder_notes(speech._recorder_notes)
+        speech._recorder_notes = ()
     ready = {"ready": True}
     if device is not None:
         ready["device"], ready["compute_type"] = device
@@ -844,7 +1046,12 @@ if __name__ == "__main__":
         return WhisperModel(os.environ.get("TEHUTI_SPEECH_MODEL", "small"),
                             device="cpu", compute_type="int8")
 
-    speech = Speech(choice.model, cpu_factory=cpu_model if choice.device == "cuda" else None)
+    recorder = select_recorder(log)
+    speech = Speech(
+        choice.model,
+        cpu_factory=cpu_model if choice.device == "cuda" else None,
+        recorder=recorder,
+    )
     speech.warm()
     def terminate(_signal, _frame):
         raise SystemExit(0)

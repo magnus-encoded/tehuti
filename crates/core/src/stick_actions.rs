@@ -169,6 +169,20 @@ impl StickActions {
         left: (i16, i16),
         right: (i16, i16),
     ) -> Vec<Action> {
+        self.tick_mappings(context, elapsed, left, right)
+            .into_iter()
+            .filter(|mapping| !mapping.confirm)
+            .map(|mapping| mapping.action.clone())
+            .collect()
+    }
+
+    pub(crate) fn tick_mappings<'context>(
+        &mut self,
+        context: &'context Context,
+        elapsed: Duration,
+        left: (i16, i16),
+        right: (i16, i16),
+    ) -> Vec<&'context StickMapping> {
         let with = self.active_modifier();
         let mut actions = Vec::new();
         let mut moved = false;
@@ -195,15 +209,15 @@ impl StickActions {
     }
 }
 
-fn step_stick(
-    context: &Context,
+fn step_stick<'context>(
+    context: &'context Context,
     stick: Stick,
     sample: (i16, i16),
     depth: u32,
     with: Option<ButtonName>,
     elapsed: Duration,
     deflected: &mut Deflected,
-) -> Option<Action> {
+) -> Option<&'context StickMapping> {
     let threshold = if deflected.pointing.is_some() {
         RELEASE_DEFLECTION
     } else {
@@ -222,9 +236,9 @@ fn step_stick(
             pointing: Some((mapping.direction, with)),
             until_repeat: REPEAT_DELAY,
         };
-        return Some(mapping.action.clone());
+        return Some(mapping);
     }
-    if !mapping.repeat {
+    if mapping.confirm || !mapping.repeat {
         return None;
     }
     deflected.until_repeat = deflected.until_repeat.saturating_sub(elapsed);
@@ -232,5 +246,5 @@ fn step_stick(
         return None;
     }
     deflected.until_repeat = repeat_interval(depth);
-    Some(mapping.action.clone())
+    Some(mapping)
 }
