@@ -524,6 +524,7 @@ impl Bar {
                 SpeechEffect::Failed { reason, .. } => self.result(
                     match reason {
                         SpeechFailure::Silent => "Mic silent",
+                        SpeechFailure::Recorder => "Recorder failed",
                         SpeechFailure::Transcription => "Speech failed",
                     },
                     Tone::Error,

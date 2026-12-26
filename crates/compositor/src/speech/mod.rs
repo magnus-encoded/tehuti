@@ -421,10 +421,10 @@ fn parse_reply(bytes: &[u8]) -> Option<SpeechInput> {
     }
     let session = value.get("session")?.as_u64()?;
     if let Some(error) = value.get("error").and_then(serde_json::Value::as_str) {
-        let reason = if error == "silent" {
-            SpeechFailure::Silent
-        } else {
-            SpeechFailure::Transcription
+        let reason = match error {
+            "silent" => SpeechFailure::Silent,
+            "recorder failed" => SpeechFailure::Recorder,
+            _ => SpeechFailure::Transcription,
         };
         return Some(SpeechInput::Failed { session, reason });
     }
@@ -507,6 +507,17 @@ mod tests {
             Some(SpeechInput::Failed {
                 session: 5,
                 reason: SpeechFailure::Silent
+            })
+        );
+    }
+
+    #[test]
+    fn sidecar_recorder_failed_reply_is_a_recorder_failure() {
+        assert_eq!(
+            parse_reply(br#"{"session": 6, "error": "recorder failed"}"#),
+            Some(SpeechInput::Failed {
+                session: 6,
+                reason: SpeechFailure::Recorder
             })
         );
     }

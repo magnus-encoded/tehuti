@@ -452,7 +452,11 @@ mod tests {
 
     #[test]
     fn failures_and_unavailable_capture_show_errors() {
-        for reason in [SpeechFailure::Silent, SpeechFailure::Transcription] {
+        for reason in [
+            SpeechFailure::Silent,
+            SpeechFailure::Recorder,
+            SpeechFailure::Transcription,
+        ] {
             let mut state = State::new();
             let mut speech = listening(&mut state);
             drop(capture(&mut state, &mut speech, SpeechInput::Release));
@@ -461,10 +465,10 @@ mod tests {
                 &mut speech,
                 SpeechInput::Failed { session: 0, reason },
             ));
-            let label = if reason == SpeechFailure::Silent {
-                "Mic silent"
-            } else {
-                "Speech failed"
+            let label = match reason {
+                SpeechFailure::Silent => "Mic silent",
+                SpeechFailure::Recorder => "Recorder failed",
+                SpeechFailure::Transcription => "Speech failed",
             };
             assert_eq!(feedback(&state), Some(segment(label, Tone::Error)));
             assert_eq!(

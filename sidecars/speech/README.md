@@ -5,15 +5,20 @@ record; release it to transcribe. Focus changes, controller disconnects, Quit
 and sidecar failure cancel the session. A restarted sidecar waits for a new
 press after release. Guide held for three seconds still quits Tehuti.
 
-The sidecar uses voice-cmd's pw-record capture settings (16 kHz mono s16) and
-faster-whisper final transcription settings (small, CUDA int8, English, beam 5).
+The sidecar captures 16 kHz mono signed 16-bit raw PCM audio with `pw-record`
+(when `pw-record --help` lists `--raw`) or `parec` (otherwise, using
+`--raw --format=s16le --rate=16000 --channels=1` with a short `--latency-msec`
+and `--device` for a chosen source), and transcribes with faster-whisper
+(small, CUDA int8, English, beam 5). The recorder choice happens once at
+startup without opening any microphone and is written to the log.
 It does not read the controller or send input to applications. No service is
 stopped automatically. The host voice-cmd handoff is an owner-controlled step:
 keep a working recovery path before giving Tehuti controller ownership.
 
 ## Run
 
-Install pw-record and pw-dump through your OS's PipeWire package. Create an isolated Python
+Install `pw-dump` and either a `pw-record` that supports `--raw` or `parec`
+through your OS packages (Tehuti installs nothing). Create an isolated Python
 venv outside voice-cmd's environment:
 
 ```sh
@@ -66,6 +71,7 @@ Commands and replies are one JSON object per line, capped at 64 KiB:
 {"session":0,"text":"confirm"}
 {"session":1,"error":"model failed"}
 {"session":2,"error":"silent"}
+{"session":3,"error":"recorder failed"}
 {"warning":"source missing"}
 ```
 
@@ -74,10 +80,15 @@ microphone saved in settings is not among the capture devices; the sidecar
 falls back to the other sources and the compositor shows "Saved mic missing,
 using another".
 
-An `error` reply shows SPEECH FAILED instead of NO SPEECH MAPPING. The
-`silent` error shows MIC SILENT: the sidecar sends it without transcribing
-when the capture is empty or its peak sample amplitude is at most 64, such as
-the digital silence of a headset disconnected from its base. Each finished
+An `error` reply shows "Speech failed" (notice SPEECH FAILED) instead of NO SPEECH MAPPING.
+The `recorder failed` error shows "Recorder failed" (notice RECORDER FAILED):
+the sidecar sends it when neither supported recorder is installed or every
+recording source exits without delivering audio, and logs the failed recorder's
+program, exit code and last line of error text (at most 200 characters, never audio).
+The `silent` error shows "Mic silent" (notice MIC SILENT): the sidecar sends it
+without transcribing when a running recorder delivers empty audio or a peak
+sample amplitude of at most 64, such as the digital silence of a headset
+disconnected from its base. Each finished
 capture logs its source, byte size and peak only to the Tehuti log at INFO. The compositor logs at
 INFO each mapped key or text it delivers, naming the focused window's app id
 and title.
