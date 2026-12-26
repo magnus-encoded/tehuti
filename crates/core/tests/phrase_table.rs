@@ -258,3 +258,44 @@ fn reserved_commands_do_not_fall_through() {
         );
     }
 }
+
+#[test]
+fn every_tool_word_counts_as_handled_speech() {
+    use tehuti_core::{dispatch::State as DispatchState, step, tool_words::TOOL_WORDS};
+    use tehuti_protocol::Event;
+
+    let without_focus = DispatchState::default();
+    let editor =
+        parse_context("app_id = 'editor'\n[buttons]\n[speech]\n'save it' = { notify = 'saved' }\n").unwrap();
+    let (focused_core, _) = step(
+        tehuti_core::State::with_contexts(vec![editor]),
+        &Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        },
+    );
+    let with_focus = DispatchState::new(focused_core);
+    let typing = parse_context("app_id = 'notes'\nunmatched_speech = 'type'\n[buttons]\n[speech]\n").unwrap();
+    let (typing_core, _) = step(
+        tehuti_core::State::with_contexts(vec![typing]),
+        &Event::Focus {
+            app_id: Some("notes".into()),
+            title: String::new(),
+        },
+    );
+    let with_unmatched_type = DispatchState::new(typing_core);
+
+    for (label, state) in [
+        ("without focus", &without_focus),
+        ("with focus", &with_focus),
+        ("with unmatched_speech = type", &with_unmatched_type),
+    ] {
+        for (word, _) in TOOL_WORDS {
+            assert!(!state.speech_falls_through(word), "{word} fell through ({label})");
+        }
+        assert!(
+            state.speech_falls_through("zebra quartz umbrella"),
+            "unknown phrase should fall through ({label})"
+        );
+    }
+}

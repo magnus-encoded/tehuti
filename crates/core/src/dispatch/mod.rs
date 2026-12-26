@@ -595,7 +595,7 @@ impl State {
     /// Whether a transcript maps to nothing; see [`crate::speech_falls_through`].
     #[must_use]
     pub fn speech_falls_through(&self, phrase: &str) -> bool {
-        crate::speech_falls_through(&self.core, phrase)
+        crate::tool_words::tool_word(phrase).is_none() && crate::speech_falls_through(&self.core, phrase)
     }
 
     /// The phrases a model may choose from for a transcript that matches nothing; see
