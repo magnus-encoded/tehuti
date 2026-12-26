@@ -919,6 +919,21 @@ fn old_takes_are_pruned_after_the_retention_days() {
     assert_eq!(mode & 0o777, 0o600, "the pruned file stays private");
 }
 
+#[test]
+fn the_speech_log_records_a_tool_word_as_a_verb() {
+    let mut session = Session::new();
+    session.focus("editor");
+    session.say("mouse mode");
+    assert_eq!(
+        session.takes().first().map(|take| take.2.clone()),
+        Some(Outcome::Verb {
+            verb: "mouse mode".into(),
+        }),
+        "{:?}",
+        session.records()
+    );
+}
+
 struct Window<'session> {
     display: &'session mut Display<Compositor>,
     compositor: &'session mut Compositor,

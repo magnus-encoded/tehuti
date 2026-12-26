@@ -1,4 +1,5 @@
-#[cfg(test)]
+#![cfg(test)]
+
 mod modality_log {
     use smithay::{input::keyboard::Keycode, reexports::wayland_server::Display};
     use tehuti::{
@@ -256,4 +257,149 @@ for line in sys.stdin:
         assert!(std::fs::read_to_string(&path)?.len() > stopped.len());
         Ok(())
     }
+}
+
+fn say_transcript(
+    compositor: &mut tehuti::state::Compositor,
+    session: u64,
+    phrase: &str,
+) -> Result<(), Box<dyn core::error::Error>> {
+    use tehuti_core::speech::SpeechInput;
+    for input in [SpeechInput::Available, SpeechInput::Press, SpeechInput::Release] {
+        compositor.speech_input(input);
+    }
+    compositor.speech_input(SpeechInput::Transcript {
+        session,
+        text: tehuti_protocol::Text::new(phrase.into())?,
+    });
+    Ok(())
+}
+
+fn read_modality_records(
+    path: &std::path::Path,
+) -> Result<Vec<tehuti::modality_log::Record>, Box<dyn core::error::Error>> {
+    Ok(std::fs::read_to_string(path)?
+        .lines()
+        .map(|line| serde_json::from_str::<tehuti::modality_log::Line>(line).map(|parsed| parsed.record))
+        .collect::<Result<Vec<_>, _>>()?)
+}
+
+fn tap_host_key(compositor: &mut tehuti::state::Compositor, code: u32) {
+    for pressed in [true, false] {
+        compositor.host_key(
+            smithay::input::keyboard::Keycode::new(code.saturating_add(8)),
+            pressed,
+        );
+    }
+}
+
+#[test]
+fn the_activity_log_records_a_tool_word_as_matched() -> Result<(), Box<dyn core::error::Error>> {
+    use smithay::reexports::wayland_server::Display;
+    use tehuti::{
+        modality_log::{FileSink, Record, Recorder, SpeechOutcome, Stamp},
+        state::Compositor,
+    };
+    use tehuti_protocol::Event;
+
+    for phrase in ["keyboard", "mouse mode"] {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("modality.jsonl");
+        let display = Display::<Compositor>::new()?;
+        let mut compositor = Compositor::new(&display.handle())?;
+        compositor.set_modality_log(Recorder::start(
+            FileSink::open(path.clone(), FileSink::DEFAULT_CAP_BYTES)?,
+            Stamp {
+                elapsed: compositor.start_time.elapsed(),
+                unix_ms: 1,
+            },
+        ));
+        compositor.handle(&Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        });
+        say_transcript(&mut compositor, 0, phrase)?;
+        if phrase == "keyboard" {
+            assert!(
+                compositor.on_screen_keyboard().is_open(),
+                "keyboard tool word opens the on-screen keyboard"
+            );
+            say_transcript(&mut compositor, 1, "mouse mode")?;
+        }
+        drop(compositor.end_modality_log());
+        let records = read_modality_records(&path)?;
+        let expected_outcomes: Vec<SpeechOutcome> = if phrase == "keyboard" {
+            vec![SpeechOutcome::Matched, SpeechOutcome::Dictated]
+        } else {
+            vec![SpeechOutcome::Matched]
+        };
+        let actual_outcomes: Vec<SpeechOutcome> = records
+            .iter()
+            .filter_map(|record| match record {
+                Record::Speech { outcome, .. } => Some(*outcome),
+                Record::SessionStart
+                | Record::SessionEnd
+                | Record::Input { .. }
+                | Record::Fallback { .. }
+                | Record::SurfaceOpened { .. } => None,
+            })
+            .collect();
+        assert_eq!(actual_outcomes, expected_outcomes, "{phrase}: {records:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn key_presses_after_a_tool_word_are_not_after_failed_speech() -> Result<(), Box<dyn core::error::Error>> {
+    use smithay::reexports::wayland_server::Display;
+    use tehuti::{
+        modality_log::{FileSink, KeyClass, Recorder, Stamp, report},
+        state::Compositor,
+    };
+    use tehuti_protocol::Event;
+
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("modality.jsonl");
+    let display = Display::<Compositor>::new()?;
+    let mut compositor = Compositor::new(&display.handle())?;
+    compositor.set_modality_log(Recorder::start(
+        FileSink::open(path.clone(), FileSink::DEFAULT_CAP_BYTES)?,
+        Stamp {
+            elapsed: compositor.start_time.elapsed(),
+            unix_ms: 1,
+        },
+    ));
+    compositor.handle(&Event::Focus {
+        app_id: Some("tool-app".into()),
+        title: String::new(),
+    });
+    say_transcript(&mut compositor, 0, "mouse mode")?;
+    tap_host_key(&mut compositor, 16);
+    compositor.handle(&Event::Focus {
+        app_id: Some("unknown-app".into()),
+        title: String::new(),
+    });
+    say_transcript(&mut compositor, 1, "zebra quartz umbrella")?;
+    tap_host_key(&mut compositor, 16);
+    drop(compositor.end_modality_log());
+
+    let (lines, skipped) = report::parse(&report::read_log(&path)?);
+    let built = report::build(&lines, skipped);
+    let after_tool = built
+        .situations
+        .iter()
+        .find(|situation| {
+            situation.app_id.as_deref() == Some("tool-app") && situation.key_class == KeyClass::TextEntry
+        })
+        .expect("tool-app situation recorded");
+    assert_eq!(after_tool.after_unmatched_speech, 0, "{built:?}");
+    let after_unknown = built
+        .situations
+        .iter()
+        .find(|situation| {
+            situation.app_id.as_deref() == Some("unknown-app") && situation.key_class == KeyClass::TextEntry
+        })
+        .expect("unknown-app situation recorded");
+    assert_eq!(after_unknown.after_unmatched_speech, 1, "{built:?}");
+    Ok(())
 }
