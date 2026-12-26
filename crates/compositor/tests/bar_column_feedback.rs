@@ -20,7 +20,7 @@ const CLOCK_WIDTH: usize = 104;
 const OUTPUT_WIDTH: i32 = 1280;
 const OUTPUT_HEIGHT: i32 = 720;
 
-fn output(scale: i32) -> Output {
+fn output_sized(logical_width: i32, scale: i32) -> Output {
     let output = Output::new(
         "bar-column-feedback-test".into(),
         PhysicalProperties {
@@ -33,7 +33,7 @@ fn output(scale: i32) -> Output {
     output.change_current_state(
         Some(Mode {
             size: (
-                OUTPUT_WIDTH.saturating_mul(scale),
+                logical_width.saturating_mul(scale),
                 OUTPUT_HEIGHT.saturating_mul(scale),
             )
                 .into(),
@@ -44,6 +44,10 @@ fn output(scale: i32) -> Output {
         None,
     );
     output
+}
+
+fn output(scale: i32) -> Output {
+    output_sized(OUTPUT_WIDTH, scale)
 }
 
 fn render(buffer: &mut Buffer, output: &Output, bar: &Bar) -> Result<Vec<u8>, Box<dyn core::error::Error>> {
@@ -619,6 +623,194 @@ mod tests {
         assert_eq!(
             after, before,
             "the last focused window must return to its previous position after feedback ends"
+        );
+        Ok(())
+    }
+
+    fn chip_width(text: &str, unit: usize) -> usize {
+        text.chars()
+            .count()
+            .saturating_mul(16)
+            .saturating_add(36)
+            .saturating_mul(unit)
+    }
+
+    fn assert_recording_beside_long_feedback_at_scale(scale: i32) -> TestResult {
+        let unit = usize::try_from(scale)?;
+        let width = usize::try_from(OUTPUT_WIDTH)?.saturating_mul(unit);
+        let chip_limit = width.saturating_sub(CLOCK_WIDTH.saturating_mul(unit));
+        let recording_width = chip_width("RECORDING", unit);
+        let output = output(scale);
+        let base = switch_to_columns(State::new());
+        let long_north = long_text("alpha", "north");
+        let long_south = long_text("alpha", "south");
+
+        let (north_state, _) = live_state(base.clone(), &long_north)?;
+        let (south_state, _) = live_state(base, &long_south)?;
+        let two_north = bar_pixels(
+            &output,
+            &north_state
+                .bar()
+                .clone()
+                .with_windows(two_windows())
+                .with_recording(true),
+        )?;
+        let two_south = bar_pixels(
+            &output,
+            &south_state
+                .bar()
+                .clone()
+                .with_windows(two_windows())
+                .with_recording(true),
+        )?;
+        assert_ne!(
+            two_north, two_south,
+            "long live transcript beside RECORDING must show differing last words at scale {scale}"
+        );
+        assert_eq!(
+            chip_span(&two_north, width, ERROR_BG)?,
+            (0, recording_width),
+            "RECORDING must stay fully visible beside a long live transcript at scale {scale}"
+        );
+        assert_eq!(
+            chip_span(&two_north, width, LIVE_BG)?,
+            (recording_width, chip_limit),
+            "long live transcript must fill from RECORDING to the clock corner at scale {scale}"
+        );
+
+        let long_result = bar_pixels(
+            &output,
+            &result_state(&long_north, false)?
+                .bar()
+                .clone()
+                .with_windows(two_windows())
+                .with_recording(true),
+        )?;
+        assert_eq!(
+            chip_span(&long_result, width, ERROR_BG)?,
+            (0, recording_width),
+            "RECORDING must stay fully visible beside a long result at scale {scale}"
+        );
+        assert_eq!(
+            chip_span(&long_result, width, RESULT_BG)?,
+            (recording_width, chip_limit),
+            "long result must fill from RECORDING to the clock corner at scale {scale}"
+        );
+        Ok(())
+    }
+
+    fn assert_all_indicators_beside_long_live_at_scale(scale: i32) -> TestResult {
+        let unit = usize::try_from(scale)?;
+        let width = usize::try_from(OUTPUT_WIDTH)?.saturating_mul(unit);
+        let chip_limit = width.saturating_sub(CLOCK_WIDTH.saturating_mul(unit));
+        let indicators_width = chip_width("RECORDING", unit)
+            .saturating_add(chip_width("Mute", unit))
+            .saturating_add(chip_width("Microphone mute", unit));
+        let output = output(scale);
+        let base = switch_to_columns(State::new());
+        let (north_state, _) = live_state(base.clone(), &long_text("alpha", "north"))?;
+        let (south_state, _) = live_state(base, &long_text("alpha", "south"))?;
+
+        let full_north = bar_pixels(
+            &output,
+            &north_state
+                .bar()
+                .clone()
+                .with_windows(twenty_windows(0))
+                .with_recording(true)
+                .with_muted(true)
+                .with_mic_muted(true),
+        )?;
+        let full_south = bar_pixels(
+            &output,
+            &south_state
+                .bar()
+                .clone()
+                .with_windows(twenty_windows(0))
+                .with_recording(true)
+                .with_muted(true)
+                .with_mic_muted(true),
+        )?;
+        assert_ne!(
+            full_north, full_south,
+            "long live transcript beside all indicators must show differing last words at scale {scale}"
+        );
+        assert_eq!(
+            chip_span(&full_north, width, ERROR_BG)?,
+            (0, indicators_width),
+            "RECORDING and mute indicators must all stay visible with twenty windows at scale {scale}"
+        );
+        let (live_start, live_end) = chip_span(&full_north, width, LIVE_BG)?;
+        assert_eq!(
+            (live_start, live_end),
+            (indicators_width, chip_limit),
+            "long live transcript must fill from the mute indicators to the clock corner at scale {scale}"
+        );
+        assert!(
+            live_end.saturating_sub(live_start) >= chip_limit / 2,
+            "long live transcript beside all indicators must keep at least half the space at scale {scale}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn persistent_indicators_stay_visible_beside_long_feedback() -> TestResult {
+        for scale in [1i32, 2] {
+            assert_recording_beside_long_feedback_at_scale(scale)?;
+            assert_all_indicators_beside_long_live_at_scale(scale)?;
+        }
+
+        let narrow_width = 640usize;
+        let narrow_limit = narrow_width.saturating_sub(CLOCK_WIDTH);
+        let narrow_output = output_sized(640, 1);
+        let (narrow_state, _) = live_state(switch_to_columns(State::new()), &long_text("alpha", "north"))?;
+        let narrow_pixels = bar_pixels(
+            &narrow_output,
+            &narrow_state
+                .bar()
+                .clone()
+                .with_windows(twenty_windows(0))
+                .with_recording(true)
+                .with_muted(true)
+                .with_mic_muted(true),
+        )?;
+        let (narrow_start, narrow_end) = chip_span(&narrow_pixels, narrow_width, LIVE_BG)?;
+        assert_eq!(
+            narrow_end, narrow_limit,
+            "narrow bar live transcript must end at the clock corner"
+        );
+        assert!(
+            narrow_end.saturating_sub(narrow_start) >= narrow_limit / 2,
+            "narrow bar live transcript must keep at least half the space even when indicators exceed half"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn fitting_feedback_keeps_the_ticker_scrolling_and_long_feedback_restores_it() -> TestResult {
+        let output = output(1);
+        let windows = two_windows();
+        let scroll_step = tehuti_core::ticker::STEP.saturating_mul(12);
+
+        let result = result_state("Saved", true)?;
+        let (result_advanced, _) = step(result.clone(), &Event::Tick { elapsed: scroll_step });
+        assert_ne!(
+            bar_pixels(&output, &result.bar().clone().with_windows(windows.clone()))?,
+            bar_pixels(
+                &output,
+                &result_advanced.bar().clone().with_windows(windows.clone())
+            )?,
+            "a short fitting result must leave the mapping ticker scrolling"
+        );
+
+        let base = column_state_with_context("app_id = '*'\n[buttons]\n[ticker]\nenabled = true")?;
+        let (mut during, speech) = live_state(base, &long_text("alpha", "north"))?;
+        let (_, _) = during.capture(speech, SpeechInput::Cancel);
+        let (after_advanced, _) = step(during.clone(), &Event::Tick { elapsed: scroll_step });
+        assert_ne!(
+            bar_pixels(&output, &during.bar().clone().with_windows(windows.clone()))?,
+            bar_pixels(&output, &after_advanced.bar().clone().with_windows(windows))?,
+            "the mapping ticker must resume scrolling after long feedback ends"
         );
         Ok(())
     }

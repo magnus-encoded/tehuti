@@ -286,7 +286,7 @@ impl Layout {
             } else {
                 chip_limit
             };
-            Self::columns(segments, unit, chip_width, feedback, chip_limit)
+            Self::columns(bar, segments, unit, chip_width, chip_limit)
         } else {
             Self::app(segments, unit, chip_limit.saturating_sub(arrow))
         };
@@ -354,20 +354,27 @@ impl Layout {
     }
 
     fn columns(
+        bar: &Bar,
         segments: &[Segment],
         unit: usize,
         chip_width: usize,
-        feedback: Option<usize>,
-        feedback_limit: usize,
+        chip_limit: usize,
     ) -> Vec<(usize, usize, usize)> {
+        let feedback = bar.feedback_segment();
+        let indicators_start = bar.indicator_segments().start;
         let mut next = 0usize;
+        let mut indicators_edge = 0usize;
         segments
             .iter()
             .enumerate()
             .map(|(index, segment)| {
+                if index == indicators_start {
+                    indicators_edge = next;
+                }
                 let start = next;
                 let max_width = if Some(index) == feedback {
-                    feedback_limit
+                    let preserved = start.saturating_sub(indicators_edge);
+                    chip_limit.saturating_sub(preserved).max(chip_limit.div_ceil(2))
                 } else {
                     chip_width
                 };

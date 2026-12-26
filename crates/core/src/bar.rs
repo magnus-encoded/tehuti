@@ -406,26 +406,33 @@ impl Bar {
     }
 
     #[must_use]
-    pub fn feedback_segment(&self) -> Option<usize> {
-        let feedback = self.feedback.as_ref()?;
-        if !matches!(feedback.tone, Tone::Live | Tone::Result | Tone::Error) {
-            return None;
-        }
-        let mut index = if self.level == crate::Level::Columns && !self.windows.is_empty() {
+    pub fn indicator_segments(&self) -> core::ops::Range<usize> {
+        let mut start = if self.level == crate::Level::Columns && !self.windows.is_empty() {
             self.windows.len()
         } else {
             1
         };
         if self.shows_focus_title().is_some() {
-            index = index.saturating_add(1);
+            start = start.saturating_add(1);
         }
         if self.level == crate::Level::App && self.status.is_some() {
-            index = index.saturating_add(1);
+            start = start.saturating_add(1);
         }
-        index = index
-            .saturating_add(usize::from(self.recording))
+        let count = usize::from(self.recording)
             .saturating_add(usize::from(self.muted))
-            .saturating_add(usize::from(self.mic_muted))
+            .saturating_add(usize::from(self.mic_muted));
+        start..start.saturating_add(count)
+    }
+
+    #[must_use]
+    pub fn feedback_segment(&self) -> Option<usize> {
+        let feedback = self.feedback.as_ref()?;
+        if !matches!(feedback.tone, Tone::Live | Tone::Result | Tone::Error) {
+            return None;
+        }
+        let index = self
+            .indicator_segments()
+            .end
             .saturating_add(usize::from(self.adjuster.is_some()));
         Some(index)
     }
@@ -735,5 +742,18 @@ mod tests {
             let index = with_feedback.feedback_segment().unwrap();
             assert_eq!(with_feedback.segments().get(index), Some(&segment));
         }
+        let segments = bar.segments();
+        let indicators: Vec<_> = segments[bar.indicator_segments()]
+            .iter()
+            .map(|segment| segment.text.as_str())
+            .collect();
+        assert_eq!(
+            indicators,
+            [
+                super::RECORDING_LABEL,
+                crate::sound::SoundCommand::mute_signpost(true),
+                crate::sound::SoundCommand::microphone_signpost(true),
+            ]
+        );
     }
 }
