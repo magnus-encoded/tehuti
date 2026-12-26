@@ -27,7 +27,7 @@ fn run(body: impl FnOnce(&mut ConnectedClient, UnixStream) + Send + 'static) {
     clients.join();
 }
 
-pub(super) mod ext {
+pub mod ext {
     use wayland_protocols::ext::data_control::v1::client::{
         ext_data_control_device_v1::{self as device, ExtDataControlDeviceV1 as Device},
         ext_data_control_manager_v1::ExtDataControlManagerV1 as Manager,
@@ -39,7 +39,7 @@ pub(super) mod ext {
     include!("control_client.rs");
 }
 
-pub(super) mod wlr {
+pub mod wlr {
     use smithay::reexports::wayland_protocols_wlr::data_control::v1::client::{
         zwlr_data_control_device_v1::{self as device, ZwlrDataControlDeviceV1 as Device},
         zwlr_data_control_manager_v1::ZwlrDataControlManagerV1 as Manager,

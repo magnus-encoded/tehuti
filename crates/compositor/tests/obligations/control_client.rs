@@ -50,11 +50,11 @@ impl Dispatch<Device, ()> for Events {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            device::Event::Selection { id } => events.clipboard = id,
-            device::Event::PrimarySelection { id } => events.primary = id,
+            device::Event::Selection { id: selection } => events.clipboard = selection,
+            device::Event::PrimarySelection { id: selection } => events.primary = selection,
             device::Event::Finished => panic!("data control device unexpectedly finished"),
-            device::Event::DataOffer { id } => {
-                let _previous = events.types.insert(id.id(), Vec::new());
+            device::Event::DataOffer { id: announced } => {
+                let _previous = events.types.insert(announced.id(), Vec::new());
             }
             _ => {}
         }
@@ -94,9 +94,12 @@ impl Dispatch<Source, &'static str> for Events {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            source::Event::Send { mime_type, fd } => {
+            source::Event::Send {
+                mime_type,
+                fd: descriptor,
+            } => {
                 assert_eq!(mime_type, TEXT, "requested text");
-                File::from(fd).write_all(payload.as_bytes()).unwrap();
+                File::from(descriptor).write_all(payload.as_bytes()).unwrap();
             }
             source::Event::Cancelled => events.cancelled.push(source.id()),
             _ => {}

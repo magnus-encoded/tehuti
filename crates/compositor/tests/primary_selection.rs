@@ -1,7 +1,7 @@
 #![cfg(test)]
 
 #[path = "obligations/data_control.rs"]
-mod data_control;
+pub mod data_control;
 pub mod harness;
 
 use data_control::{ext, wlr};
