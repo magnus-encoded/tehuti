@@ -863,6 +863,8 @@ fn start_process<Data: 'static>(
     })
 }
 
+type UpgradeLoop<Data> = Rc<dyn Fn() -> Option<smithay::reexports::calloop::LoopHandle<'static, Data>>>;
+
 fn insert_reader<Data: 'static>(
     handle: &smithay::reexports::calloop::LoopHandle<'static, Data>,
     stdout: ChildStdout,
@@ -874,7 +876,8 @@ fn insert_reader<Data: 'static>(
 ) -> io::Result<smithay::reexports::calloop::RegistrationToken> {
     let reader = session;
     let writer_handle = handle.downgrade();
-    let timer_handle = handle.clone();
+    let timer_handle = handle.downgrade();
+    let upgrade_timer: UpgradeLoop<Data> = Rc::new(move || timer_handle.upgrade());
     let reader_token = handle
         .insert_source(
             Generic::new(
@@ -883,7 +886,7 @@ fn insert_reader<Data: 'static>(
                 Mode::Level,
             ),
             move |_, source, data| {
-                let action = read_ready(&reader, source, data, compositor, &timer_handle, clock());
+                let action = read_ready(&reader, source, data, compositor, &upgrade_timer, clock());
                 let reader_session = reader.borrow();
                 if !reader_session.output.is_empty()
                     && writer_disabled.get()
@@ -906,7 +909,7 @@ fn read_ready<Data: 'static>(
     mut source: &std::fs::File,
     data: &mut Data,
     compositor_of: fn(&mut Data) -> &mut Compositor,
-    handle: &smithay::reexports::calloop::LoopHandle<'static, Data>,
+    upgrade_loop: &UpgradeLoop<Data>,
     now: Instant,
 ) -> PostAction {
     let compositor = compositor_of(data);
@@ -931,8 +934,8 @@ fn read_ready<Data: 'static>(
                     .borrow_mut()
                     .receive(bytes.get(..count).unwrap_or_default(), now);
                 compositor.advance_time();
-                deliver(reader, compositor, deliveries, now, &mut |rest| {
-                    schedule_rest(handle, compositor_of, rest);
+                deliver(reader, compositor, deliveries, now, &mut || {
+                    schedule_rest(upgrade_loop, reader, compositor_of);
                 });
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
@@ -968,37 +971,66 @@ fn split_at_key_text(mut actions: Vec<Action>) -> (Vec<Action>, Vec<Action>) {
     }
 }
 
-/// Applies the part of `actions` due now and hands any delayed rest to `later`.
-fn apply_notice(compositor: &mut Compositor, actions: Vec<Action>, later: &mut dyn FnMut(Vec<Action>)) {
-    let (now, rest) = split_at_key_text(actions);
-    for action in now {
-        compositor.apply_plugin_action(&action);
+fn enqueue_notice(
+    session: &Rc<RefCell<Session>>,
+    compositor: &mut Compositor,
+    actions: Vec<Action>,
+    schedule: &mut dyn FnMut(),
+) {
+    if actions.is_empty() {
+        return;
     }
-    if !rest.is_empty() {
-        later(rest);
+    let waiting = {
+        let mut session = session.borrow_mut();
+        let waiting = session.has_waiting_actions();
+        session.queue_actions(actions);
+        waiting
+    };
+    if !waiting {
+        drain_notices(session, compositor, schedule);
+    }
+}
+
+fn drain_notices(session: &Rc<RefCell<Session>>, compositor: &mut Compositor, schedule: &mut dyn FnMut()) {
+    loop {
+        let Some(actions) = session.borrow_mut().next_actions() else {
+            break;
+        };
+        let (now, rest) = split_at_key_text(actions);
+        for action in now {
+            compositor.apply_plugin_action(&action);
+        }
+        if !rest.is_empty() {
+            session.borrow_mut().resume_actions_with(rest);
+            schedule();
+            return;
+        }
     }
 }
 
 fn schedule_rest<Data: 'static>(
-    handle: &smithay::reexports::calloop::LoopHandle<'static, Data>,
+    upgrade_loop: &UpgradeLoop<Data>,
+    session: &Rc<RefCell<Session>>,
     compositor_of: fn(&mut Data) -> &mut Compositor,
-    rest: Vec<Action>,
 ) {
-    let next = handle.clone();
-    let mut pending = Some(rest);
-    let inserted = handle.insert_source(
+    let Some(loop_handle) = upgrade_loop() else {
+        session.borrow_mut().drop_waiting_actions();
+        return;
+    };
+    let next_upgrade = Rc::clone(upgrade_loop);
+    let next_session = Rc::clone(session);
+    let inserted = loop_handle.insert_source(
         smithay::reexports::calloop::timer::Timer::from_duration(KEY_TEXT_GAP),
         move |_, (), data| {
-            if let Some(actions) = pending.take() {
-                apply_notice(compositor_of(data), actions, &mut |later| {
-                    schedule_rest(&next, compositor_of, later);
-                });
-            }
+            drain_notices(&next_session, compositor_of(data), &mut || {
+                schedule_rest(&next_upgrade, &next_session, compositor_of);
+            });
             smithay::reexports::calloop::timer::TimeoutAction::Drop
         },
     );
     if let Err(error) = inserted {
         tracing::warn!(%error, "plugin delayed actions dropped");
+        session.borrow_mut().drop_waiting_actions();
     }
 }
 
@@ -1007,7 +1039,7 @@ fn deliver(
     compositor: &mut Compositor,
     deliveries: Vec<Delivery>,
     now: Instant,
-    later: &mut dyn FnMut(Vec<Action>),
+    schedule: &mut dyn FnMut(),
 ) {
     for delivery in deliveries {
         match delivery {
@@ -1046,7 +1078,7 @@ fn deliver(
                 compositor.set_pad_overrides(plugin, overrides);
             }
             Delivery::SpeechHints => compositor.refresh_speech_vocabulary(),
-            Delivery::Notice(actions) => apply_notice(compositor, actions, later),
+            Delivery::Notice(actions) => enqueue_notice(reader, compositor, actions, schedule),
         }
     }
 }
@@ -1065,6 +1097,49 @@ fn fuzz_manifest() -> Manifest {
         start: StartPolicy::Always,
         permissions: vec![Permission::Key, Permission::Text],
     }
+}
+
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct InsertedReader {
+    session: std::rc::Weak<RefCell<Session>>,
+    _write_end: std::os::fd::OwnedFd,
+}
+
+impl InsertedReader {
+    #[must_use]
+    pub fn session_alive(&self) -> bool {
+        self.session.strong_count() > 0
+    }
+}
+
+/// # Errors
+/// Creating the pipe or registering the event sources fails.
+#[doc(hidden)]
+pub fn insert_test_reader(event_loop: &EventLoop<'static, Compositor>) -> io::Result<InsertedReader> {
+    let handle = event_loop.handle();
+    let writer_token = handle
+        .insert_source(
+            smithay::reexports::calloop::timer::Timer::immediate(),
+            |_, (), _| smithay::reexports::calloop::timer::TimeoutAction::Drop,
+        )
+        .map_err(|error| io::Error::other(error.to_string()))?;
+    let (read_fd, write_fd) = rustix::pipe::pipe()?;
+    let session = Rc::new(RefCell::new(Session::new(&fuzz_manifest(), Instant::now())?));
+    let weak = Rc::downgrade(&session);
+    let _reader_token = insert_reader(
+        &handle,
+        ChildStdout::from(read_fd),
+        session,
+        Rc::new(Cell::new(false)),
+        writer_token,
+        |state| state,
+        Rc::new(Instant::now),
+    )?;
+    Ok(InsertedReader {
+        session: weak,
+        _write_end: write_fd,
+    })
 }
 
 /// Feeds arbitrary bytes to one plugin session as if they were its stdout and routes the replies

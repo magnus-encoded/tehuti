@@ -23,6 +23,7 @@ pub(crate) const HANG_TIMEOUT: Duration = Duration::from_secs(2);
 pub(crate) const INVALID_MESSAGE_LIMIT: usize = 16;
 pub(crate) const FLOOD_WINDOW: Duration = Duration::from_secs(1);
 pub(crate) const FLOOD_BYTES: usize = 262_144;
+const WAITING_NOTICE_LIMIT: usize = 64;
 pub(crate) const RESTART_BACKOFF_BASE: Duration = Duration::from_millis(100);
 pub(crate) const RESTART_BACKOFF_CAP: Duration = Duration::from_secs(30);
 pub(crate) const RESTART_BACKOFF_RESET: Duration = Duration::from_secs(30);
@@ -118,6 +119,7 @@ pub(crate) struct Session {
     pub(crate) invoke_words: Vec<String>,
     /// The standing dictation language this plugin set; gone with the session.
     pub(crate) language: Option<String>,
+    waiting_actions: VecDeque<Vec<Action>>,
 }
 
 impl Session {
@@ -149,6 +151,7 @@ impl Session {
             hints: Vec::new(),
             invoke_words: Vec::new(),
             language: None,
+            waiting_actions: VecDeque::new(),
         };
         session.queue_initialize()?;
         Ok(session)
@@ -192,6 +195,34 @@ impl Session {
             return false;
         }
         true
+    }
+
+    pub(crate) fn queue_actions(&mut self, actions: Vec<Action>) {
+        if self.status == Status::Failed {
+            return;
+        }
+        if self.waiting_actions.len() >= WAITING_NOTICE_LIMIT {
+            self.waiting_actions.clear();
+            self.fail("too many waiting plugin notices");
+            return;
+        }
+        self.waiting_actions.push_back(actions);
+    }
+
+    pub(crate) fn has_waiting_actions(&self) -> bool {
+        !self.waiting_actions.is_empty()
+    }
+
+    pub(crate) fn next_actions(&mut self) -> Option<Vec<Action>> {
+        self.waiting_actions.pop_front()
+    }
+
+    pub(crate) fn resume_actions_with(&mut self, rest: Vec<Action>) {
+        self.waiting_actions.push_front(rest);
+    }
+
+    pub(crate) fn drop_waiting_actions(&mut self) {
+        self.waiting_actions.clear();
     }
 
     pub(crate) fn fail(&mut self, reason: &str) {
