@@ -327,3 +327,144 @@ fn tool_words_have_no_unmatched_speech_commands() {
         Some(vec!["mute".into(), "pause".into()])
     );
 }
+
+#[test]
+fn every_built_in_phrase_counts_as_handled_speech() {
+    use tehuti_core::{
+        Level,
+        dispatch::{self, Input, State as DispatchState},
+        step,
+    };
+    use tehuti_protocol::{Adjuster, Event};
+
+    let editor =
+        parse_context("app_id = 'editor'\n[buttons]\n[speech]\n'save it' = { notify = 'saved' }\n").unwrap();
+    let (focused_core, _) = step(
+        tehuti_core::State::with_contexts(vec![editor]),
+        &Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        },
+    );
+    let adjuster: Adjuster =
+        toml::from_str("name = 'contrast'\nminimum = 0\nmaximum = 200\nvalue = 80\n").unwrap();
+    let (state, _) = dispatch::step(
+        DispatchState::new(focused_core),
+        Input::Adjusters(vec![(3, adjuster)]),
+    );
+    assert_eq!(state.core().level(), Level::App);
+
+    for phrase in [
+        "stack",
+        "width",
+        "height",
+        "volume",
+        "type hello",
+        "type enter",
+        "type, enter",
+        "new notes",
+        "tab left",
+        "tab right",
+        "save this as notes",
+        "birds of a feather",
+        "Birds of a feather.",
+        "contrast",
+        "Contrast.",
+        "zoom",
+    ] {
+        assert!(!state.speech_falls_through(phrase), "{phrase} fell through");
+        assert_eq!(state.unmatched_speech_commands(phrase), None, "{phrase}");
+    }
+    for phrase in [
+        "zebra quartz umbrella",
+        "type",
+        "type   ",
+        "save this as",
+        "birds of a feather!",
+    ] {
+        assert!(state.speech_falls_through(phrase), "{phrase} should fall through");
+    }
+}
+
+#[test]
+fn tab_phrases_fall_through_in_column_level() {
+    use tehuti_core::{Level, dispatch::State as DispatchState, step};
+    use tehuti_protocol::{ButtonName, ButtonState, Event};
+
+    let editor =
+        parse_context("app_id = 'editor'\n[buttons]\n[speech]\n'save it' = { notify = 'saved' }\n").unwrap();
+    let (core, _) = step(
+        tehuti_core::State::with_contexts(vec![editor]),
+        &Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        },
+    );
+    let (core, _) = step(
+        core,
+        &Event::Button {
+            name: ButtonName::Guide,
+            state: ButtonState::Pressed,
+        },
+    );
+    let (core, _) = step(
+        core,
+        &Event::Button {
+            name: ButtonName::Guide,
+            state: ButtonState::Released,
+        },
+    );
+    assert_eq!(core.level(), Level::Columns);
+    let state = DispatchState::new(core);
+
+    assert!(state.speech_falls_through("tab left"));
+    assert!(state.speech_falls_through("tab right"));
+    assert!(!state.speech_falls_through("stack"));
+}
+
+#[test]
+fn duplicate_adjuster_names_fall_through() {
+    use core::time::Duration;
+    use tehuti_core::{
+        dispatch::{self, Input, State as DispatchState},
+        step,
+    };
+    use tehuti_protocol::{Adjuster, Event, Text};
+
+    let editor =
+        parse_context("app_id = 'editor'\n[buttons]\n[speech]\n'save it' = { notify = 'saved' }\n").unwrap();
+    let (focused_core, _) = step(
+        tehuti_core::State::with_contexts(vec![editor]),
+        &Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        },
+    );
+    let contrast: Adjuster =
+        toml::from_str("name = 'contrast'\nminimum = 0\nmaximum = 200\nvalue = 80\n").unwrap();
+    let exposure: Adjuster =
+        toml::from_str("name = 'exposure'\nminimum = 0\nmaximum = 100\nvalue = 50\n").unwrap();
+    let (state, _) = dispatch::step(
+        DispatchState::new(focused_core),
+        Input::Adjusters(vec![(3, contrast.clone()), (4, contrast), (5, exposure)]),
+    );
+
+    assert!(state.speech_falls_through("contrast"));
+    assert_eq!(
+        state.unmatched_speech_commands("contrast"),
+        Some(vec!["save it".into()])
+    );
+    assert!(!state.speech_falls_through("exposure"));
+    assert_eq!(state.unmatched_speech_commands("exposure"), None);
+
+    let (after_duplicate, _) = dispatch::step(
+        state,
+        Input::Event {
+            event: Event::Speech {
+                text: Text::new("contrast".into()).unwrap(),
+            },
+            elapsed: Duration::ZERO,
+        },
+    );
+    assert!(after_duplicate.adjuster().is_none());
+}

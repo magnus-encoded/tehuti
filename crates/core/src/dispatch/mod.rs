@@ -595,7 +595,26 @@ impl State {
     /// Whether a transcript maps to nothing; see [`crate::speech_falls_through`].
     #[must_use]
     pub fn speech_falls_through(&self, phrase: &str) -> bool {
-        crate::tool_words::tool_word(phrase).is_none() && crate::speech_falls_through(&self.core, phrase)
+        !self.handles_built_in_speech(phrase) && crate::speech_falls_through(&self.core, phrase)
+    }
+
+    fn handles_built_in_speech(&self, phrase: &str) -> bool {
+        if crate::tool_words::tool_word(phrase).is_some()
+            || adjustment::is_adjuster_phrase(self, phrase)
+            || crate::unit_verbs::new_request(phrase).is_some()
+            || crate::phrases::saved_destination_name(phrase).is_some()
+            || crate::spoken_keys::actions(phrase).is_some()
+            || crate::phrases::WALLPAPERS.matches_sentence(phrase, &['.'])
+            || crate::words_to_type(phrase).is_some()
+        {
+            return true;
+        }
+        if self.core.level() == crate::Level::App {
+            let normalized = tehuti_protocol::normalize_phrase(phrase);
+            return crate::phrases::TAB_LEFT.matches(&normalized)
+                || crate::phrases::TAB_RIGHT.matches(&normalized);
+        }
+        false
     }
 
     /// The phrases a model may choose from for a transcript that matches nothing; see

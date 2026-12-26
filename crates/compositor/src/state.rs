@@ -2442,17 +2442,14 @@ impl Compositor {
             return;
         }
         if matches!(event, Event::Speech { .. }) {
-            let registrations = self
-                .plugins
-                .as_ref()
-                .map_or_else(Vec::new, crate::plugins::Plugins::adjusters);
-            let _rejection = self.dispatch(DispatchInput::Adjusters(registrations));
+            self.sync_adjusters();
         }
         if let Event::Speech { text } = event
             && !self.dispatch.keyboard().is_open()
             && !self.dispatch.keyboard().password_field_active()
             && let Some(name) = tehuti_core::phrases::saved_destination_name(text.as_str())
         {
+            self.flush_held_utterance();
             self.save_destination(name);
             return;
         }
@@ -2541,12 +2538,22 @@ impl Compositor {
         let _rejection = self.dispatch(DispatchInput::Launcher(Box::new(invitation)));
     }
 
+    fn sync_adjusters(&mut self) {
+        let registrations = self
+            .plugins
+            .as_ref()
+            .map_or_else(Vec::new, crate::plugins::Plugins::adjusters);
+        let _rejection = self.dispatch(DispatchInput::Adjusters(registrations));
+    }
+
     /// Feeds one input and every reply it asks for until its frame finishes.
     pub(crate) fn dispatch(&mut self, input: DispatchInput) -> Option<tehuti_core::plugin::Rejection> {
-        // A held utterance dictates before any input but time, sticks and the sidecar's own feed.
         if !matches!(
             input,
-            DispatchInput::Tick { .. } | DispatchInput::Sticks(_) | DispatchInput::Speech(_)
+            DispatchInput::Tick { .. }
+                | DispatchInput::Sticks(_)
+                | DispatchInput::Speech(_)
+                | DispatchInput::Adjusters(_)
         ) {
             self.flush_held_utterance();
         }
@@ -3758,6 +3765,9 @@ impl Compositor {
                 text,
                 admitted,
             } => {
+                if self.plugins.is_some() {
+                    self.sync_adjusters();
+                }
                 let outcome = self.speech_outcome(text.as_str());
                 let stamp = self.modality_stamp();
                 if let Some(log) = self.modality_log.as_mut() {
