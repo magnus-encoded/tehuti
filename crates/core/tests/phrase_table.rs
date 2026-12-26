@@ -421,3 +421,50 @@ fn tab_phrases_fall_through_in_column_level() {
     assert!(state.speech_falls_through("tab right"));
     assert!(!state.speech_falls_through("stack"));
 }
+
+#[test]
+fn duplicate_adjuster_names_fall_through() {
+    use core::time::Duration;
+    use tehuti_core::{
+        dispatch::{self, Input, State as DispatchState},
+        step,
+    };
+    use tehuti_protocol::{Adjuster, Event, Text};
+
+    let editor =
+        parse_context("app_id = 'editor'\n[buttons]\n[speech]\n'save it' = { notify = 'saved' }\n").unwrap();
+    let (focused_core, _) = step(
+        tehuti_core::State::with_contexts(vec![editor]),
+        &Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        },
+    );
+    let contrast: Adjuster =
+        toml::from_str("name = 'contrast'\nminimum = 0\nmaximum = 200\nvalue = 80\n").unwrap();
+    let exposure: Adjuster =
+        toml::from_str("name = 'exposure'\nminimum = 0\nmaximum = 100\nvalue = 50\n").unwrap();
+    let (state, _) = dispatch::step(
+        DispatchState::new(focused_core),
+        Input::Adjusters(vec![(3, contrast.clone()), (4, contrast), (5, exposure)]),
+    );
+
+    assert!(state.speech_falls_through("contrast"));
+    assert_eq!(
+        state.unmatched_speech_commands("contrast"),
+        Some(vec!["save it".into()])
+    );
+    assert!(!state.speech_falls_through("exposure"));
+    assert_eq!(state.unmatched_speech_commands("exposure"), None);
+
+    let (after_duplicate, _) = dispatch::step(
+        state,
+        Input::Event {
+            event: Event::Speech {
+                text: Text::new("contrast".into()).unwrap(),
+            },
+            elapsed: Duration::ZERO,
+        },
+    );
+    assert!(after_duplicate.adjuster().is_none());
+}

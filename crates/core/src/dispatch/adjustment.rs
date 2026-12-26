@@ -34,6 +34,12 @@ fn brightness_phrase(state: &mut State, text: &str, effects: &mut Vec<Effect>) -
     true
 }
 
+fn unique_adjuster<'a>(state: &'a State, phrase: &str) -> Option<(usize, &'a tehuti_protocol::Adjuster)> {
+    let mut matches = state.adjusters.iter().filter(|(_, spec)| spec.name() == phrase);
+    let (plugin, spec) = matches.next()?;
+    matches.next().is_none().then_some((*plugin, spec))
+}
+
 fn open_named_adjuster(state: &mut State, phrase: &str, effects: &mut Vec<Effect>) -> bool {
     if crate::phrases::STACK.matches(phrase) {
         if state.adjuster.is_none() && !state.pending_read.is_pending() {
@@ -72,20 +78,19 @@ fn open_named_adjuster(state: &mut State, phrase: &str, effects: &mut Vec<Effect
             return true;
         }
     }
-    let mut matches = state.adjusters.iter().filter(|(_, spec)| spec.name() == phrase);
-    if let Some((plugin, spec)) = matches.next()
-        && matches.next().is_none()
+    if let Some((plugin, spec)) = unique_adjuster(state, phrase)
         && state.adjuster.is_none()
         && !state.pending_read.is_pending()
     {
-        state.core.clear_bar_waiting();
-        state.adjuster = Some(Gauge::plugin(
+        let gauge = Gauge::plugin(
             spec.name().into(),
             spec.minimum(),
             spec.maximum(),
             spec.value(),
-            *plugin,
-        ));
+            plugin,
+        );
+        state.core.clear_bar_waiting();
+        state.adjuster = Some(gauge);
         seed_stick(state);
         return true;
     }
@@ -242,7 +247,6 @@ pub(super) fn remember_adjuster(state: &mut State) {
     }
 }
 
-/// True when `text` names a built-in adjuster or a registered one.
 pub(super) fn is_adjuster_phrase(state: &State, text: &str) -> bool {
     if parse_brightness_phrase(text).is_some() {
         return true;
@@ -253,7 +257,7 @@ pub(super) fn is_adjuster_phrase(state: &State, text: &str) -> bool {
         || (crate::phrases::ZOOM.matches(&phrase) && state.core.focused_zoom().is_some())
         || SizeAxis::Width.entry().matches(&phrase)
         || SizeAxis::Height.entry().matches(&phrase)
-        || state.adjusters.iter().any(|(_, spec)| spec.name() == phrase)
+        || unique_adjuster(state, &phrase).is_some()
 }
 
 /// Starts a freshly opened gauge from the stick already held.
