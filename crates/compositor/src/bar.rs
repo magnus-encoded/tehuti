@@ -443,6 +443,19 @@ fn raster(
     ))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TextEdge {
+    Start,
+    End,
+}
+
+const fn text_edge(tone: Tone) -> TextEdge {
+    match tone {
+        Tone::Live => TextEdge::End,
+        Tone::Context | Tone::Unfocused | Tone::Result | Tone::Error => TextEdge::Start,
+    }
+}
+
 struct Canvas {
     font: tehuti_core::bar::Font,
     width: usize,
@@ -474,6 +487,7 @@ impl Canvas {
                 ),
                 unit,
                 layout.scroll,
+                text_edge(segment.tone),
             );
         } else {
             self.chip(start, end, segment, layout.arrow, layout.corner_start, unit);
@@ -492,11 +506,15 @@ impl Canvas {
                 self.pixel(column, row, background);
             }
         }
-        self.text(
+        self.scrolled_text(
             &segment.text,
-            start.saturating_add(18usize.saturating_mul(unit)),
-            end.saturating_sub(4usize.saturating_mul(unit)),
+            (
+                start.saturating_add(18usize.saturating_mul(unit)),
+                end.saturating_sub(4usize.saturating_mul(unit)),
+            ),
             unit,
+            0,
+            text_edge(segment.tone),
         );
     }
 
@@ -540,7 +558,7 @@ impl Canvas {
     }
 
     fn text(&mut self, text: &str, start: usize, end: usize, unit: usize) {
-        self.scrolled_text(text, (start, end), unit, 0);
+        self.scrolled_text(text, (start, end), unit, 0, TextEdge::Start);
     }
 
     fn corner(&mut self, readings: &[Reading], start: usize, end: usize, unit: usize) {
@@ -782,21 +800,61 @@ impl Canvas {
         }
     }
 
-    fn scrolled_text(&mut self, text: &str, clip: (usize, usize), unit: usize, offset: usize) {
-        let (start, end) = clip;
+    fn draw_chars<I>(&mut self, chars: I, start: usize, unit: usize, offset: usize)
+    where
+        I: IntoIterator<Item = char>,
+    {
         let advance = GLYPH_WIDTH.saturating_mul(unit);
         let top = self.height.saturating_sub(24usize.saturating_mul(unit)) / 2;
+        for (index, character) in chars.into_iter().enumerate() {
+            self.draw_glyph(
+                character,
+                start.saturating_add(index.saturating_mul(advance)),
+                top,
+                unit,
+                offset,
+            );
+        }
+    }
+
+    fn scrolled_text(
+        &mut self,
+        text: &str,
+        clip: (usize, usize),
+        unit: usize,
+        offset: usize,
+        edge: TextEdge,
+    ) {
+        let (start, end) = clip;
+        let advance = GLYPH_WIDTH.saturating_mul(unit);
         let capacity = end.saturating_sub(start).checked_div(advance).unwrap_or_default();
-        let truncated = text.chars().count() > capacity;
-        for (index, mut character) in text.chars().enumerate() {
-            if truncated && index.saturating_add(1) == capacity {
-                character = '…';
+        if capacity == 0 {
+            return;
+        }
+        let count = text.chars().count();
+        if count <= capacity {
+            self.draw_chars(text.chars(), start, unit, offset);
+            return;
+        }
+        let kept = capacity.saturating_sub(1);
+        match edge {
+            TextEdge::Start => {
+                self.draw_chars(
+                    text.chars().take(kept).chain(core::iter::once('…')),
+                    start,
+                    unit,
+                    offset,
+                );
             }
-            let left = start.saturating_add(index.saturating_mul(advance));
-            if left.saturating_add(advance) > end {
-                break;
+            TextEdge::End => {
+                let skip = count.saturating_sub(kept);
+                self.draw_chars(
+                    core::iter::once('…').chain(text.chars().skip(skip)),
+                    start,
+                    unit,
+                    offset,
+                );
             }
-            self.draw_glyph(character, left, top, unit, offset);
         }
     }
 
