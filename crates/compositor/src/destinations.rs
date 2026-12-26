@@ -64,9 +64,17 @@ pub struct Window {
     pub chip: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DesktopName {
+    app_id: String,
+    name: Option<String>,
+    startup_wm_class: Option<String>,
+}
+
 #[derive(Debug, Default)]
 pub struct Table {
     entries: Vec<Destination>,
+    desktop_names: Vec<DesktopName>,
 }
 
 impl Table {
@@ -131,27 +139,44 @@ impl Table {
         &self.entries
     }
 
-    /// Each desktop entry's `Name`, keyed by the app id its entry id names.
     #[must_use]
     pub fn app_names(&self) -> Vec<(String, String)> {
-        self.entries
+        enum StartupClass<'entry> {
+            Unique(&'entry str),
+            Ambiguous,
+        }
+
+        let mut by_file_name = std::collections::BTreeMap::new();
+        let mut by_wm_class = std::collections::BTreeMap::new();
+        for entry in &self.desktop_names {
+            let _previous = by_file_name.insert(entry.app_id.as_str(), entry.name.as_deref());
+            if let (Some(name), Some(wm_class)) = (entry.name.as_deref(), entry.startup_wm_class.as_deref()) {
+                match by_wm_class.entry(wm_class) {
+                    std::collections::btree_map::Entry::Vacant(slot) => {
+                        let _inserted = slot.insert(StartupClass::Unique(name));
+                    }
+                    std::collections::btree_map::Entry::Occupied(mut slot) => {
+                        if let StartupClass::Unique(existing) = slot.get()
+                            && *existing != name
+                        {
+                            *slot.get_mut() = StartupClass::Ambiguous;
+                        }
+                    }
+                }
+            }
+        }
+        let mut names: Vec<(String, String)> = by_file_name
             .iter()
-            .filter(|entry| entry.source == Source::Desktop)
-            .flat_map(|entry| {
-                entry
-                    .routes
-                    .iter()
-                    .flat_map(|route| &route.steps)
-                    .filter_map(|step| {
-                        let Target::Desktop(entry_id) = &step.target else {
-                            return None;
-                        };
-                        entry_id
-                            .strip_suffix(".desktop")
-                            .map(|app_id| (app_id.to_owned(), entry.name.clone()))
-                    })
-            })
-            .collect()
+            .filter_map(|(app_id, name)| Some(((*app_id).to_owned(), (*name)?.to_owned())))
+            .collect();
+        for (wm_class, claim) in by_wm_class {
+            if let StartupClass::Unique(name) = claim
+                && !by_file_name.contains_key(wm_class)
+            {
+                names.push((wm_class.to_owned(), name.to_owned()));
+            }
+        }
+        names
     }
 
     pub(crate) fn update_workspaces(&mut self, snapshot: &tehuti_core::layout::Snapshot) {
@@ -319,14 +344,17 @@ fn desktop_entries(
             );
         } else if filename.ends_with(".desktop")
             && seen.insert(entry_id.clone())
-            && let Some(destination) = desktop_destination(&child.path(), entry_id)
+            && let Some((destination, desktop_name)) = desktop_destination(&child.path(), entry_id)
         {
-            table.insert(destination);
+            if let Some(destination) = destination {
+                table.insert(destination);
+            }
+            table.desktop_names.push(desktop_name);
         }
     }
 }
 
-fn desktop_destination(path: &Path, entry_id: String) -> Option<Destination> {
+fn desktop_destination(path: &Path, entry_id: String) -> Option<(Option<Destination>, DesktopName)> {
     let text = crate::speech_vocabulary::read_text(path);
     let mut fields = std::collections::HashMap::new();
     let mut in_entry = false;
@@ -334,17 +362,34 @@ fn desktop_destination(path: &Path, entry_id: String) -> Option<Destination> {
         if line.starts_with('[') {
             in_entry = line == "[Desktop Entry]";
         } else if in_entry && let Some((key, value)) = line.split_once('=') {
-            let _previous = fields.insert(key, value);
+            let _previous = fields.insert(key.trim_end(), value.trim_start());
         }
     }
-    if fields.get("Type") != Some(&"Application")
-        || fields.get("Hidden") == Some(&"true")
-        || fields.get("NoDisplay") == Some(&"true")
-    {
+    if fields.get("Type") != Some(&"Application") || fields.get("Hidden") == Some(&"true") {
         return None;
     }
-    let name = fields.get("Name").filter(|name| !name.trim().is_empty())?;
-    Some(Destination {
+    let app_id = entry_id.strip_suffix(".desktop")?.to_owned();
+    if fields.get("NoDisplay") == Some(&"true") {
+        return Some((
+            None,
+            DesktopName {
+                app_id,
+                name: None,
+                startup_wm_class: None,
+            },
+        ));
+    }
+    let name = fields.get("Name").filter(|name| !name.is_empty())?;
+    let startup_wm_class = fields
+        .get("StartupWMClass")
+        .filter(|class| !class.is_empty())
+        .map(|class| (*class).to_owned());
+    let desktop_name = DesktopName {
+        app_id,
+        name: Some((*name).into()),
+        startup_wm_class,
+    };
+    let destination = Destination {
         name: (*name).into(),
         extra_names: desktop_extra_names(
             fields.get("GenericName").copied(),
@@ -362,7 +407,8 @@ fn desktop_destination(path: &Path, entry_id: String) -> Option<Destination> {
         settings: fields
             .get("Categories")
             .is_some_and(|list| list.split(';').any(|category| category.trim() == "Settings")),
-    })
+    };
+    Some((Some(destination), desktop_name))
 }
 
 /// The generic name, each of its words, and each keyword, so one spoken word finds the app.
