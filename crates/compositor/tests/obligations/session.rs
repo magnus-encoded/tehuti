@@ -7,6 +7,9 @@
 
 use core::time::Duration;
 use std::{
+    collections::HashMap,
+    fs::File,
+    io::Write,
     os::{fd::AsFd, unix::net::UnixStream},
     sync::{Arc, mpsc},
     thread,
@@ -24,14 +27,15 @@ use tehuti::{
 };
 use tehuti_protocol::{ButtonName, ButtonState, Event};
 use wayland_client::{
-    Connection, Dispatch, EventQueue, QueueHandle,
-    backend::protocol::ProtocolError,
+    Connection, Dispatch, EventQueue, Proxy, QueueHandle,
+    backend::{ObjectId, protocol::ProtocolError},
     delegate_noop,
     globals::{Global, GlobalList, GlobalListContents, registry_queue_init},
     protocol::{
         wl_buffer::WlBuffer,
         wl_callback::{self, WlCallback},
         wl_compositor::WlCompositor,
+        wl_keyboard::{self, WlKeyboard},
         wl_output::WlOutput,
         wl_pointer::{self, WlPointer},
         wl_registry::{self, WlRegistry},
@@ -41,12 +45,20 @@ use wayland_client::{
         wl_surface::WlSurface,
     },
 };
-use wayland_protocols::xdg::shell::client::{
-    xdg_popup::{self, XdgPopup},
-    xdg_positioner::XdgPositioner,
-    xdg_surface::{self, XdgSurface},
-    xdg_toplevel::XdgToplevel,
-    xdg_wm_base::{self, XdgWmBase},
+use wayland_protocols::{
+    wp::primary_selection::zv1::client::{
+        zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1,
+        zwp_primary_selection_device_v1::{self, ZwpPrimarySelectionDeviceV1},
+        zwp_primary_selection_offer_v1::{self, ZwpPrimarySelectionOfferV1},
+        zwp_primary_selection_source_v1::{self, ZwpPrimarySelectionSourceV1},
+    },
+    xdg::shell::client::{
+        xdg_popup::{self, XdgPopup},
+        xdg_positioner::XdgPositioner,
+        xdg_surface::{self, XdgSurface},
+        xdg_toplevel::XdgToplevel,
+        xdg_wm_base::{self, XdgWmBase},
+    },
 };
 
 const CLIENT_LIMIT: Duration = Duration::from_secs(10);
@@ -66,6 +78,23 @@ pub struct App {
     pub sync_done: Vec<u32>,
     pub announced: Vec<Global>,
     pointer_enter: Option<(WlSurface, u32)>,
+    pub focus_serial: Option<u32>,
+    pub primary_selection: Option<ZwpPrimarySelectionOfferV1>,
+    pub primary_selection_events: Vec<Option<ObjectId>>,
+    pub primary_offer_types: HashMap<ObjectId, Vec<String>>,
+    pub primary_payload: String,
+    pub primary_sent: Vec<String>,
+    pub primary_cancelled: usize,
+}
+
+impl App {
+    pub fn current_primary_types(&self) -> Vec<String> {
+        self.primary_selection
+            .as_ref()
+            .and_then(|offer| self.primary_offer_types.get(&offer.id()))
+            .cloned()
+            .unwrap_or_default()
+    }
 }
 
 impl Dispatch<WlCallback, u32> for App {
@@ -186,6 +215,92 @@ impl Dispatch<XdgPopup, ()> for App {
         }
     }
 }
+impl Dispatch<WlKeyboard, ()> for App {
+    fn event(
+        app: &mut Self,
+        _: &WlKeyboard,
+        event: wl_keyboard::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_keyboard::Event::Enter { serial, .. } = event {
+            app.focus_serial = Some(serial);
+        }
+    }
+}
+
+impl Dispatch<ZwpPrimarySelectionDeviceV1, ()> for App {
+    fn event(
+        app: &mut Self,
+        _: &ZwpPrimarySelectionDeviceV1,
+        event: zwp_primary_selection_device_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            zwp_primary_selection_device_v1::Event::DataOffer { offer } => {
+                let _previous = app.primary_offer_types.insert(offer.id(), Vec::new());
+            }
+            zwp_primary_selection_device_v1::Event::Selection { id: selection } => {
+                app.primary_selection_events
+                    .push(selection.as_ref().map(Proxy::id));
+                app.primary_selection = selection;
+            }
+            _ => {}
+        }
+    }
+
+    wayland_client::event_created_child!(App, ZwpPrimarySelectionDeviceV1, [
+        zwp_primary_selection_device_v1::EVT_DATA_OFFER_OPCODE => (ZwpPrimarySelectionOfferV1, ())
+    ]);
+}
+
+impl Dispatch<ZwpPrimarySelectionOfferV1, ()> for App {
+    fn event(
+        app: &mut Self,
+        offer: &ZwpPrimarySelectionOfferV1,
+        event: zwp_primary_selection_offer_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zwp_primary_selection_offer_v1::Event::Offer { mime_type } = event {
+            app.primary_offer_types
+                .entry(offer.id())
+                .or_default()
+                .push(mime_type);
+        }
+    }
+}
+
+impl Dispatch<ZwpPrimarySelectionSourceV1, ()> for App {
+    fn event(
+        app: &mut Self,
+        _: &ZwpPrimarySelectionSourceV1,
+        event: zwp_primary_selection_source_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            zwp_primary_selection_source_v1::Event::Send {
+                mime_type,
+                fd: descriptor,
+            } => {
+                let mut writer = File::from(descriptor);
+                writer.write_all(app.primary_payload.as_bytes()).unwrap();
+                app.primary_sent.push(mime_type);
+            }
+            zwp_primary_selection_source_v1::Event::Cancelled => {
+                app.primary_cancelled = app.primary_cancelled.saturating_add(1);
+            }
+            _ => {}
+        }
+    }
+}
+
 delegate_noop!(App: ignore WlSurface);
 delegate_noop!(App: ignore WlCompositor);
 delegate_noop!(App: ignore WlOutput);
@@ -195,6 +310,7 @@ delegate_noop!(App: ignore WlShmPool);
 delegate_noop!(App: ignore WlBuffer);
 delegate_noop!(App: ignore XdgToplevel);
 delegate_noop!(App: ignore XdgPositioner);
+delegate_noop!(App: ignore ZwpPrimarySelectionDeviceManagerV1);
 
 #[derive(Debug)]
 pub struct Shell {
@@ -285,6 +401,30 @@ impl Shell {
         positioner.set_anchor_rect(10, 10, 40, 20);
         positioner.set_offset(offset.0, offset.1);
         positioner
+    }
+
+    pub fn focused_primary_selection(
+        &mut self,
+    ) -> (
+        WlSeat,
+        WlKeyboard,
+        (WlSurface, XdgSurface, XdgToplevel),
+        ZwpPrimarySelectionDeviceManagerV1,
+        ZwpPrimarySelectionDeviceV1,
+        u32,
+    ) {
+        let seat: WlSeat = self.globals.bind(&self.handle, 1..=9, ()).unwrap();
+        let keyboard = seat.get_keyboard(&self.handle, ());
+        let manager: ZwpPrimarySelectionDeviceManagerV1 = self.globals.bind(&self.handle, 1..=1, ()).unwrap();
+        let device = manager.get_device(&seat, &self.handle, ());
+        let (surface, xdg, toplevel) = self.toplevel();
+        self.commit_buffer(&surface, 800, 600);
+        self.roundtrip().unwrap();
+        let serial = self
+            .app
+            .focus_serial
+            .expect("the mapped toplevel receives keyboard focus");
+        (seat, keyboard, (surface, xdg, toplevel), manager, device, serial)
     }
 }
 
