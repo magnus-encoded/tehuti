@@ -130,6 +130,33 @@ fn advertised_requests_include_display_and_registry() {
 }
 
 #[test]
+fn data_control_globals_are_advertised_and_covered() {
+    let globals = run(|shell| shell.globals.contents().clone_list());
+    let advertised = advertised_requests();
+    let (covered, _) = cases(&advertised);
+    assert!(
+        ADVERTISED_WITHOUT_COMPLIANCE_GUARANTEE.is_empty(),
+        "no excluded globals"
+    );
+    for (prefix, version) in [("ext_data_control_", 1), ("zwlr_data_control_", 2)] {
+        let manager = format!("{prefix}manager_v1");
+        assert!(
+            globals
+                .iter()
+                .any(|global| global.interface == manager && global.version == version),
+            "missing {manager} version {version} on the wire"
+        );
+        assert!(
+            advertised.contains(&format!("{manager}.get_data_device")),
+            "missing {manager} in the registry"
+        );
+        for request in advertised.iter().filter(|name| name.starts_with(prefix)) {
+            assert!(covered.contains(request), "no obligation for {request}");
+        }
+    }
+}
+
+#[test]
 fn every_advertised_request_has_an_obligation_case() {
     let advertised = advertised_requests();
     let (covered, stale_cases) = cases(&advertised);
