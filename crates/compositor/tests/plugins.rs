@@ -236,6 +236,57 @@ for line in sys.stdin:
     }
 
     #[test]
+    fn the_first_transcript_that_names_a_registered_adjuster_is_logged_as_matched() {
+        use tehuti::modality_log::{FileSink, Line, Record, Recorder, SpeechOutcome, Stamp};
+        use tehuti_core::speech::SpeechInput;
+
+        let mut manifest = manifest();
+        manifest.adjusters = vec![
+            serde_json::from_value(serde_json::json!({
+                "name": "contrast", "minimum": 0, "maximum": 200, "value": 80
+            }))
+            .unwrap(),
+        ];
+        let mut harness = Harness::new(&manifest, "empty", 0, "json");
+        harness.ready();
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("modality.jsonl");
+        harness.compositor.set_modality_log(Recorder::start(
+            FileSink::open(path.clone(), FileSink::DEFAULT_CAP_BYTES).unwrap(),
+            Stamp {
+                elapsed: harness.compositor.start_time.elapsed(),
+                unix_ms: 1,
+            },
+        ));
+        for input in [
+            SpeechInput::Available,
+            SpeechInput::Press,
+            SpeechInput::Release,
+            SpeechInput::Transcript {
+                session: 0,
+                text: tehuti_protocol::Text::new("contrast".into()).unwrap(),
+            },
+        ] {
+            harness.compositor.speech_input(input);
+        }
+        drop(harness.compositor.end_modality_log());
+        let outcomes: Vec<SpeechOutcome> = std::fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<Line>(line).unwrap().record)
+            .filter_map(|record| match record {
+                Record::Speech { outcome, .. } => Some(outcome),
+                Record::SessionStart
+                | Record::SessionEnd
+                | Record::Input { .. }
+                | Record::Fallback { .. }
+                | Record::SurfaceOpened { .. } => None,
+            })
+            .collect();
+        assert_eq!(outcomes, vec![SpeechOutcome::Matched]);
+    }
+
+    #[test]
     fn registered_adjusters_deliver_previews_and_reverts_without_button_requests() {
         let mut manifest = manifest();
         manifest.adjusters = vec![

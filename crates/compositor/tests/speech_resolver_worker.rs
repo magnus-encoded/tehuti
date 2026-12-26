@@ -418,6 +418,25 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
     }
 
     #[test]
+    fn saving_a_destination_settles_the_held_utterance_first() {
+        let mut rig = rig(vec![("first", Duration::from_millis(300))]);
+        rig.compositor
+            .configure_destinations(tehuti::destinations::Paths {
+                config: rig.directory.path().into(),
+                projects: rig.directory.path().join("projects"),
+                data: Vec::new(),
+            });
+        rig.say("first unknown words");
+        assert!(rig.compositor.speech_resolver_waiting());
+        rig.say("save this as notes");
+        assert!(!rig.compositor.speech_resolver_waiting());
+        let turns = lines(&rig.log_path);
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0]["heard"], "first unknown words");
+        assert_eq!(turns[0]["outcome"], "dictated");
+    }
+
+    #[test]
     fn a_button_press_or_a_typed_phrase_sees_the_dictation_first() {
         let mut rig = rig(vec![("first", Duration::from_millis(300))]);
         rig.say("first unknown words");

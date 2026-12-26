@@ -605,7 +605,7 @@ impl State {
             || crate::phrases::saved_destination_name(phrase).is_some()
             || crate::spoken_keys::actions(phrase).is_some()
             || crate::phrases::WALLPAPERS.matches_sentence(phrase, &['.'])
-            || is_type_phrase(phrase)
+            || crate::words_to_type(phrase).is_some()
         {
             return true;
         }
@@ -714,13 +714,6 @@ impl State {
     pub const fn busy(&self) -> usize {
         self.frames.len()
     }
-}
-
-fn is_type_phrase(phrase: &str) -> bool {
-    crate::phrases::TYPE
-        .literal_remainder(phrase.trim())
-        .and_then(|rest| rest.strip_prefix(char::is_whitespace))
-        .is_some_and(|tail| !tail.contains('\0'))
 }
 
 const fn tick_tasks(elapsed: Duration) -> [Task; 4] {

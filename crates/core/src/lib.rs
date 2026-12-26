@@ -1134,6 +1134,12 @@ fn quick_info_default(state: &State, phrase: &str) -> bool {
             .any(|context| maps_phrase(context, phrase))
 }
 
+fn words_to_type(phrase: &str) -> Option<&str> {
+    phrases::TYPE
+        .literal_remainder(phrase.trim())?
+        .strip_prefix(char::is_whitespace)
+}
+
 fn spoken_key_actions(state: &State, event: &Event) -> Option<Vec<Action>> {
     let Event::Speech { text } = event else {
         return None;
@@ -1148,9 +1154,7 @@ fn spoken_key_actions(state: &State, event: &Event) -> Option<Vec<Action>> {
     if let Some(actions) = spoken_keys::actions(text.as_str()) {
         return Some(actions);
     }
-    let tail = phrases::TYPE
-        .literal_remainder(text.as_str().trim())?
-        .strip_prefix(char::is_whitespace)?;
+    let tail = words_to_type(text.as_str())?;
     if let Some(action) = focused_context(state)
         .and_then(|context| context.prefix_speech_action(text.as_str()))
         .or_else(|| global_context(state).and_then(|context| context.prefix_speech_action(text.as_str())))
