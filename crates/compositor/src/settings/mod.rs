@@ -5,7 +5,10 @@ use smithay::{
     backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
     utils::Transform,
 };
-use tehuti_core::dispatch::{Category, Page, Settings, UpdatesPage, UpdatesRow};
+use tehuti_core::{
+    dispatch::{Category, Page, Settings, UpdatesPage, UpdatesRow},
+    ticker::Piece,
+};
 
 #[derive(Debug, Default)]
 pub(crate) struct Display {
@@ -26,7 +29,7 @@ struct View {
     category: Category,
     input: tehuti_core::dispatch::InputSettings,
     speech: String,
-    hint: String,
+    hint: Vec<Piece>,
     display_focus: tehuti_core::tiles::Focus,
     display_resolution: usize,
     current: usize,
@@ -94,7 +97,7 @@ impl Artwork {
         {
             let mut drawn = settings.clone();
             drawn.remaining = view.remaining;
-            self.cached = buffer(&drawn, speech, size).map(|buffer| (view, size, buffer));
+            self.cached = draw(&drawn, speech, size, &view.hint).map(|buffer| (view, size, buffer));
         }
         self.cached.as_ref().map(|(_, _, buffer)| buffer.clone())
     }
@@ -265,6 +268,44 @@ impl Canvas {
         }
     }
 
+    fn footer(&mut self, pieces: &[Piece], top: usize, colour: [u8; 4]) {
+        const SIDE: usize = 30;
+        const WORD: usize = 24;
+        let mut x = 80usize;
+        for piece in pieces {
+            match piece {
+                Piece::Glyph { .. } => {
+                    crate::choice::paint_glyph(self, (x, top), piece, (SIDE, 21), false);
+                    x = x.saturating_add(SIDE + 10);
+                }
+                Piece::Chip(label) => {
+                    let width = self.text_width(label, 18).saturating_add(16);
+                    self.rounded_rectangle((x, top, width, SIDE), 7, WHITE);
+                    self.centred(
+                        (
+                            x.saturating_mul(2).saturating_add(width),
+                            top.saturating_mul(2).saturating_add(SIDE),
+                        ),
+                        label,
+                        18,
+                        [20, 14, 8, 255],
+                    );
+                    x = x.saturating_add(width).saturating_add(10);
+                }
+                Piece::Text(word) => {
+                    let width = self.text_width(word, WORD);
+                    self.line(
+                        (x, top.saturating_add(2), WIDTH.saturating_sub(x), SIDE),
+                        &[(word, colour)],
+                        WORD,
+                    );
+                    x = x.saturating_add(width).saturating_add(36);
+                }
+                Piece::Key(_) | Piece::Dim(_) | Piece::Icon { .. } => {}
+            }
+        }
+    }
+
     fn ring(&mut self, remaining: Duration) {
         self.countdown(remaining);
         self.text(
@@ -340,6 +381,10 @@ pub fn buffer(settings: &Settings, speech: &str, size: (i32, i32)) -> Option<Mem
     if !settings.open {
         return None;
     }
+    draw(settings, speech, size, &settings.button_hint())
+}
+
+fn draw(settings: &Settings, speech: &str, size: (i32, i32), hint: &[Piece]) -> Option<MemoryRenderBuffer> {
     let mut canvas = Canvas::new(size)?;
     canvas.rectangle(0, 0, WIDTH, HEIGHT, [20, 14, 8, 255]);
     canvas.rectangle(48, 52, 6, 80, CYAN);
@@ -372,13 +417,13 @@ pub fn buffer(settings: &Settings, speech: &str, size: (i32, i32)) -> Option<Mem
     canvas.contents(settings, speech);
     if let Some(remaining) = settings.remaining {
         canvas.ring(remaining);
-        canvas.text(80, 604, &settings.button_hint(), 3, AMBER);
+        canvas.footer(hint, 604, AMBER);
         canvas.text(80, 642, "AUTO REVERT IN 15 SECONDS", 2, WHITE);
     } else {
         if settings.failed() && settings.page == Page::Display {
             canvas.text(80, 606, "MODE REJECTED / PREVIOUS MODE RESTORED", 2, AMBER);
         }
-        canvas.text(80, 656, &settings.button_hint(), 3, CYAN);
+        canvas.footer(hint, 654, CYAN);
     }
     Some(MemoryRenderBuffer::from_slice(
         &canvas.pixels,

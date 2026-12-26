@@ -269,10 +269,9 @@ impl Strip {
                 let ink = if bright(colour) { BUTTON } else { Rgb::WHITE };
                 self.character(letter, left.saturating_add(3), 3, ink);
             }
+            Shape::NeutralDpad => self.symbol(left, colour, on_dpad),
             Shape::Dpad(direction) => {
-                self.symbol(left, DPAD, |horizontal, vertical| {
-                    horizontal.abs() <= 3 || vertical.abs() <= 3
-                });
+                self.symbol(left, DPAD, on_dpad);
                 self.symbol(left, colour, |horizontal, vertical| match direction {
                     Direction::Upward => horizontal.abs() <= 3 && vertical <= -5,
                     Direction::Down => horizontal.abs() <= 3 && vertical >= 5,
@@ -290,6 +289,10 @@ impl Strip {
             }
         }
     }
+}
+
+pub(crate) const fn on_dpad(horizontal: i32, vertical: i32) -> bool {
+    horizontal.abs() <= 3 || vertical.abs() <= 3
 }
 
 /// Whether a symbol drawn on a dark button lights a point, in half pixels from the centre (12 is the rim).
@@ -320,7 +323,7 @@ pub(crate) fn on_button(shape: Shape, horizontal: i32, vertical: i32) -> bool {
             front_edge || back_edge
         }
         Shape::Menu => horizontal.abs() <= 5 && matches!(vertical, -5 | -1 | 3),
-        Shape::Disc(_) | Shape::Dpad(_) => false,
+        Shape::Disc(_) | Shape::Dpad(_) | Shape::NeutralDpad => false,
     }
 }
 

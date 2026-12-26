@@ -38,6 +38,7 @@ const CARD_HEIGHT: usize = 92;
 /// Horizontal distance from a diamond's centre to the inner edge of its West and East cards.
 const ARM: usize = 30;
 const GLYPH: usize = 32;
+const GLYPH_SIZE: (usize, usize) = (GLYPH, 20);
 const QUESTION_SIZE: usize = 30;
 const LABEL_SIZE: usize = 26;
 const STATE_SIZE: usize = 18;
@@ -235,6 +236,7 @@ pub fn guide_raster(
             &mut canvas,
             (x.saturating_add(28), y.saturating_add(28)),
             &family.piece(button),
+            GLYPH_SIZE,
             false,
         );
     }
@@ -337,6 +339,7 @@ fn paint_card(canvas: &mut Canvas, corner: (usize, usize), glyph: &Piece, entry:
         canvas,
         (centre.0.saturating_sub(GLYPH / 2), centre.1.saturating_sub(46)),
         glyph,
+        GLYPH_SIZE,
         entry.is_none(),
     );
     let Some(entry) = entry else {
@@ -365,9 +368,9 @@ fn paint_card(canvas: &mut Canvas, corner: (usize, usize), glyph: &Piece, entry:
 }
 
 /// Converts a glyph cell to half pixels from its centre, with the rim at 12.
-fn half_pixels(cell: usize) -> i32 {
+fn half_pixels(cell: usize, side: usize) -> i32 {
     let doubled = i32::try_from(cell.saturating_mul(2)).unwrap_or_default();
-    let span = i32::try_from(GLYPH).unwrap_or(1);
+    let span = i32::try_from(side).unwrap_or(1);
     doubled
         .saturating_sub(span.saturating_sub(1))
         .saturating_mul(12)
@@ -375,10 +378,16 @@ fn half_pixels(cell: usize) -> i32 {
         .unwrap_or_default()
 }
 
-fn plot(canvas: &mut Canvas, corner: (usize, usize), colour: [u8; 4], lit: impl Fn(i32, i32) -> bool) {
-    for row in 0..GLYPH {
-        for column in 0..GLYPH {
-            if lit(half_pixels(column), half_pixels(row)) {
+fn plot(
+    canvas: &mut Canvas,
+    corner: (usize, usize),
+    side: usize,
+    colour: [u8; 4],
+    lit: impl Fn(i32, i32) -> bool,
+) {
+    for row in 0..side {
+        for column in 0..side {
+            if lit(half_pixels(column, side), half_pixels(row, side)) {
                 canvas.rectangle(
                     corner.0.saturating_add(column),
                     corner.1.saturating_add(row),
@@ -398,7 +407,13 @@ const fn within(horizontal: i32, vertical: i32, radius: i32) -> bool {
         <= radius.saturating_mul(radius)
 }
 
-fn paint_glyph(canvas: &mut Canvas, corner: (usize, usize), piece: &Piece, dim: bool) {
+pub(crate) fn paint_glyph(
+    canvas: &mut Canvas,
+    corner: (usize, usize),
+    piece: &Piece,
+    (side, letter_size): (usize, usize),
+    dim: bool,
+) {
     let Piece::Glyph {
         shape,
         colour: Rgb(red, green, blue),
@@ -411,37 +426,42 @@ fn paint_glyph(canvas: &mut Canvas, corner: (usize, usize), piece: &Piece, dim: 
         Shape::Disc(letter) => {
             canvas.circle(
                 (
-                    corner.0.saturating_add(GLYPH / 2),
-                    corner.1.saturating_add(GLYPH / 2),
+                    corner.0.saturating_add(side / 2),
+                    corner.1.saturating_add(side / 2),
                 ),
-                GLYPH / 2,
+                side / 2,
                 colour,
             );
             let ink = if dim { DIM } else { BUTTON };
             let doubled = (
-                corner.0.saturating_mul(2).saturating_add(GLYPH),
-                corner.1.saturating_mul(2).saturating_add(GLYPH),
+                corner.0.saturating_mul(2).saturating_add(side),
+                corner.1.saturating_mul(2).saturating_add(side),
             );
-            canvas.centred(doubled, &letter.to_string(), 20, ink);
+            canvas.centred(doubled, &letter.to_string(), letter_size, ink);
         }
+        Shape::NeutralDpad => plot(canvas, corner, side, colour, crate::ticker_strip::on_dpad),
         Shape::Dpad(direction) => {
             let arm = if dim { FAINT } else { EDGE };
-            plot(canvas, corner, arm, |horizontal, vertical| {
-                horizontal.abs() <= 3 || vertical.abs() <= 3
-            });
+            plot(canvas, corner, side, arm, crate::ticker_strip::on_dpad);
             let lit = if dim { DIM } else { WHITE };
-            plot(canvas, corner, lit, |horizontal, vertical| match direction {
-                Direction::Upward => horizontal.abs() <= 3 && vertical <= -5,
-                Direction::Down => horizontal.abs() <= 3 && vertical >= 5,
-                Direction::Left => vertical.abs() <= 3 && horizontal <= -5,
-                Direction::Right => vertical.abs() <= 3 && horizontal >= 5,
-            });
+            plot(
+                canvas,
+                corner,
+                side,
+                lit,
+                |horizontal, vertical| match direction {
+                    Direction::Upward => horizontal.abs() <= 3 && vertical <= -5,
+                    Direction::Down => horizontal.abs() <= 3 && vertical >= 5,
+                    Direction::Left => vertical.abs() <= 3 && horizontal <= -5,
+                    Direction::Right => vertical.abs() <= 3 && horizontal >= 5,
+                },
+            );
         }
         Shape::Cross | Shape::Ring | Shape::Square | Shape::Triangle | Shape::View | Shape::Menu => {
-            plot(canvas, corner, BUTTON, |horizontal, vertical| {
+            plot(canvas, corner, side, BUTTON, |horizontal, vertical| {
                 within(horizontal, vertical, 12)
             });
-            plot(canvas, corner, colour, |horizontal, vertical| {
+            plot(canvas, corner, side, colour, |horizontal, vertical| {
                 crate::ticker_strip::on_button(shape, horizontal, vertical)
             });
         }
@@ -502,7 +522,7 @@ fn paint_list_footer(canvas: &mut Canvas, open: &Open, family: PadFamily, footer
     let entries = open.choice().entries();
     let mut x = LIST_LEFT.saturating_add(32);
     for (role, word) in [(Role::Confirm, "Choose"), (Role::Back, "Close")] {
-        paint_glyph(canvas, (x, footer_top), &family.glyph(role), false);
+        paint_glyph(canvas, (x, footer_top), &family.glyph(role), GLYPH_SIZE, false);
         canvas.line(
             (
                 x.saturating_add(GLYPH).saturating_add(10),

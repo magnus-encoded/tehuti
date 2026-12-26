@@ -5,6 +5,7 @@ use smithay::{
     reexports::{
         wayland_protocols::{
             ext::{
+                data_control::v1::server::ext_data_control_manager_v1::ExtDataControlManagerV1,
                 image_capture_source::v1::server::ext_output_image_capture_source_manager_v1::ExtOutputImageCaptureSourceManagerV1,
                 image_copy_capture::v1::server::ext_image_copy_capture_manager_v1::ExtImageCopyCaptureManagerV1,
             },
@@ -21,7 +22,10 @@ use smithay::{
                 xdg_output::zv1::server::zxdg_output_manager_v1::ZxdgOutputManagerV1,
             },
         },
-        wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
+        wayland_protocols_wlr::{
+            data_control::v1::server::zwlr_data_control_manager_v1::ZwlrDataControlManagerV1,
+            screencopy::v1::server::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
+        },
         wayland_server::{
             DisplayHandle, Resource,
             backend::{GlobalId, protocol::Interface},
@@ -37,7 +41,10 @@ use smithay::{
         dmabuf::{DmabufFeedback, DmabufGlobal, DmabufState},
         fractional_scale::FractionalScaleManagerState,
         output::OutputManagerState,
-        selection::{data_device::DataDeviceState, primary_selection::PrimarySelectionState},
+        selection::{
+            data_device::DataDeviceState, ext_data_control, primary_selection::PrimarySelectionState,
+            wlr_data_control,
+        },
         shell::xdg::{XdgShellState, decoration::XdgDecorationState},
         shm::ShmState,
         viewporter::ViewporterState,
@@ -80,6 +87,8 @@ impl Global {
             "zxdg_output_manager_v1" => ZxdgOutputManagerV1::interface(),
             "wl_data_device_manager" => WlDataDeviceManager::interface(),
             "zwp_primary_selection_device_manager_v1" => ZwpPrimarySelectionDeviceManagerV1::interface(),
+            "ext_data_control_manager_v1" => ExtDataControlManagerV1::interface(),
+            "zwlr_data_control_manager_v1" => ZwlrDataControlManagerV1::interface(),
             "zwp_text_input_manager_v3" => ZwpTextInputManagerV3::interface(),
             "wl_output" => WlOutput::interface(),
             "zxdg_decoration_manager_v1" => ZxdgDecorationManagerV1::interface(),
@@ -132,6 +141,8 @@ pub const GLOBALS: &[Global] = &[
     global("zxdg_output_manager_v1", 3, Advertised::Always),
     global("wl_data_device_manager", 3, Advertised::Always),
     global("zwp_primary_selection_device_manager_v1", 1, Advertised::Always),
+    global("ext_data_control_manager_v1", 1, Advertised::Always),
+    global("zwlr_data_control_manager_v1", 2, Advertised::Always),
     global(
         "zwp_text_input_manager_v3",
         TEXT_INPUT_VERSION,
@@ -167,6 +178,8 @@ pub(crate) struct StartupGlobals {
     pub(crate) output_manager: OutputManagerState,
     pub(crate) data_device: DataDeviceState,
     pub(crate) primary_selection: PrimarySelectionState,
+    pub(crate) ext_data_control: ext_data_control::DataControlState,
+    pub(crate) wlr_data_control: wlr_data_control::DataControlState,
 }
 
 pub(crate) fn create_startup_globals(display: &DisplayHandle) -> StartupGlobals {
@@ -185,6 +198,10 @@ pub(crate) fn create_startup_globals(display: &DisplayHandle) -> StartupGlobals 
     let output_manager = OutputManagerState::new_with_xdg_output::<Compositor>(display);
     let data_device = DataDeviceState::new::<Compositor>(display);
     let primary_selection = PrimarySelectionState::new::<Compositor>(display);
+    let ext_data_control =
+        ext_data_control::DataControlState::new::<Compositor, _>(display, Some(&primary_selection), |_| true);
+    let wlr_data_control =
+        wlr_data_control::DataControlState::new::<Compositor, _>(display, Some(&primary_selection), |_| true);
     let _text_input = display.create_global::<Compositor, ZwpTextInputManagerV3, _>(TEXT_INPUT_VERSION, ());
     StartupGlobals {
         seat_state,
@@ -197,6 +214,8 @@ pub(crate) fn create_startup_globals(display: &DisplayHandle) -> StartupGlobals 
         output_manager,
         data_device,
         primary_selection,
+        ext_data_control,
+        wlr_data_control,
     }
 }
 

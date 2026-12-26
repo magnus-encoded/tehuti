@@ -682,7 +682,12 @@ fn hint(canvas: &mut Canvas, x: usize, y: usize, hint: &(Piece, &str), family: P
                     );
                 }
             }
-            Shape::Square | Shape::Triangle | Shape::Dpad(_) | Shape::View | Shape::Menu => {}
+            Shape::Square
+            | Shape::Triangle
+            | Shape::Dpad(_)
+            | Shape::NeutralDpad
+            | Shape::View
+            | Shape::Menu => {}
         }
     }
     label(

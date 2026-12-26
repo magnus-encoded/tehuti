@@ -1,6 +1,10 @@
 #![cfg(test)]
 
+#[path = "obligations/data_control.rs"]
+pub mod data_control;
 pub mod harness;
+
+use data_control::{ext, wlr};
 
 use std::{
     collections::HashMap,
@@ -438,6 +442,10 @@ impl ConnectedClient {
     }
 
     fn read_primary(&mut self, mime: &str) -> String {
+        self.read_primary_with_owner(mime, || {})
+    }
+
+    fn read_primary_with_owner(&mut self, mime: &str, serve: impl FnOnce()) -> String {
         let offer = self
             .app
             .primary_selection
@@ -447,12 +455,17 @@ impl ConnectedClient {
         offer.receive(mime.into(), write_end.as_fd());
         drop(write_end);
         self.roundtrip();
+        serve();
         let mut text = String::new();
         let _bytes = File::from(read_end).read_to_string(&mut text).unwrap();
         text
     }
 
     fn read_clipboard(&mut self, mime: &str) -> String {
+        self.read_clipboard_with_owner(mime, || {})
+    }
+
+    fn read_clipboard_with_owner(&mut self, mime: &str, serve: impl FnOnce()) -> String {
         let offer = self
             .app
             .clipboard_selection
@@ -462,6 +475,7 @@ impl ConnectedClient {
         offer.receive(mime.into(), write_end.as_fd());
         drop(write_end);
         self.roundtrip();
+        serve();
         let mut text = String::new();
         let _bytes = File::from(read_end).read_to_string(&mut text).unwrap();
         text
@@ -475,6 +489,30 @@ fn attach_client(display: &Display<Compositor>) -> UnixStream {
         .insert_client(server, Arc::new(ClientState::default()))
         .unwrap();
     client
+}
+
+#[test]
+fn a_client_without_focus_reads_the_clipboard_through_data_control() {
+    ext::read_clipboard();
+    wlr::read_clipboard();
+}
+
+#[test]
+fn a_client_without_focus_sets_the_clipboard_through_data_control() {
+    ext::set_clipboard();
+    wlr::set_clipboard();
+}
+
+#[test]
+fn data_control_reads_and_sets_the_primary_selection() {
+    ext::exchange_primary();
+    wlr::exchange_primary();
+}
+
+#[test]
+fn data_control_reports_a_replaced_selection() {
+    ext::replace_selection();
+    wlr::replace_selection();
 }
 
 #[test]
