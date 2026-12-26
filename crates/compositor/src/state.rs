@@ -16,8 +16,9 @@ use crate::layout_window::LayoutWindow;
 
 use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
-    delegate_compositor, delegate_data_device, delegate_fractional_scale, delegate_output, delegate_seat,
-    delegate_shm, delegate_viewporter, delegate_xdg_decoration,
+    delegate_compositor, delegate_data_control, delegate_data_device, delegate_ext_data_control,
+    delegate_fractional_scale, delegate_output, delegate_seat, delegate_shm, delegate_viewporter,
+    delegate_xdg_decoration,
     desktop::{Space, Window},
     input::{
         Seat, SeatHandler, SeatState,
@@ -61,10 +62,12 @@ use smithay::{
                 ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
                 set_data_device_focus,
             },
+            ext_data_control,
             primary_selection::{
                 PrimaryDeviceManagerGlobalData, PrimaryDeviceUserData, PrimarySelectionHandler,
                 PrimarySelectionState, PrimarySourceUserData, clear_primary_selection, set_primary_focus,
             },
+            wlr_data_control,
         },
         shell::xdg::{
             PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
@@ -262,6 +265,8 @@ pub struct Compositor {
     seat_state: SeatState<Self>,
     data_device_state: DataDeviceState,
     primary_selection_state: PrimarySelectionState,
+    ext_data_control: ext_data_control::DataControlState,
+    wlr_data_control: wlr_data_control::DataControlState,
     primary_selection_source: Option<ObjectId>,
     pending_primary_source: Option<ObjectId>,
     keyboard: KeyboardHandle<Self>,
@@ -403,6 +408,8 @@ impl Compositor {
             output_manager,
             data_device,
             primary_selection,
+            ext_data_control,
+            wlr_data_control,
         } = crate::registry::create_startup_globals(display);
         let keymap = default_keymap()?;
         // Clients repeat held keys themselves; a slow client can miss the release and repeat for a long time.
@@ -517,6 +524,8 @@ impl Compositor {
             seat_state,
             data_device_state: data_device,
             primary_selection_state: primary_selection,
+            ext_data_control,
+            wlr_data_control,
             primary_selection_source: None,
             pending_primary_source: None,
             keyboard,
@@ -6361,6 +6370,18 @@ impl PrimarySelectionHandler for Compositor {
     }
 }
 
+impl ext_data_control::DataControlHandler for Compositor {
+    fn data_control_state(&self) -> &ext_data_control::DataControlState {
+        &self.ext_data_control
+    }
+}
+
+impl wlr_data_control::DataControlHandler for Compositor {
+    fn data_control_state(&self) -> &wlr_data_control::DataControlState {
+        &self.wlr_data_control
+    }
+}
+
 impl ClientDndGrabHandler for Compositor {}
 impl ServerDndGrabHandler for Compositor {}
 impl OutputHandler for Compositor {}
@@ -6457,6 +6478,8 @@ fn configure_pending(surface: &WlSurface, serial: Serial) -> bool {
 delegate_xdg_decoration!(Compositor);
 delegate_seat!(Compositor);
 delegate_data_device!(Compositor);
+delegate_ext_data_control!(Compositor);
+delegate_data_control!(Compositor);
 smithay::reexports::wayland_server::delegate_global_dispatch!(Compositor: [
     ZwpPrimarySelectionDeviceManagerV1: PrimaryDeviceManagerGlobalData
 ] => PrimarySelectionState);
