@@ -30,7 +30,7 @@ pub(crate) struct Canvas {
     font: &'static Font,
 }
 
-static FONT: std::sync::LazyLock<Option<Font>> = std::sync::LazyLock::new(|| {
+pub(super) static FONT: std::sync::LazyLock<Option<Font>> = std::sync::LazyLock::new(|| {
     const BYTES: &[u8] = include_bytes!("../../assets/LiberationSans-Regular.ttf");
     Font::from_bytes(BYTES, FontSettings::default()).ok()
 });
@@ -732,7 +732,7 @@ impl Canvas {
     clippy::float_arithmetic,
     reason = "font layout measures fractional physical pixels"
 )]
-fn layout_width(font: &Font, text: &str, pixels: f32) -> f32 {
+pub(super) fn layout_width(font: &Font, text: &str, pixels: f32) -> f32 {
     if text.is_empty() || pixels <= 0.0 {
         return 0.0;
     }
@@ -748,21 +748,6 @@ fn layout_width(font: &Font, text: &str, pixels: f32) -> f32 {
         .map(|glyph| glyph.x + glyph.width as f32)
         .fold(f32::MIN, f32::max);
     (right - left).max(0.0)
-}
-
-#[cfg(test)]
-#[expect(
-    clippy::cast_precision_loss,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::as_conversions,
-    reason = "measured text width is non-negative and bounded by the font size"
-)]
-pub(super) fn tile_text_width(text: &str, points: usize) -> usize {
-    FONT.as_ref().map_or_else(
-        || text.chars().count().saturating_mul(points),
-        |font| layout_width(font, text, points as f32).ceil() as usize,
-    )
 }
 
 #[expect(

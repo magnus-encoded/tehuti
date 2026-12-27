@@ -390,7 +390,7 @@ pub(super) fn fit_label(
 #[cfg(test)]
 mod tests {
     use super::{AREA, GAP, Grid, LABEL_LINES, VerticalScroll, ellipsize, fit_label, text_width_limit, wrap};
-    use crate::settings::canvas::tile_text_width;
+    use crate::settings::canvas::{FONT, layout_width};
     use proptest::prelude::*;
     use tehuti_core::tiles::{Focus, clamp};
 
@@ -408,6 +408,20 @@ mod tests {
         let second_right = second.0.saturating_add(second.2);
         let second_bottom = second.1.saturating_add(second.3);
         first.0 < second_right && second.0 < first_right && first.1 < second_bottom && second.1 < first_bottom
+    }
+
+    #[expect(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::as_conversions,
+        reason = "measured text width is non-negative and bounded by the font size"
+    )]
+    fn tile_text_width(text: &str, points: usize) -> usize {
+        FONT.as_ref().map_or_else(
+            || text.chars().count().saturating_mul(points),
+            |font| layout_width(font, text, points as f32).ceil() as usize,
+        )
     }
 
     fn page_label(name: &str, state: &str, rest: &[&str]) -> Vec<String> {
