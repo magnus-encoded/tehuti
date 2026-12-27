@@ -398,6 +398,9 @@ mod context_reload {
         compositor.speech_input(SpeechInput::Available);
         compositor.speech_input(SpeechInput::Press);
         compositor.reload_contexts(contexts::try_load(directory.path()));
+        compositor.handle(&tehuti_protocol::Event::Tick {
+            elapsed: Duration::from_millis(300),
+        });
         compositor.speech_input(SpeechInput::Release);
         assert_eq!(
             compositor.visible_notice_text().as_deref(),

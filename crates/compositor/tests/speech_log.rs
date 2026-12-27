@@ -119,6 +119,11 @@ impl Session {
 fn say(compositor: &mut Compositor, sessions: &mut u64, text: &str) {
     use tehuti_core::speech::SpeechInput;
     for input in [SpeechInput::Available, SpeechInput::Press, SpeechInput::Release] {
+        if input == SpeechInput::Release {
+            compositor.handle(&Event::Tick {
+                elapsed: Duration::from_millis(300),
+            });
+        }
         compositor.speech_input(input);
     }
     compositor.speech_input(SpeechInput::Transcript {
@@ -310,7 +315,15 @@ for line in sys.stdin:
         });
         thread::sleep(Duration::from_millis(5));
     }
-    session.press(ButtonName::Record);
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        session.compositor.handle(&Event::Button {
+            name: ButtonName::Record,
+            state,
+        });
+        session.compositor.handle(&Event::Tick {
+            elapsed: Duration::from_millis(300),
+        });
+    }
     while session.takes().is_empty() && Instant::now() < deadline {
         session.compositor.handle(&Event::Tick {
             elapsed: Duration::from_millis(5),
@@ -551,6 +564,11 @@ fn a_transcript_the_core_discards_is_no_take() {
         SpeechInput::Release,
         SpeechInput::Cancel,
     ] {
+        if input == SpeechInput::Release {
+            session.compositor.handle(&Event::Tick {
+                elapsed: Duration::from_millis(300),
+            });
+        }
         session.compositor.speech_input(input);
     }
     session.compositor.speech_input(SpeechInput::Transcript {
@@ -678,11 +696,19 @@ fn stale_transcripts_leave_the_live_stop_snapshot_for_its_take() {
         SpeechInput::Disconnected,
         SpeechInput::Press,
     ] {
+        if input == SpeechInput::Release {
+            session.compositor.handle(&Event::Tick {
+                elapsed: Duration::from_millis(300),
+            });
+        }
         session.compositor.speech_input(input);
     }
     session.compositor.handle(&Event::Button {
         name: ButtonName::LeftTrigger,
         state: ButtonState::Pressed,
+    });
+    session.compositor.handle(&Event::Tick {
+        elapsed: Duration::from_millis(300),
     });
     session.compositor.speech_input(SpeechInput::Release);
     session.compositor.speech_input(SpeechInput::Transcript {
@@ -709,6 +735,11 @@ fn a_failed_decode_is_a_failed_take_without_a_transcript() {
     let mut session = Session::new();
     session.focus("editor");
     for input in [SpeechInput::Available, SpeechInput::Press, SpeechInput::Release] {
+        if input == SpeechInput::Release {
+            session.compositor.handle(&Event::Tick {
+                elapsed: Duration::from_millis(300),
+            });
+        }
         session.compositor.speech_input(input);
     }
     session.compositor.speech_input(SpeechInput::Failed {

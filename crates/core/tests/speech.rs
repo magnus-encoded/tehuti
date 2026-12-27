@@ -28,6 +28,7 @@ mod speech {
         prop_oneof![
             Just(SpeechInput::Press),
             Just(SpeechInput::Release),
+            Just(SpeechInput::Tap),
             Just(SpeechInput::Cancel),
             Just(SpeechInput::Disconnected),
             Just(SpeechInput::Unavailable),
@@ -38,6 +39,7 @@ mod speech {
                 0u64..100,
                 prop_oneof![
                     Just(SpeechFailure::Silent),
+                    Just(SpeechFailure::TooShort),
                     Just(SpeechFailure::Recorder),
                     Just(SpeechFailure::Transcription),
                 ],
@@ -56,11 +58,14 @@ mod speech {
             let mut started = BTreeSet::new();
             let mut stopped = BTreeSet::new();
             let mut eligible = None;
+            let mut tapped = None;
             let mut delivered = BTreeSet::new();
             for input in inputs.into_iter().chain([SpeechInput::Disconnected]) {
                 if matches!(input, SpeechInput::Cancel | SpeechInput::Disconnected | SpeechInput::Unavailable) {
                     eligible = None;
+                    tapped = None;
                 }
+                let tap = input == SpeechInput::Tap;
                 let (next, emitted) = speech_step(state, input);
                 state = next;
                 for effect in emitted {
@@ -71,11 +76,17 @@ mod speech {
                             prop_assert!(started.insert(session));
                             active = Some(session);
                             eligible = None;
+                            tapped = None;
                         }
                         SpeechEffect::Stop { session, transcribe } => {
                             prop_assert_eq!(active.take(), Some(session));
                             prop_assert!(stopped.insert(session));
                             eligible = transcribe.then_some(session);
+                            tapped = tap.then_some(session);
+                        }
+                        SpeechEffect::Failed { session, reason: SpeechFailure::TooShort } => {
+                            prop_assert_eq!(tapped.take(), Some(session));
+                            prop_assert!(delivered.insert(session));
                         }
                         SpeechEffect::Speech { session, .. } | SpeechEffect::Failed { session, .. } => {
                             prop_assert_eq!(eligible.take(), Some(session));

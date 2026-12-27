@@ -371,6 +371,21 @@ enum Takeback {
     Fired,
 }
 
+const SHORTEST_TAKE: Duration = Duration::from_millis(300);
+const SECOND_TAP_WINDOW: Duration = Duration::from_millis(300);
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Take {
+    #[default]
+    Idle,
+    Held(Duration),
+    AfterOwnHold,
+    ViewTapped {
+        session: u64,
+        since: Duration,
+    },
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum Recording {
     #[default]
@@ -396,6 +411,7 @@ enum SettingsChoice {
 pub struct State {
     core: crate::State,
     speech: SpeechState,
+    take: Take,
     mouse: mouse::State,
     keyboard: crate::keyboard::Keyboard,
     tool_pad: ToolPad,
@@ -471,6 +487,7 @@ impl State {
         Self {
             core,
             speech: SpeechState::default(),
+            take: Take::Idle,
             mouse: mouse::State::default(),
             keyboard: crate::keyboard::Keyboard::default(),
             tool_pad: ToolPad::default(),
@@ -1912,6 +1929,9 @@ fn run(mut state: State, mut effects: Vec<Effect>) -> (State, Vec<Effect>) {
 }
 
 fn perform(state: &mut State, task: Task, effects: &mut Vec<Effect>) {
+    if let Task::Route(Event::Tick { elapsed }) = &task {
+        advance_take(state, *elapsed);
+    }
     match task {
         task @ (Task::ReadClock | Task::Supervise | Task::ConfirmSecret(_, _) | Task::PollSpeech(_)) => {
             query_task(state, task, effects);
@@ -2168,6 +2188,7 @@ fn route_event(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
         && state.choice_list.as_ref().is_none_or(|list| !list.is_open())
     {
         if state.keyboard.tick(elapsed) {
+            state.take = Take::AfterOwnHold;
             route_frame.tasks.push_front(Task::Speech(SpeechInput::Press));
         }
         if stick_tick(
@@ -3085,6 +3106,7 @@ fn passthrough_view_talk(state: &mut State) {
         && !state.keyboard.password_field_active()
         && let Some(frame) = state.frames.last_mut()
     {
+        state.take = Take::AfterOwnHold;
         frame.tasks.push_front(Task::Speech(SpeechInput::Release));
         frame.tasks.push_front(Task::Speech(SpeechInput::Press));
     }
@@ -3350,7 +3372,63 @@ fn send_response(response: crate::keyboard::Response, effects: &mut Vec<Effect>)
     }
 }
 
+fn view_talks(state: &State) -> bool {
+    state.core.talk_buttons().0 == [ButtonName::Select]
+}
+
+fn end_tap(state: &mut State, session: u64) {
+    if view_talks(state) {
+        state.take = Take::ViewTapped {
+            session,
+            since: Duration::ZERO,
+        };
+    } else {
+        state.take = Take::Idle;
+        push_too_short(state, session);
+    }
+}
+
+fn push_too_short(state: &mut State, session: u64) {
+    if let Some(frame) = state.frames.last_mut() {
+        frame.tasks.push_front(Task::Speech(SpeechInput::Failed {
+            session,
+            reason: SpeechFailure::TooShort,
+        }));
+    }
+}
+
+fn advance_take(state: &mut State, elapsed: Duration) {
+    match &mut state.take {
+        Take::Idle | Take::AfterOwnHold => {}
+        Take::Held(held) => *held = held.saturating_add(elapsed),
+        Take::ViewTapped { session, since } => {
+            *since = since.saturating_add(elapsed);
+            if *since > SECOND_TAP_WINDOW {
+                let session = *session;
+                state.take = Take::Idle;
+                push_too_short(state, session);
+            }
+        }
+    }
+}
+
 fn speech(state: &mut State, input: SpeechInput, effects: &mut Vec<Effect>) {
+    let input = match (input, &state.take) {
+        (SpeechInput::Press, Take::ViewTapped { .. }) => {
+            state.take = Take::Idle;
+            state.mouse.toggle(effects);
+            return;
+        }
+        (SpeechInput::Release, Take::Held(held)) if *held < SHORTEST_TAKE => SpeechInput::Tap,
+        (input, _) => input,
+    };
+    if matches!(
+        input,
+        SpeechInput::Release | SpeechInput::Cancel | SpeechInput::Disconnected | SpeechInput::Unavailable
+    ) {
+        state.take = Take::Idle;
+    }
+    let tapped = input == SpeechInput::Tap;
     let transcript = if let SpeechInput::Transcript { session, text } = &input {
         Some((*session, text.clone()))
     } else {
@@ -3362,6 +3440,13 @@ fn speech(state: &mut State, input: SpeechInput, effects: &mut Vec<Effect>) {
         effects.push(Effect::RetrySpeech);
     }
     state.speech = next;
+    match speech.first() {
+        Some(SpeechEffect::Start { .. }) if state.take != Take::AfterOwnHold => {
+            state.take = Take::Held(Duration::ZERO);
+        }
+        Some(SpeechEffect::Stop { session, .. }) if tapped => end_tap(state, *session),
+        _ => {}
+    }
     if let Some((session, text)) = transcript {
         effects.push(Effect::TranscriptReceived {
             session,

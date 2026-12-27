@@ -84,6 +84,9 @@ for line in sys.stdin:
                 name: ButtonName::Record,
                 state,
             });
+            pad.push(Event::Tick {
+                elapsed: Duration::from_millis(300),
+            });
         }
         route(&mut compositor, &mut pad)?;
         let target = Segment {

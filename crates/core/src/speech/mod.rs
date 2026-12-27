@@ -9,6 +9,7 @@ pub struct SpeechState {
     next_session: u64,
     recording: Option<u64>,
     pending: Option<u64>,
+    tapped: Option<u64>,
 }
 
 impl SpeechState {
@@ -22,6 +23,7 @@ impl SpeechState {
 pub enum SpeechInput {
     Press,
     Release,
+    Tap,
     Cancel,
     Disconnected,
     Unavailable,
@@ -36,6 +38,7 @@ pub enum SpeechInput {
 pub enum SpeechFailure {
     /// The captured audio was empty or digital silence.
     Silent,
+    TooShort,
     Recorder,
     /// Transcription itself failed.
     Transcription,
@@ -58,6 +61,7 @@ pub fn speech_step(mut state: SpeechState, input: SpeechInput) -> (SpeechState, 
             if !state.held {
                 state.held = true;
                 state.pending = None;
+                state.tapped = None;
                 if state.available
                     && let Some(next) = state.next_session.checked_add(1)
                 {
@@ -78,6 +82,11 @@ pub fn speech_step(mut state: SpeechState, input: SpeechInput) -> (SpeechState, 
                 });
             }
         }
+        SpeechInput::Tap => {
+            state.held = false;
+            state.tapped = state.recording.or(state.tapped);
+            effects.extend(discard_recording(&mut state));
+        }
         SpeechInput::Cancel | SpeechInput::Disconnected | SpeechInput::Unavailable => {
             if input == SpeechInput::Unavailable {
                 state.available = false;
@@ -86,12 +95,8 @@ pub fn speech_step(mut state: SpeechState, input: SpeechInput) -> (SpeechState, 
                 state.held = false;
             }
             state.pending = None;
-            if let Some(session) = state.recording.take() {
-                effects.push(SpeechEffect::Stop {
-                    session,
-                    transcribe: false,
-                });
-            }
+            state.tapped = None;
+            effects.extend(discard_recording(&mut state));
         }
         SpeechInput::Available => state.available = true,
         SpeechInput::Interim { session, text } => {
@@ -108,23 +113,39 @@ pub fn speech_step(mut state: SpeechState, input: SpeechInput) -> (SpeechState, 
     (state, effects)
 }
 
+fn discard_recording(state: &mut SpeechState) -> Option<SpeechEffect> {
+    state.recording.take().map(|session| SpeechEffect::Stop {
+        session,
+        transcribe: false,
+    })
+}
+
 fn final_effect(state: &mut SpeechState, input: SpeechInput) -> Option<SpeechEffect> {
     let (session, effect) = match input {
         SpeechInput::Transcript { session, text } => (session, SpeechEffect::Speech { session, text }),
         SpeechInput::Failed { session, reason } => (session, SpeechEffect::Failed { session, reason }),
         SpeechInput::Press
         | SpeechInput::Release
+        | SpeechInput::Tap
         | SpeechInput::Cancel
         | SpeechInput::Disconnected
         | SpeechInput::Unavailable
         | SpeechInput::Available
         | SpeechInput::Interim { .. } => return None,
     };
-    if state.pending != Some(session) {
-        return None;
-    }
-    state.pending = None;
-    Some(effect)
+    let too_short = matches!(
+        effect,
+        SpeechEffect::Failed {
+            reason: SpeechFailure::TooShort,
+            ..
+        }
+    );
+    let waiting = if too_short {
+        &mut state.tapped
+    } else {
+        &mut state.pending
+    };
+    waiting.take_if(|waiting| *waiting == session).map(|_| effect)
 }
 
 pub mod resolver;

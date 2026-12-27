@@ -454,12 +454,18 @@ mod tests {
     fn failures_and_unavailable_capture_show_errors() {
         for reason in [
             SpeechFailure::Silent,
+            SpeechFailure::TooShort,
             SpeechFailure::Recorder,
             SpeechFailure::Transcription,
         ] {
             let mut state = State::new();
             let mut speech = listening(&mut state);
-            drop(capture(&mut state, &mut speech, SpeechInput::Release));
+            let end = if reason == SpeechFailure::TooShort {
+                SpeechInput::Tap
+            } else {
+                SpeechInput::Release
+            };
+            drop(capture(&mut state, &mut speech, end));
             drop(capture(
                 &mut state,
                 &mut speech,
@@ -467,6 +473,7 @@ mod tests {
             ));
             let label = match reason {
                 SpeechFailure::Silent => "Mic silent",
+                SpeechFailure::TooShort => "Hold to talk",
                 SpeechFailure::Recorder => "Recorder failed",
                 SpeechFailure::Transcription => "Speech failed",
             };

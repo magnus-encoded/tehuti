@@ -338,6 +338,11 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
             },
         ));
         for input in [SpeechInput::Available, SpeechInput::Press, SpeechInput::Release] {
+            if input == SpeechInput::Release {
+                keyboard_rig.compositor.handle(&Event::Tick {
+                    elapsed: Duration::from_millis(300),
+                });
+            }
             keyboard_rig.compositor.speech_input(input);
         }
         keyboard_rig.compositor.speech_input(SpeechInput::Transcript {
