@@ -105,6 +105,12 @@ venv on first run and opens a window with a foot terminal inside.
 
 ## Try it
 
+Run `tehuti --check-setup` to check the pad, microphone, speech program,
+display and X11 applications without starting a Tehuti session. Speak while
+it runs. The check samples the microphone briefly and discards the audio.
+Each line says `ok` or suggests a fix. The command exits with an error if
+any check fails. It changes no settings and installs nothing.
+
 From a clone, `scripts/try` runs Tehuti nested in a window on your current
 desktop, with the contexts in `examples/`. Tehuti takes the controller
 exclusively while it runs; hold Guide and Start together for three seconds to quit. The nested

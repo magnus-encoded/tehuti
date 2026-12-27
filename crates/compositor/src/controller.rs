@@ -163,6 +163,10 @@ pub fn hidraw_warning(
     siblings: &HidrawSiblings,
     readable: impl Fn(&str) -> bool,
 ) -> Option<String> {
+    hidraw_risk(siblings, readable).map(|risk| format!("grabbed pad {pad} {risk}"))
+}
+
+pub(crate) fn hidraw_risk(siblings: &HidrawSiblings, readable: impl Fn(&str) -> bool) -> Option<String> {
     let open: Vec<&str> = siblings
         .nodes
         .iter()
@@ -174,7 +178,7 @@ pub fn hidraw_warning(
     }
     let phys = siblings.phys.as_deref().unwrap_or("<pad phys>");
     Some(format!(
-        "grabbed pad {pad} is still readable through /dev/{}; other programs can read it regardless of focus. \
+        "is still readable through /dev/{}; other programs can read it regardless of focus. \
          Restrict it with a udev rule such as: KERNEL==\"hidraw*\", ENV{{HID_PHYS}}==\"{phys}\", TAG-=\"uaccess\", MODE=\"0600\"",
         open.join(", /dev/")
     ))
@@ -232,18 +236,16 @@ fn pad_candidates(
         .into_iter()
         .filter(|path| !attached.contains(path))
         .filter(|path| {
-            let capabilities = path.file_name().map(|node| {
-                std::path::Path::new("/sys/class/input")
-                    .join(node)
-                    .join("device/capabilities/key")
-            });
-            // An unreadable or unparsable capability file falls back to opening the device.
-            capabilities
-                .and_then(|file| std::fs::read_to_string(file).ok())
-                .and_then(|text| key_in_capabilities(&text, usize::from(KeyCode::BTN_SOUTH.code())))
+            path.file_name()
+                .and_then(|node| has_south_button(&std::path::Path::new("/sys/class/input").join(node)))
                 .unwrap_or(true)
         })
         .filter_map(|path| Device::open(&path).ok().map(|device| (path, device)))
+}
+
+pub(crate) fn has_south_button(event: &std::path::Path) -> Option<bool> {
+    let text = std::fs::read_to_string(event.join("device/capabilities/key")).ok()?;
+    key_in_capabilities(&text, usize::from(KeyCode::BTN_SOUTH.code()))
 }
 
 /// Whether bit `bit` is set in a sysfs capability bitmap: hexadecimal words, most significant first,
