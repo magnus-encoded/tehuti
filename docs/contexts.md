@@ -207,7 +207,7 @@ known to be single-line drops the phrase's final punctuation. A field is
 single-line when it reports a known content purpose without the `multiline`
 content hint, or when the context sets `single_line = true` in
 `[keyboard]`. A field with the `multiline` content hint keeps its punctuation
-whatever the context says. A terminal field, or a context with
+whatever the context says. A terminal field, or a window whose own context has
 `terminal = true` in `[keyboard]`, takes the transcript with its punctuation and
 one trailing space. Empty or whitespace-only
 transcripts do nothing. The option applies only to the focused window's context.
@@ -677,7 +677,8 @@ of text around the caret or picked word.
 1000, `repeat_ramp_ms` at least 1, and `word_repeat_from` 500 to 1000.
 See `examples/global/context.toml`.
 
-A terminal reports the terminal field purpose or has `terminal = true`.
+A terminal reports the terminal field purpose or has `terminal = true` in its
+own context. An application started from a terminal does not inherit the mark.
 Its layout adds Esc, Tab, Ctrl, Alt, arrows, paging keys and shell symbols.
 Strip keys send the draft then tap the key. Ctrl and Alt latch for the next
 key. Menu and send also press Enter and keep the keyboard open. Dictation

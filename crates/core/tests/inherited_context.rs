@@ -220,4 +220,39 @@ mod inherited_context {
             }
         }
     }
+
+    #[test]
+    fn an_application_started_from_a_terminal_is_not_a_terminal() {
+        let kitty = parse_context(include_str!("../../../dist/contexts/kitty/context.toml")).unwrap();
+        let mut state = State::with_contexts(vec![kitty]);
+        for (app_id, ancestors, terminal, typed) in [
+            ("kitty", Vec::new(), true, "Hello there. "),
+            ("gedit", vec!["kitty".to_owned()], false, "Hello there"),
+        ] {
+            state.set_context_ancestors(Some(app_id.into()), ancestors);
+            state = step(
+                state,
+                &Event::Focus {
+                    app_id: Some(app_id.into()),
+                    title: "notes".into(),
+                },
+            )
+            .0;
+            state.set_dictation_field(true, tehuti_core::keyboard::FieldKind::Url);
+            assert_eq!(state.terminal_config().0, terminal, "{app_id}");
+            let (_, actions) = step(
+                state.clone(),
+                &Event::Speech {
+                    text: Text::new("Hello there.".into()).unwrap(),
+                },
+            );
+            assert_eq!(
+                actions,
+                vec![Action::Text {
+                    text: Text::new(typed.into()).unwrap()
+                }],
+                "{app_id}"
+            );
+        }
+    }
 }

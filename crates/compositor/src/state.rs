@@ -1898,9 +1898,6 @@ impl Compositor {
         self.flush_held_utterance();
         self.speech_title.clone_from(&title);
         let _rejection = self.dispatch(DispatchInput::FocusTitle { app_id, title });
-        if self.window_focus.is_some() {
-            self.dispatch.core_mut().set_window_focused(true);
-        }
         self.refresh_speech_vocabulary();
     }
 
@@ -5764,6 +5761,7 @@ impl Compositor {
                 self.dispatch.core_mut().set_context_ancestors(None, Vec::new());
             }
             self.unfocused_window = Some(smithay::reexports::wayland_server::Resource::downgrade(&surface));
+            self.dispatch.core_mut().set_window_focused(false);
             self.handle(&Event::Focus {
                 app_id: None,
                 title: String::new(),
@@ -5791,8 +5789,8 @@ impl Compositor {
                     .core_mut()
                     .set_context_ancestors(app_id.clone(), ancestors);
             }
-            self.handle(&event);
             self.dispatch.core_mut().set_window_focused(true);
+            self.handle(&event);
         }
     }
 

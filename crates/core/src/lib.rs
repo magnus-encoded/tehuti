@@ -36,16 +36,19 @@ impl Level {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct FocusedWindow {
-    app_id: Option<String>,
-    title: String,
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum WindowFocus {
+    #[default]
+    Absent,
+    Present,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct State {
     contexts: Vec<Context>,
-    focused_window: Option<FocusedWindow>,
+    focused_app_id: Option<String>,
+    focused_title: String,
+    window_focus: WindowFocus,
     context_ancestors: Option<(Option<String>, Vec<String>)>,
     pad_taken_back: bool,
     guide_held: Option<core::time::Duration>,
@@ -309,19 +312,7 @@ impl State {
 
     /// Whether `app_id` and `title` name the focused window.
     pub(crate) fn has_focus(&self, app_id: Option<&str>, title: &str) -> bool {
-        self.focused_app_id() == app_id && self.focused_title() == title
-    }
-
-    pub(crate) fn focused_app_id(&self) -> Option<&str> {
-        self.focused_window
-            .as_ref()
-            .and_then(|window| window.app_id.as_deref())
-    }
-
-    fn focused_title(&self) -> &str {
-        self.focused_window
-            .as_ref()
-            .map_or("", |window| window.title.as_str())
+        self.focused_app_id.as_deref() == app_id && self.focused_title == title
     }
 
     pub(crate) fn passthrough_context(&self) -> bool {
@@ -387,7 +378,9 @@ impl State {
     pub fn with_contexts(contexts: Vec<Context>) -> Self {
         let mut state = Self {
             contexts,
-            focused_window: None,
+            focused_app_id: None,
+            focused_title: String::new(),
+            window_focus: WindowFocus::Absent,
             context_ancestors: None,
             pad_taken_back: false,
             guide_held: None,
@@ -454,36 +447,36 @@ impl State {
             .filter(|zoom| !zoom.is_empty())
     }
 
-    pub fn set_window_focused(&mut self, focused: bool) {
-        if focused {
-            if self.focused_window.is_none() {
-                self.focused_window = Some(FocusedWindow {
-                    app_id: None,
-                    title: String::new(),
-                });
-            }
+    pub const fn set_window_focused(&mut self, focused: bool) {
+        self.window_focus = if focused {
+            WindowFocus::Present
         } else {
-            self.focused_window = None;
-        }
+            WindowFocus::Absent
+        };
     }
 
     #[must_use]
     pub const fn has_focused_window(&self) -> bool {
-        self.focused_window.is_some()
+        matches!(self.window_focus, WindowFocus::Present)
+            || self.focused_app_id.is_some()
+            || !self.focused_title.is_empty()
     }
 
     fn own_focused_context(&self) -> Option<&Context> {
-        self.focused_app_id()
-            .and_then(|app_id| own_context(&self.contexts, app_id, self.focused_title()))
+        self.focused_app_id
+            .as_deref()
+            .and_then(|app_id| own_context(&self.contexts, app_id, &self.focused_title))
     }
 
     #[must_use]
     pub fn is_terminal(&self) -> bool {
-        self.dictation_field.kind == keyboard::FieldKind::Terminal
-            || self
-                .own_focused_context()
-                .and_then(|context| context.keyboard().terminal)
-                .unwrap_or(false)
+        self.dictation_field.kind == keyboard::FieldKind::Terminal || self.terminal_config().0
+    }
+
+    fn marked_terminal(&self) -> bool {
+        self.own_focused_context()
+            .and_then(|context| context.keyboard().terminal)
+            .unwrap_or(false)
     }
 
     #[must_use]
@@ -590,14 +583,11 @@ impl State {
     pub fn terminal_config(&self) -> (bool, bool) {
         let global = self.contexts.iter().find(|context| context.app_id() == "*");
         let active = focused_context(self);
-        let marked = active
-            .and_then(|context| context.keyboard().terminal)
-            .unwrap_or(false);
         let opens = active
             .and_then(|context| context.keyboard().open_on_app_level)
             .or_else(|| global.and_then(|context| context.keyboard().open_on_app_level))
             .unwrap_or(true);
-        (marked, opens)
+        (self.marked_terminal(), opens)
     }
 
     /// The role positions and glyphs of the connected pad.
@@ -745,7 +735,7 @@ impl State {
         command_overlay::build_groups(
             focused,
             global,
-            self.focused_app_id(),
+            self.focused_app_id.as_deref(),
             self.pad_family,
             self.level,
             self.sticks.active_modifier(),
@@ -929,12 +919,9 @@ fn focus_changed(state: &mut State, event: &Event) -> Vec<Action> {
         return Vec::new();
     };
     let mut actions = plugin::expire(state, core::time::Duration::MAX);
-    let next = (app_id.is_some() || !title.is_empty()).then(|| FocusedWindow {
-        app_id: app_id.clone(),
-        title: title.clone(),
-    });
-    let changed = state.focused_window != next;
-    state.focused_window = next;
+    let changed = state.focused_app_id != *app_id || state.focused_title != *title;
+    state.focused_app_id.clone_from(app_id);
+    state.focused_title.clone_from(title);
     if changed
         && focused_context(state).is_some_and(|context| context.guide_mode() == GuideMode::App)
         && let Ok(text) = tehuti_protocol::Text::new(GUIDE_APP_NOTICE.into())
@@ -1130,23 +1117,18 @@ fn route_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &st
         .or_else(no_mapping_notice)
 }
 
-fn route_dictated_speech(
-    focused: Option<&Context>,
-    global: Option<&Context>,
-    phrase: &str,
-    field: dictation::DictationField,
-) -> Option<Mapping> {
+fn route_dictated_speech(state: &State, phrase: &str) -> Option<Mapping> {
+    let focused = focused_context(state);
+    let global = global_context(state);
     let marks = dictation::ContextMarks {
-        terminal: focused
-            .and_then(|context| context.keyboard().terminal)
-            .unwrap_or(false),
+        terminal: state.marked_terminal(),
         single_line: focused
             .and_then(|context| context.keyboard().single_line)
             .unwrap_or(false),
     };
     let dictate = |context: &Context| {
         let _today = context.unmatched_speech_action(phrase)?;
-        tehuti_protocol::Text::new(dictation::typed(phrase, field, marks))
+        tehuti_protocol::Text::new(dictation::typed(phrase, state.dictation_field, marks))
             .ok()
             .map(|text| Action::Text { text })
     };
@@ -1432,9 +1414,7 @@ fn active_context(state: &State, event: &Event) -> Option<Mapping> {
         if state.level == Level::App && unit_verbs::is_scratch_that(phrase) {
             return Some(Mapping::Run(Action::UndoDictation));
         }
-        let focused = focused_context(state);
-        let global = global_context(state);
-        return route_dictated_speech(focused, global, phrase, state.dictation_field);
+        return route_dictated_speech(state, phrase);
     }
     let Event::Button {
         name,
@@ -1529,7 +1509,7 @@ fn select_title_match<'a, T>(
 fn focused_context(state: &State) -> Option<&Context> {
     state.own_focused_context().or_else(|| {
         let (app_id, ancestors) = state.context_ancestors.as_ref()?;
-        if app_id.as_deref() != state.focused_app_id() {
+        if app_id != &state.focused_app_id {
             return None;
         }
         ancestors.iter().find_map(|ancestor| {
