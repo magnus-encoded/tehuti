@@ -10,6 +10,7 @@ mod tests {
                 Destination {
                     name: "Other".into(),
                     extra_names: Vec::new(),
+                    keywords: Vec::new(),
                     route: "Other (app)".into(),
                     open: false,
                     focused: false,
@@ -19,6 +20,7 @@ mod tests {
                 Destination {
                     name: "Pokémon".into(),
                     extra_names: Vec::new(),
+                    keywords: Vec::new(),
                     route: "Browser → game.example".into(),
                     open: false,
                     focused: false,
@@ -78,6 +80,7 @@ mod tests {
         Destination {
             name: name.into(),
             extra_names: extras.iter().map(|extra| (*extra).into()).collect(),
+            keywords: Vec::new(),
             route: format!("{name} (app)"),
             open: false,
             focused: false,
@@ -127,6 +130,7 @@ mod tests {
         Destination {
             name: "Browser".into(),
             extra_names: Vec::new(),
+            keywords: Vec::new(),
             route: "Browser (app)".into(),
             open: false,
             focused: false,
@@ -290,6 +294,7 @@ mod tests {
                 Destination {
                     name: "kitty".into(),
                     extra_names: Vec::new(),
+                    keywords: Vec::new(),
                     route: "kitty (app)".into(),
                     open: false,
                     focused: false,
@@ -299,6 +304,7 @@ mod tests {
                 Destination {
                     name: "~/notes: shell".into(),
                     extra_names: vec!["kitty".into()],
+                    keywords: Vec::new(),
                     route: "open window".into(),
                     open: true,
                     focused: false,

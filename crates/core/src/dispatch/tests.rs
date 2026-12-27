@@ -5500,6 +5500,7 @@ fn launcher_controller_confirmation_becomes_a_route_effect() {
         vec![crate::launcher::Destination {
             name: "Browser".into(),
             extra_names: Vec::new(),
+            keywords: Vec::new(),
             route: "Browser (app)".into(),
             open: false,
             focused: false,
@@ -5532,6 +5533,7 @@ fn launcher_allows_push_to_talk_and_replaces_its_query() {
         vec![crate::launcher::Destination {
             name: "Browser".into(),
             extra_names: Vec::new(),
+            keywords: Vec::new(),
             route: "Browser (app)".into(),
             open: false,
             focused: false,
@@ -6921,6 +6923,7 @@ fn launcher_row(name: &str) -> crate::launcher::Destination {
     crate::launcher::Destination {
         name: name.into(),
         extra_names: Vec::new(),
+        keywords: Vec::new(),
         route: format!("{name} (app)"),
         open: false,
         focused: false,
@@ -7628,6 +7631,7 @@ fn repeated_failed_starts_offer_rollback_above_launcher_invitation() {
         vec![crate::launcher::Destination {
             name: "Notes".into(),
             extra_names: Vec::new(),
+            keywords: Vec::new(),
             route: "book".into(),
             open: false,
             focused: false,

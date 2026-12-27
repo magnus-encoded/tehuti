@@ -15,6 +15,7 @@ pub enum Safety {
 pub struct Destination {
     pub name: String,
     pub extra_names: Vec<String>,
+    pub keywords: Vec<String>,
     pub route: String,
     pub open: bool,
     pub focused: bool,
@@ -28,11 +29,8 @@ impl Destination {
         core::iter::once(self.name.as_str()).chain(self.extra_names.iter().map(String::as_str))
     }
 
-    fn similarity(&self, folded: &str) -> u16 {
-        self.names()
-            .map(|name| tehuti_protocol::similarity(folded, &tehuti_protocol::fold_phrase(name)))
-            .max()
-            .unwrap_or_default()
+    fn names_and_keywords(&self) -> impl Iterator<Item = &str> {
+        self.names().chain(self.keywords.iter().map(String::as_str))
     }
 
     /// How well typed text matches: the name itself beats its words, which beat generic names and keywords.
@@ -54,6 +52,7 @@ impl Destination {
         let by_extra = self
             .extra_names
             .iter()
+            .chain(&self.keywords)
             .map(|extra| {
                 let extra = tehuti_protocol::fold_phrase(extra);
                 if extra.starts_with(folded) {
@@ -73,11 +72,17 @@ impl Destination {
             score
         }
     }
+}
 
-    fn exactly_matches(&self, normalized: &str) -> bool {
-        self.names()
-            .any(|name| normalized == tehuti_protocol::normalize_phrase(name))
-    }
+fn closest<'a>(names: impl Iterator<Item = &'a str>, folded: &str) -> u16 {
+    names
+        .map(|name| tehuti_protocol::similarity(folded, &tehuti_protocol::fold_phrase(name)))
+        .max()
+        .unwrap_or_default()
+}
+
+fn exact<'a>(mut names: impl Iterator<Item = &'a str>, normalized: &str) -> bool {
+    names.any(|name| normalized == tehuti_protocol::normalize_phrase(name))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,12 +203,17 @@ impl Launcher {
         mut rows: Vec<(usize, u16)>,
     ) -> Self {
         rows.truncate(5);
-        let matched = rows.first().is_some_and(|first| {
-            destinations.get(first.0).is_some_and(|destination| {
-                destination.similarity(&tehuti_protocol::fold_phrase(query)) >= 850
-            }) && rows
-                .get(1)
-                .is_none_or(|second| first.1.saturating_sub(second.1) >= 100)
+        let normalized = tehuti_protocol::normalize_phrase(query);
+        let folded = tehuti_protocol::fold_phrase(query);
+        let found = |row: &(usize, u16)| destinations.get(row.0);
+        let clear_of = |first: &(usize, u16), other: &(usize, u16)| {
+            let only_a_keyword = found(first).is_some_and(|named| exact(named.names(), &normalized))
+                && found(other).is_some_and(|rival| closest(rival.names(), &folded) < 900);
+            only_a_keyword || first.1.saturating_sub(other.1) >= 100
+        };
+        let matched = rows.split_first().is_some_and(|(first, rest)| {
+            found(first).is_some_and(|named| closest(named.names_and_keywords(), &folded) >= 850)
+                && rest.iter().all(|other| clear_of(first, other))
         });
         let safe = rows
             .first()
@@ -582,8 +592,8 @@ fn local_ranking(query: &str, destinations: &[Destination]) -> Vec<(usize, u16)>
         .iter()
         .enumerate()
         .filter_map(|(index, destination)| {
-            let score = destination.similarity(&folded);
-            let exact = destination.exactly_matches(&normalized);
+            let score = closest(destination.names_and_keywords(), &folded);
+            let exact = exact(destination.names_and_keywords(), &normalized);
             (exact || (folded.chars().count() >= tehuti_protocol::MIN_FUZZY_LETTERS && score >= 500))
                 .then_some((
                     index,
@@ -594,10 +604,10 @@ fn local_ranking(query: &str, destinations: &[Destination]) -> Vec<(usize, u16)>
         })
         .collect();
     rows.sort_by_key(|row| {
+        let found = destinations.get(row.0);
         core::cmp::Reverse((
-            destinations
-                .get(row.0)
-                .is_some_and(|destination| destination.exactly_matches(&normalized)),
+            found.is_some_and(|named| exact(named.names(), &normalized)),
+            found.is_some_and(|known| exact(known.names_and_keywords(), &normalized)),
             row.1,
         ))
     });
