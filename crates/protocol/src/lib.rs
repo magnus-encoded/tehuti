@@ -630,7 +630,42 @@ pub struct Context {
     speech_matching: SpeechMatching,
     launcher: LauncherSettings,
     zoom: ZoomConfig,
+    clipboard: ClipboardConfig,
     projects: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClipboardAction {
+    Key { key: KeyName, mods: Vec<Modifier> },
+    Sequence { steps: SequenceSteps },
+}
+
+impl ClipboardAction {
+    #[must_use]
+    pub fn action(&self) -> Action {
+        match self {
+            Self::Key { key, mods } => Action::Key {
+                key: *key,
+                mods: mods.clone(),
+            },
+            Self::Sequence { steps } => Action::Sequence { steps: steps.clone() },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClipboardConfig {
+    pub copy: Option<ClipboardAction>,
+    pub cut: Option<ClipboardAction>,
+    pub paste: Option<ClipboardAction>,
+    pub select_all: Option<ClipboardAction>,
+}
+
+impl ClipboardConfig {
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.copy.is_none() && self.cut.is_none() && self.paste.is_none() && self.select_all.is_none()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -935,6 +970,11 @@ impl Context {
     #[must_use]
     pub const fn zoom(&self) -> &ZoomConfig {
         &self.zoom
+    }
+
+    #[must_use]
+    pub const fn clipboard(&self) -> &ClipboardConfig {
+        &self.clipboard
     }
 
     #[must_use]
@@ -1333,6 +1373,8 @@ struct ContextFile {
     launcher: LauncherSettings,
     #[serde(default)]
     zoom: Option<ZoomFile>,
+    #[serde(default)]
+    clipboard: Option<ClipboardFile>,
 }
 
 #[derive(serde::Deserialize)]
@@ -1342,6 +1384,19 @@ struct ZoomFile {
     zoom_in: Option<toml::Value>,
     #[serde(default, rename = "out")]
     zoom_out: Option<toml::Value>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClipboardFile {
+    #[serde(default)]
+    copy: Option<toml::Value>,
+    #[serde(default)]
+    cut: Option<toml::Value>,
+    #[serde(default)]
+    paste: Option<toml::Value>,
+    #[serde(default)]
+    select_all: Option<toml::Value>,
 }
 
 #[derive(serde::Deserialize)]
@@ -1701,36 +1756,50 @@ fn unknown_key_name(source: &str) -> Option<String> {
         .find_map(unknown_key_in_value)
 }
 
-fn parse_zoom_action(field: &str, value: toml::Value) -> Result<ZoomAction, String> {
+enum KeyOrSequence {
+    Key { key: KeyName, mods: Vec<Modifier> },
+    Sequence { steps: SequenceSteps },
+}
+
+fn parse_key_or_sequence(section: &str, field: &str, value: toml::Value) -> Result<KeyOrSequence, String> {
     if let Some(bad) = unknown_key_in_value(&value) {
         return Err(format!(
-            "zoom.{field}: unknown key name {bad:?}; see docs/contexts.md for the valid names"
+            "{section}.{field}: unknown key name {bad:?}; see docs/contexts.md for the valid names"
         ));
     }
     let Some(table) = value.as_table() else {
-        return Err(format!("zoom.{field} must be a key chord or a sequence"));
+        return Err(format!("{section}.{field} must be a key chord or a sequence"));
     };
     if table.contains_key("hold") {
-        return Err(format!("zoom.{field} cannot hold a key; hold is for buttons"));
+        return Err(format!(
+            "{section}.{field} cannot hold a key; hold is for buttons"
+        ));
     }
     if table.contains_key("sequence") {
         let parsed: ZoomSequenceFile = value
             .try_into()
-            .map_err(|error: toml::de::Error| format!("zoom.{field}: {error}"))?;
-        return Ok(ZoomAction::Sequence {
+            .map_err(|error: toml::de::Error| format!("{section}.{field}: {error}"))?;
+        return Ok(KeyOrSequence::Sequence {
             steps: parsed.sequence,
         });
     }
     if table.contains_key("key") {
         let parsed: ZoomKeyFile = value
             .try_into()
-            .map_err(|error: toml::de::Error| format!("zoom.{field}: {error}"))?;
-        return Ok(ZoomAction::Key {
+            .map_err(|error: toml::de::Error| format!("{section}.{field}: {error}"))?;
+        return Ok(KeyOrSequence::Key {
             key: parsed.key,
             mods: parsed.mods,
         });
     }
-    Err(format!("zoom.{field} must be a key chord or a sequence"))
+    Err(format!("{section}.{field} must be a key chord or a sequence"))
+}
+
+fn parse_zoom_action(field: &str, value: toml::Value) -> Result<ZoomAction, String> {
+    match parse_key_or_sequence("zoom", field, value)? {
+        KeyOrSequence::Key { key, mods } => Ok(ZoomAction::Key { key, mods }),
+        KeyOrSequence::Sequence { steps } => Ok(ZoomAction::Sequence { steps }),
+    }
 }
 
 fn parse_zoom(app_id: &str, file: Option<ZoomFile>) -> Result<ZoomConfig, String> {
@@ -1749,6 +1818,44 @@ fn parse_zoom(app_id: &str, file: Option<ZoomFile>) -> Result<ZoomConfig, String
         .map(|value| parse_zoom_action("out", value))
         .transpose()?;
     Ok(ZoomConfig { zoom_in, zoom_out })
+}
+
+fn parse_clipboard_action(field: &str, value: toml::Value) -> Result<ClipboardAction, String> {
+    match parse_key_or_sequence("clipboard", field, value)? {
+        KeyOrSequence::Key { key, mods } => Ok(ClipboardAction::Key { key, mods }),
+        KeyOrSequence::Sequence { steps } => Ok(ClipboardAction::Sequence { steps }),
+    }
+}
+
+fn parse_clipboard(app_id: &str, file: Option<ClipboardFile>) -> Result<ClipboardConfig, String> {
+    let Some(file) = file else {
+        return Ok(ClipboardConfig::default());
+    };
+    if app_id == "*" {
+        return Err("the global context cannot define [clipboard]".into());
+    }
+    let copy = file
+        .copy
+        .map(|value| parse_clipboard_action("copy", value))
+        .transpose()?;
+    let cut = file
+        .cut
+        .map(|value| parse_clipboard_action("cut", value))
+        .transpose()?;
+    let paste = file
+        .paste
+        .map(|value| parse_clipboard_action("paste", value))
+        .transpose()?;
+    let select_all = file
+        .select_all
+        .map(|value| parse_clipboard_action("select_all", value))
+        .transpose()?;
+    Ok(ClipboardConfig {
+        copy,
+        cut,
+        paste,
+        select_all,
+    })
 }
 
 /// The TOML error, or one naming the unknown key the untagged mapping enum hid.
@@ -1792,6 +1899,7 @@ pub fn parse_context(source: &str) -> Result<Context, String> {
     validate_app_id(&context.app_id)?;
     validate_title(&context.app_id, context.title.as_deref())?;
     let zoom = parse_zoom(&context.app_id, context.zoom)?;
+    let clipboard = parse_clipboard(&context.app_id, context.clipboard)?;
     let hotwords = take_hotwords(&mut context.speech)?;
     let mut speech: std::collections::HashMap<String, SpeechEntry> =
         std::collections::HashMap::with_capacity(context.speech.len());
@@ -1854,6 +1962,7 @@ pub fn parse_context(source: &str) -> Result<Context, String> {
         speech_matching: context.speech_matching,
         launcher: context.launcher,
         zoom,
+        clipboard,
         projects: Vec::new(),
     })
 }

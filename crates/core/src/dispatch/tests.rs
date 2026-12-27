@@ -6794,6 +6794,30 @@ fn returning_to_a_window_without_an_app_id_ends_the_gap() {
 }
 
 #[test]
+fn a_window_without_an_app_id_keeps_the_clipboard_after_a_gap_expires() {
+    let mut world = World::default();
+    let mut state = game(Vec::new(), true);
+    state.core_mut().set_window_focused(true);
+    state = world.event(
+        state,
+        Event::Focus {
+            app_id: None,
+            title: "Untagged".into(),
+        },
+    );
+    state = world.run(
+        state,
+        Input::Tick {
+            elapsed: FOCUS_GAP_GRACE,
+        },
+    );
+    assert!(world.trace.contains(&Effect::Handle(no_window())));
+    assert!(state.core().has_focused_window());
+    state.core_mut().set_window_focused(false);
+    assert!(!state.core().has_focused_window());
+}
+
+#[test]
 fn idle_ticks_alone_end_a_gap_and_report_it_once() {
     let mut world = World::default();
     let mut state = game(Vec::new(), true);

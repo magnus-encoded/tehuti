@@ -951,6 +951,9 @@ fn collect_speech_groups_with_seen<'context>(
     let mut groups: Vec<(Action, Option<String>, Vec<String>)> = Vec::new();
     for context in contexts.into_iter().flatten() {
         for mapping in context.speech_mappings() {
+            if !crate::phrases::phrase_reaches_contexts(mapping.phrase) {
+                continue;
+            }
             if !seen.insert(normalize_phrase(mapping.phrase)) {
                 continue;
             }

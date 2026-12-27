@@ -26,6 +26,7 @@ enum Reservation {
     Sound,
     Brightness,
     Zoom,
+    Clipboard,
     Rollback,
     Recording,
     Screenshot,
@@ -49,7 +50,7 @@ pub(super) struct Entry {
 
 use Kind::{Named, Tail, Whole};
 use Reservation::{
-    Brightness, Configure, Desktop, Invoke, Launcher, Overlay, Recording, Rollback, Screenshot,
+    Brightness, Clipboard, Configure, Desktop, Invoke, Launcher, Overlay, Recording, Rollback, Screenshot,
     SettingsPanel, Sound, Undo, Zoom,
 };
 use Surface::{CommandOverlay, Menu, Nowhere, Settings};
@@ -108,6 +109,10 @@ commands! {
     BRIGHTNESS: "brightness", Whole, Some(Brightness), Nowhere, ["brightness"];
     SET_BRIGHTNESS: "set_brightness", Tail, Some(Brightness), Nowhere, ["brightness"];
     ZOOM: "zoom", Whole, Some(Zoom), Nowhere, ["zoom"];
+    COPY: "copy", Whole, Some(Clipboard), CommandOverlay, ["copy"];
+    CUT: "cut", Whole, Some(Clipboard), CommandOverlay, ["cut"];
+    PASTE: "paste", Whole, Some(Clipboard), CommandOverlay, ["paste"];
+    SELECT_ALL: "select_all", Whole, Some(Clipboard), CommandOverlay, ["select all"];
     WALLPAPERS: "birds_of_a_feather", Whole, None, Nowhere, ["birds of a feather"];
     ENABLE: "input_on", Named, None, Settings, ["on"];
     DISABLE: "input_off", Named, None, Settings, ["off"];
@@ -218,8 +223,8 @@ fn reservation(phrase: &str, include: impl Fn(Reservation) -> bool) -> Option<Cl
             return None;
         }
         Configure => words.split_whitespace().next()?,
-        Launcher(_) | Undo | Invoke | Sound | Brightness | Zoom | Rollback | Recording | Screenshot
-        | Overlay | SettingsPanel | Desktop => words,
+        Launcher(_) | Undo | Invoke | Sound | Brightness | Zoom | Clipboard | Rollback | Recording
+        | Screenshot | Overlay | SettingsPanel | Desktop => words,
     };
     Some(Claim {
         owner,
@@ -263,6 +268,7 @@ pub fn reserved_reason(phrase: &str) -> Option<String> {
         Sound => "sound ",
         Brightness => "brightness ",
         Zoom => "zoom ",
+        Clipboard => "clipboard ",
         Rollback => "rollback ",
         Recording => "recording ",
         Screenshot => "screenshot ",

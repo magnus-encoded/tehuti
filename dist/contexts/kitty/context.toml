@@ -1,6 +1,9 @@
 app_id = "kitty"
 unmatched_speech = "type"
 
+[keyboard]
+terminal = true
+
 [buttons]
 west = { undo_dictation = true }
 left_bumper = { key = "tab", mods = ["ctrl", "shift"] }
@@ -19,3 +22,7 @@ right_bumper = { key = "tab", mods = ["ctrl"] }
 [zoom]
 in = { key = "keypad_add", mods = ["ctrl", "shift"] }
 out = { key = "keypad_subtract", mods = ["ctrl", "shift"] }
+
+[clipboard]
+copy = { key = "c", mods = ["ctrl", "shift"] }
+paste = { key = "v", mods = ["ctrl", "shift"] }

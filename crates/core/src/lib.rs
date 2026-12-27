@@ -36,11 +36,19 @@ impl Level {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum WindowFocus {
+    #[default]
+    Absent,
+    Present,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct State {
     contexts: Vec<Context>,
     focused_app_id: Option<String>,
     focused_title: String,
+    window_focus: WindowFocus,
     context_ancestors: Option<(Option<String>, Vec<String>)>,
     pad_taken_back: bool,
     guide_held: Option<core::time::Duration>,
@@ -372,6 +380,7 @@ impl State {
             contexts,
             focused_app_id: None,
             focused_title: String::new(),
+            window_focus: WindowFocus::Absent,
             context_ancestors: None,
             pad_taken_back: false,
             guide_held: None,
@@ -436,6 +445,47 @@ impl State {
         focused_context(self)
             .map(Context::zoom)
             .filter(|zoom| !zoom.is_empty())
+    }
+
+    pub const fn set_window_focused(&mut self, focused: bool) {
+        self.window_focus = if focused {
+            WindowFocus::Present
+        } else {
+            WindowFocus::Absent
+        };
+    }
+
+    #[must_use]
+    pub const fn has_focused_window(&self) -> bool {
+        matches!(self.window_focus, WindowFocus::Present)
+            || self.focused_app_id.is_some()
+            || !self.focused_title.is_empty()
+    }
+
+    fn own_focused_context(&self) -> Option<&Context> {
+        self.focused_app_id
+            .as_deref()
+            .and_then(|app_id| own_context(&self.contexts, app_id, &self.focused_title))
+    }
+
+    #[must_use]
+    pub fn is_terminal(&self) -> bool {
+        self.dictation_field.kind == keyboard::FieldKind::Terminal || self.terminal_config().0
+    }
+
+    fn marked_terminal(&self) -> bool {
+        self.own_focused_context()
+            .and_then(|context| context.keyboard().terminal)
+            .unwrap_or(false)
+    }
+
+    #[must_use]
+    pub fn clipboard_actions(&self, verb: clipboard::ClipboardVerb) -> Vec<Action> {
+        verb.actions(
+            self.own_focused_context().map(Context::clipboard),
+            self.has_focused_window(),
+            self.is_terminal(),
+        )
     }
 
     /// Resolves the focused app's dimming policy over the global context.
@@ -533,14 +583,11 @@ impl State {
     pub fn terminal_config(&self) -> (bool, bool) {
         let global = self.contexts.iter().find(|context| context.app_id() == "*");
         let active = focused_context(self);
-        let marked = active
-            .and_then(|context| context.keyboard().terminal)
-            .unwrap_or(false);
         let opens = active
             .and_then(|context| context.keyboard().open_on_app_level)
             .or_else(|| global.and_then(|context| context.keyboard().open_on_app_level))
             .unwrap_or(true);
-        (marked, opens)
+        (self.marked_terminal(), opens)
     }
 
     /// The role positions and glyphs of the connected pad.
@@ -930,6 +977,9 @@ fn route(mut state: State, event: &Event, plugin_active: bool) -> (State, Vec<Ac
     if let Some(actions) = invoke_speech(&state, event) {
         return (state, actions, false);
     }
+    if let Some(actions) = clipboard_speech(&state, event) {
+        return (state, actions, false);
+    }
     if plugin_active && matches!(event, Event::Button { .. } | Event::Speech { .. }) {
         return (state, Vec::new(), true);
     }
@@ -987,6 +1037,14 @@ fn invoke_speech(state: &State, event: &Event) -> Option<Vec<Action>> {
     tehuti_protocol::Text::new(typed)
         .ok()
         .map(|slash| vec![Action::Text { text: slash }])
+}
+
+fn clipboard_speech(state: &State, event: &Event) -> Option<Vec<Action>> {
+    let Event::Speech { text } = event else {
+        return None;
+    };
+    let verb = clipboard::ClipboardVerb::parse(text.as_str())?;
+    Some(state.clipboard_actions(verb))
 }
 
 const NO_MAPPING_NOTICE: &str = "NO SPEECH MAPPING";
@@ -1059,23 +1117,18 @@ fn route_speech(focused: Option<&Context>, global: Option<&Context>, phrase: &st
         .or_else(no_mapping_notice)
 }
 
-fn route_dictated_speech(
-    focused: Option<&Context>,
-    global: Option<&Context>,
-    phrase: &str,
-    field: dictation::DictationField,
-) -> Option<Mapping> {
+fn route_dictated_speech(state: &State, phrase: &str) -> Option<Mapping> {
+    let focused = focused_context(state);
+    let global = global_context(state);
     let marks = dictation::ContextMarks {
-        terminal: focused
-            .and_then(|context| context.keyboard().terminal)
-            .unwrap_or(false),
+        terminal: state.marked_terminal(),
         single_line: focused
             .and_then(|context| context.keyboard().single_line)
             .unwrap_or(false),
     };
     let dictate = |context: &Context| {
         let _today = context.unmatched_speech_action(phrase)?;
-        tehuti_protocol::Text::new(dictation::typed(phrase, field, marks))
+        tehuti_protocol::Text::new(dictation::typed(phrase, state.dictation_field, marks))
             .ok()
             .map(|text| Action::Text { text })
     };
@@ -1361,9 +1414,7 @@ fn active_context(state: &State, event: &Event) -> Option<Mapping> {
         if state.level == Level::App && unit_verbs::is_scratch_that(phrase) {
             return Some(Mapping::Run(Action::UndoDictation));
         }
-        let focused = focused_context(state);
-        let global = global_context(state);
-        return route_dictated_speech(focused, global, phrase, state.dictation_field);
+        return route_dictated_speech(state, phrase);
     }
     let Event::Button {
         name,
@@ -1456,11 +1507,7 @@ fn select_title_match<'a, T>(
 }
 
 fn focused_context(state: &State) -> Option<&Context> {
-    let own = state
-        .focused_app_id
-        .as_deref()
-        .and_then(|app_id| own_context(&state.contexts, app_id, &state.focused_title));
-    own.or_else(|| {
+    state.own_focused_context().or_else(|| {
         let (app_id, ancestors) = state.context_ancestors.as_ref()?;
         if app_id != &state.focused_app_id {
             return None;
@@ -1776,6 +1823,7 @@ pub mod menu;
 
 pub mod choice;
 pub mod choice_list;
+pub mod clipboard;
 pub mod command_overlay;
 pub mod desktop;
 

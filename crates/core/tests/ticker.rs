@@ -608,8 +608,8 @@ backspace = "Action"
             "\"Window <number>\" -> [Ctrl] + [B] \"{number}\"",
             "\"Zoom pane\" -> [Ctrl] + [B] [Z]",
             "\"Detach\" -> [Ctrl] + [B] [D]",
-            "\"Copy\" -> [Ctrl] + [Shift] + [C]",
-            "\"Paste\" -> [Ctrl] + [Shift] + [V]",
+            "\"Copy mode\" -> [Ctrl] + [B] [[]",
+            "\"Paste buffer\" -> [Ctrl] + [B] []]",
         ] {
             assert!(
                 entries.contains(&expected.to_owned()),
