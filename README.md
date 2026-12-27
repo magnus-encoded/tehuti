@@ -302,13 +302,17 @@ base URL (for example `http://localhost:4318`) on the first line of
 `$XDG_CONFIG_HOME/tehuti/otlp-endpoint` (otherwise
 `$HOME/.config/tehuti/otlp-endpoint`). Tehuti reads that file at startup,
 ignores `OTEL_*` environment variables, and posts OTLP JSON log records to
-`<base URL>/v1/logs` through `curl`. Only new activity log records are sent
-(input kind, key class, outcome, view, app id and time), never typed text,
-transcripts, older lines from `modality.jsonl` or the speech take log. Leaving
-the file absent or its first line empty, or turning the local activity log off,
+`<base URL>/v1/logs` through `curl`. Each record carries its name and time and,
+where it has them, the input kind, key class, outcome, view, app id and the
+milliseconds between an unmatched transcript and the key press after it. Session
+starts and ends are sent too, and each request names Tehuti's version. Typed
+text, transcripts, the speech take log and older lines from `modality.jsonl` are
+never sent. A collector on this machine is always reached directly; for any
+other address `curl` follows the proxy variables of the session. Leaving the
+file absent or its first line empty, or turning the local activity log off,
 sends nothing.
 
-Writing `on` to the same switch file, or turning the tile on, also records
+Writing `on` to the `modality-log` switch file, or turning the tile on, also records
 each speech take in `speech.jsonl` beside the modality log: the focused app
 and context, the pad state, what the take did (including the matched phrase
 for a verb), its transcript and the

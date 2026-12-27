@@ -1,4 +1,4 @@
-//! The modality log: which input kind carried each action, kept on this machine to show where the keyboard is still needed.
+//! The modality log: which input kind carried each action, to show where the keyboard is still needed. It stays on this machine unless the user names a collector (https://github.com/magnus-encoded/tehuti/issues/916).
 //!
 //! A record holds an input kind, a key class, the focused app id and a time. It never holds typed text, key codes
 //! of text keys or transcripts: the record types have no field that could carry them.

@@ -562,6 +562,13 @@ fn endpoint_parsing_accepts_http_and_https_and_rejects_unusable_values() {
         "http://localhost:4318?query=1",
         "http://localhost:4318#frag",
         "http://localhost:4318\"quote",
+        "http://:4318",
+        "http://localhost:99999",
+        "http://localhost:0",
+        "http://localhost:+80",
+        "http://127.0.0.1:{4318,4319}",
+        "http://user:secret@collector.example",
+        "http://[::1",
     ] {
         assert_eq!(
             otlp::Endpoint::parse(invalid),
@@ -607,18 +614,25 @@ proptest! {
             log_record["body"]["stringValue"].as_str(),
             object.get("name").and_then(serde_json::Value::as_str)
         );
-        let expected_keys: std::collections::BTreeSet<String> = object
+        let expected: std::collections::BTreeMap<String, String> = object
             .iter()
             .filter(|(key, value)| key.as_str() != "name" && !value.is_null())
-            .map(|(key, _)| format!("tehuti.{key}"))
+            .map(|(key, value)| {
+                let text = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
+                (format!("tehuti.{key}"), text)
+            })
             .collect();
-        let actual_keys: std::collections::BTreeSet<String> = log_record["attributes"]
+        let sent: std::collections::BTreeMap<String, String> = log_record["attributes"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|attr| attr["key"].as_str().unwrap().to_owned())
+            .map(|attr| {
+                let value = &attr["value"];
+                let text = value["stringValue"].as_str().or_else(|| value["intValue"].as_str());
+                (attr["key"].as_str().unwrap().to_owned(), text.unwrap().to_owned())
+            })
             .collect();
-        prop_assert_eq!(actual_keys, expected_keys);
+        prop_assert_eq!(sent, expected);
     }
 }
 
@@ -1061,5 +1075,80 @@ fn records_left_behind_a_batch_keep_their_original_queue_clock() {
     assert!(
         delay_after_release < Duration::from_millis(150),
         "remaining record flushed from its original queue time, not a fresh 300ms interval: {delay_after_release:?}"
+    );
+}
+
+#[test]
+fn only_a_collector_on_this_machine_counts_as_loopback() {
+    for (line, loopback) in [
+        ("http://localhost:4318", true),
+        ("http://LOCALHOST", true),
+        ("http://127.0.0.5:4318/base", true),
+        ("http://[::1]:4318", true),
+        ("http://192.168.1.4:4318", false),
+        ("https://localhost.example.org", false),
+    ] {
+        let endpoint = otlp::Endpoint::parse(line).unwrap().unwrap();
+        assert_eq!(endpoint.is_loopback(), loopback, "{line}");
+    }
+}
+
+fn fake_curl(script: &str) -> (tempfile::TempDir, otlp::CurlTransport) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let root = tempfile::tempdir().unwrap();
+    let program = root.path().join("curl");
+    std::fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (root, otlp::CurlTransport::program_at(program))
+}
+
+#[test]
+fn a_proxy_is_bypassed_only_for_a_collector_on_this_machine() {
+    use otlp::Transport as _;
+    let (root, curl) = fake_curl("cat >/dev/null; printf '%s\\n' \"$@\" >\"$0.args\"; printf 200");
+    for (line, bypassed) in [
+        ("http://localhost:4318", true),
+        ("http://collector.example", false),
+    ] {
+        let endpoint = otlp::Endpoint::parse(line).unwrap().unwrap();
+        curl.post(
+            &endpoint,
+            "{}",
+            Duration::from_secs(5),
+            &core::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap();
+        let args = std::fs::read_to_string(root.path().join("curl.args")).unwrap();
+        assert_eq!(args.contains("--noproxy\n*\n"), bypassed, "{args}");
+    }
+}
+
+#[test]
+fn a_curl_that_outlives_the_request_limit_is_killed() {
+    use otlp::Transport as _;
+    let (_root, curl) = fake_curl("exec sleep 30");
+    let endpoint = otlp::Endpoint::parse("http://localhost:4318").unwrap().unwrap();
+    let started = std::time::Instant::now();
+    let result = curl.post(
+        &endpoint,
+        "{}",
+        Duration::from_millis(100),
+        &core::sync::atomic::AtomicBool::new(false),
+    );
+    assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+    assert!(started.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn the_shipped_limits_are_the_documented_ones() {
+    assert_eq!(
+        otlp::Config::default(),
+        otlp::Config {
+            batch_size: 100,
+            flush_interval: Duration::from_secs(5),
+            request_timeout: Duration::from_secs(5),
+            queue_capacity: 1_000,
+            shutdown_wait: Duration::from_secs(1),
+        }
     );
 }

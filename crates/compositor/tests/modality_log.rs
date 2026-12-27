@@ -937,12 +937,17 @@ fn turning_the_activity_log_off_stops_the_export() -> Result<(), Box<dyn core::e
     }
     wait_for_collector_records(&collector, core::time::Duration::from_secs(2))?;
 
+    let received_before = collector.log_records().len();
+    let written_before = std::fs::read_to_string(&path)?.lines().count();
+    assert!(
+        received_before < written_before,
+        "a record is still queued when the switch goes off"
+    );
+
     focus_modality_log_row(&mut compositor)?;
     press_settings_button(&mut compositor, ButtonName::South);
     assert!(!compositor.settings().modality_log, "switch turned off");
-    std::thread::sleep(core::time::Duration::from_millis(50));
     let stopped_local = std::fs::read_to_string(&path)?;
-    let received_before = collector.log_records().len();
 
     for _press in 0..150 {
         tap_host_key(&mut compositor, 59);
@@ -959,7 +964,7 @@ fn turning_the_activity_log_off_stops_the_export() -> Result<(), Box<dyn core::e
     assert_eq!(
         after_records.len(),
         received_before,
-        "new key presses do not reach the collector"
+        "neither queued nor new records reach the collector"
     );
     assert!(
         !after_records

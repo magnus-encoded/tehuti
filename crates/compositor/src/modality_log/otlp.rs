@@ -1,5 +1,5 @@
 use core::{
-    panic::AssertUnwindSafe,
+    net::{Ipv4Addr, Ipv6Addr},
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::Duration,
 };
@@ -36,6 +36,7 @@ pub const fn service_version() -> &'static str {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Endpoint {
     logs_url: String,
+    loopback: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -62,15 +63,17 @@ impl Endpoint {
         };
         let base = trimmed.trim_end_matches('/');
         let rest_trimmed = rest.trim_end_matches('/');
-        let host = rest_trimmed.split('/').next().unwrap_or_default();
+        let authority = rest_trimmed.split('/').next().unwrap_or_default();
         let valid_chars = base
             .chars()
             .all(|character| character.is_ascii_graphic() && !matches!(character, '"' | '\\' | '?' | '#'));
-        if host.is_empty() || !valid_chars {
+        let loopback = authority_is_loopback(authority).ok_or(EndpointError::InvalidUrl)?;
+        if !valid_chars {
             return Err(EndpointError::InvalidUrl);
         }
         Ok(Some(Self {
             logs_url: format!("{base}/v1/logs"),
+            loopback,
         }))
     }
 
@@ -104,14 +107,40 @@ impl Endpoint {
     pub fn logs_url(&self) -> &str {
         &self.logs_url
     }
+
+    #[must_use]
+    pub const fn is_loopback(&self) -> bool {
+        self.loopback
+    }
 }
 
-/// # Errors
-/// Returns an error when neither the config directory nor home is available.
-pub fn endpoint_store_from_env() -> io::Result<crate::display_mode_store::Store> {
-    Ok(crate::display_mode_store::Store::new(
-        crate::display_mode_store::config_root()?.join("tehuti/otlp-endpoint"),
-    ))
+fn authority_is_loopback(authority: &str) -> Option<bool> {
+    let (loopback, port) = if let Some(bracketed) = authority.strip_prefix('[') {
+        let (address, after) = bracketed.split_once(']')?;
+        (address.parse::<Ipv6Addr>().ok()?.is_loopback(), after)
+    } else {
+        let (host, port) = authority.split_at(authority.find(':').unwrap_or(authority.len()));
+        let valid = !host.is_empty()
+            && host
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_'));
+        if !valid {
+            return None;
+        }
+        let name = host.to_ascii_lowercase();
+        let loopback = name == "localhost"
+            || name.ends_with(".localhost")
+            || name
+                .parse::<Ipv4Addr>()
+                .is_ok_and(|address| address.is_loopback());
+        (loopback, port)
+    };
+    let port_valid = port.is_empty()
+        || port.strip_prefix(':').is_some_and(|digits| {
+            digits.chars().all(|digit| digit.is_ascii_digit())
+                && digits.parse::<u16>().is_ok_and(|number| number > 0)
+        });
+    port_valid.then_some(loopback)
 }
 
 fn attr_string(key: &str, value: &str) -> serde_json::Value {
@@ -291,6 +320,7 @@ impl Transport for CurlTransport {
                 "-q",
                 "--silent",
                 "--fail",
+                "--globoff",
                 "--max-time",
                 &max_time,
                 "--request",
@@ -305,9 +335,15 @@ impl Transport for CurlTransport {
                 "/dev/null",
                 "--write-out",
                 "%{http_code}",
-                "--",
-                endpoint.logs_url(),
             ])
+            .args(
+                endpoint
+                    .is_loopback()
+                    .then_some(["--noproxy", "*"])
+                    .into_iter()
+                    .flatten(),
+            )
+            .args(["--", endpoint.logs_url()])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -494,7 +530,7 @@ impl Exporter {
 
     pub fn flush_and_stop(&self) {
         let deadline = Instant::now()
-            .checked_add(self.config.shutdown_wait)
+            .checked_add(self.config.shutdown_wait.saturating_sub(SHUTDOWN_CANCEL_GRACE))
             .unwrap_or_else(Instant::now);
         let mut state = lock_state(&self.shared.state);
         if matches!(state.mode, Mode::Stopped | Mode::FlushTimedOut) || state.finished {
@@ -735,10 +771,7 @@ fn record_batch_outcome(shared: &Shared, outcome: io::Result<()>) {
 fn run_worker<T: Transport>(shared: &Arc<Shared>, endpoint: &Endpoint, transport: &T, config: Config) {
     while let Some((batch, timeout)) = next_batch(shared, config) {
         let body = encode_batch(&batch).to_string();
-        let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            transport.post(endpoint, &body, timeout, &shared.cancel)
-        }))
-        .unwrap_or_else(|_| Err(io::Error::other("otlp transport panicked")));
+        let outcome = transport.post(endpoint, &body, timeout, &shared.cancel);
         record_batch_outcome(shared, outcome);
     }
 }
