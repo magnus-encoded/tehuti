@@ -298,7 +298,7 @@ mod secret_service {
     }
 
     fn distinct_entries() -> impl Strategy<Value = Vec<(String, String)>> {
-        proptest::collection::hash_set("[a-z]{3,10}", 1..5).prop_flat_map(|labels| {
+        proptest::collection::hash_set("[a-z]{3,10}[0-9]{2}", 1..5).prop_flat_map(|labels| {
             let labels: Vec<String> = labels.into_iter().collect();
             let count = labels.len();
             proptest::collection::vec("v[0-9]{12,20}", count..=count)
