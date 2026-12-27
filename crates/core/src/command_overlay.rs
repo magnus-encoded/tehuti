@@ -40,6 +40,7 @@ pub enum EntryAction {
     ConfigureCurrentContext,
     OpenSettings,
     Desktop(crate::desktop::DesktopAction),
+    Clipboard(crate::clipboard::ClipboardVerb),
     None,
 }
 
@@ -493,6 +494,36 @@ fn builtin_desktop_items() -> [Item; 3] {
     ]
 }
 
+fn builtin_clipboard_items() -> [Item; 4] {
+    use crate::clipboard::ClipboardVerb;
+    [
+        builtin_item(
+            Vec::new(),
+            Some(crate::phrases::COPY.primary),
+            "Copy",
+            EntryAction::Clipboard(ClipboardVerb::Copy),
+        ),
+        builtin_item(
+            Vec::new(),
+            Some(crate::phrases::CUT.primary),
+            "Cut",
+            EntryAction::Clipboard(ClipboardVerb::Cut),
+        ),
+        builtin_item(
+            Vec::new(),
+            Some(crate::phrases::PASTE.primary),
+            "Paste",
+            EntryAction::Clipboard(ClipboardVerb::Paste),
+        ),
+        builtin_item(
+            Vec::new(),
+            Some(crate::phrases::SELECT_ALL.primary),
+            "Select all",
+            EntryAction::Clipboard(ClipboardVerb::SelectAll),
+        ),
+    ]
+}
+
 fn builtin_global_items(pad: PadFamily, level: crate::Level, passthrough_app: bool) -> Vec<Item> {
     let keyboard_pad = if passthrough_app {
         Vec::new()
@@ -527,6 +558,7 @@ fn builtin_global_items(pad: PadFamily, level: crate::Level, passthrough_app: bo
             EntryAction::Protocol(Action::UndoDictation),
         ));
     }
+    items.extend(builtin_clipboard_items());
     items.extend(builtin_layout_items());
     items.extend(builtin_desktop_items());
     items.extend(builtin_sound_items(pad));

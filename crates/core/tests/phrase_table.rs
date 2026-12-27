@@ -81,6 +81,10 @@ const OWNED_PHRASES: &[&str] = &[
     "stack",
     "brightness",
     "zoom",
+    "copy",
+    "cut",
+    "paste",
+    "select all",
     "mute",
     "unmute",
     "microphone mute",
@@ -237,6 +241,32 @@ fn zoom_phrase_is_reserved_in_the_phrase_table() {
         );
     }
     for phrase in ["zoom in", "zoom out", "zoom pane"] {
+        assert!(tehuti_core::phrase_reaches_contexts(phrase), "{phrase}");
+        assert_eq!(tehuti_core::phrases::reserved_reason(phrase), None, "{phrase}");
+    }
+}
+
+#[test]
+fn clipboard_phrases_are_reserved_in_the_phrase_table() {
+    let listing = command_listing();
+    for line in [
+        "copy\tcopy\twhole phrase\tyes\tcommand overlay",
+        "cut\tcut\twhole phrase\tyes\tcommand overlay",
+        "paste\tpaste\twhole phrase\tyes\tcommand overlay",
+        "select_all\tselect all\twhole phrase\tyes\tcommand overlay",
+    ] {
+        assert!(listing.lines().any(|row| row == line), "missing {line}");
+    }
+    for phrase in ["copy", "Copy.", "CUT!", "paste?", "Select all."] {
+        assert!(!tehuti_core::phrase_reaches_contexts(phrase), "{phrase}");
+        let reason = tehuti_core::phrases::reserved_reason(phrase).unwrap();
+        assert!(reason.contains("clipboard phrase"), "{phrase}: {reason}");
+        assert!(
+            !tehuti_core::speech_falls_through(&tehuti_core::State::default(), phrase),
+            "{phrase}"
+        );
+    }
+    for phrase in ["copy the file", "copy mode", "paste buffer", "select all items"] {
         assert!(tehuti_core::phrase_reaches_contexts(phrase), "{phrase}");
         assert_eq!(tehuti_core::phrases::reserved_reason(phrase), None, "{phrase}");
     }

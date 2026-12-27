@@ -16,13 +16,13 @@
 #
 # Voice phrases (destinations):
 #   "Split right", "Split below", "Window <number>", "New window",
-#   "Zoom pane", "Detach", "Close pane", "Copy mode", "Paste buffer", "Copy", "Paste".
+#   "Zoom pane", "Detach", "Close pane", "Copy mode", "Paste buffer".
 #
-# Terminal copy/paste overrides:
-#   Terminals reserve Ctrl+C for interrupt (SIGINT) and Ctrl+V for literal-next, so
-#   clipboard copy and paste use Ctrl+Shift+C and Ctrl+Shift+V here. Tmux's internal
-#   scrollback copy mode and paste buffer remain separate as "Copy mode" (Ctrl+B [)
-#   and "Paste buffer" (Ctrl+B ]).
+# Terminal copy and paste:
+#   With `[keyboard] terminal = true`, Tehuti's built-in "Copy" and "Paste"
+#   verbs send Ctrl+Shift+C and Ctrl+Shift+V so Ctrl+C stays SIGINT. Tmux's
+#   internal scrollback copy mode and paste buffer remain separate as
+#   "Copy mode" (Ctrl+B [) and "Paste buffer" (Ctrl+B ]).
 
 app_id = "tmux"
 label = "tmux"
@@ -62,9 +62,6 @@ hotwords = [
 "Close pane" = { sequence = [{ key = "b", mods = ["ctrl"] }, { key = "x" }] }
 "Copy mode" = { sequence = [{ key = "b", mods = ["ctrl"] }, { text = "[" }] }
 "Paste buffer" = { sequence = [{ key = "b", mods = ["ctrl"] }, { text = "]" }] }
-# Terminal clipboard overrides: Ctrl+Shift+C/V replace Ctrl+C/V so Ctrl+C stays SIGINT.
-"Copy" = { key = "c", mods = ["ctrl", "shift"] }
-"Paste" = { key = "v", mods = ["ctrl", "shift"] }
 
 [ticker]
 enabled = true

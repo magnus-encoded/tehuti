@@ -867,6 +867,41 @@ level. In a context with no zoom chords, saying "zoom" opens nothing, sends no
 key and shows a notice that zoom is not supported. Spoken steps such as
 "zoom in" and "zoom out" are not built-in phrases (ADR 0008).
 
+## Clipboard
+
+Saying "copy", "cut", "paste" or "select all" runs the clipboard action on the
+focused application (ADR 0008). Tehuti owns these four whole phrases: a context
+cannot map them to another action, and `tehuti --check-config` warns about a
+context that tries. Longer sentences such as "copy the file to the desktop"
+dictate as usual. All four phrases appear in the "what can I say" overlay.
+
+An application context can declare its own chords in a `[clipboard]` table:
+
+```toml
+app_id = "kitty"
+
+[clipboard]
+copy = { key = "c", mods = ["ctrl", "shift"] }
+paste = { key = "v", mods = ["ctrl", "shift"] }
+```
+
+`copy`, `cut`, `paste` and `select_all` each take a key chord without `hold`,
+or a `sequence`, with the same rules as `[zoom]`. Text, launch, close and other
+actions are rejected. Only the focused application's context supplies
+`[clipboard]`; a `[clipboard]` table in the global `*` context is a
+configuration error.
+
+Without a `[clipboard]` entry, an ordinary application gets Ctrl+C for copy,
+Ctrl+X for cut, Ctrl+V for paste and Ctrl+A for select all. A terminal (one
+that reports the terminal field purpose or sets `terminal = true` in
+`[keyboard]`) gets Ctrl+Shift+C for copy, Ctrl+Shift+V for paste and nothing
+for cut and select all, so Ctrl+C is never sent to a terminal by default. A
+context that sets some of the four keys keeps the defaults for the others.
+
+A verb with no keys sends nothing and shows a notice, such as
+`CUT NOT SUPPORTED`. With no focused window, nothing is sent and no notice is
+shown.
+
 ## Layout phrases and chords
 
 Without an explicit phrase mapping, voice names whole layout destinations and states

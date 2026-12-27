@@ -438,6 +438,25 @@ impl State {
             .filter(|zoom| !zoom.is_empty())
     }
 
+    #[must_use]
+    pub const fn has_focused_window(&self) -> bool {
+        self.focused_app_id.is_some() || !self.focused_title.is_empty()
+    }
+
+    #[must_use]
+    pub fn is_terminal(&self) -> bool {
+        self.dictation_field.kind == keyboard::FieldKind::Terminal || self.terminal_config().0
+    }
+
+    #[must_use]
+    pub fn clipboard_actions(&self, verb: clipboard::ClipboardVerb) -> Vec<Action> {
+        verb.actions(
+            focused_context(self).map(Context::clipboard),
+            self.has_focused_window(),
+            self.is_terminal(),
+        )
+    }
+
     /// Resolves the focused app's dimming policy over the global context.
     #[must_use]
     pub fn dim_config(&self) -> (bool, f32, core::time::Duration) {
@@ -930,6 +949,9 @@ fn route(mut state: State, event: &Event, plugin_active: bool) -> (State, Vec<Ac
     if let Some(actions) = invoke_speech(&state, event) {
         return (state, actions, false);
     }
+    if let Some(actions) = clipboard_speech(&state, event) {
+        return (state, actions, false);
+    }
     if plugin_active && matches!(event, Event::Button { .. } | Event::Speech { .. }) {
         return (state, Vec::new(), true);
     }
@@ -987,6 +1009,14 @@ fn invoke_speech(state: &State, event: &Event) -> Option<Vec<Action>> {
     tehuti_protocol::Text::new(typed)
         .ok()
         .map(|slash| vec![Action::Text { text: slash }])
+}
+
+fn clipboard_speech(state: &State, event: &Event) -> Option<Vec<Action>> {
+    let Event::Speech { text } = event else {
+        return None;
+    };
+    let verb = clipboard::ClipboardVerb::parse(text.as_str())?;
+    Some(state.clipboard_actions(verb))
 }
 
 const NO_MAPPING_NOTICE: &str = "NO SPEECH MAPPING";
@@ -1776,6 +1806,7 @@ pub mod menu;
 
 pub mod choice;
 pub mod choice_list;
+pub mod clipboard;
 pub mod command_overlay;
 pub mod desktop;
 

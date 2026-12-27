@@ -1272,8 +1272,8 @@ text = "a\u0000b"
 
     #[test]
     fn tmux_context_maps_voice_destinations_and_terminal_clipboard() {
-        use tehuti_protocol::{Action, Modifier};
         let context = parse_context(include_str!("../../../examples/tmux/context.toml")).unwrap();
+        assert_eq!(context.keyboard().terminal, Some(true));
         for (phrase, expected) in [
             ("Split right", tmux_text_chord("%")),
             ("Split below", tmux_text_chord("\"")),
@@ -1284,23 +1284,11 @@ text = "a\u0000b"
             ("New window", tmux_key_chord(KeyName::C)),
             ("Copy mode", tmux_text_chord("[")),
             ("Paste buffer", tmux_text_chord("]")),
-            (
-                "Copy",
-                Action::Key {
-                    key: KeyName::C,
-                    mods: vec![Modifier::Ctrl, Modifier::Shift],
-                },
-            ),
-            (
-                "Paste",
-                Action::Key {
-                    key: KeyName::V,
-                    mods: vec![Modifier::Ctrl, Modifier::Shift],
-                },
-            ),
         ] {
             assert_eq!(context.speech_action(phrase), Some(expected), "{phrase}");
         }
+        assert_eq!(context.mapped_speech_action("Copy"), None);
+        assert_eq!(context.mapped_speech_action("Paste"), None);
     }
 }
 

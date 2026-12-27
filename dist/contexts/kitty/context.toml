@@ -19,3 +19,7 @@ right_bumper = { key = "tab", mods = ["ctrl"] }
 [zoom]
 in = { key = "keypad_add", mods = ["ctrl", "shift"] }
 out = { key = "keypad_subtract", mods = ["ctrl", "shift"] }
+
+[clipboard]
+copy = { key = "c", mods = ["ctrl", "shift"] }
+paste = { key = "v", mods = ["ctrl", "shift"] }

@@ -1844,13 +1844,22 @@ fn finish_route(
     }
     if let Event::Speech { text } = event {
         let first = actions.first().cloned();
-        let fuzzy = state
-            .core
-            .fuzzy_speech_match(text.as_str())
-            .filter(|matched| first.as_ref() == Some(&matched.action));
-        let matched = resolved_match
-            .filter(|(_, action)| first.as_ref() == Some(action))
-            .map(|(verb, _)| verb);
+        let clipboard = crate::clipboard::ClipboardVerb::parse(text.as_str()).is_some();
+        let fuzzy = (!clipboard)
+            .then(|| {
+                state
+                    .core
+                    .fuzzy_speech_match(text.as_str())
+                    .filter(|matched| first.as_ref() == Some(&matched.action))
+            })
+            .flatten();
+        let matched = (!clipboard)
+            .then(|| {
+                resolved_match
+                    .filter(|(_, action)| first.as_ref() == Some(action))
+                    .map(|(verb, _)| verb)
+            })
+            .flatten();
         effects.push(Effect::SpeechRouted {
             text,
             matched,
@@ -2493,6 +2502,11 @@ fn run_command_overlay_action(
                 state.focus_gap = FocusGap::Leaving;
             }
             effects.push(Effect::Desktop(action));
+        }
+        EntryAction::Clipboard(verb) => {
+            let actions = state.core.clipboard_actions(verb);
+            let actions = state.core.track_dictation(event, actions);
+            emit_actions(&mut state.quick_info, actions, effects);
         }
         EntryAction::None => {}
     }
