@@ -3353,6 +3353,7 @@ impl Compositor {
             | DispatchEffect::ListMicrophones
             | DispatchEffect::ListRemoteHosts
             | DispatchEffect::ConnectRemoteMicrophone { .. }
+            | DispatchEffect::RetrySpeech
             | DispatchEffect::PasswordSpeechIgnored
             | DispatchEffect::ShowInfo(_)
             | DispatchEffect::DismissInfo
@@ -3395,7 +3396,7 @@ impl Compositor {
             .as_mut()
             .and_then(crate::speech::SpeechProcess::take_notice)
         {
-            self.show_notice(notice);
+            self.show_notice(&notice);
         }
         inputs
     }
@@ -3823,6 +3824,11 @@ impl Compositor {
                 windows = ?self.launcher.windows(),
                 "focus stayed on no window past the grace; the desktop takes the pad"
             ),
+            DispatchEffect::RetrySpeech => {
+                if let Some(process) = &mut self.speech_process {
+                    process.retry();
+                }
+            }
             DispatchEffect::SpeechFailed { session, reason } => {
                 if self.speech_log.is_some() {
                     let take = self.speech_take_before(None);
@@ -6981,9 +6987,17 @@ mod tests {
             elapsed: Duration::ZERO,
         });
 
+        assert_eq!(compositor.visible_notice_text(), None);
+        compositor.handle(&Event::Tick {
+            elapsed: Duration::ZERO,
+        });
+        assert_eq!(compositor.visible_notice_text(), None);
+        compositor.handle(&Event::Tick {
+            elapsed: Duration::from_secs(1),
+        });
         assert_eq!(
             compositor.visible_notice_text().as_deref(),
-            Some("Speech is down, restarting")
+            Some("Speech program not found")
         );
         assert!(compositor.speech_notice_visible());
     }

@@ -33,6 +33,7 @@ mod quick_info {
             | Effect::LayoutCommand(_)
             | Effect::ZoomRepeat(_)
             | Effect::SetVolume(_)
+            | Effect::RetrySpeech
             | Effect::PasswordSpeechIgnored
             | Effect::ShowInfo(_)
             | Effect::DismissInfo
