@@ -44,11 +44,11 @@ fn isolated(settings: &[Option<&str>], check: impl FnOnce(&Path)) {
     }
 }
 
-fn entry(data: &Path, id: &str, name: &str) {
+fn entry(data: &Path, entry_id: &str, name: &str) {
     let apps = data.join("applications");
     fs::create_dir_all(&apps).unwrap();
     fs::write(
-        apps.join(format!("{id}.desktop")),
+        apps.join(format!("{entry_id}.desktop")),
         format!("[Desktop Entry]\nType=Application\nName={name}\nKeywords=botanical;\nExec=example\n"),
     )
     .unwrap();
