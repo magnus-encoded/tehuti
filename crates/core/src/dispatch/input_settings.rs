@@ -25,11 +25,13 @@ pub struct ControllerInfo {
     pub key: String,
     pub label: String,
     pub origin: Origin,
+    pub controls: Option<crate::pad::PadControls>,
 }
 
 impl From<&str> for ControllerInfo {
     fn from(name: &str) -> Self {
         Self {
+            controls: None,
             name: name.into(),
             key: name.into(),
             label: format!("{} #1", name.to_uppercase()),
@@ -41,6 +43,7 @@ impl From<&str> for ControllerInfo {
 impl From<String> for ControllerInfo {
     fn from(name: String) -> Self {
         Self {
+            controls: None,
             label: format!("{} #1", name.to_uppercase()),
             key: name.clone(),
             origin: Origin::default(),

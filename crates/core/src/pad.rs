@@ -293,6 +293,12 @@ pub enum Role {
     Keyboard,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PadControls {
+    pub family: PadFamily,
+    pub buttons: Vec<ButtonName>,
+}
+
 /// Device facts resolved together at the input boundary.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Identity {

@@ -69,6 +69,8 @@ pub struct State {
     held_keys: Vec<(ButtonName, KeyName)>,
     pad_family: pad::PadFamily,
     controller_talk: Option<ButtonName>,
+    controller_buttons: Option<Vec<ButtonName>>,
+    talk_notices: std::collections::BTreeSet<(String, &'static str)>,
     record: RecordState,
     app_names: Vec<(String, String)>,
     /// Invoke words each plugin supplies, kept per plugin so its exit clears exactly its own.
@@ -228,19 +230,8 @@ impl State {
             .with_hidden(self.menu_hidden.clone())
     }
 
-    /// The app Record opt-in takes its alternative first; otherwise use the controller's
-    /// binding, focused context list, global list, then Record.
-    #[must_use]
-    pub fn talk_buttons(&self) -> (&[ButtonName], ownership::TalkSource) {
+    fn configured_talk(&self) -> (&[ButtonName], ownership::TalkSource) {
         use ownership::TalkSource;
-        if self.record_override_active()
-            && let Some(own) = focused_context(self).and_then(Context::own_push_to_talk)
-        {
-            return (own, TalkSource::Context);
-        }
-        if let Some(button) = &self.controller_talk {
-            return (core::slice::from_ref(button), TalkSource::Controller);
-        }
         if let Some(own) = focused_context(self).and_then(Context::own_push_to_talk) {
             return (own, TalkSource::Context);
         }
@@ -249,12 +240,75 @@ impl State {
         })
     }
 
+    fn supports_talk(&self, chord: &[ButtonName]) -> bool {
+        self.controller_buttons
+            .as_ref()
+            .is_none_or(|buttons| chord.iter().all(|member| buttons.contains(member)))
+    }
+
+    #[must_use]
+    pub fn talk_buttons(&self) -> (&[ButtonName], ownership::TalkSource) {
+        use ownership::TalkSource;
+        let (chord, source) = self.configured_talk();
+        let available = self.supports_talk(chord);
+        if chord.is_empty() || (source == TalkSource::Context && available && self.record_override_active()) {
+            return (chord, source);
+        }
+        if let Some(button) = &self.controller_talk
+            && self.supports_talk(core::slice::from_ref(button))
+        {
+            return (core::slice::from_ref(button), TalkSource::Controller);
+        }
+        if available {
+            return (chord, source);
+        }
+        let buttons = self.controller_buttons.as_deref().unwrap_or_default();
+        for preferred in [
+            ButtonName::Record,
+            ButtonName::Start,
+            ButtonName::Select,
+            ButtonName::South,
+        ] {
+            if let Some(button) = buttons.iter().find(|button| **button == preferred) {
+                return (core::slice::from_ref(button), TalkSource::Default);
+            }
+        }
+        (
+            buttons.first().map_or(&[][..], core::slice::from_ref),
+            TalkSource::Default,
+        )
+    }
+
+    fn talk_notice(&mut self) -> Option<Action> {
+        let (chord, source) = self.configured_talk();
+        if !self.has_focused_window() || self.supports_talk(chord) {
+            return None;
+        }
+        let app = if source == ownership::TalkSource::Context {
+            focused_context(self)?.app_id()
+        } else {
+            GLOBAL_APP_ID
+        };
+        let button = *self.talk_buttons().0.first()?;
+        let label = self.pad_family.label(button);
+        if !self.talk_notices.insert((app.to_owned(), label)) {
+            return None;
+        }
+        let text = tehuti_protocol::Text::new(format!("Hold {label} to talk on this pad")).ok()?;
+        Some(Action::Notice { text })
+    }
+
     fn record_override_active(&self) -> bool {
         self.level == Level::App
             && !self.record.suspended
             && !self.passthrough_context()
             && self.menu.is_none()
-            && focused_context(self).is_some_and(|context| context.record_action().is_some())
+            && focused_context(self).is_some_and(|context| {
+                context.record_action().is_some()
+                    && context
+                        .own_push_to_talk()
+                        .is_some_and(|chord| self.supports_talk(chord))
+            })
     }
 
     fn record_action_input(&mut self, event: &Event) -> Option<Vec<Action>> {
@@ -400,6 +454,8 @@ impl State {
             held_keys: Vec::new(),
             pad_family: pad::PadFamily::Letters,
             controller_talk: None,
+            controller_buttons: None,
+            talk_notices: std::collections::BTreeSet::new(),
             record: RecordState::default(),
             app_names: Vec::new(),
             plugin_invoke_words: Vec::new(),
@@ -606,6 +662,7 @@ impl State {
     /// Swaps the contexts and keeps focus, held buttons and pending plugin decisions.
     pub fn replace_contexts(&mut self, contexts: Vec<Context>) {
         self.contexts = contexts;
+        self.talk_notices.clear();
         self.undo_hold = None;
         self.refresh_ticker();
         self.refresh_labels();
@@ -928,6 +985,7 @@ fn focus_changed(state: &mut State, event: &Event) -> Vec<Action> {
     {
         actions.push(Action::Notice { text });
     }
+    actions.extend(state.talk_notice());
     actions
 }
 

@@ -261,7 +261,6 @@ restart = { restart = false }"
     #[test]
     fn passthrough_ptt_rejects_unsafe_or_invalid_chords() {
         for buttons in [
-            "[]",
             "['start']",
             "['south']",
             "['east']",
@@ -279,7 +278,7 @@ restart = { restart = false }"
                 "{buttons}"
             );
         }
-        for buttons in ["['record']", "['select']", "['select', 'left_bumper']"] {
+        for buttons in ["[]", "['record']", "['select']", "['select', 'left_bumper']"] {
             assert!(
                 parse_context(&format!(
                     "app_id = 'org.example.Emulator'\nbuttons = {{}}\n[pad]\npush_to_talk = {buttons}"

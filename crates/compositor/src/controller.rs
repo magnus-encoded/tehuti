@@ -31,6 +31,7 @@ pub fn keyed_controllers(
                 name: sightings.remove(&path).unwrap_or_default(),
                 key: pad.pad_id.as_str().to_owned(),
                 label: pad.label,
+                controls: None,
                 origin: pad.origin,
             };
             (path, info)
@@ -1133,6 +1134,15 @@ impl<D> PadHandles<D> {
 
 impl EvdevPad {
     #[must_use]
+    pub fn controls(&self) -> tehuti_core::pad::PadControls {
+        let device = &self.handles.events;
+        self.translator.controls(
+            device.supported_keys().into_iter().flatten(),
+            device.supported_absolute_axes().into_iter().flatten(),
+        )
+    }
+
+    #[must_use]
     pub fn name(&self) -> &str {
         self.handles.events.name().unwrap_or("unnamed")
     }
@@ -1790,6 +1800,48 @@ impl DpadHat {
         }
     }
 
+    fn controls(
+        &self,
+        keys: impl IntoIterator<Item = KeyCode>,
+        axes: impl IntoIterator<Item = AbsoluteAxisCode>,
+    ) -> tehuti_core::pad::PadControls {
+        let mut buttons = Vec::new();
+        for key in keys {
+            if let Some(Event::Button { name, .. }) = parse_button(self.face_code(key), 1) {
+                buttons.push(name);
+            }
+        }
+        for axis in axes {
+            match axis {
+                AbsoluteAxisCode::ABS_HAT0X => buttons.extend([ButtonName::DpadLeft, ButtonName::DpadRight]),
+                AbsoluteAxisCode::ABS_HAT0Y => buttons.extend([ButtonName::DpadUp, ButtonName::DpadDown]),
+                left if left == self.left_axis() => buttons.push(ButtonName::LeftTrigger),
+                right if right == self.right_axis() => buttons.push(ButtonName::RightTrigger),
+                _ => {}
+            }
+        }
+        tehuti_core::pad::PadControls {
+            family: self.identity.family,
+            buttons,
+        }
+    }
+
+    const fn left_axis(&self) -> AbsoluteAxisCode {
+        if self.brake_gas {
+            AbsoluteAxisCode::ABS_BRAKE
+        } else {
+            AbsoluteAxisCode::ABS_Z
+        }
+    }
+
+    const fn right_axis(&self) -> AbsoluteAxisCode {
+        if self.brake_gas {
+            AbsoluteAxisCode::ABS_GAS
+        } else {
+            AbsoluteAxisCode::ABS_RZ
+        }
+    }
+
     /// Translates one evdev event: keys parse as buttons, hat axes as d-pad presses and releases.
     #[expect(
         clippy::wildcard_enum_match_arm,
@@ -1812,24 +1864,10 @@ impl DpadHat {
                 ButtonName::DpadUp,
                 ButtonName::DpadDown,
             ),
-            EventSummary::AbsoluteAxis(_, axis, value)
-                if axis
-                    == if self.brake_gas {
-                        AbsoluteAxisCode::ABS_BRAKE
-                    } else {
-                        AbsoluteAxisCode::ABS_Z
-                    } =>
-            {
+            EventSummary::AbsoluteAxis(_, axis, value) if axis == self.left_axis() => {
                 trigger_event(&mut self.left_trigger, value, ButtonName::LeftTrigger)
             }
-            EventSummary::AbsoluteAxis(_, axis, value)
-                if axis
-                    == if self.brake_gas {
-                        AbsoluteAxisCode::ABS_GAS
-                    } else {
-                        AbsoluteAxisCode::ABS_RZ
-                    } =>
-            {
+            EventSummary::AbsoluteAxis(_, axis, value) if axis == self.right_axis() => {
                 trigger_event(&mut self.right_trigger, value, ButtonName::RightTrigger)
             }
             _ => Vec::new(),
@@ -2883,6 +2921,30 @@ mod remote_tests {
 
     fn press(hat: &mut DpadHat, code: KeyCode) -> Vec<Event> {
         hat.translate(&InputEvent::new(EventType::KEY.0, code.code(), 1).destructure())
+    }
+
+    #[test]
+    fn reported_controls_follow_the_translated_keys_hats_and_triggers() {
+        use evdev::AbsoluteAxisCode;
+        let controls = DpadHat::for_vendor(0x045e).controls(
+            [KeyCode::BTN_NORTH, KeyCode::BTN_START, super::PADDLE_3],
+            [
+                AbsoluteAxisCode::ABS_HAT0Y,
+                AbsoluteAxisCode::ABS_RZ,
+                AbsoluteAxisCode::ABS_BRAKE,
+            ],
+        );
+        assert_eq!(
+            controls.buttons,
+            [
+                ButtonName::West,
+                ButtonName::Start,
+                ButtonName::Paddle3,
+                ButtonName::DpadUp,
+                ButtonName::DpadDown,
+                ButtonName::RightTrigger,
+            ]
+        );
     }
 
     #[test]

@@ -44,7 +44,6 @@ pub enum Phase {
     Released,
 }
 
-/// Where the push-to-talk buttons come from, in precedence order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TalkSource {
     /// The connected controller's own binding.
@@ -412,7 +411,9 @@ impl OwnershipView {
     /// Whether the push-to-talk chord is down under passthrough; a Select-only list is special-cased.
     #[must_use]
     pub fn talk_held(&self) -> bool {
-        self.talk != [ButtonName::Select] && self.talk.iter().all(|member| self.held_buttons.contains(member))
+        !self.talk.is_empty()
+            && self.talk != [ButtonName::Select]
+            && self.talk.iter().all(|member| self.held_buttons.contains(member))
     }
 }
 

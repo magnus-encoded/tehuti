@@ -1655,6 +1655,9 @@ fn validate_record_action(context: &ContextFile) -> Result<Option<Action>, Strin
     let Some(alternative) = &context.pad.push_to_talk else {
         return Err("pad.record_action requires an explicit pad.push_to_talk alternative".into());
     };
+    if alternative.is_empty() {
+        return Err("pad.record_action needs buttons for its push_to_talk alternative".into());
+    }
     if alternative.contains(&ButtonName::Record) {
         return Err("pad.record_action alternative pad.push_to_talk cannot contain Record".into());
     }
@@ -1667,7 +1670,7 @@ fn validate_push_to_talk(buttons: Option<&[ButtonName]>) -> Result<(), String> {
     let Some(buttons) = buttons else {
         return Ok(());
     };
-    if buttons.is_empty() || buttons.contains(&ButtonName::Guide) || buttons.contains(&ButtonName::Start) {
+    if buttons.contains(&ButtonName::Guide) || buttons.contains(&ButtonName::Start) {
         return Err("pad.push_to_talk needs buttons other than Guide or Start".into());
     }
     let safe_alone = |button: &ButtonName| {
