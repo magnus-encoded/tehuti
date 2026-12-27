@@ -30,7 +30,7 @@ pub(crate) struct Canvas {
     font: &'static Font,
 }
 
-static FONT: std::sync::LazyLock<Option<Font>> = std::sync::LazyLock::new(|| {
+pub(super) static FONT: std::sync::LazyLock<Option<Font>> = std::sync::LazyLock::new(|| {
     const BYTES: &[u8] = include_bytes!("../../assets/LiberationSans-Regular.ttf");
     Font::from_bytes(BYTES, FontSettings::default()).ok()
 });
@@ -93,6 +93,14 @@ impl Canvas {
             .map(|character| self.font.metrics(character, pixels).advance_width.ceil())
             .sum();
         (width / self.scale.0).round() as usize
+    }
+
+    pub(super) fn measured_width(&self, text: &str, points: usize) -> usize {
+        if self.scale.0 <= 0.0 {
+            return 0;
+        }
+        let pixels = points as f32 * self.scale.1;
+        (layout_width(self.font, text, pixels) / self.scale.0).ceil() as usize
     }
 
     pub(crate) fn line(
@@ -713,6 +721,33 @@ impl Canvas {
             }
         }
     }
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::as_conversions,
+    reason = "glyph widths are bounded by the rasterised font size"
+)]
+#[expect(
+    clippy::float_arithmetic,
+    reason = "font layout measures fractional physical pixels"
+)]
+pub(super) fn layout_width(font: &Font, text: &str, pixels: f32) -> f32 {
+    if text.is_empty() || pixels <= 0.0 {
+        return 0.0;
+    }
+    let mut layout = Layout::new(CoordinateSystem::PositiveYDown);
+    layout.append(&[font], &TextStyle::new(text, pixels, 0));
+    let glyphs = layout.glyphs();
+    if glyphs.is_empty() {
+        return 0.0;
+    }
+    let left = glyphs.iter().map(|glyph| glyph.x).fold(f32::MAX, f32::min);
+    let right = glyphs
+        .iter()
+        .map(|glyph| glyph.x + glyph.width as f32)
+        .fold(f32::MIN, f32::max);
+    (right - left).max(0.0)
 }
 
 #[expect(
