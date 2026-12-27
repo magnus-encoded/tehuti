@@ -780,3 +780,286 @@ fn older_lines_in_the_local_file_are_not_sent() {
         "new lines are sent: {joined}"
     );
 }
+
+fn spawn_single_status_server(
+    status_line: &'static str,
+) -> (core::net::SocketAddr, std::thread::JoinHandle<()>) {
+    use std::io::{Read as _, Write as _};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = std::thread::spawn(move || {
+        if let Ok((mut stream, _peer)) = listener.accept() {
+            let _timeout = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            let mut buffer = [0_u8; 4096];
+            let _read = stream.read(&mut buffer);
+            let response = format!(
+                "HTTP/1.1 {status_line}\r\nLocation: https://collector.example/v1/logs\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            let _write = stream.write_all(response.as_bytes());
+            let _flush = stream.flush();
+        }
+    });
+    (addr, handle)
+}
+
+#[test]
+fn curl_transport_rejects_redirect_replies_so_batches_are_counted_and_warned() {
+    let logs = CapturedLogs::default();
+    let writer = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_max_level(tracing::Level::WARN)
+        .with_writer(move || writer.clone())
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let (addr, server) = spawn_single_status_server("301 Moved Permanently");
+    let endpoint = otlp::Endpoint::parse(&format!("http://{addr}")).unwrap().unwrap();
+    let config = otlp::Config {
+        batch_size: 2,
+        flush_interval: Duration::from_secs(5),
+        request_timeout: Duration::from_secs(2),
+        queue_capacity: 20,
+        shutdown_wait: Duration::from_secs(1),
+    };
+    let exporter = otlp::Exporter::spawn(endpoint, otlp::CurlTransport::default(), config).unwrap();
+    for index in 0..2_u64 {
+        exporter.enqueue(Line {
+            time_unix_ms: index,
+            record: Record::SessionStart,
+        });
+    }
+    exporter.flush_and_stop();
+    server.join().unwrap();
+
+    assert_eq!(exporter.dropped(), 2, "redirected batch is dropped and counted");
+    let captured = logs.text();
+    let warnings = captured
+        .lines()
+        .filter(|line| line.contains("WARN") && line.contains("otlp activity log export failed"))
+        .count();
+    assert_eq!(warnings, 1, "redirect triggers one failure warning: {captured}");
+
+    let (addr_308, server_308) = spawn_single_status_server("308 Permanent Redirect");
+    let endpoint_308 = otlp::Endpoint::parse(&format!("http://{addr_308}"))
+        .unwrap()
+        .unwrap();
+    let cancel = core::sync::atomic::AtomicBool::new(false);
+    let result = otlp::Transport::post(
+        &otlp::CurlTransport::default(),
+        &endpoint_308,
+        "{}",
+        Duration::from_secs(2),
+        &cancel,
+    );
+    server_308.join().unwrap();
+    assert!(result.is_err(), "308 redirect must fail post: {result:?}");
+}
+
+struct BlockingTransport {
+    started: std::sync::Mutex<Option<std::sync::mpsc::Sender<()>>>,
+}
+
+impl otlp::Transport for BlockingTransport {
+    fn post(
+        &self,
+        _endpoint: &otlp::Endpoint,
+        _body: &str,
+        _timeout: Duration,
+        cancel: &core::sync::atomic::AtomicBool,
+    ) -> std::io::Result<()> {
+        let sender = self
+            .started
+            .lock()
+            .map_err(|_| std::io::Error::other("started lock poisoned"))?
+            .take();
+        if let Some(sender) = sender {
+            let _sent = sender.send(());
+        }
+        while !cancel.load(core::sync::atomic::Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "otlp export cancelled",
+        ))
+    }
+}
+
+#[test]
+fn shutdown_timeout_counts_and_warns_for_in_flight_and_pending_records() {
+    let logs = CapturedLogs::default();
+    let writer = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_max_level(tracing::Level::WARN)
+        .with_writer(move || writer.clone())
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let (started_tx, started_rx) = std::sync::mpsc::channel();
+    let transport = BlockingTransport {
+        started: std::sync::Mutex::new(Some(started_tx)),
+    };
+    let endpoint = otlp::Endpoint::parse("http://localhost:4318").unwrap().unwrap();
+    let config = otlp::Config {
+        batch_size: 2,
+        flush_interval: Duration::from_secs(5),
+        request_timeout: Duration::from_secs(5),
+        queue_capacity: 20,
+        shutdown_wait: Duration::from_millis(60),
+    };
+    let exporter = otlp::Exporter::spawn(endpoint, transport, config).unwrap();
+    for index in 0..5_u64 {
+        exporter.enqueue(Line {
+            time_unix_ms: index,
+            record: Record::SessionStart,
+        });
+    }
+    started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+    exporter.flush_and_stop();
+
+    assert_eq!(
+        exporter.dropped(),
+        5,
+        "in-flight batch and pending queue both counted on shutdown timeout"
+    );
+    let captured = logs.text();
+    let warnings = captured
+        .lines()
+        .filter(|line| line.contains("WARN") && line.contains("otlp activity log export failed"))
+        .count();
+    assert_eq!(warnings, 1, "shutdown timeout logs one warning: {captured}");
+}
+
+#[test]
+fn stopping_immediately_for_switch_off_does_not_count_or_warn() {
+    let logs = CapturedLogs::default();
+    let writer = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_max_level(tracing::Level::WARN)
+        .with_writer(move || writer.clone())
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let (started_tx, started_rx) = std::sync::mpsc::channel();
+    let transport = BlockingTransport {
+        started: std::sync::Mutex::new(Some(started_tx)),
+    };
+    let endpoint = otlp::Endpoint::parse("http://localhost:4318").unwrap().unwrap();
+    let config = otlp::Config {
+        batch_size: 2,
+        flush_interval: Duration::from_secs(5),
+        request_timeout: Duration::from_secs(5),
+        queue_capacity: 20,
+        shutdown_wait: Duration::from_secs(1),
+    };
+    let exporter = otlp::Exporter::spawn(endpoint, transport, config).unwrap();
+    for index in 0..5_u64 {
+        exporter.enqueue(Line {
+            time_unix_ms: index,
+            record: Record::SessionStart,
+        });
+    }
+    started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+    exporter.stop_immediately();
+    std::thread::sleep(Duration::from_millis(30));
+
+    assert_eq!(exporter.dropped(), 0, "switch-off does not count dropped records");
+    let captured = logs.text();
+    assert!(!captured.contains("WARN"), "switch-off does not warn: {captured}");
+}
+
+struct GatedFirstBatchTransport {
+    first_started: std::sync::Mutex<Option<std::sync::mpsc::Sender<()>>>,
+    first_release: std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    post_times: std::sync::Arc<std::sync::Mutex<Vec<std::time::Instant>>>,
+}
+
+impl otlp::Transport for GatedFirstBatchTransport {
+    fn post(
+        &self,
+        _endpoint: &otlp::Endpoint,
+        _body: &str,
+        _timeout: Duration,
+        _cancel: &core::sync::atomic::AtomicBool,
+    ) -> std::io::Result<()> {
+        let now = std::time::Instant::now();
+        self.post_times
+            .lock()
+            .map_err(|_| std::io::Error::other("post_times lock poisoned"))?
+            .push(now);
+        let sender = self
+            .first_started
+            .lock()
+            .map_err(|_| std::io::Error::other("first_started lock poisoned"))?
+            .take();
+        if let Some(sender) = sender {
+            let _sent = sender.send(());
+        }
+        let receiver = self
+            .first_release
+            .lock()
+            .map_err(|_| std::io::Error::other("first_release lock poisoned"))?
+            .take();
+        if let Some(receiver) = receiver {
+            let _released = receiver.recv_timeout(Duration::from_secs(2));
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn records_left_behind_a_batch_keep_their_original_queue_clock() {
+    let (started_tx, started_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let post_times = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let transport = GatedFirstBatchTransport {
+        first_started: std::sync::Mutex::new(Some(started_tx)),
+        first_release: std::sync::Mutex::new(Some(release_rx)),
+        post_times: std::sync::Arc::clone(&post_times),
+    };
+    let endpoint = otlp::Endpoint::parse("http://localhost:4318").unwrap().unwrap();
+    let config = otlp::Config {
+        batch_size: 2,
+        flush_interval: Duration::from_millis(300),
+        request_timeout: Duration::from_secs(2),
+        queue_capacity: 20,
+        shutdown_wait: Duration::from_secs(1),
+    };
+    let exporter = otlp::Exporter::spawn(endpoint, transport, config).unwrap();
+    for index in 0..2_u64 {
+        exporter.enqueue(Line {
+            time_unix_ms: index,
+            record: Record::SessionStart,
+        });
+    }
+    started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+
+    for index in 2..5_u64 {
+        exporter.enqueue(Line {
+            time_unix_ms: index,
+            record: Record::SessionStart,
+        });
+    }
+    std::thread::sleep(Duration::from_millis(320));
+    let released_at = std::time::Instant::now();
+    release_tx.send(()).unwrap();
+
+    for _ in 0..100 {
+        if post_times.lock().unwrap().len() >= 3 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let times = post_times.lock().unwrap().clone();
+    exporter.flush_and_stop();
+    assert_eq!(times.len(), 3, "two size batches and one timed remainder");
+    let delay_after_release = times[2].saturating_duration_since(released_at);
+    assert!(
+        delay_after_release < Duration::from_millis(150),
+        "remaining record flushed from its original queue time, not a fresh 300ms interval: {delay_after_release:?}"
+    );
+}

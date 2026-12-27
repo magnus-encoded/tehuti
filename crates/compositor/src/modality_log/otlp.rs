@@ -5,7 +5,7 @@ use core::{
 };
 use std::{
     collections::VecDeque,
-    io::{self, Write as _},
+    io::{self, Read as _, Write as _},
     path::PathBuf,
     process::Stdio,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
@@ -23,6 +23,7 @@ pub const SERVICE_NAME: &str = "tehuti";
 pub const SCOPE_NAME: &str = "tehuti.modality_log";
 
 const NANOS_PER_MS: u64 = 1_000_000;
+const SHUTDOWN_CANCEL_GRACE: Duration = Duration::from_millis(50);
 
 #[must_use]
 pub const fn service_version() -> &'static str {
@@ -300,11 +301,15 @@ impl Transport for CurlTransport {
                 "Expect:",
                 "--data-binary",
                 "@-",
+                "--output",
+                "/dev/null",
+                "--write-out",
+                "%{http_code}",
                 "--",
                 endpoint.logs_url(),
             ])
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
         if let Some(mut stdin) = child.stdin.take()
@@ -317,6 +322,20 @@ impl Transport for CurlTransport {
         }
         wait_for_curl(&mut child, timeout, cancel)
     }
+}
+
+fn read_http_status(child: &mut std::process::Child) -> io::Result<u16> {
+    let mut status_text = String::new();
+    let _bytes = child
+        .stdout
+        .take()
+        .ok_or_else(|| io::Error::other("curl stdout missing"))?
+        .take(64)
+        .read_to_string(&mut status_text)?;
+    status_text
+        .trim()
+        .parse::<u16>()
+        .map_err(|_| io::Error::other("otlp export returned invalid http status"))
 }
 
 fn wait_for_curl(child: &mut std::process::Child, timeout: Duration, cancel: &AtomicBool) -> io::Result<()> {
@@ -335,6 +354,12 @@ fn wait_for_curl(child: &mut std::process::Child, timeout: Duration, cancel: &At
     };
     if !status.success() {
         return Err(io::Error::other("otlp export request failed"));
+    }
+    let http_status = read_http_status(child)?;
+    if !(200..300).contains(&http_status) {
+        return Err(io::Error::other(format!(
+            "otlp export returned http status {http_status}"
+        )));
     }
     Ok(())
 }
@@ -360,18 +385,26 @@ impl Default for Config {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
     Running,
     Flush(Instant),
-    Stop,
+    FlushTimedOut,
+    Stopped,
+}
+
+#[derive(Debug)]
+struct QueuedLine {
+    line: Line,
+    queued_at: Instant,
 }
 
 #[derive(Debug)]
 struct QueueState {
-    pending: VecDeque<Line>,
-    first_queued_at: Option<Instant>,
+    pending: VecDeque<QueuedLine>,
+    in_flight: u64,
     dropped_since_success: u64,
+    failing: bool,
     mode: Mode,
     finished: bool,
 }
@@ -402,8 +435,9 @@ impl Exporter {
         let shared = Arc::new(Shared {
             state: Mutex::new(QueueState {
                 pending: VecDeque::new(),
-                first_queued_at: None,
+                in_flight: 0,
                 dropped_since_success: 0,
+                failing: false,
                 mode: Mode::Running,
                 finished: false,
             }),
@@ -437,13 +471,11 @@ impl Exporter {
                 return;
             }
             let was_empty = state.pending.is_empty();
-            state.pending.push_back(line);
-            if was_empty {
-                state.first_queued_at = Some(Instant::now());
-                true
-            } else {
-                state.pending.len() >= self.config.batch_size.max(1)
-            }
+            state.pending.push_back(QueuedLine {
+                line,
+                queued_at: Instant::now(),
+            });
+            was_empty || state.pending.len() >= self.config.batch_size.max(1)
         };
         if notify {
             self.shared.wake.notify_one();
@@ -465,7 +497,7 @@ impl Exporter {
             .checked_add(self.config.shutdown_wait)
             .unwrap_or_else(Instant::now);
         let mut state = lock_state(&self.shared.state);
-        if matches!(state.mode, Mode::Stop) || state.finished {
+        if matches!(state.mode, Mode::Stopped | Mode::FlushTimedOut) || state.finished {
             return;
         }
         state.mode = Mode::Flush(deadline);
@@ -473,10 +505,7 @@ impl Exporter {
         while !state.finished {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                state.mode = Mode::Stop;
-                drop(state);
-                self.shared.cancel.store(true, Ordering::Release);
-                self.shared.wake.notify_all();
+                self.finish_flush_timeout(state);
                 return;
             }
             let (next_state, _) = self
@@ -489,12 +518,54 @@ impl Exporter {
         drop(state);
     }
 
+    fn finish_flush_timeout(&self, mut state: MutexGuard<'_, QueueState>) {
+        state.mode = Mode::FlushTimedOut;
+        let lost_pending = drop_pending_on_timeout(&self.shared, &mut state);
+        self.shared.cancel.store(true, Ordering::Release);
+        self.shared.wake.notify_all();
+        let grace_deadline = Instant::now()
+            .checked_add(SHUTDOWN_CANCEL_GRACE)
+            .unwrap_or_else(Instant::now);
+        while !state.finished {
+            let grace_remaining = grace_deadline.saturating_duration_since(Instant::now());
+            if grace_remaining.is_zero() {
+                break;
+            }
+            let (next_state, _) = self
+                .shared
+                .done
+                .wait_timeout(state, grace_remaining)
+                .unwrap_or_else(PoisonError::into_inner);
+            state = next_state;
+        }
+        let lost_in_flight = if state.finished {
+            0
+        } else {
+            let lost = core::mem::take(&mut state.in_flight);
+            add_dropped(&self.shared, &mut state, lost);
+            lost
+        };
+        let should_warn = (lost_pending > 0 || lost_in_flight > 0) && !state.failing;
+        if should_warn {
+            state.failing = true;
+        }
+        drop(state);
+        if should_warn {
+            log_first_failure(&io::Error::new(
+                io::ErrorKind::TimedOut,
+                "otlp export timed out at session end",
+            ));
+        }
+    }
+
     pub fn stop_immediately(&self) {
         {
             let mut state = lock_state(&self.shared.state);
-            state.mode = Mode::Stop;
+            if matches!(state.mode, Mode::FlushTimedOut) || state.finished {
+                return;
+            }
+            state.mode = Mode::Stopped;
             state.pending.clear();
-            state.first_queued_at = None;
         }
         self.shared.cancel.store(true, Ordering::Release);
         self.shared.wake.notify_all();
@@ -507,10 +578,44 @@ impl Drop for Exporter {
     }
 }
 
+fn add_dropped(shared: &Shared, state: &mut QueueState, count: u64) {
+    if count > 0 {
+        state.dropped_since_success = state.dropped_since_success.saturating_add(count);
+        let _previous = shared.dropped_total.fetch_add(count, Ordering::AcqRel);
+    }
+}
+
+fn drop_pending_on_timeout(shared: &Shared, state: &mut QueueState) -> u64 {
+    let lost = u64::try_from(state.pending.len()).unwrap_or(u64::MAX);
+    state.pending.clear();
+    add_dropped(shared, state, lost);
+    lost
+}
+
+fn finish_worker_on_timeout(shared: &Shared, mut state: MutexGuard<'_, QueueState>) {
+    state.mode = Mode::FlushTimedOut;
+    let lost = drop_pending_on_timeout(shared, &mut state);
+    let should_warn = lost > 0 && !state.failing;
+    if should_warn {
+        state.failing = true;
+    }
+    drop(state);
+    if should_warn {
+        log_first_failure(&io::Error::new(
+            io::ErrorKind::TimedOut,
+            "otlp export timed out at session end",
+        ));
+    }
+    let mut final_state = lock_state(&shared.state);
+    final_state.finished = true;
+    drop(final_state);
+    shared.done.notify_all();
+}
+
 fn pop_batch(state: &mut QueueState, batch_size: usize) -> Vec<Line> {
     let count = state.pending.len().min(batch_size.max(1));
-    let batch: Vec<Line> = state.pending.drain(..count).collect();
-    state.first_queued_at = (!state.pending.is_empty()).then(Instant::now);
+    let batch: Vec<Line> = state.pending.drain(..count).map(|queued| queued.line).collect();
+    state.in_flight = u64::try_from(batch.len()).unwrap_or(u64::MAX);
     batch
 }
 
@@ -519,16 +624,24 @@ fn next_batch(shared: &Shared, config: Config) -> Option<(Vec<Line>, Duration)> 
     let mut state = lock_state(&shared.state);
     loop {
         match state.mode {
-            Mode::Stop => {
+            Mode::Stopped => {
                 state.finished = true;
                 shared.done.notify_all();
                 return None;
             }
+            Mode::FlushTimedOut => {
+                finish_worker_on_timeout(shared, state);
+                return None;
+            }
             Mode::Flush(deadline) => {
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                if state.pending.is_empty() || remaining.is_zero() {
+                if state.pending.is_empty() {
                     state.finished = true;
                     shared.done.notify_all();
+                    return None;
+                }
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    finish_worker_on_timeout(shared, state);
                     return None;
                 }
                 return Some((
@@ -540,12 +653,8 @@ fn next_batch(shared: &Shared, config: Config) -> Option<(Vec<Line>, Duration)> 
                 if state.pending.len() >= batch_size {
                     return Some((pop_batch(&mut state, batch_size), config.request_timeout));
                 }
-                if let Some(first) = state.first_queued_at {
-                    if state.pending.is_empty() {
-                        state.first_queued_at = None;
-                        continue;
-                    }
-                    let elapsed = first.elapsed();
+                if let Some(oldest) = state.pending.front() {
+                    let elapsed = oldest.queued_at.elapsed();
                     if elapsed >= config.flush_interval {
                         return Some((pop_batch(&mut state, batch_size), config.request_timeout));
                     }
@@ -563,19 +672,6 @@ fn next_batch(shared: &Shared, config: Config) -> Option<(Vec<Line>, Duration)> 
     }
 }
 
-fn record_dropped(shared: &Shared, count: u64) {
-    {
-        let mut state = lock_state(&shared.state);
-        state.dropped_since_success = state.dropped_since_success.saturating_add(count);
-    }
-    let _previous = shared.dropped_total.fetch_add(count, Ordering::AcqRel);
-}
-
-fn take_dropped_since_success(shared: &Shared) -> u64 {
-    let mut state = lock_state(&shared.state);
-    core::mem::take(&mut state.dropped_since_success)
-}
-
 fn log_first_failure(error: &io::Error) {
     if error.kind() == io::ErrorKind::NotFound {
         tracing::warn!(
@@ -588,32 +684,61 @@ fn log_first_failure(error: &io::Error) {
     }
 }
 
+fn record_batch_outcome(shared: &Shared, outcome: io::Result<()>) {
+    match outcome {
+        Ok(()) => {
+            let log_resumed = {
+                let mut state = lock_state(&shared.state);
+                state.in_flight = 0;
+                if matches!(state.mode, Mode::FlushTimedOut | Mode::Stopped) {
+                    None
+                } else {
+                    let dropped = core::mem::take(&mut state.dropped_since_success);
+                    let was_failing = state.failing;
+                    if was_failing || dropped > 0 {
+                        state.failing = false;
+                        drop(state);
+                        Some(dropped)
+                    } else {
+                        drop(state);
+                        None
+                    }
+                }
+            };
+            if let Some(dropped) = log_resumed {
+                tracing::info!(dropped, "otlp activity log export resumed");
+            }
+        }
+        Err(error) => {
+            let should_warn = {
+                let mut state = lock_state(&shared.state);
+                let unaccounted = core::mem::take(&mut state.in_flight);
+                if state.mode == Mode::Stopped {
+                    false
+                } else {
+                    add_dropped(shared, &mut state, unaccounted);
+                    if unaccounted > 0 && !state.failing {
+                        state.failing = true;
+                        true
+                    } else {
+                        false
+                    }
+                }
+            };
+            if should_warn {
+                log_first_failure(&error);
+            }
+        }
+    }
+}
+
 fn run_worker<T: Transport>(shared: &Arc<Shared>, endpoint: &Endpoint, transport: &T, config: Config) {
-    let mut failing = false;
     while let Some((batch, timeout)) = next_batch(shared, config) {
-        let count = u64::try_from(batch.len()).unwrap_or(u64::MAX);
         let body = encode_batch(&batch).to_string();
         let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
             transport.post(endpoint, &body, timeout, &shared.cancel)
         }))
         .unwrap_or_else(|_| Err(io::Error::other("otlp transport panicked")));
-        match outcome {
-            Ok(()) => {
-                let dropped = take_dropped_since_success(shared);
-                if failing || dropped > 0 {
-                    failing = false;
-                    tracing::info!(dropped, "otlp activity log export resumed");
-                }
-            }
-            Err(error) => {
-                if !shared.cancel.load(Ordering::Acquire) {
-                    record_dropped(shared, count);
-                    if !failing {
-                        failing = true;
-                        log_first_failure(&error);
-                    }
-                }
-            }
-        }
+        record_batch_outcome(shared, outcome);
     }
 }
