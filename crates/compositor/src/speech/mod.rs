@@ -326,7 +326,7 @@ impl Running {
                 Ok(0) => break,
                 Ok(count) => {
                     let chunk = bytes.get(..count).unwrap_or_default();
-                    tracing::debug!(output = %String::from_utf8_lossy(chunk), "speech stderr");
+                    let _logged = io::stderr().write_all(chunk);
                     self.error_tail.extend_from_slice(chunk);
                     let excess = self.error_tail.len().saturating_sub(bytes.len());
                     let _discarded = self.error_tail.drain(..excess);

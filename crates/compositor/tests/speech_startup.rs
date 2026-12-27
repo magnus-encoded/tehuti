@@ -92,7 +92,8 @@ fn stays_stopped(compositor: &mut Compositor, directory: &Path, expected: usize)
     }
     assert_eq!(
         fs::read_to_string(directory.join("starts"))?.lines().count(),
-        expected
+        expected,
+        "the number of starts must stay fixed until the next talk press"
     );
     assert!(!compositor.speech_ready(), "speech restarted on its own");
     Ok(())
