@@ -503,44 +503,173 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn mapping_ticker_keeps_scrolling_beside_fitting_indicators_and_yields_when_overflowing() -> TestResult {
-        let output = output(1);
-        let width = usize::try_from(OUTPUT_WIDTH)?;
-        let chip_limit = width.saturating_sub(CLOCK_WIDTH);
+    fn ticker_states() -> Result<(State, State), Box<dyn core::error::Error>> {
         let scroll_step = tehuti_core::ticker::STEP.saturating_mul(12);
         let state = switch_to_columns(State::with_contexts(vec![tehuti_protocol::parse_context(
             "app_id = '*'\n[buttons]\n[ticker]\nenabled = true",
         )?]));
         let (advanced, _) = step(state.clone(), &Event::Tick { elapsed: scroll_step });
+        Ok((state, advanced))
+    }
 
-        let two = two_windows();
-        let before = bar_pixels(
-            &output,
-            &state.bar().clone().with_windows(two.clone()).with_recording(true),
-        )?;
-        let after = bar_pixels(
-            &output,
-            &advanced.bar().clone().with_windows(two).with_recording(true),
-        )?;
+    fn repeated_windows(count: usize, title: &str, focused: usize) -> Vec<(String, bool)> {
+        (0..count)
+            .map(|index| (title.to_owned(), index == focused))
+            .collect()
+    }
+
+    fn assert_ticker_scrolls_with_full_indicators(
+        logical_width: i32,
+        scale: i32,
+        windows: &[(String, bool)],
+        mic_muted: bool,
+        expected_error_width: usize,
+        label: &str,
+    ) -> TestResult {
+        let unit = usize::try_from(scale)?;
+        let width = usize::try_from(logical_width)?.saturating_mul(unit);
+        let chip_limit = width.saturating_sub(CLOCK_WIDTH.saturating_mul(unit));
+        let output = output_sized(logical_width, scale);
+        let (state, advanced) = ticker_states()?;
+        let configure = |base: &Bar| {
+            let bar = base.clone().with_windows(windows.to_vec()).with_recording(true);
+            if mic_muted { bar.with_mic_muted(true) } else { bar }
+        };
+        let before = bar_pixels(&output, &configure(state.bar()))?;
+        let after = bar_pixels(&output, &configure(advanced.bar()))?;
         assert_ne!(
             before, after,
-            "mapping ticker must keep scrolling beside fitting windows and recording"
+            "mapping ticker must keep scrolling for {label} at scale {scale}"
         );
+        let (error_start, error_end) = chip_span_in(&before, width, 0..chip_limit, ERROR_BG)?;
+        assert_eq!(
+            error_end.saturating_sub(error_start),
+            expected_error_width,
+            "indicators must keep their full width beside the ticker for {label} at scale {scale}"
+        );
+        assert!(
+            error_end < chip_limit,
+            "indicators must leave room for the ticker before the clock corner for {label} at scale {scale}"
+        );
+        if windows.len() >= 3 && windows[0].1 {
+            let mut altered = windows.to_vec();
+            if let Some(last) = altered.last_mut() {
+                let tail: String = last.0.chars().skip(1).collect();
+                last.0 = format!("Z{tail}");
+            }
+            let alt_bar = state.bar().clone().with_windows(altered).with_recording(true);
+            let alt_bar = if mic_muted {
+                alt_bar.with_mic_muted(true)
+            } else {
+                alt_bar
+            };
+            let alt_pixels = bar_pixels(&output, &alt_bar)?;
+            assert_ne!(
+                before, alt_pixels,
+                "last window chip must stay visible beside the ticker for {label} at scale {scale}"
+            );
+        }
+        Ok(())
+    }
 
-        let full = bar_pixels(
+    #[test]
+    fn mapping_ticker_keeps_scrolling_beside_indicators_and_capped_windows() -> TestResult {
+        let two = two_windows();
+        let three_long = repeated_windows(3, "Terminal: long project label", 0);
+        let eight_firefox = repeated_windows(8, "Firefox", 0);
+        let twelve_firefox = repeated_windows(12, "Firefox", 0);
+        let twenty = twenty_windows(19);
+
+        for scale in [1i32, 2] {
+            let unit = usize::try_from(scale)?;
+            let rec_width = chip_width("RECORDING", unit);
+            let rec_and_mic = rec_width.saturating_add(chip_width("Microphone mute", unit));
+
+            assert_ticker_scrolls_with_full_indicators(
+                OUTPUT_WIDTH,
+                scale,
+                &two,
+                false,
+                rec_width,
+                "two windows with recording",
+            )?;
+            assert_ticker_scrolls_with_full_indicators(
+                OUTPUT_WIDTH,
+                scale,
+                &three_long,
+                true,
+                rec_and_mic,
+                "three long windows with recording and microphone mute",
+            )?;
+            assert_ticker_scrolls_with_full_indicators(
+                OUTPUT_WIDTH,
+                scale,
+                &eight_firefox,
+                false,
+                rec_width,
+                "eight Firefox windows with recording",
+            )?;
+            assert_ticker_scrolls_with_full_indicators(
+                1920,
+                scale,
+                &twelve_firefox,
+                false,
+                rec_width,
+                "twelve Firefox windows at 1920 with recording",
+            )?;
+            assert_ticker_scrolls_with_full_indicators(
+                OUTPUT_WIDTH,
+                scale,
+                &twenty,
+                false,
+                rec_width,
+                "twenty windows with recording",
+            )?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn mapping_ticker_yields_when_indicators_leave_no_ticker_room() -> TestResult {
+        let narrow_width = 640usize;
+        let chip_limit = narrow_width.saturating_sub(CLOCK_WIDTH);
+        let output = output_sized(640, 1);
+        let (state, advanced) = ticker_states()?;
+
+        let forty = repeated_windows(40, "Firefox", 39);
+        let rec_and_mic = chip_width("RECORDING", 1).saturating_add(chip_width("Microphone mute", 1));
+        let before = bar_pixels(
             &output,
             &state
                 .bar()
                 .clone()
-                .with_windows(twenty_windows(19))
-                .with_recording(true),
+                .with_windows(forty.clone())
+                .with_recording(true)
+                .with_mic_muted(true),
         )?;
-        let recording_width = chip_width("RECORDING", 1);
+        let after = bar_pixels(
+            &output,
+            &advanced
+                .bar()
+                .clone()
+                .with_windows(forty)
+                .with_recording(true)
+                .with_mic_muted(true),
+        )?;
         assert_eq!(
-            chip_span_in(&full, width, 0..chip_limit, ERROR_BG)?,
-            (chip_limit.saturating_sub(recording_width), chip_limit),
-            "recording chip must keep its full width and end at the clock corner when twenty windows overflow with ticker enabled"
+            before, after,
+            "ticker must yield when window chips would otherwise shrink to zero width"
+        );
+        assert_eq!(
+            chip_span_in(&before, narrow_width, 0..chip_limit, ERROR_BG)?,
+            (chip_limit.saturating_sub(rec_and_mic), chip_limit),
+            "indicators must pin to the clock corner once the ticker yields"
+        );
+        let (_, focused_end) = chip_span_in(&before, narrow_width, 0..chip_limit, CONTEXT_BG)?;
+        assert_eq!(
+            focused_end,
+            chip_limit.saturating_sub(rec_and_mic),
+            "focused window must still be drawn left of the pinned indicators"
         );
         Ok(())
     }

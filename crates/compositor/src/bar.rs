@@ -275,6 +275,14 @@ fn chip_wanted(segment: &Segment, unit: usize) -> usize {
         .saturating_mul(unit)
 }
 
+fn trailing_width(segments: &[Segment], split: usize, unit: usize) -> usize {
+    segments
+        .iter()
+        .skip(split)
+        .map(|segment| chip_wanted(segment, unit))
+        .fold(0usize, usize::saturating_add)
+}
+
 struct ColumnBudget {
     unit: usize,
     chip_limit: usize,
@@ -441,19 +449,24 @@ impl Layout {
         split: usize,
         budget: &ColumnBudget,
     ) -> (Vec<Chip>, usize, bool) {
-        if budget.ticker_visible {
-            let ticker_budget = budget.chip_limit.saturating_sub(budget.ticker_space);
-            let window_cap = ticker_budget.checked_div(segments.len()).unwrap_or_default();
-            let (chips, total) = Self::unpinned_columns(segments, split, budget, window_cap);
-            if total <= ticker_budget {
-                return (chips, total, false);
+        let trailing_total = trailing_width(segments, split, budget.unit);
+        if budget.ticker_visible
+            && let Some(ticker_budget) = budget.chip_limit.checked_sub(budget.ticker_space)
+            && let Some(window_budget) = ticker_budget.checked_sub(trailing_total)
+        {
+            let window_cap = window_budget.checked_div(split).unwrap_or_default();
+            if split == 0 || window_cap > 0 {
+                let (chips, total) = Self::unpinned_columns(segments, split, budget, window_cap);
+                if total <= ticker_budget {
+                    return (chips, total, false);
+                }
             }
         }
         let (chips, total) = Self::unpinned_columns(segments, split, budget, budget.chip_limit);
         if total <= budget.chip_limit {
             return (chips, total, false);
         }
-        Self::pinned_columns(bar, segments, split, budget)
+        Self::pinned_columns(bar, segments, split, trailing_total, budget)
     }
 
     fn unpinned_columns(
@@ -490,13 +503,9 @@ impl Layout {
         bar: &Bar,
         segments: &[Segment],
         split: usize,
+        trailing_total: usize,
         budget: &ColumnBudget,
     ) -> (Vec<Chip>, usize, bool) {
-        let trailing_total: usize = segments
-            .iter()
-            .skip(split)
-            .map(|segment| chip_wanted(segment, budget.unit))
-            .fold(0usize, usize::saturating_add);
         let window_limit = budget.chip_limit.saturating_sub(trailing_total);
         let mut next = 0usize;
         let mut chips = Vec::with_capacity(segments.len());
