@@ -152,6 +152,9 @@ fn push_to_talk_tries_failed_speech_once_more() -> TestResult {
     wait_until(&mut compositor, Compositor::speech_ready)?;
     talk(&mut compositor, ButtonState::Released)?;
     talk(&mut compositor, ButtonState::Pressed)?;
+    compositor.handle(&Event::Tick {
+        elapsed: Duration::from_millis(300),
+    });
     talk(&mut compositor, ButtonState::Released)?;
     wait_for_notice(&mut compositor, "Confirmed")?;
     let capture = fs::read_to_string(directory.path().join("capture"))?;

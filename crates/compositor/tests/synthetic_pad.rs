@@ -2191,6 +2191,9 @@ mod synthetic_pad {
                         let pending = compositor.pending_plugin_decisions();
                         compositor.speech_input(SpeechInput::Available);
                         compositor.speech_input(SpeechInput::Press);
+                        compositor.handle(&Event::Tick {
+                            elapsed: Duration::from_millis(300),
+                        });
                         compositor.speech_input(SpeechInput::Release);
                         compositor.speech_input(SpeechInput::Transcript {
                             session, text: tehuti_protocol::Text::new("confirm".into()).unwrap(),
@@ -2758,6 +2761,9 @@ mod synthetic_pad {
                         name: ButtonName::Record,
                         state,
                     });
+                    pad.push(Event::Tick {
+                        elapsed: Duration::from_millis(300),
+                    });
                 }
                 route(compositor, &mut pad).unwrap();
             }
@@ -2794,6 +2800,9 @@ mod synthetic_pad {
         let mut compositor = instant_compositor(&display);
         compositor.speech_input(SpeechInput::Available);
         compositor.speech_input(SpeechInput::Press);
+        compositor.handle(&Event::Tick {
+            elapsed: Duration::from_millis(300),
+        });
         compositor.speech_input(SpeechInput::Release);
         compositor.speech_input(SpeechInput::Failed {
             session: 0,
@@ -2809,6 +2818,9 @@ mod synthetic_pad {
         let mut compositor = instant_compositor(&display);
         compositor.speech_input(SpeechInput::Available);
         compositor.speech_input(SpeechInput::Press);
+        compositor.handle(&Event::Tick {
+            elapsed: Duration::from_millis(300),
+        });
         compositor.speech_input(SpeechInput::Release);
         compositor.speech_input(SpeechInput::Failed {
             session: 0,
@@ -3584,6 +3596,9 @@ else:
                 use tehuti_core::speech::SpeechInput;
                 compositor.speech_input(SpeechInput::Available);
                 compositor.speech_input(SpeechInput::Press);
+                compositor.handle(&Event::Tick {
+                    elapsed: Duration::from_millis(300),
+                });
                 compositor.speech_input(SpeechInput::Release);
                 compositor.speech_input(SpeechInput::Transcript { session: 0, text });
             } else {

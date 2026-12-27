@@ -780,6 +780,12 @@ fn voice_bar_follows_capture_routing_and_expiry_through_dispatch() {
     );
     assert_eq!(state.core().bar().segments()[1].text, "hello");
     assert!(world.trace.is_empty(), "previews stay in core");
+    state = world.run(
+        state,
+        Input::Tick {
+            elapsed: SHORTEST_TAKE,
+        },
+    );
     state = world.run(state, Input::Speech(SpeechInput::Release));
     assert_eq!(state.core().bar().segments()[1].text, "Transcribing…");
     state = world.run(
@@ -836,6 +842,13 @@ fn pad_button(name: ButtonName, state: ButtonState) -> Input {
     Input::Event {
         event: Event::Button { name, state },
         elapsed: Duration::ZERO,
+    }
+}
+
+fn held_long_enough_to_talk(name: ButtonName, state: ButtonState) -> Input {
+    Input::Event {
+        event: Event::Button { name, state },
+        elapsed: SHORTEST_TAKE,
     }
 }
 
@@ -1080,12 +1093,12 @@ proptest! {
     ) {
         let mut world = World { plugin_active, ..World::default() };
         let state = world.run(configured_mouse(contexts), Input::Speech(SpeechInput::Available));
-        let state = world.run(state, pad_button(ButtonName::Select, ButtonState::Pressed));
+        let state = world.run(state, held_long_enough_to_talk(ButtonName::Select, ButtonState::Pressed));
         let state = finish_view_double_tap(&mut world, state);
-        let state = world.run(state, pad_button(ButtonName::Select, ButtonState::Released));
+        let state = world.run(state, held_long_enough_to_talk(ButtonName::Select, ButtonState::Released));
         world.trace.clear();
-        let state = world.run(state, pad_button(ButtonName::Record, ButtonState::Pressed));
-        let _state = world.run(state, pad_button(ButtonName::Record, ButtonState::Released));
+        let state = world.run(state, held_long_enough_to_talk(ButtonName::Record, ButtonState::Pressed));
+        let _state = world.run(state, held_long_enough_to_talk(ButtonName::Record, ButtonState::Released));
         let commands: Vec<_> = world.trace.iter().filter_map(|effect| {
             if let Effect::SpeechCommand(command) = effect { Some(command.clone()) } else { None }
         }).collect();
@@ -1594,9 +1607,9 @@ fn function_keys_use_reserved_shoulders_for_talk_even_in_passthrough() {
         for button in [ButtonState::Pressed, ButtonState::Released] {
             key_state = key_world.run(
                 key_state,
-                pad_button(State::keyboard_shoulder(code).unwrap(), button),
+                held_long_enough_to_talk(State::keyboard_shoulder(code).unwrap(), button),
             );
-            pad_state = pad_world.run(pad_state, pad_button(shoulder, button));
+            pad_state = pad_world.run(pad_state, held_long_enough_to_talk(shoulder, button));
         }
         assert_eq!(key_world.trace, pad_world.trace);
         assert!(
@@ -2661,7 +2674,7 @@ proptest! {
         let state = settings_event(&mut world, state, Event::Speech { text: Text::new("pop the hood".into()).unwrap() });
         let state = world.run(state, Input::Speech(SpeechInput::Available));
         let state = settings_button(&mut world, state, ButtonName::Record);
-        let state = world.run(state, pad_button(ButtonName::Record, ButtonState::Released));
+        let state = world.run(state, held_long_enough_to_talk(ButtonName::Record, ButtonState::Released));
         prop_assert!(world.trace.contains(&Effect::SpeechCommand(SpeechEffect::Stop { session: 0, transcribe: true })), "record transcribes while settings is open");
         world.trace.clear();
         let text = Text::new("Snapshot.".into()).unwrap();
@@ -3029,8 +3042,14 @@ fn controller_menu_binding_records_in_normal_and_passthrough_contexts() {
                 elapsed: Duration::ZERO,
             },
         );
-        let state = world.run(state, pad_button(ButtonName::Start, ButtonState::Pressed));
-        let _state = world.run(state, pad_button(ButtonName::Start, ButtonState::Released));
+        let state = world.run(
+            state,
+            held_long_enough_to_talk(ButtonName::Start, ButtonState::Pressed),
+        );
+        let _state = world.run(
+            state,
+            held_long_enough_to_talk(ButtonName::Start, ButtonState::Released),
+        );
         let commands: Vec<_> = world
             .trace
             .iter()
@@ -3086,8 +3105,8 @@ fn controller_ptt_uses_global_buttons_and_defaults_to_share() {
         let mut world = World::default();
         let state = configured(vec![context], app_id);
         let state = world.run(state, Input::Speech(SpeechInput::Available));
-        let state = world.run(state, pad_button(name, ButtonState::Pressed));
-        let _state = world.run(state, pad_button(name, ButtonState::Released));
+        let state = world.run(state, held_long_enough_to_talk(name, ButtonState::Pressed));
+        let _state = world.run(state, held_long_enough_to_talk(name, ButtonState::Released));
         let commands = record_speech_commands(&world);
         let expected = if talks {
             vec![
@@ -3221,16 +3240,16 @@ proptest! {
         state = world.run(state, Input::Speech(SpeechInput::Available));
         for name in buttons {
             for button in [ButtonState::Pressed, ButtonState::Released] {
-                state = world.run(state, pad_button(name, button));
+                state = world.run(state, held_long_enough_to_talk(name, button));
             }
         }
         prop_assert!(!world.trace.iter().any(|effect| matches!(effect, Effect::Apply(_) | Effect::DispatchPlugin { .. } | Effect::ConfirmSecret(_) | Effect::Chord(_) | Effect::Click { .. } | Effect::MouseMode(_) | Effect::SpeechCommand(_))), "passthrough suppresses other controller actions");
-        state = world.run(state, pad_button(ButtonName::Record, ButtonState::Pressed));
-        state = world.run(state, pad_button(ButtonName::Record, ButtonState::Released));
+        state = world.run(state, held_long_enough_to_talk(ButtonName::Record, ButtonState::Pressed));
+        state = world.run(state, held_long_enough_to_talk(ButtonName::Record, ButtonState::Released));
         let commands: Vec<_> = world.trace.iter().filter_map(|effect| if let Effect::SpeechCommand(command) = effect { Some(command.clone()) } else { None }).collect();
         prop_assert_eq!(commands, vec![SpeechEffect::Start { session: 0 }, SpeechEffect::Stop { session: 0, transcribe: true }]);
         for name in [ButtonName::Guide, ButtonName::Start] {
-            state = world.run(state, pad_button(name, ButtonState::Pressed));
+            state = world.run(state, held_long_enough_to_talk(name, ButtonState::Pressed));
         }
         state = world.run(state, Input::Tick { elapsed: Duration::from_secs(3) });
         prop_assert!(world.trace.contains(&Effect::Apply(Action::Quit)));
@@ -3239,7 +3258,7 @@ proptest! {
         state = world.event(state, focus("org.example.Editor"));
         prop_assert!(!state.core().passthrough());
         world.trace.clear();
-        let _state = world.run(state, pad_button(ButtonName::South, ButtonState::Pressed));
+        let _state = world.run(state, held_long_enough_to_talk(ButtonName::South, ButtonState::Pressed));
         prop_assert!(world.trace.iter().any(|effect| matches!(effect, Effect::ConfirmSecret(_))));
     }
 }
@@ -3252,20 +3271,20 @@ proptest! {
         let mut world = World::default();
         state = world.run(state, Input::Speech(SpeechInput::Available));
         let buttons = if reverse { [ButtonName::LeftBumper, ButtonName::Select] } else { [ButtonName::Select, ButtonName::LeftBumper] };
-        state = world.run(state, pad_button(buttons[0], ButtonState::Pressed));
+        state = world.run(state, held_long_enough_to_talk(buttons[0], ButtonState::Pressed));
         prop_assert!(!world.trace.iter().any(|effect| matches!(effect, Effect::SpeechCommand(_))));
-        state = world.run(state, pad_button(buttons[1], ButtonState::Pressed));
-        state = world.run(state, pad_button(buttons[1], ButtonState::Pressed));
-        state = world.run(state, pad_button(ButtonName::South, ButtonState::Pressed));
-        state = world.run(state, pad_button(buttons[0], ButtonState::Released));
+        state = world.run(state, held_long_enough_to_talk(buttons[1], ButtonState::Pressed));
+        state = world.run(state, held_long_enough_to_talk(buttons[1], ButtonState::Pressed));
+        state = world.run(state, held_long_enough_to_talk(ButtonName::South, ButtonState::Pressed));
+        state = world.run(state, held_long_enough_to_talk(buttons[0], ButtonState::Released));
         let commands: Vec<_> = world.trace.iter().filter_map(|effect| if let Effect::SpeechCommand(command) = effect { Some(command.clone()) } else { None }).collect();
         prop_assert_eq!(commands, vec![SpeechEffect::Start { session: 0 }, SpeechEffect::Stop { session: 0, transcribe: true }]);
-        state = world.run(state, pad_button(buttons[0], ButtonState::Pressed));
+        state = world.run(state, held_long_enough_to_talk(buttons[0], ButtonState::Pressed));
         state = world.event(state, focus("org.example.Editor"));
         prop_assert!(world.trace.contains(&Effect::SpeechCommand(SpeechEffect::Stop { session: 1, transcribe: false })), "focus cancels passthrough PTT");
         state = world.event(state, focus("org.example.Emulator"));
         world.trace.clear();
-        let _state = world.run(state, pad_button(buttons[0], ButtonState::Pressed));
+        let _state = world.run(state, held_long_enough_to_talk(buttons[0], ButtonState::Pressed));
         prop_assert!(!world.trace.iter().any(|effect| matches!(effect, Effect::SpeechCommand(_))));
     }
 }
@@ -3326,6 +3345,12 @@ fn title_updates_reach_plugins_without_cancelling_capture() {
             .any(|effect| matches!(effect, Effect::SpeechCommand(SpeechEffect::Stop { .. })))
     );
     world.trace.clear();
+    state = world.run(
+        state,
+        Input::Tick {
+            elapsed: SHORTEST_TAKE,
+        },
+    );
     let _state = world.run(state, Input::Speech(SpeechInput::Release));
     assert!(world.trace.iter().any(|effect| matches!(
         effect,
@@ -4831,14 +4856,14 @@ proptest! {
         }
         state = world.run(state, Input::Speech(SpeechInput::Available));
         world.trace.clear();
-        state = world.run(state, pad_button(ButtonName::Record, ButtonState::Pressed));
+        state = world.run(state, held_long_enough_to_talk(ButtonName::Record, ButtonState::Pressed));
         prop_assert!(world.trace.contains(&Effect::SpeechCommand(SpeechEffect::Start { session: 0 })), "press starts capture");
         state = world.run(state, Input::Speech(SpeechInput::Interim {
             session: 0, text: Text::new("unfinished".into()).unwrap(),
         }));
         prop_assert_eq!(&state.core().bar().segments()[1].text, "unfinished");
         prop_assert_eq!(state.keyboard().draft(), "hello world");
-        state = world.run(state, pad_button(ButtonName::Record, ButtonState::Released));
+        state = world.run(state, held_long_enough_to_talk(ButtonName::Record, ButtonState::Released));
         prop_assert!(world.trace.contains(&Effect::SpeechCommand(SpeechEffect::Stop { session: 0, transcribe: true })), "release transcribes");
         prop_assert_eq!(state.keyboard().draft(), "hello world");
         world.trace.clear();
@@ -5029,7 +5054,8 @@ proptest! {
         let state = world.run(state, Input::Speech(SpeechInput::Available));
         let state = world.run(state, Input::SecretPrompt(true));
         world.trace.clear();
-        let _state = tap_button(&mut world, state, ButtonName::South);
+        let state = world.run(state, held_long_enough_to_talk(ButtonName::South, ButtonState::Pressed));
+        let _state = world.run(state, held_long_enough_to_talk(ButtonName::South, ButtonState::Released));
         prop_assert!(!world.trace.iter().any(|effect| matches!(effect, Effect::ConfirmSecret(_))), "configured push-to-talk owns its button");
         prop_assert!(world.trace.contains(&Effect::SpeechCommand(SpeechEffect::Start { session: 0 })), "the press starts capture");
         prop_assert!(world.trace.contains(&Effect::SpeechCommand(SpeechEffect::Stop { session: 0, transcribe: true })), "the release transcribes capture");
@@ -7760,19 +7786,17 @@ fn passthrough_talk_ownership_matches_dispatch_on_press_and_release() {
                     crate::ownership::owner(&state.core().ownership_view(true), button, phase),
                     Owner::Talk(TalkSource::Controller),
                 );
-                state = world.run(state, pad_button(button, button_state));
+                let input = match phase {
+                    Phase::Pressed => pad_button(button, button_state),
+                    Phase::Released => held_long_enough_to_talk(button, button_state),
+                };
+                state = world.run(state, input);
                 let commands: Vec<_> = world
                     .trace
                     .iter()
-                    .filter_map(|effect| {
-                        if let Effect::SpeechCommand(command) = effect {
-                            Some(command.clone())
-                        } else {
-                            None
-                        }
-                    })
+                    .filter(|effect| matches!(effect, Effect::SpeechCommand(_)))
                     .collect();
-                assert_eq!(commands, [expected_command]);
+                assert_eq!(commands, [&Effect::SpeechCommand(expected_command)]);
                 assert!(
                     !world
                         .trace
@@ -8152,7 +8176,7 @@ fn record_alternative_starts_and_stops_speech() {
     let mut state = world.run(record_fixture(), Input::Speech(SpeechInput::Available));
     world.trace.clear();
     for button in [ButtonState::Pressed, ButtonState::Released] {
-        state = world.run(state, pad_button(ButtonName::Paddle1, button));
+        state = world.run(state, held_long_enough_to_talk(ButtonName::Paddle1, button));
     }
     assert_eq!(
         record_speech_commands(&world),
@@ -8355,14 +8379,26 @@ fn record_alternative_select_and_supported_chord_talk_instead_of_default_actions
         let mut world = World::default();
         state = world.run(state, Input::Speech(SpeechInput::Available));
         world.trace.clear();
-        state = world.run(state, pad_button(ButtonName::Select, ButtonState::Pressed));
+        state = world.run(
+            state,
+            held_long_enough_to_talk(ButtonName::Select, ButtonState::Pressed),
+        );
         if alternative.contains("left_bumper") {
             assert_eq!(record_speech_commands(&world), Vec::<SpeechEffect>::new());
-            state = world.run(state, pad_button(ButtonName::LeftBumper, ButtonState::Pressed));
+            state = world.run(
+                state,
+                held_long_enough_to_talk(ButtonName::LeftBumper, ButtonState::Pressed),
+            );
         }
-        state = world.run(state, pad_button(ButtonName::Select, ButtonState::Released));
+        state = world.run(
+            state,
+            held_long_enough_to_talk(ButtonName::Select, ButtonState::Released),
+        );
         if alternative.contains("left_bumper") {
-            state = world.run(state, pad_button(ButtonName::LeftBumper, ButtonState::Released));
+            state = world.run(
+                state,
+                held_long_enough_to_talk(ButtonName::LeftBumper, ButtonState::Released),
+            );
         }
         assert_eq!(
             record_speech_commands(&world),
@@ -8777,4 +8813,164 @@ fn first_loaded_matching_title_pattern_wins() {
             text: Text::new(titles.into_iter().next().unwrap().into()).unwrap(),
         })));
     }
+}
+
+fn talk_after(world: &mut World, state: State, name: ButtonName, button: ButtonState, wait_ms: u64) -> State {
+    world.run(
+        state,
+        Input::Event {
+            event: Event::Button { name, state: button },
+            elapsed: Duration::from_millis(wait_ms),
+        },
+    )
+}
+
+fn ready_to_talk(world: &mut World, name: &str) -> State {
+    let state = configured(
+        vec![
+            tehuti_protocol::parse_context(&format!(
+                "app_id = 'editor'\n[pad]\nrecord_action = {{ keys = 'ctrl+shift+d', force = true }}\npush_to_talk = ['{name}']"
+            ))
+            .unwrap(),
+        ],
+        "editor",
+    );
+    world.run(state, Input::Speech(SpeechInput::Available))
+}
+
+fn bar_says(state: &State, text: &str) -> bool {
+    state
+        .core()
+        .bar()
+        .segments()
+        .iter()
+        .any(|segment| segment.text == text)
+}
+
+fn transcribes(world: &World) -> bool {
+    world.trace.iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::SpeechCommand(SpeechEffect::Stop { transcribe: true, .. })
+        )
+    })
+}
+
+fn told_to_hold(world: &World) -> usize {
+    world
+        .trace
+        .iter()
+        .filter(|effect| matches!(effect, Effect::SpeechFailed { .. }))
+        .count()
+}
+
+#[test]
+fn a_tapped_talk_button_shows_how_to_talk() {
+    for held_ms in [0, 80, 299] {
+        let mut world = World::default();
+        let state = ready_to_talk(&mut world, "paddle_1");
+        let state = talk_after(&mut world, state, ButtonName::Paddle1, ButtonState::Pressed, 900);
+        let state = talk_after(
+            &mut world,
+            state,
+            ButtonName::Paddle1,
+            ButtonState::Released,
+            held_ms,
+        );
+        assert!(bar_says(&state, "Hold to talk"), "{held_ms} ms");
+        assert_eq!(told_to_hold(&world), 1, "{held_ms} ms");
+        assert!(!transcribes(&world), "{held_ms} ms");
+        let _state = world.run(
+            state,
+            Input::Speech(SpeechInput::Transcript {
+                session: 0,
+                text: Text::new("close".into()).unwrap(),
+            }),
+        );
+        assert!(
+            !world
+                .trace
+                .iter()
+                .any(|effect| matches!(effect, Effect::Handle(Event::Speech { .. }) | Effect::Apply(_)))
+        );
+    }
+}
+
+#[test]
+fn a_short_word_is_still_heard() {
+    for held_ms in [300, 500] {
+        let mut world = World::default();
+        let state = ready_to_talk(&mut world, "paddle_1");
+        let state = talk_after(&mut world, state, ButtonName::Paddle1, ButtonState::Pressed, 0);
+        let state = talk_after(
+            &mut world,
+            state,
+            ButtonName::Paddle1,
+            ButtonState::Released,
+            held_ms,
+        );
+        assert!(transcribes(&world), "{held_ms} ms");
+        let text = Text::new("close".into()).unwrap();
+        let _state = world.run(
+            state,
+            Input::Speech(SpeechInput::Transcript {
+                session: 0,
+                text: text.clone(),
+            }),
+        );
+        assert!(
+            world.trace.contains(&Effect::Handle(Event::Speech { text })),
+            "{held_ms} ms"
+        );
+        assert_eq!(told_to_hold(&world), 0, "{held_ms} ms");
+    }
+}
+
+#[test]
+fn a_double_tap_on_the_talk_button_keeps_its_own_meaning() {
+    let mut world = World::default();
+    let mut state = ready_to_talk(&mut world, "select");
+    for active in [true, false] {
+        world.trace.clear();
+        for wait_ms in [900, 100] {
+            state = talk_after(
+                &mut world,
+                state,
+                ButtonName::Select,
+                ButtonState::Pressed,
+                wait_ms,
+            );
+            state = talk_after(&mut world, state, ButtonName::Select, ButtonState::Released, 100);
+        }
+        state = world.run(
+            state,
+            Input::Tick {
+                elapsed: Duration::from_secs(1),
+            },
+        );
+        assert!(world.trace.contains(&Effect::MouseMode(active)));
+        assert_eq!(told_to_hold(&world), 0);
+        assert!(!transcribes(&world));
+    }
+}
+
+#[test]
+fn a_single_tap_on_view_as_the_talk_button_shows_how_to_talk_after_the_double_tap_window() {
+    let mut world = World::default();
+    let state = ready_to_talk(&mut world, "select");
+    let state = talk_after(&mut world, state, ButtonName::Select, ButtonState::Pressed, 0);
+    let state = talk_after(&mut world, state, ButtonName::Select, ButtonState::Released, 100);
+    assert_eq!(told_to_hold(&world), 0);
+    let state = world.run(
+        state,
+        Input::Tick {
+            elapsed: Duration::from_millis(301),
+        },
+    );
+    assert_eq!(told_to_hold(&world), 1);
+    assert!(bar_says(&state, "Hold to talk"));
+    let state = talk_after(&mut world, state, ButtonName::Select, ButtonState::Pressed, 100);
+    let _state = talk_after(&mut world, state, ButtonName::Select, ButtonState::Released, 600);
+    assert!(transcribes(&world), "the next hold talks");
+    assert!(!world.trace.contains(&Effect::MouseMode(true)));
 }

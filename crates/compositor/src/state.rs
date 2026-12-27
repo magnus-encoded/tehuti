@@ -3838,6 +3838,7 @@ impl Compositor {
                 tracing::warn!(session, ?reason, "speech transcription failed");
                 self.show_notice(match reason {
                     SpeechFailure::Silent => "MIC SILENT",
+                    SpeechFailure::TooShort => "HOLD TO TALK",
                     SpeechFailure::Recorder => "RECORDER FAILED",
                     SpeechFailure::Transcription => "SPEECH FAILED",
                 });

@@ -537,6 +537,7 @@ impl Bar {
             }
             SpeechInput::Press
             | SpeechInput::Release
+            | SpeechInput::Tap
             | SpeechInput::Available
             | SpeechInput::Interim { .. }
             | SpeechInput::Transcript { .. }
@@ -560,6 +561,7 @@ impl Bar {
                 SpeechEffect::Failed { reason, .. } => self.result(
                     match reason {
                         SpeechFailure::Silent => "Mic silent",
+                        SpeechFailure::TooShort => "Hold to talk",
                         SpeechFailure::Recorder => "Recorder failed",
                         SpeechFailure::Transcription => "Speech failed",
                     },

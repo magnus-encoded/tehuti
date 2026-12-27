@@ -214,6 +214,9 @@ transcripts do nothing. The option applies only to the focused window's context.
 Without the option, unmatched speech shows “No speech mapping” for three
 seconds above the client without changing focus. Record (Share) controls push-to-talk
 by default. Configured push-to-talk buttons never reach context mappings.
+A press shorter than 300 ms records no speech and shows “Hold to talk”.
+When View is the alternative to an app's Record action, a double tap on it
+toggles mouse mode, and the notice appears 300 ms after a single tap.
 `[buttons] record` is rejected. Record is reserved so an app cannot take it away from push-to-talk without explicit opt-in and a valid alternative (#1009). An app may instead set `[pad] record_action`
 with `force = true` and an explicit valid `[pad] push_to_talk` alternative
 that contains no Record. Missing opt-in or an invalid alternative rejects the

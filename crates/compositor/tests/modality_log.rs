@@ -153,6 +153,9 @@ for line in sys.stdin:
             "sidecar ready"
         );
         compositor.speech_input(SpeechInput::Press);
+        compositor.handle(&Event::Tick {
+            elapsed: core::time::Duration::from_millis(300),
+        });
         compositor.speech_input(SpeechInput::Release);
         assert!(
             pump_until(&mut compositor, |compositor| compositor
@@ -266,6 +269,11 @@ fn say_transcript(
 ) -> Result<(), Box<dyn core::error::Error>> {
     use tehuti_core::speech::SpeechInput;
     for input in [SpeechInput::Available, SpeechInput::Press, SpeechInput::Release] {
+        if input == SpeechInput::Release {
+            compositor.handle(&tehuti_protocol::Event::Tick {
+                elapsed: core::time::Duration::from_millis(300),
+            });
+        }
         compositor.speech_input(input);
     }
     compositor.speech_input(SpeechInput::Transcript {
