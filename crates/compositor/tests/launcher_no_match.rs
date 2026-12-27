@@ -94,7 +94,7 @@ fn a_long_unmatched_name_stays_inside_the_launcher() {
     compositor.say(Text::new(format!("open {name}")).unwrap());
     let list = empty_launcher(&compositor);
     assert_eq!(list.slots().heard, name);
-    let render = |list: &List| raster(list, PadFamily::Letters, (1280, 720)).unwrap();
+    let render = |view: &List| raster(view, PadFamily::Letters, (1280, 720)).unwrap();
     let pixels = render(list);
     let mut reference = list.clone();
     reference.decorate(format!("No app called {}…", "m".repeat(18)), 0);
