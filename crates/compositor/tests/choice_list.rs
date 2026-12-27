@@ -187,6 +187,7 @@ mod tests {
             .map(|index| tehuti_core::launcher::Destination {
                 name: format!("browser {index}"),
                 extra_names: Vec::new(),
+                keywords: Vec::new(),
                 route: "Browser (app)".into(),
                 open: false,
                 focused: false,

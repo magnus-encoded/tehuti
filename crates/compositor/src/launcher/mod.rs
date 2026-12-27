@@ -33,9 +33,15 @@ pub fn destinations(
                 .iter()
                 .any(|step| matches!(step.target, Target::Window(_)));
             let description = describe(route, &entry.name);
+            let (extra_names, keywords) = if entry.source == Source::Desktop {
+                (Vec::new(), entry.extra_names.clone())
+            } else {
+                (entry.extra_names.clone(), Vec::new())
+            };
             destinations.push(tehuti_core::launcher::Destination {
                 name: entry.name.clone(),
-                extra_names: entry.extra_names.clone(),
+                extra_names,
+                keywords,
                 route: description,
                 open,
                 settings: entry.settings,
