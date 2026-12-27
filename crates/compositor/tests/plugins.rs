@@ -5,7 +5,7 @@
 mod recording_client;
 
 pub mod plugins {
-    use core::cell::Cell;
+    use core::cell::{Cell, RefCell};
     use core::time::Duration;
     use proptest::prelude::*;
     use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
@@ -13,7 +13,7 @@ pub mod plugins {
     use std::{
         io::Write,
         os::unix::fs::PermissionsExt,
-        sync::{Arc, Mutex},
+        sync::{Arc, Mutex, Once},
         time::Instant,
     };
     use tehuti::{plugins::install_with_clock, state::Compositor};
@@ -738,15 +738,7 @@ for line in sys.stdin:
     /// Counts the text actions the compositor carried out, observed as the
     /// warning each one logs when no client is focused.
     fn text_actions(run: impl FnOnce()) -> usize {
-        let logs = Arc::new(Mutex::new(Vec::new()));
-        let writer = LogWriter(logs.clone());
-        let subscriber = tracing_subscriber::fmt()
-            .with_ansi(false)
-            .with_writer(move || writer.clone())
-            .finish();
-        tracing::subscriber::with_default(subscriber, run);
-        let output = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
-        output.matches("text action skipped").count()
+        supervision_logs(run).matches("text action skipped").count()
     }
 
     fn text_context(mappings: &std::collections::HashMap<ButtonName, String>) -> tehuti_protocol::Context {
@@ -836,19 +828,63 @@ for line in sys.stdin:
         }
     }
 
-    #[derive(Clone)]
-    struct LogWriter(Arc<Mutex<Vec<u8>>>);
+    thread_local! {
+        static CAPTURED_LOGS: RefCell<Option<Arc<Mutex<Vec<u8>>>>> = const { RefCell::new(None) };
+    }
+
+    static LOG_SUBSCRIBER: Once = Once::new();
+
+    struct LogWriter(Option<Arc<Mutex<Vec<u8>>>>);
+
     impl Write for LogWriter {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .extend_from_slice(bytes);
+            if let Some(logs) = &self.0 {
+                logs.lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .extend_from_slice(bytes);
+            }
             Ok(bytes.len())
         }
+
         fn flush(&mut self) -> std::io::Result<()> {
             Ok(())
         }
+    }
+
+    struct CaptureGuard(Option<Arc<Mutex<Vec<u8>>>>);
+
+    impl CaptureGuard {
+        fn install(logs: Arc<Mutex<Vec<u8>>>) -> Self {
+            let previous = CAPTURED_LOGS.with(|slot| slot.borrow_mut().replace(logs));
+            Self(previous)
+        }
+    }
+
+    impl Drop for CaptureGuard {
+        fn drop(&mut self) {
+            let previous = self.0.take();
+            let _restored = CAPTURED_LOGS.try_with(|slot| {
+                *slot.borrow_mut() = previous;
+            });
+        }
+    }
+
+    fn install_log_subscriber() {
+        LOG_SUBSCRIBER.call_once(|| {
+            let subscriber = tracing_subscriber::fmt()
+                .with_ansi(false)
+                .with_writer(|| {
+                    LogWriter(
+                        CAPTURED_LOGS
+                            .try_with(|slot| slot.borrow().clone())
+                            .ok()
+                            .flatten(),
+                    )
+                })
+                .finish();
+            tracing::subscriber::set_global_default(subscriber).unwrap();
+            tracing::callsite::rebuild_interest_cache();
+        });
     }
 
     fn launches(harness: &Harness) -> Vec<String> {
@@ -864,16 +900,24 @@ for line in sys.stdin:
     }
 
     pub(super) fn supervision_logs_with(run: impl FnOnce(&dyn Fn() -> String)) -> String {
+        install_log_subscriber();
         let logs = Arc::new(Mutex::new(Vec::new()));
-        let writer = LogWriter(logs.clone());
-        let subscriber = tracing_subscriber::fmt()
-            .with_ansi(false)
-            .with_writer(move || writer.clone())
-            .finish();
-        tracing::subscriber::with_default(subscriber, || {
-            run(&|| String::from_utf8(logs.lock().unwrap().clone()).unwrap());
+        let guard = CaptureGuard::install(Arc::clone(&logs));
+        run(&|| {
+            String::from_utf8(
+                logs.lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone(),
+            )
+            .unwrap()
         });
-        String::from_utf8(logs.lock().unwrap().clone()).unwrap()
+        drop(guard);
+        String::from_utf8(
+            logs.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone(),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -1078,13 +1122,7 @@ for line in sys.stdin:
     #[test]
     fn unsupported_handshakes_are_logged_and_input_keeps_working() {
         for (version, encoding) in [(1, "json"), (0, "protobuf")] {
-            let logs = Arc::new(Mutex::new(Vec::new()));
-            let writer = LogWriter(logs.clone());
-            let subscriber = tracing_subscriber::fmt()
-                .with_ansi(false)
-                .with_writer(move || writer.clone())
-                .finish();
-            tracing::subscriber::with_default(subscriber, || {
+            let output = supervision_logs(|| {
                 let mut harness = Harness::new(&manifest(), "quit", version, encoding);
                 harness.pump_until(|harness| harness.directory.path().join("replied").exists());
                 for _attempt in 0..5 {
@@ -1107,12 +1145,7 @@ for line in sys.stdin:
                 ]);
                 assert!(harness.compositor.quit_requested(), "input survives refusal");
             });
-            assert!(
-                String::from_utf8(logs.lock().unwrap().clone())
-                    .unwrap()
-                    .contains("plugin handshake refused"),
-                "refusal is logged"
-            );
+            assert!(output.contains("plugin handshake refused"), "refusal is logged");
         }
     }
 
@@ -1812,6 +1845,76 @@ fn a_manifest_changing_kind_or_scope_keeps_the_running_plugin() {
             "{output}"
         );
     }
+}
+
+#[test]
+fn a_capture_sees_a_line_that_another_thread_logged_first() {
+    fn emit(line: &str) {
+        tracing::warn!("{line}");
+    }
+
+    let output = plugins::supervision_logs(|| {
+        std::thread::spawn(|| emit("same probe line")).join().unwrap();
+        emit("same probe line");
+    });
+    assert_eq!(
+        output.matches("same probe line").count(),
+        1,
+        "capture holds only the capturing thread's line: {output}"
+    );
+}
+
+#[test]
+fn captures_on_two_threads_hold_only_their_own_lines() {
+    fn emit(line: &str) {
+        tracing::warn!("{line}");
+    }
+
+    std::thread::spawn(|| emit("uncaptured before")).join().unwrap();
+
+    let entered = &std::sync::Barrier::new(3);
+    let uncaptured_logged = &std::sync::Barrier::new(3);
+    let both_logged = &std::sync::Barrier::new(2);
+
+    let (first_logs, second_logs) = std::thread::scope(|scope| {
+        let spawn_capture = |line: &'static str| {
+            scope.spawn(move || {
+                plugins::supervision_logs(|| {
+                    let _entered = entered.wait();
+                    let _after_uncaptured = uncaptured_logged.wait();
+                    emit(line);
+                    let _done = both_logged.wait();
+                })
+            })
+        };
+        let first = spawn_capture("first thread line");
+        let second = spawn_capture("second thread line");
+
+        let _entered = entered.wait();
+        emit("uncaptured during");
+        let _after_uncaptured = uncaptured_logged.wait();
+
+        (first.join().unwrap(), second.join().unwrap())
+    });
+
+    assert_eq!(
+        first_logs.matches("first thread line").count(),
+        1,
+        "first capture holds its own line once: {first_logs}"
+    );
+    assert!(
+        !first_logs.contains("second thread line") && !first_logs.contains("uncaptured"),
+        "first capture holds only its own line: {first_logs}"
+    );
+    assert_eq!(
+        second_logs.matches("second thread line").count(),
+        1,
+        "second capture holds its own line once: {second_logs}"
+    );
+    assert!(
+        !second_logs.contains("first thread line") && !second_logs.contains("uncaptured"),
+        "second capture holds only its own line: {second_logs}"
+    );
 }
 
 #[test]
