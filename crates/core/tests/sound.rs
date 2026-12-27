@@ -70,6 +70,7 @@ mod tests {
                     | Effect::ListAudioOutputs
                     | Effect::SelectAudioOutputId(_)
                     | Effect::SelectAudioOutput(_)
+                    | Effect::RetrySpeech
                     | Effect::PasswordSpeechIgnored
                     | Effect::RunMenuCommand(_)
                     | Effect::SettingsMode(_)

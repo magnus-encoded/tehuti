@@ -276,6 +276,7 @@ pub enum Effect {
     ConfirmSecret(ButtonState),
     /// Query: send a start or stop to the speech sidecar. Reply [`Input::SpeechSent`].
     SpeechCommand(SpeechEffect),
+    RetrySpeech,
     /// Query: read speech sidecar output. Reply [`Input::SpeechPolled`].
     PollSpeech(Duration),
     /// Polls secret lookups, launchers and desktop entries.
@@ -3355,7 +3356,11 @@ fn speech(state: &mut State, input: SpeechInput, effects: &mut Vec<Effect>) {
     } else {
         None
     };
+    let fresh_press = input == SpeechInput::Press && !state.speech.held;
     let (next, speech) = state.core.capture(core::mem::take(&mut state.speech), input);
+    if fresh_press && speech.is_empty() {
+        effects.push(Effect::RetrySpeech);
+    }
     state.speech = next;
     if let Some((session, text)) = transcript {
         effects.push(Effect::TranscriptReceived {

@@ -468,6 +468,7 @@ for line in sys.stdin:
             | Effect::RestartIntoUpdate
             | Effect::UpdateNotice(_)
             | Effect::Desktop(_)
+            | Effect::RetrySpeech
             | Effect::PasswordSpeechIgnored => {}
         }
         None

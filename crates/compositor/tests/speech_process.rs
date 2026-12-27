@@ -421,10 +421,13 @@ for line in sys.stdin:
             }]
         );
         assert!(process.send(&SpeechEffect::Start { session: 1 }).is_err());
-        assert_eq!(process.take_notice(), Some("Speech is down, restarting"));
+        assert_eq!(
+            process.take_notice().as_deref(),
+            Some("Speech is down, restarting")
+        );
         assert_eq!(process.take_notice(), None);
         wait_for(&mut process, &SpeechInput::Available);
-        assert_eq!(process.take_notice(), Some("Speech is back"));
+        assert_eq!(process.take_notice().as_deref(), Some("Speech is back"));
         assert_eq!(process.take_notice(), None);
         let (state, ready_effects) = speech_step(state, SpeechInput::Available);
         assert_eq!(ready_effects, vec![]);
@@ -438,19 +441,23 @@ for line in sys.stdin:
         let marker = directory.path().join("starts");
         let release = directory.path().join("exit");
         let source = format!(
-            "import pathlib,time\nmarker=pathlib.Path({:?})\nrelease=pathlib.Path({:?})\nwith marker.open('a') as output: output.write('start\\n')\nwhile not release.exists(): time.sleep(0.001)\nraise SystemExit(7)",
+            "import pathlib,time\nmarker=pathlib.Path({:?})\nrelease=pathlib.Path({:?})\nif not marker.exists(): print('{{\"ready\":true}}')\nwith marker.open('a') as output: output.write('start\\n')\nwhile not release.exists(): time.sleep(0.001)\nraise SystemExit(7)",
             marker.to_string_lossy(),
             release.to_string_lossy()
         );
         let mut process = child(&source);
         let _initial_inputs = process.poll(Duration::ZERO);
+        wait_for(&mut process, &SpeechInput::Available);
         wait_for_starts(&marker, 1);
         for (attempt, seconds) in [0_u64, 1, 2, 5, 10, 20, 30, 30].into_iter().enumerate() {
             std::fs::write(&release, "").unwrap();
             wait_for(&mut process, &SpeechInput::Unavailable);
             std::fs::remove_file(&release).unwrap();
             if attempt == 0 {
-                assert_eq!(process.take_notice(), Some("Speech is down, restarting"));
+                assert_eq!(
+                    process.take_notice().as_deref(),
+                    Some("Speech is down, restarting")
+                );
             }
             assert_eq!(process.take_notice(), None, "one notice per outage");
             if seconds == 1 {
@@ -525,18 +532,27 @@ for line in sys.stdin:
     fn closed_stdout_fails_even_while_the_child_is_alive() {
         let mut process = child("import os,time\nos.close(1)\ntime.sleep(60)");
         wait_for(&mut process, &SpeechInput::Unavailable);
-        assert_eq!(process.take_notice(), Some("Speech is down, restarting"));
+        assert_eq!(process.take_notice(), None, "startup retries silently");
         assert!(process.send(&SpeechEffect::Start { session: 0 }).is_err());
     }
 
     #[test]
     fn silent_startup_times_out_without_waiting_on_the_child() {
         let mut process = child("import time\ntime.sleep(60)");
-        assert_eq!(process.poll(Duration::ZERO), vec![]);
+        for _attempt in 0..3 {
+            assert_eq!(process.poll(Duration::from_secs(1)), vec![]);
+            assert!(process.send(&SpeechEffect::Start { session: 0 }).is_err());
+            assert_eq!(
+                process.poll(Duration::from_secs(120)),
+                vec![SpeechInput::Unavailable]
+            );
+        }
         assert_eq!(
-            process.poll(Duration::from_secs(120)),
-            vec![SpeechInput::Unavailable]
+            process.take_notice().as_deref(),
+            Some("Speech could not start: speech readiness timed out")
         );
+        assert_eq!(process.take_notice(), None);
+        assert_eq!(tehuti::speech::speech_label(Some(&process)), "UNAVAILABLE");
         assert!(process.send(&SpeechEffect::Start { session: 0 }).is_err());
     }
 

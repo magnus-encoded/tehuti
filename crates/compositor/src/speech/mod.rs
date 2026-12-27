@@ -5,7 +5,7 @@ use std::{
     ffi::OsString,
     io::{self, Read, Write},
     os::unix::process::CommandExt,
-    process::{Child, ChildStdin, ChildStdout, Stdio},
+    process::{Child, ChildStderr, ChildStdin, ChildStdout, Stdio},
 };
 use tehuti_core::speech::{SpeechEffect, SpeechFailure, SpeechInput};
 use tehuti_protocol::{MAX_MESSAGE_BYTES, Text};
@@ -15,6 +15,8 @@ struct Running {
     child: Child,
     stdin: ChildStdin,
     stdout: ChildStdout,
+    stderr: ChildStderr,
+    error_tail: Vec<u8>,
     output: VecDeque<u8>,
     input: Vec<u8>,
     ready: bool,
@@ -34,13 +36,22 @@ fn terminate(child: &mut Child) {
     crate::shutdown::terminate(child, true);
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Supervision {
+    Starting { tries_left: u8 },
+    Stopped,
+    Retrying,
+    Ready,
+    Restarting,
+}
+
 #[derive(Debug)]
 pub struct SpeechProcess {
     command: Vec<OsString>,
     running: Option<Running>,
     restart: crate::child_process::Restart,
-    outage: bool,
-    notices: VecDeque<&'static str>,
+    supervision: Supervision,
+    notices: VecDeque<String>,
     vocabulary: Vec<u8>,
 }
 
@@ -51,7 +62,7 @@ impl SpeechProcess {
             command,
             running: None,
             restart: crate::child_process::Restart::default(),
-            outage: false,
+            supervision: Supervision::Starting { tries_left: 3 },
             notices: VecDeque::new(),
             vocabulary: Vec::new(),
         }
@@ -78,7 +89,7 @@ impl SpeechProcess {
             .process_group(0)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
+            .stderr(Stdio::piped())
             .spawn()?;
         let pipes = (|| {
             let stdin = child
@@ -89,15 +100,22 @@ impl SpeechProcess {
                 .stdout
                 .take()
                 .ok_or_else(|| io::Error::other("speech stdout missing"))?;
+            let stderr = child
+                .stderr
+                .take()
+                .ok_or_else(|| io::Error::other("speech stderr missing"))?;
+            rustix::fs::fcntl_setfl(&stderr, rustix::fs::OFlags::NONBLOCK)?;
             rustix::fs::fcntl_setfl(&stdin, rustix::fs::OFlags::NONBLOCK)?;
             rustix::fs::fcntl_setfl(&stdout, rustix::fs::OFlags::NONBLOCK)?;
-            Ok((stdin, stdout))
+            Ok((stdin, stdout, stderr))
         })();
         match pipes {
-            Ok((stdin, stdout)) => Ok(Running {
+            Ok((stdin, stdout, stderr)) => Ok(Running {
                 child,
                 stdin,
                 stdout,
+                stderr,
+                error_tail: Vec::new(),
                 output: VecDeque::new(),
                 input: Vec::new(),
                 ready: false,
@@ -199,6 +217,7 @@ impl SpeechProcess {
         let running = self
             .running
             .as_mut()
+            .filter(|running| running.ready)
             .ok_or_else(|| io::Error::other("speech unavailable"))?;
         running.queue_vocabulary()?;
         if running.output.len().saturating_add(bytes.len()).saturating_add(1) > MAX_MESSAGE_BYTES {
@@ -210,20 +229,46 @@ impl SpeechProcess {
     }
 
     /// Takes the next outage or recovery notice for the compositor notice path.
-    pub fn take_notice(&mut self) -> Option<&'static str> {
+    pub fn take_notice(&mut self) -> Option<String> {
         self.notices.pop_front()
     }
 
-    fn failed(&mut self) {
-        if !self.outage {
-            self.outage = true;
-            self.notices.push_back("Speech is down, restarting");
+    pub(crate) fn retry(&mut self) {
+        if self.supervision == Supervision::Stopped {
+            self.supervision = Supervision::Retrying;
+            self.restart = crate::child_process::Restart::default();
         }
+    }
+
+    fn failed(&mut self, error: &io::Error, detail: Option<&str>) {
+        tracing::warn!(%error, detail, "speech process failed");
         self.restart.failed();
+        self.supervision = match self.supervision {
+            Supervision::Starting { tries_left } if tries_left > 1 => Supervision::Starting {
+                tries_left: tries_left.saturating_sub(1),
+            },
+            Supervision::Starting { .. } | Supervision::Retrying => {
+                let notice = match detail {
+                    Some(line) => format!("Speech could not start: {line}"),
+                    None if error.kind() == io::ErrorKind::NotFound => "Speech program not found".into(),
+                    None => format!("Speech could not start: {error}"),
+                };
+                self.notices.push_back(notice);
+                Supervision::Stopped
+            }
+            Supervision::Ready => {
+                self.notices.push_back("Speech is down, restarting".into());
+                Supervision::Restarting
+            }
+            Supervision::Stopped | Supervision::Restarting => self.supervision,
+        };
     }
 
     /// Polls bounded pipe work and supervises children with capped restart backoff.
     pub fn poll(&mut self, elapsed: core::time::Duration) -> Vec<SpeechInput> {
+        if self.supervision == Supervision::Stopped {
+            return Vec::new();
+        }
         self.restart.advance(elapsed, self.running.is_some());
         if self.running.is_none() && self.restart.ready() {
             match self.start() {
@@ -232,8 +277,7 @@ impl SpeechProcess {
                     return Vec::new();
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "speech start failed");
-                    self.failed();
+                    self.failed(&error, None);
                     return vec![SpeechInput::Unavailable];
                 }
             }
@@ -242,21 +286,32 @@ impl SpeechProcess {
             return Vec::new();
         };
         running.age = running.age.saturating_add(elapsed);
-        match running.poll() {
+        running.drain_stderr();
+        let result = running.poll();
+        if running.ready {
+            if result.is_ok() && matches!(self.supervision, Supervision::Restarting | Supervision::Retrying) {
+                self.notices.push_back("Speech is back".into());
+            }
+            self.supervision = Supervision::Ready;
+        }
+        match result {
             Ok(inputs) => {
                 if core::mem::take(&mut running.source_missing) {
-                    self.notices.push_back("Saved mic missing, using another");
-                }
-                if self.outage && running.ready {
-                    self.outage = false;
-                    self.notices.push_back("Speech is back");
+                    self.notices.push_back("Saved mic missing, using another".into());
                 }
                 inputs
             }
             Err(error) => {
-                tracing::warn!(%error, "speech process failed");
+                running.drain_stderr();
+                let tail = String::from_utf8_lossy(&running.error_tail);
+                let detail = tail
+                    .lines()
+                    .rev()
+                    .map(str::trim)
+                    .find(|line| !line.is_empty())
+                    .map(str::to_owned);
                 self.running = None;
-                self.failed();
+                self.failed(&error, detail.as_deref());
                 vec![SpeechInput::Unavailable]
             }
         }
@@ -264,6 +319,27 @@ impl SpeechProcess {
 }
 
 impl Running {
+    fn drain_stderr(&mut self) {
+        let mut bytes = [0; 4096];
+        for _attempt in 0..16 {
+            match self.stderr.read(&mut bytes) {
+                Ok(0) => break,
+                Ok(count) => {
+                    let chunk = bytes.get(..count).unwrap_or_default();
+                    let _logged = io::stderr().write_all(chunk);
+                    self.error_tail.extend_from_slice(chunk);
+                    let excess = self.error_tail.len().saturating_sub(bytes.len());
+                    let _discarded = self.error_tail.drain(..excess);
+                }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) => {
+                    tracing::warn!(%error, "speech stderr unavailable");
+                    break;
+                }
+            }
+        }
+    }
+
     fn queue_vocabulary(&mut self) -> io::Result<()> {
         if let Some(bytes) = &self.vocabulary {
             if self.output.len().saturating_add(bytes.len()) > MAX_MESSAGE_BYTES {
@@ -298,6 +374,7 @@ impl Running {
     }
 
     fn poll(&mut self) -> io::Result<Vec<SpeechInput>> {
+        let inputs = self.read_replies()?;
         if let Some(status) = self.child.try_wait()? {
             tracing::warn!(%status, "speech sidecar exited");
             return Err(io::Error::other(format!("speech exited: {status}")));
@@ -320,6 +397,10 @@ impl Running {
                 Err(error) => return Err(error),
             }
         }
+        Ok(inputs)
+    }
+
+    fn read_replies(&mut self) -> io::Result<Vec<SpeechInput>> {
         let mut inputs = Vec::new();
         let mut bytes = [0; 4096];
         for _attempt in 0..16 {
@@ -375,6 +456,9 @@ pub fn speech_label(process: Option<&SpeechProcess>) -> String {
     let Some(process) = process else {
         return "OFF".to_owned();
     };
+    if process.supervision == Supervision::Stopped {
+        return "UNAVAILABLE".into();
+    }
     process.device().map_or_else(
         || if process.is_ready() { "UNKNOWN" } else { "STARTING" }.to_owned(),
         SpeechDevice::label,

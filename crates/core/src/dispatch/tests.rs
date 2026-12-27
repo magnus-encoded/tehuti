@@ -133,6 +133,7 @@ impl World {
                     | Effect::RunMenuCommand(_)
                     | Effect::ShowInfo(_)
                     | Effect::DismissInfo
+                    | Effect::RetrySpeech
                     | Effect::PasswordSpeechIgnored
                     | Effect::FocusGapExpired
                     | Effect::MovePointer { .. }
