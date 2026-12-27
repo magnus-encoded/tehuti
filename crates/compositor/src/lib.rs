@@ -12,6 +12,7 @@ pub mod input;
 pub mod instance;
 mod pending_sequence;
 pub mod session_registration;
+pub mod setup;
 pub mod skill_install;
 pub mod state;
 pub mod status;

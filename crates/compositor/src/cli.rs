@@ -7,6 +7,7 @@ usage: tehuti <context-directory> [application] [arguments...]
        tehuti --test-driver <context-directory> [application] [arguments...]
        tehuti --help | -h
        tehuti --version | -V
+       tehuti --check-setup
        tehuti --check-config [config-directory]
        tehuti --install-skill [path]
        tehuti --keyboard-report [log-file]
@@ -22,6 +23,7 @@ pub enum Invocation {
     Ctl(Vec<OsString>),
     Help,
     Version,
+    CheckSetup,
     /// Check the configuration directory; the rest of the arguments follow the option.
     CheckConfig(Vec<OsString>),
     /// `tehuti config ...`: the words after `config`.
@@ -58,6 +60,7 @@ pub enum UsageError {
 enum Opt {
     Help,
     Version,
+    CheckSetup,
     CheckConfig,
     InstallSkill,
     KeyboardReport,
@@ -70,6 +73,7 @@ enum Opt {
 const OPTIONS: &[(&str, Opt)] = &[
     ("help", Opt::Help),
     ("version", Opt::Version),
+    ("check-setup", Opt::CheckSetup),
     ("check-config", Opt::CheckConfig),
     ("install-skill", Opt::InstallSkill),
     ("keyboard-report", Opt::KeyboardReport),
@@ -128,6 +132,7 @@ pub fn parse_with(
     match first.to_str().and_then(option) {
         Some(Opt::Help) => return Ok(Invocation::Help),
         Some(Opt::Version) => return Ok(Invocation::Version),
+        Some(Opt::CheckSetup) => return Ok(Invocation::CheckSetup),
         Some(Opt::CheckConfig) => return Ok(Invocation::CheckConfig(arguments.collect())),
         Some(Opt::InstallSkill) => return Ok(Invocation::InstallSkill(arguments.next())),
         Some(Opt::KeyboardReport) => return Ok(Invocation::KeyboardReport(arguments.next())),
@@ -160,6 +165,7 @@ mod tests {
     fn an_option_name_without_dashes_is_rejected_not_read_as_a_context_directory() {
         for word in [
             "check-config",
+            "check-setup",
             "help",
             "version",
             "install-skill",

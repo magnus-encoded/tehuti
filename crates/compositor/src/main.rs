@@ -228,6 +228,15 @@ fn config_command(arguments: &[std::ffi::OsString]) -> Result<ExitCode, Box<dyn 
     Ok(ExitCode::SUCCESS)
 }
 
+fn check_setup(headless: bool) -> Result<ExitCode, Box<dyn Error>> {
+    let root = if headless && let Some(path) = std::env::var_os("TEHUTI_TEST_SETUP_ROOT") {
+        PathBuf::from(path)
+    } else {
+        PathBuf::from("/")
+    };
+    Ok(tehuti::setup::check(&root, std::io::stdout().lock())?)
+}
+
 fn check_config(mut arguments: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Box<dyn Error>> {
     use std::io::Write;
     let directory = match arguments.next() {
@@ -371,6 +380,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         }
         Ok(tehuti::cli::Invocation::Help) => return print_usage(),
         Ok(tehuti::cli::Invocation::Version) => return print_version(),
+        Ok(tehuti::cli::Invocation::CheckSetup) => return check_setup(headless),
         Ok(tehuti::cli::Invocation::CheckConfig(rest)) => return check_config(rest.into_iter()),
         Ok(tehuti::cli::Invocation::Config(rest)) => return config_command(&rest),
         Ok(tehuti::cli::Invocation::InstallSkill(path)) => return install_skill(path),
