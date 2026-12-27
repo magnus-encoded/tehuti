@@ -275,21 +275,6 @@ fn chip_wanted(segment: &Segment, unit: usize) -> usize {
         .saturating_mul(unit)
 }
 
-fn trailing_width(segments: &[Segment], split: usize, unit: usize) -> usize {
-    segments
-        .iter()
-        .skip(split)
-        .map(|segment| chip_wanted(segment, unit))
-        .fold(0usize, usize::saturating_add)
-}
-
-struct ColumnBudget {
-    unit: usize,
-    chip_limit: usize,
-    ticker_visible: bool,
-    ticker_space: usize,
-}
-
 struct Layout {
     unit: usize,
     width: usize,
@@ -309,21 +294,21 @@ impl Layout {
         let columns = bar.level() == tehuti_core::Level::Columns;
         let ticker_visible = bar.ticker().is_some();
         let arrow = if columns { 0 } else { 12usize.saturating_mul(unit) };
-        let (mut chips, chips_end, pinned) = if columns {
-            let budget = ColumnBudget {
+        let (chips, chips_end) = if columns {
+            Self::columns(
+                bar,
+                segments,
                 unit,
                 chip_limit,
-                ticker_visible,
-                ticker_space,
-            };
-            Self::columns_layout(bar, segments, &budget)
+                ticker_visible.then_some(ticker_space),
+            )
         } else {
             let chips = Self::app(segments, unit, chip_limit.saturating_sub(arrow));
             let chips_end = chips
                 .last()
                 .map_or(0, |chip| chip.end.saturating_add(arrow))
                 .min(chip_limit);
-            (chips, chips_end, false)
+            (chips, chips_end)
         };
         let with_ticker = chips_end.saturating_add(ticker_space);
         let occupied = if ticker_visible && with_ticker <= chip_limit {
@@ -334,11 +319,6 @@ impl Layout {
         let corner_start = width
             .saturating_sub(corner_width.saturating_mul(unit))
             .max(occupied);
-        if !pinned {
-            for chip in &mut chips {
-                chip.clip = corner_start;
-            }
-        }
         Self {
             unit,
             width,
@@ -378,173 +358,136 @@ impl Layout {
         chips
     }
 
-    fn columns_layout(bar: &Bar, segments: &[Segment], budget: &ColumnBudget) -> (Vec<Chip>, usize, bool) {
-        let split = bar.indicator_segments().start.min(segments.len());
-        if bar.has_feedback() || split == segments.len() {
-            return Self::columns_scrolling(bar, segments, budget);
+    fn columns(
+        bar: &Bar,
+        segments: &[Segment],
+        unit: usize,
+        chip_limit: usize,
+        ticker_space: Option<usize>,
+    ) -> (Vec<Chip>, usize) {
+        let room = chip_limit.saturating_sub(ticker_space.unwrap_or_default());
+        let chip_width = if ticker_space.is_some() {
+            room.checked_div(segments.len()).unwrap_or_default()
+        } else {
+            room
+        };
+        let (windows, trailing) = segments.split_at(bar.indicator_segments().start.min(segments.len()));
+        let row = Self::columns_in_a_row(bar, segments, unit, chip_width, chip_limit);
+        let trailing_uncut = trailing
+            .iter()
+            .all(|segment| chip_wanted(segment, unit) <= chip_width);
+        let row_fits = row.last().is_none_or(|chip| chip.end <= room);
+        if bar.feedback_segment().is_some() || (trailing_uncut && row_fits) || trailing.is_empty() {
+            let target = bar.feedback_segment().or_else(|| bar.focused_window_segment());
+            return Self::scrolled_to(row, target, chip_limit);
         }
-        Self::columns_with_trailing(bar, segments, split, budget)
+        Self::windows_beside_trailing(bar, (windows, trailing), unit, room, ticker_space.is_some())
     }
 
-    fn columns_scrolling(bar: &Bar, segments: &[Segment], budget: &ColumnBudget) -> (Vec<Chip>, usize, bool) {
-        let chip_width = if budget.ticker_visible {
-            budget
-                .chip_limit
-                .saturating_sub(budget.ticker_space)
-                .checked_div(segments.len())
-                .unwrap_or_default()
-        } else {
-            budget.chip_limit
-        };
+    fn columns_in_a_row(
+        bar: &Bar,
+        segments: &[Segment],
+        unit: usize,
+        chip_width: usize,
+        chip_limit: usize,
+    ) -> Vec<Chip> {
         let feedback = bar.feedback_segment();
         let indicators_start = bar.indicator_segments().start;
-        let mut next = 0usize;
         let mut indicators_edge = 0usize;
-        let mut chips: Vec<Chip> = segments
+        Self::row(segments, 0, 0, |index, start, segment| {
+            if index == indicators_start {
+                indicators_edge = start;
+            }
+            let max_width = if Some(index) == feedback {
+                let preserved = start.saturating_sub(indicators_edge);
+                chip_limit.saturating_sub(preserved).max(chip_limit.div_ceil(2))
+            } else {
+                chip_width
+            };
+            chip_wanted(segment, unit).min(max_width)
+        })
+    }
+
+    fn windows_beside_trailing(
+        bar: &Bar,
+        (windows, trailing): (&[Segment], &[Segment]),
+        unit: usize,
+        room: usize,
+        share_width: bool,
+    ) -> (Vec<Chip>, usize) {
+        let readable = READABLE_CHIP.saturating_mul(unit).min(room / 4);
+        let trailing_wanted = trailing
             .iter()
-            .enumerate()
-            .map(|(index, segment)| {
-                if index == indicators_start {
-                    indicators_edge = next;
-                }
-                let start = next;
-                let max_width = if Some(index) == feedback {
-                    let preserved = start.saturating_sub(indicators_edge);
-                    budget
-                        .chip_limit
-                        .saturating_sub(preserved)
-                        .max(budget.chip_limit.div_ceil(2))
-                } else {
-                    chip_width
-                };
-                let wanted = chip_wanted(segment, budget.unit).min(max_width);
-                next = next.saturating_add(wanted);
-                Chip {
+            .map(|segment| chip_wanted(segment, unit))
+            .fold(0usize, usize::saturating_add);
+        let reserved = if windows.is_empty() { 0 } else { readable };
+        let window_room = room.saturating_sub(trailing_wanted).max(reserved);
+        let window_width = if share_width {
+            window_room
+                .checked_div(windows.len())
+                .unwrap_or_default()
+                .max(readable)
+        } else {
+            window_room
+        };
+        let row = Self::row(windows, 0, 0, |_, _, segment| {
+            chip_wanted(segment, unit).min(window_width)
+        });
+        let (mut chips, windows_end) = Self::scrolled_to(row, bar.focused_window_segment(), window_room);
+        let mut trailing_chips = Self::row(trailing, windows.len(), windows_end, |_, start, segment| {
+            chip_wanted(segment, unit).min(room.saturating_sub(start))
+        });
+        let end = trailing_chips.last().map_or(windows_end, |chip| chip.end);
+        for chip in &mut trailing_chips {
+            chip.clip = end;
+        }
+        chips.append(&mut trailing_chips);
+        (chips, end)
+    }
+
+    fn row(
+        segments: &[Segment],
+        first_index: usize,
+        first_start: usize,
+        mut width: impl FnMut(usize, usize, &Segment) -> usize,
+    ) -> Vec<Chip> {
+        let mut start = first_start;
+        segments
+            .iter()
+            .zip(first_index..)
+            .map(|(segment, index)| {
+                let end = start.saturating_add(width(index, start, segment));
+                let chip = Chip {
                     index,
                     start,
-                    end: next,
+                    end,
                     scroll: 0,
-                    clip: budget.chip_limit,
-                }
+                    clip: end,
+                };
+                start = end;
+                chip
             })
-            .collect();
-        let target = feedback.or_else(|| bar.focused_window_segment());
+            .collect()
+    }
+
+    fn scrolled_to(mut chips: Vec<Chip>, target: Option<usize>, room: usize) -> (Vec<Chip>, usize) {
         let scroll = chips
             .iter()
             .find(|chip| Some(chip.index) == target)
-            .map_or(0, |chip| chip.end.saturating_sub(budget.chip_limit));
-        for chip in &mut chips {
-            chip.scroll = scroll;
-        }
-        let chips_end = chips
+            .map_or(0, |chip| chip.end.saturating_sub(room));
+        let end = chips
             .last()
             .map_or(0, |chip| chip.end.saturating_sub(scroll))
-            .min(budget.chip_limit);
-        (chips, chips_end, false)
-    }
-
-    fn columns_with_trailing(
-        bar: &Bar,
-        segments: &[Segment],
-        split: usize,
-        budget: &ColumnBudget,
-    ) -> (Vec<Chip>, usize, bool) {
-        let trailing_total = trailing_width(segments, split, budget.unit);
-        if budget.ticker_visible
-            && let Some(ticker_budget) = budget.chip_limit.checked_sub(budget.ticker_space)
-            && let Some(window_budget) = ticker_budget.checked_sub(trailing_total)
-        {
-            let window_cap = window_budget.checked_div(split).unwrap_or_default();
-            if split == 0 || window_cap > 0 {
-                let (chips, total) = Self::unpinned_columns(segments, split, budget, window_cap);
-                if total <= ticker_budget {
-                    return (chips, total, false);
-                }
-            }
-        }
-        let (chips, total) = Self::unpinned_columns(segments, split, budget, budget.chip_limit);
-        if total <= budget.chip_limit {
-            return (chips, total, false);
-        }
-        Self::pinned_columns(bar, segments, split, trailing_total, budget)
-    }
-
-    fn unpinned_columns(
-        segments: &[Segment],
-        split: usize,
-        budget: &ColumnBudget,
-        window_cap: usize,
-    ) -> (Vec<Chip>, usize) {
-        let mut next = 0usize;
-        let chips = segments
-            .iter()
-            .enumerate()
-            .map(|(index, segment)| {
-                let start = next;
-                let wanted = if index < split {
-                    chip_wanted(segment, budget.unit).min(window_cap)
-                } else {
-                    chip_wanted(segment, budget.unit)
-                };
-                next = next.saturating_add(wanted);
-                Chip {
-                    index,
-                    start,
-                    end: next,
-                    scroll: 0,
-                    clip: budget.chip_limit,
-                }
-            })
-            .collect();
-        (chips, next)
-    }
-
-    fn pinned_columns(
-        bar: &Bar,
-        segments: &[Segment],
-        split: usize,
-        trailing_total: usize,
-        budget: &ColumnBudget,
-    ) -> (Vec<Chip>, usize, bool) {
-        let window_limit = budget.chip_limit.saturating_sub(trailing_total);
-        let mut next = 0usize;
-        let mut chips = Vec::with_capacity(segments.len());
-        for (index, segment) in segments.iter().take(split).enumerate() {
-            let start = next;
-            let wanted = chip_wanted(segment, budget.unit).min(window_limit);
-            next = next.saturating_add(wanted);
-            chips.push(Chip {
-                index,
-                start,
-                end: next,
-                scroll: 0,
-                clip: window_limit,
-            });
-        }
-        let window_scroll = bar
-            .focused_window_segment()
-            .and_then(|focused| chips.get(focused))
-            .map_or(0, |chip| chip.end.saturating_sub(window_limit));
+            .min(room);
         for chip in &mut chips {
-            chip.scroll = window_scroll;
+            chip.scroll = scroll;
+            chip.clip = end;
         }
-        let trailing_scroll = trailing_total.saturating_sub(budget.chip_limit);
-        let mut trailing_next = window_limit;
-        for (offset, segment) in segments.iter().skip(split).enumerate() {
-            let start = trailing_next;
-            let wanted = chip_wanted(segment, budget.unit);
-            trailing_next = trailing_next.saturating_add(wanted);
-            chips.push(Chip {
-                index: split.saturating_add(offset),
-                start,
-                end: trailing_next,
-                scroll: trailing_scroll,
-                clip: budget.chip_limit,
-            });
-        }
-        (chips, budget.chip_limit, true)
+        (chips, end)
     }
 }
+
+const READABLE_CHIP: usize = 100;
 
 const TICKER_MIN_WIDTH: usize = 32;
 

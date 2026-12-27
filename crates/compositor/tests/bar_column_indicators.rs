@@ -629,48 +629,79 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn mapping_ticker_yields_when_indicators_leave_no_ticker_room() -> TestResult {
-        let narrow_width = 640usize;
-        let chip_limit = narrow_width.saturating_sub(CLOCK_WIDTH);
-        let output = output_sized(640, 1);
-        let (state, advanced) = ticker_states()?;
+    fn text_pixels(pixels: &[u8], width: usize, range: core::ops::Range<usize>) -> usize {
+        column_slice(pixels, width, range.start, range.end)
+            .iter()
+            .filter(|pixel| pixel.iter().take(3).all(|channel| *channel > 180))
+            .count()
+    }
 
-        let forty = repeated_windows(40, "Firefox", 39);
-        let rec_and_mic = chip_width("RECORDING", 1).saturating_add(chip_width("Microphone mute", 1));
-        let before = bar_pixels(
-            &output,
-            &state
+    #[test]
+    fn crowded_bar_keeps_the_ticker_and_a_readable_focused_title() -> TestResult {
+        let output = output(1);
+        let width = usize::try_from(OUTPUT_WIDTH)?;
+        let (state, advanced) = ticker_states()?;
+        for count in [12usize, 20, 40] {
+            let crowd = |bar: &Bar| {
+                bar.clone()
+                    .with_windows(repeated_windows(count, "Firefox", count.saturating_sub(1)))
+                    .with_recording(true)
+                    .with_muted(true)
+                    .with_mic_muted(true)
+                    .with_navigation("UP · Writing".into())
+            };
+            let before = bar_pixels(&output, &crowd(state.bar()))?;
+            let after = bar_pixels(&output, &crowd(advanced.bar()))?;
+            assert_ne!(
+                before, after,
+                "the ticker must keep scrolling with {count} windows"
+            );
+            let (indicators, _) = chip_span(&before, width, ERROR_BG)?;
+            let (focused, focused_end) = chip_span_in(&before, width, 0..indicators, CONTEXT_BG)?;
+            assert_eq!(
+                focused_end, indicators,
+                "the focused window must end where the indicators start with {count} windows"
+            );
+            assert!(
+                text_pixels(&before, width, focused..focused_end) > 40,
+                "the focused title must stay readable with {count} windows"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn long_workspace_name_is_cut_before_the_indicators_and_the_focused_window() -> TestResult {
+        let output = output(1);
+        let width = usize::try_from(OUTPUT_WIDTH)?;
+        let chip_limit = width.saturating_sub(CLOCK_WIDTH);
+        for count in [1usize, 20] {
+            let bar = switch_to_columns(State::new())
                 .bar()
                 .clone()
-                .with_windows(forty.clone())
+                .with_windows(repeated_windows(count, "Firefox", 0))
                 .with_recording(true)
-                .with_mic_muted(true),
-        )?;
-        let after = bar_pixels(
-            &output,
-            &advanced
-                .bar()
-                .clone()
-                .with_windows(forty)
-                .with_recording(true)
-                .with_mic_muted(true),
-        )?;
-        assert_eq!(
-            before, after,
-            "ticker must yield when window chips would otherwise shrink to zero width"
-        );
-        assert_eq!(
-            chip_span_in(&before, narrow_width, 0..chip_limit, ERROR_BG)?,
-            (chip_limit.saturating_sub(rec_and_mic), chip_limit),
-            "indicators must pin to the clock corner once the ticker yields"
-        );
-        let (_, focused_end) = chip_span_in(&before, narrow_width, 0..chip_limit, CONTEXT_BG)?;
-        assert_eq!(
-            focused_end,
-            chip_limit.saturating_sub(rec_and_mic),
-            "focused window must still be drawn left of the pinned indicators"
-        );
+                .with_mic_muted(true);
+            let short = bar_pixels(&output, &bar.clone().with_navigation("UP".into()))?;
+            let long = bar_pixels(&output, &bar.with_navigation("long name ".repeat(12)))?;
+            let (short_start, short_end) = chip_span(&short, width, ERROR_BG)?;
+            let (start, end) = chip_span(&long, width, ERROR_BG)?;
+            assert_eq!(
+                column_slice(&long, width, start, end),
+                column_slice(&short, width, short_start, short_end),
+                "a long workspace name must leave the indicators whole with {count} windows"
+            );
+            assert_eq!(
+                chip_span(&long, width, RESULT_BG)?,
+                (end, chip_limit),
+                "the workspace name takes the rest of the bar with {count} windows"
+            );
+            let (focused, focused_end) = chip_span_in(&long, width, 0..start, CONTEXT_BG)?;
+            assert!(
+                text_pixels(&long, width, focused..focused_end) > 40,
+                "the focused title must stay readable with {count} windows"
+            );
+        }
         Ok(())
     }
 
@@ -714,7 +745,7 @@ mod tests {
     }
 
     #[test]
-    fn narrow_output_keeps_indicators_inside_the_clock_corner() -> TestResult {
+    fn narrow_output_keeps_recording_whole_and_cuts_the_last_indicator() -> TestResult {
         let narrow_width = 400usize;
         let chip_limit = narrow_width.saturating_sub(CLOCK_WIDTH);
         let output = output_sized(400, 1);
@@ -723,18 +754,28 @@ mod tests {
             .clone()
             .with_windows(twenty_windows(0));
         let plain = bar_pixels(&output, &base)?;
+        let recording = bar_pixels(&output_sized(OUTPUT_WIDTH, 1), &base.clone().with_recording(true))?;
         let crowded = bar_pixels(
             &output,
             &base.with_recording(true).with_muted(true).with_mic_muted(true),
         )?;
-        assert_ne!(
-            plain, crowded,
-            "indicators on a narrow output must still draw visibly"
-        );
+        let full_width = usize::try_from(OUTPUT_WIDTH)?;
+        let (whole_start, whole_end) = chip_span(&recording, full_width, ERROR_BG)?;
+        let (start, end) = chip_span(&crowded, narrow_width, ERROR_BG)?;
+        assert_eq!(end, chip_limit, "indicators must end at the clock corner");
         assert_eq!(
-            chip_span_in(&crowded, narrow_width, 0..chip_limit, ERROR_BG)?,
-            (0, chip_limit),
-            "indicators wider than the bar must fill up to the clock corner without overflowing"
+            column_slice(
+                &crowded,
+                narrow_width,
+                start,
+                start.saturating_add(whole_end.saturating_sub(whole_start))
+            ),
+            column_slice(&recording, full_width, whole_start, whole_end),
+            "the recording chip must stay whole on a narrow output"
+        );
+        assert!(
+            start > 0,
+            "the focused window must keep a place beside the indicators"
         );
         assert_eq!(
             column_slice(&plain, narrow_width, chip_limit, narrow_width),
