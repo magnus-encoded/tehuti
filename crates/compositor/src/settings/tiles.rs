@@ -260,68 +260,110 @@ impl Grid {
     }
 }
 
-/// How many characters of `points` size fit across a tile of `width`.
-pub(super) fn per_line(width: usize, points: usize) -> usize {
-    width
-        .saturating_sub(12)
-        .saturating_mul(10)
-        .checked_div(points.saturating_mul(6))
-        .unwrap_or(1)
+pub(super) const TILE_TEXT_MARGIN: usize = 4;
+
+pub(super) const fn text_width_limit(tile_width: usize) -> usize {
+    tile_width.saturating_sub(TILE_TEXT_MARGIN.saturating_mul(2))
 }
 
-/// `text` cut to at most `per_line` characters, ending in two dots when it was cut.
-pub(super) fn ellipsize(text: &str, per_line: usize) -> String {
-    if text.chars().count() <= per_line {
+fn truncate_with_dots(text: &str, max_width: usize, measure: &impl Fn(&str) -> usize) -> String {
+    let characters: Vec<char> = text.chars().collect();
+    for kept in (0..=characters.len()).rev() {
+        let head: String = characters.iter().take(kept).collect();
+        let candidate = format!("{}..", head.trim_end());
+        if measure(&candidate) <= max_width {
+            return candidate;
+        }
+    }
+    String::new()
+}
+
+pub(super) fn ellipsize(text: &str, max_width: usize, measure: impl Fn(&str) -> usize) -> String {
+    if measure(text) <= max_width {
         return text.to_owned();
     }
-    let kept = per_line.saturating_sub(2);
-    let head: String = text.chars().take(kept).collect();
-    let cut = head.trim_end();
-    if per_line >= 2 {
-        format!("{cut}..")
-    } else {
-        cut.to_owned()
-    }
+    truncate_with_dots(text, max_width, &measure)
 }
 
-/// Breaks `label` into at most `max_lines` lines of at most `per_line` characters,
-/// at spaces where it can and inside a word where it must.
-pub(super) fn wrap(label: &str, per_line: usize, max_lines: usize) -> Vec<String> {
-    let per_line = per_line.max(1);
-    let mut lines: Vec<String> = Vec::new();
-    for word in label.split_whitespace() {
-        let characters: Vec<char> = word.chars().collect();
-        for piece in characters.chunks(per_line) {
-            let piece: String = piece.iter().collect();
-            let fits = lines.last().is_some_and(|line| {
-                line.chars()
-                    .count()
-                    .saturating_add(1)
-                    .saturating_add(piece.chars().count())
-                    <= per_line
-            });
-            match lines.last_mut().filter(|_| fits) {
-                Some(line) => {
-                    line.push(' ');
-                    line.push_str(&piece);
-                }
-                None => lines.push(piece),
+fn split_wide_word(word: &str, max_width: usize, measure: &impl Fn(&str) -> usize) -> (Vec<String>, bool) {
+    let characters: Vec<char> = word.chars().collect();
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    while start < characters.len() {
+        let mut piece = String::new();
+        let mut taken = 0_usize;
+        for &character in characters.get(start..).unwrap_or_default() {
+            piece.push(character);
+            if measure(&piece) <= max_width {
+                taken = taken.saturating_add(1);
+            } else {
+                let _removed = piece.pop();
+                break;
             }
         }
+        if taken == 0 {
+            return (pieces, true);
+        }
+        pieces.push(piece);
+        start = start.saturating_add(taken);
     }
-    if lines.len() > max_lines && max_lines > 0 {
-        lines.truncate(max_lines);
-        if let Some(last) = lines.last_mut() {
-            *last = ellipsize(&format!("{last} .."), per_line);
+    (pieces, false)
+}
+
+pub(super) fn wrap(
+    label: &str,
+    max_width: usize,
+    max_lines: usize,
+    measure: impl Fn(&str) -> usize,
+) -> Vec<String> {
+    if max_lines == 0 {
+        return Vec::new();
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut overflow = false;
+    for word in label.split_whitespace() {
+        if measure(word) <= max_width {
+            let joined = lines.last().map(|line| format!("{line} {word}"));
+            if let Some(combined) = joined.filter(|candidate| measure(candidate) <= max_width) {
+                if let Some(last) = lines.last_mut() {
+                    *last = combined;
+                }
+            } else {
+                lines.push(word.to_owned());
+            }
+        } else {
+            let (pieces, clipped) = split_wide_word(word, max_width, &measure);
+            lines.extend(pieces);
+            if clipped {
+                overflow = true;
+                break;
+            }
+        }
+        if lines.len() > max_lines {
+            break;
         }
     }
-    lines.truncate(max_lines);
+    if lines.len() > max_lines {
+        lines.truncate(max_lines);
+        overflow = true;
+    }
+    if overflow {
+        if let Some(last) = lines.last_mut() {
+            *last = truncate_with_dots(last, max_width, &measure);
+            if last.is_empty() {
+                drop(lines.pop());
+            }
+        } else if measure("..") <= max_width {
+            lines.push("..".to_owned());
+        }
+    }
     lines
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AREA, GAP, Grid, VerticalScroll, ellipsize, per_line, wrap};
+    use super::{AREA, GAP, Grid, VerticalScroll, ellipsize, text_width_limit, wrap};
+    use crate::settings::canvas::tile_text_width;
     use proptest::prelude::*;
     use tehuti_core::tiles::{Focus, clamp};
 
@@ -422,11 +464,15 @@ mod tests {
         #[test]
         fn captions_never_reach_past_their_tile(
             text in "[A-Z0-9 ().#-]{0,60}",
-            side in super::INPUT_SIDE_MIN..260_usize,
+            side in 60_usize..260_usize,
             points in 8_usize..20,
         ) {
-            let fit = ellipsize(&text, per_line(side, points));
-            prop_assert!(fit.chars().count().saturating_mul(points).saturating_mul(6) / 10 <= side.saturating_sub(12));
+            let limit = text_width_limit(side);
+            let fit = ellipsize(&text, limit, |line| tile_text_width(line, points));
+            prop_assert!(tile_text_width(&fit, points) <= limit);
+            if fit != text {
+                prop_assert!(fit.ends_with(".."));
+            }
         }
 
         #[test]
@@ -445,12 +491,14 @@ mod tests {
         #[test]
         fn wrapped_labels_respect_both_limits(
             label in "[A-Z0-9 #-]{0,60}",
-            per_line in 1_usize..14,
+            side in 60_usize..260_usize,
+            points in 8_usize..20,
             max_lines in 0_usize..4,
         ) {
-            let lines = wrap(&label, per_line, max_lines);
+            let limit = text_width_limit(side);
+            let lines = wrap(&label, limit, max_lines, |line| tile_text_width(line, points));
             prop_assert!(lines.len() <= max_lines);
-            prop_assert!(lines.iter().all(|line| line.chars().count() <= per_line));
+            prop_assert!(lines.iter().all(|line| tile_text_width(line, points) <= limit));
         }
 
         #[test]

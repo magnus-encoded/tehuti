@@ -3,7 +3,7 @@
 use super::{
     AMBER, CYAN, WHITE,
     canvas::{Arrow, Canvas},
-    tiles::{DISPLAY_SIDE, Grid, VerticalScroll, ellipsize, per_line, wrap},
+    tiles::{DISPLAY_SIDE, Grid, VerticalScroll, ellipsize, text_width_limit, wrap},
 };
 use tehuti_core::{
     dispatch::{
@@ -68,10 +68,10 @@ impl Canvas {
     /// Centres up to three wrapped lines in `area`.
     fn tile_text(&mut self, area: Area, lines: &[String], points: usize, colour: [u8; 4]) {
         let (left, top, width, height) = area;
-        let columns = per_line(width, points);
+        let limit = text_width_limit(width);
         let wrapped: Vec<String> = lines
             .iter()
-            .flat_map(|line| wrap(line, columns, 3))
+            .flat_map(|line| wrap(line, limit, 3, |text| self.measured_width(text, points)))
             .take(3)
             .collect();
         let line_height = points.saturating_mul(6).checked_div(5).unwrap_or(points);
@@ -376,7 +376,9 @@ impl Canvas {
                 .saturating_sub(side / 12)
                 .saturating_mul(2),
         );
-        let fitted = ellipsize(text, per_line(side, points));
+        let fitted = ellipsize(text, text_width_limit(side), |line| {
+            self.measured_width(line, points)
+        });
         self.centred(middle, &fitted, points, colour);
     }
 
@@ -530,7 +532,9 @@ impl Canvas {
         let points = side.checked_div(14).unwrap_or(8).max(8);
         for (col, host) in settings.input.remote_hosts.iter().enumerate() {
             if let Some((x, y)) = self.tile_frame(grid, (REMOTE_ROW, col), focus, false) {
-                let host = ellipsize(&host.to_uppercase(), per_line(side, points));
+                let host = ellipsize(&host.to_uppercase(), text_width_limit(side), |line| {
+                    self.measured_width(line, points)
+                });
                 let lines = ["ADD REMOTE".to_owned(), host];
                 self.input_icon((x, y), side, "remote", WHITE);
                 let below = y.saturating_add(side.saturating_mul(7) / 10);
