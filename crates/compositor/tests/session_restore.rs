@@ -736,10 +736,8 @@ mod tests {
         let trace = root.path().join("trace");
         let application_trace = root.path().join("application-trace");
         let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "tests::terminal_restore_only_attaches_and_receives_no_input",
-            ])
+            .arg("--exact")
+            .arg("tests::terminal_restore_only_attaches_and_receives_no_input")
             .env("TEHUTI_TERMINAL_RESTORE_PROBE", "1")
             .env("XDG_DATA_HOME", root.path())
             .env("XDG_DATA_DIRS", root.path())
