@@ -260,7 +260,7 @@ impl SpeechProcess {
                 self.notices.push_back("Speech is down, restarting".into());
                 Supervision::Restarting
             }
-            other => other,
+            Supervision::Stopped | Supervision::Restarting => self.supervision,
         };
     }
 
