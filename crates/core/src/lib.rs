@@ -36,11 +36,16 @@ impl Level {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FocusedWindow {
+    app_id: Option<String>,
+    title: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct State {
     contexts: Vec<Context>,
-    focused_app_id: Option<String>,
-    focused_title: String,
+    focused_window: Option<FocusedWindow>,
     context_ancestors: Option<(Option<String>, Vec<String>)>,
     pad_taken_back: bool,
     guide_held: Option<core::time::Duration>,
@@ -304,7 +309,19 @@ impl State {
 
     /// Whether `app_id` and `title` name the focused window.
     pub(crate) fn has_focus(&self, app_id: Option<&str>, title: &str) -> bool {
-        self.focused_app_id.as_deref() == app_id && self.focused_title == title
+        self.focused_app_id() == app_id && self.focused_title() == title
+    }
+
+    pub(crate) fn focused_app_id(&self) -> Option<&str> {
+        self.focused_window
+            .as_ref()
+            .and_then(|window| window.app_id.as_deref())
+    }
+
+    fn focused_title(&self) -> &str {
+        self.focused_window
+            .as_ref()
+            .map_or("", |window| window.title.as_str())
     }
 
     pub(crate) fn passthrough_context(&self) -> bool {
@@ -370,8 +387,7 @@ impl State {
     pub fn with_contexts(contexts: Vec<Context>) -> Self {
         let mut state = Self {
             contexts,
-            focused_app_id: None,
-            focused_title: String::new(),
+            focused_window: None,
             context_ancestors: None,
             pad_taken_back: false,
             guide_held: None,
@@ -438,20 +454,42 @@ impl State {
             .filter(|zoom| !zoom.is_empty())
     }
 
+    pub fn set_window_focused(&mut self, focused: bool) {
+        if focused {
+            if self.focused_window.is_none() {
+                self.focused_window = Some(FocusedWindow {
+                    app_id: None,
+                    title: String::new(),
+                });
+            }
+        } else {
+            self.focused_window = None;
+        }
+    }
+
     #[must_use]
     pub const fn has_focused_window(&self) -> bool {
-        self.focused_app_id.is_some() || !self.focused_title.is_empty()
+        self.focused_window.is_some()
+    }
+
+    fn own_focused_context(&self) -> Option<&Context> {
+        self.focused_app_id()
+            .and_then(|app_id| own_context(&self.contexts, app_id, self.focused_title()))
     }
 
     #[must_use]
     pub fn is_terminal(&self) -> bool {
-        self.dictation_field.kind == keyboard::FieldKind::Terminal || self.terminal_config().0
+        self.dictation_field.kind == keyboard::FieldKind::Terminal
+            || self
+                .own_focused_context()
+                .and_then(|context| context.keyboard().terminal)
+                .unwrap_or(false)
     }
 
     #[must_use]
     pub fn clipboard_actions(&self, verb: clipboard::ClipboardVerb) -> Vec<Action> {
         verb.actions(
-            focused_context(self).map(Context::clipboard),
+            self.own_focused_context().map(Context::clipboard),
             self.has_focused_window(),
             self.is_terminal(),
         )
@@ -707,7 +745,7 @@ impl State {
         command_overlay::build_groups(
             focused,
             global,
-            self.focused_app_id.as_deref(),
+            self.focused_app_id(),
             self.pad_family,
             self.level,
             self.sticks.active_modifier(),
@@ -891,9 +929,12 @@ fn focus_changed(state: &mut State, event: &Event) -> Vec<Action> {
         return Vec::new();
     };
     let mut actions = plugin::expire(state, core::time::Duration::MAX);
-    let changed = state.focused_app_id != *app_id || state.focused_title != *title;
-    state.focused_app_id.clone_from(app_id);
-    state.focused_title.clone_from(title);
+    let next = (app_id.is_some() || !title.is_empty()).then(|| FocusedWindow {
+        app_id: app_id.clone(),
+        title: title.clone(),
+    });
+    let changed = state.focused_window != next;
+    state.focused_window = next;
     if changed
         && focused_context(state).is_some_and(|context| context.guide_mode() == GuideMode::App)
         && let Ok(text) = tehuti_protocol::Text::new(GUIDE_APP_NOTICE.into())
@@ -1486,13 +1527,9 @@ fn select_title_match<'a, T>(
 }
 
 fn focused_context(state: &State) -> Option<&Context> {
-    let own = state
-        .focused_app_id
-        .as_deref()
-        .and_then(|app_id| own_context(&state.contexts, app_id, &state.focused_title));
-    own.or_else(|| {
+    state.own_focused_context().or_else(|| {
         let (app_id, ancestors) = state.context_ancestors.as_ref()?;
-        if app_id != &state.focused_app_id {
+        if app_id.as_deref() != state.focused_app_id() {
             return None;
         }
         ancestors.iter().find_map(|ancestor| {

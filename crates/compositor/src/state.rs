@@ -1844,6 +1844,9 @@ impl Compositor {
         self.flush_held_utterance();
         self.speech_title.clone_from(&title);
         let _rejection = self.dispatch(DispatchInput::FocusTitle { app_id, title });
+        if self.window_focus.is_some() {
+            self.dispatch.core_mut().set_window_focused(true);
+        }
         self.refresh_speech_vocabulary();
     }
 
@@ -5735,6 +5738,7 @@ impl Compositor {
                     .set_context_ancestors(app_id.clone(), ancestors);
             }
             self.handle(&event);
+            self.dispatch.core_mut().set_window_focused(true);
         }
     }
 

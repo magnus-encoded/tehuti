@@ -2117,8 +2117,7 @@ fn route_event(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
         return;
     }
     if let Event::Speech { text } = &event
-        && let Some(route) =
-            crate::unit_verbs::settings_route(text.as_str(), state.core.focused_app_id.as_deref())
+        && let Some(route) = crate::unit_verbs::settings_route(text.as_str(), state.core.focused_app_id())
     {
         match route {
             crate::unit_verbs::SettingsRoute::Microphone => state.settings.open_microphone(effects),
@@ -2487,7 +2486,7 @@ fn run_command_overlay_action(
         EntryAction::ToggleMute => effects.push(Effect::ToggleMute),
         EntryAction::ToggleMicrophoneMute => effects.push(Effect::ToggleMicrophoneMute),
         EntryAction::ConfigureCurrentContext => effects.push(Effect::ConfigureCurrentContext {
-            app_id: state.core.focused_app_id.clone(),
+            app_id: state.core.focused_app_id().map(str::to_owned),
         }),
         EntryAction::OpenSettings => {
             state.settings.open = true;

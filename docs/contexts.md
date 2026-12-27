@@ -880,6 +880,9 @@ An application context can declare its own chords in a `[clipboard]` table:
 ```toml
 app_id = "kitty"
 
+[keyboard]
+terminal = true
+
 [clipboard]
 copy = { key = "c", mods = ["ctrl", "shift"] }
 paste = { key = "v", mods = ["ctrl", "shift"] }
@@ -887,8 +890,9 @@ paste = { key = "v", mods = ["ctrl", "shift"] }
 
 `copy`, `cut`, `paste` and `select_all` each take a key chord without `hold`,
 or a `sequence`, with the same rules as `[zoom]`. Text, launch, close and other
-actions are rejected. Only the focused application's context supplies
-`[clipboard]`; a `[clipboard]` table in the global `*` context is a
+actions are rejected. Only the focused window's own context supplies
+`[clipboard]` and `terminal = true` for clipboard defaults; launcher ancestors
+do not supply them, and a `[clipboard]` table in the global `*` context is a
 configuration error.
 
 Without a `[clipboard]` entry, an ordinary application gets Ctrl+C for copy,

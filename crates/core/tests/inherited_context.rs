@@ -181,4 +181,43 @@ mod inherited_context {
         );
         assert_eq!(actions, vec![Action::Close]);
     }
+
+    #[test]
+    fn clipboard_uses_only_the_focused_windows_own_context() {
+        use tehuti_protocol::{KeyName, Modifier};
+        let kitty = parse_context(include_str!("../../../dist/contexts/kitty/context.toml")).unwrap();
+        let foot = parse_context("app_id = 'foot'\n[keyboard]\nterminal = true\n").unwrap();
+        for (ancestor, contexts) in [("kitty", vec![kitty]), ("foot", vec![foot])] {
+            let mut state = State::with_contexts(contexts);
+            state.set_context_ancestors(Some("gedit".into()), vec![ancestor.into()]);
+            let (state, _) = step(
+                state,
+                &Event::Focus {
+                    app_id: Some("gedit".into()),
+                    title: "notes.txt".into(),
+                },
+            );
+            for (phrase, key) in [
+                ("copy", KeyName::C),
+                ("cut", KeyName::X),
+                ("paste", KeyName::V),
+                ("select all", KeyName::A),
+            ] {
+                let (_, actions) = step(
+                    state.clone(),
+                    &Event::Speech {
+                        text: Text::new(phrase.into()).unwrap(),
+                    },
+                );
+                assert_eq!(
+                    actions,
+                    vec![Action::Key {
+                        key,
+                        mods: vec![Modifier::Ctrl],
+                    }],
+                    "gedit launched from {ancestor} must keep ordinary clipboard default for {phrase}"
+                );
+            }
+        }
+    }
 }

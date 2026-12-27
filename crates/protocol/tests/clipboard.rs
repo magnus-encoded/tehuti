@@ -167,6 +167,7 @@ fn malformed_button_error_does_not_blame_invalid_clipboard_key() {
 fn shipped_kitty_context_declares_clipboard_chords() {
     let kitty = parse_context(include_str!("../../../dist/contexts/kitty/context.toml"))
         .expect("shipped kitty context must load");
+    assert_eq!(kitty.keyboard().terminal, Some(true));
     let ctrl_shift = vec![Modifier::Ctrl, Modifier::Shift];
     assert_eq!(
         kitty.clipboard(),

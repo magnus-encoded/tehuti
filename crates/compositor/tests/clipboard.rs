@@ -2,7 +2,13 @@
 
 pub mod harness;
 
-use std::{os::unix::net::UnixStream, path::Path, process::Command, sync::Arc};
+use std::{
+    io::Write as _,
+    os::{fd::AsFd as _, unix::net::UnixStream},
+    path::Path,
+    process::Command,
+    sync::Arc,
+};
 
 use smithay::reexports::wayland_server::Display;
 use tehuti::{
@@ -16,10 +22,13 @@ use wayland_client::{
     Connection, Dispatch, QueueHandle, WEnum, delegate_noop,
     globals::{GlobalListContents, registry_queue_init},
     protocol::{
+        wl_buffer::WlBuffer,
         wl_compositor::WlCompositor,
         wl_keyboard::{self, KeyState, WlKeyboard},
         wl_registry::WlRegistry,
         wl_seat::WlSeat,
+        wl_shm::{self, WlShm},
+        wl_shm_pool::WlShmPool,
         wl_surface::WlSurface,
     },
 };
@@ -160,11 +169,29 @@ impl Dispatch<XdgToplevel, ()> for AppClient {
 delegate_noop!(AppClient: ignore WlCompositor);
 delegate_noop!(AppClient: ignore WlSurface);
 delegate_noop!(AppClient: ignore WlSeat);
+delegate_noop!(AppClient: ignore WlShm);
+delegate_noop!(AppClient: ignore WlShmPool);
+delegate_noop!(AppClient: ignore WlBuffer);
 delegate_noop!(AppClient: ignore ZwpTextInputManagerV3);
+
+fn attach_shm_buffer(shm: &WlShm, surface: &WlSurface, handle: &QueueHandle<AppClient>) {
+    const WIDTH: i32 = 80;
+    const HEIGHT: i32 = 80;
+    const STRIDE: i32 = WIDTH.saturating_mul(4);
+    const BYTES: i32 = STRIDE.saturating_mul(HEIGHT);
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(&vec![255; usize::try_from(BYTES).unwrap()])
+        .unwrap();
+    let pool = shm.create_pool(file.as_fd(), BYTES, handle, ());
+    let buffer = pool.create_buffer(0, WIDTH, HEIGHT, STRIDE, wl_shm::Format::Argb8888, handle, ());
+    surface.attach(Some(&buffer), 0, 0);
+    surface.damage_buffer(0, 0, WIDTH, HEIGHT);
+    surface.commit();
+}
 
 fn run_app(
     stream: UnixStream,
-    app_id: String,
+    app_id: Option<String>,
     purpose: Option<ContentPurpose>,
     ready: &harness::Notifier<()>,
 ) -> AppOutput {
@@ -182,10 +209,17 @@ fn run_app(
     let surface = compositor.create_surface(&handle, ());
     let xdg_surface = wm_base.get_xdg_surface(&surface, &handle, ());
     let toplevel = xdg_surface.get_toplevel(&handle, ());
-    toplevel.set_title(app_id.clone());
-    toplevel.set_app_id(app_id);
-    surface.commit();
     let mut client = AppClient::default();
+    if let Some(app_id) = app_id {
+        toplevel.set_title(app_id.clone());
+        toplevel.set_app_id(app_id);
+        surface.commit();
+    } else {
+        let shm: WlShm = globals.bind(&handle, 1..=1, ()).unwrap();
+        surface.commit();
+        let _configured = queue.roundtrip(&mut client).unwrap();
+        attach_shm_buffer(&shm, &surface, &handle);
+    }
     let _mapped = queue.roundtrip(&mut client).unwrap();
     let _focused = queue.roundtrip(&mut client).unwrap();
     if let (Some(input), Some(purpose)) = (&text_input, purpose) {
@@ -237,6 +271,15 @@ fn with_app(
     purpose: Option<ContentPurpose>,
     scenario: impl FnOnce(&mut Compositor, &mut harness::FakeClock),
 ) -> AppOutput {
+    with_optional_app(contexts, Some(app_id), purpose, scenario)
+}
+
+fn with_optional_app(
+    contexts: &[&str],
+    app_id: Option<&str>,
+    purpose: Option<ContentPurpose>,
+    scenario: impl FnOnce(&mut Compositor, &mut harness::FakeClock),
+) -> AppOutput {
     let mut display: Display<Compositor> = Display::new().unwrap();
     let mut compositor = Compositor::new(&display.handle()).unwrap();
     let mut clock = harness::FakeClock::install(&mut compositor);
@@ -253,7 +296,7 @@ fn with_app(
         .unwrap();
     let mut harness = harness::Harness::new();
     let (ready_tx, ready_rx) = harness.channel();
-    let owned_app_id = app_id.to_owned();
+    let owned_app_id = app_id.map(str::to_owned);
     let worker = harness.client(move || run_app(client_end, owned_app_id, purpose, &ready_tx));
     let mut scenario = Some(scenario);
     let mut closing = false;
@@ -588,11 +631,23 @@ fn clipboard_verbs_appear_in_the_what_can_i_say_overlay_and_run_on_confirm() {
 #[test]
 fn shipped_kitty_context_sends_ctrl_shift_clipboard_keys() {
     let kitty = include_str!("../../../dist/contexts/kitty/context.toml");
+    let mut notices = Vec::new();
     let output = with_app(&[kitty], "kitty", None, |compositor, clock| {
         say(compositor, "copy");
         release_taps(clock, compositor);
+        assert_eq!(compositor.visible_notice_text(), None);
         say(compositor, "paste");
         release_taps(clock, compositor);
+        assert_eq!(compositor.visible_notice_text(), None);
+        for phrase in ["cut", "select all"] {
+            say(compositor, phrase);
+            release_taps(clock, compositor);
+            notices.push(
+                compositor
+                    .visible_notice_text()
+                    .unwrap_or_else(|| panic!("{phrase} on kitty must show a notice")),
+            );
+        }
     });
     assert_eq!(
         output.chords,
@@ -600,7 +655,84 @@ fn shipped_kitty_context_sends_ctrl_shift_clipboard_keys() {
             (KeyName::C.evdev_code(), CTRL_SHIFT_MASK),
             (KeyName::V.evdev_code(), CTRL_SHIFT_MASK),
         ],
-        "shipped kitty context must send Ctrl+Shift+C and Ctrl+Shift+V"
+        "shipped kitty context must send Ctrl+Shift+C and Ctrl+Shift+V, never Ctrl+X or Ctrl+A"
+    );
+    assert_eq!(notices, vec!["CUT NOT SUPPORTED", "SELECT ALL NOT SUPPORTED"]);
+}
+
+#[test]
+fn a_context_cannot_take_over_a_clipboard_verb_in_the_what_can_i_say_overlay() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut driver = Driver::bind(dir.path(), tehuti::backend::Backend::Nested).unwrap();
+    let shadowed = "app_id = 'org.example.Greedy'\n\
+        [speech]\n\
+        copy = { key = 'z' }\n\
+        duplicate = { key = 'd' }\n";
+    let output = with_app(&[shadowed], "org.example.Greedy", None, |compositor, clock| {
+        say(compositor, "what can I say");
+        let scene = driver.execute(compositor, Request::Scene).unwrap();
+        let groups = scene["command_overlay"]["groups"].as_array().unwrap();
+        let context_group = groups
+            .iter()
+            .find(|group| group["kind"] == "context")
+            .expect("context group must exist");
+        let context_voices: Vec<&str> = context_group["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|entry| entry["voice"].as_str())
+            .collect();
+        assert!(
+            !context_voices.contains(&"copy"),
+            "reserved clipboard phrase must not appear in context group: {context_voices:?}"
+        );
+        assert!(
+            context_voices.contains(&"duplicate"),
+            "non-reserved phrase must remain in context group: {context_voices:?}"
+        );
+
+        let global_group = groups
+            .iter()
+            .find(|group| group["kind"] == "global")
+            .expect("global group must exist");
+        let global_entries = global_group["entries"].as_array().unwrap();
+        let copy_index = global_entries
+            .iter()
+            .position(|entry| entry["voice"] == "copy")
+            .expect("built-in copy entry must stay in global group");
+        tap(compositor, ButtonName::DpadRight);
+        for _ in 0..copy_index {
+            tap(compositor, ButtonName::DpadDown);
+        }
+        tap(compositor, ButtonName::South);
+        release_taps(clock, compositor);
+        assert!(compositor.command_overlay().is_none());
+    });
+    assert_eq!(
+        output.chords,
+        vec![(KeyName::C.evdev_code(), CONTROL_MASK)],
+        "confirming copy in the overlay must send Ctrl+C, not the shadowed context key"
+    );
+}
+
+#[test]
+fn anonymous_focused_window_receives_default_clipboard_keys() {
+    let output = with_optional_app(&[], None, None, |compositor, clock| {
+        for phrase in ["copy", "cut", "paste", "select all"] {
+            say(compositor, phrase);
+            release_taps(clock, compositor);
+        }
+        assert_eq!(compositor.visible_notice_text(), None);
+    });
+    assert_eq!(
+        output.chords,
+        vec![
+            (KeyName::C.evdev_code(), CONTROL_MASK),
+            (KeyName::X.evdev_code(), CONTROL_MASK),
+            (KeyName::V.evdev_code(), CONTROL_MASK),
+            (KeyName::A.evdev_code(), CONTROL_MASK),
+        ],
+        "a focused window with neither app_id nor title must receive the default clipboard keys"
     );
 }
 
