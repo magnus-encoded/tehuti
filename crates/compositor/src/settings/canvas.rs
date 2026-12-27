@@ -750,6 +750,7 @@ fn layout_width(font: &Font, text: &str, pixels: f32) -> f32 {
     (right - left).max(0.0)
 }
 
+#[cfg(test)]
 #[expect(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,

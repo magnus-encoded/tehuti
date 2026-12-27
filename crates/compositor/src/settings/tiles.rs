@@ -260,7 +260,8 @@ impl Grid {
     }
 }
 
-pub(super) const TILE_TEXT_MARGIN: usize = 4;
+pub(super) const LABEL_LINES: usize = 3;
+const TILE_TEXT_MARGIN: usize = 4;
 
 pub(super) const fn text_width_limit(tile_width: usize) -> usize {
     tile_width.saturating_sub(TILE_TEXT_MARGIN.saturating_mul(2))
@@ -360,9 +361,35 @@ pub(super) fn wrap(
     lines
 }
 
+pub(super) fn fit_label(
+    name: &str,
+    state: &str,
+    rest: &[String],
+    max_width: usize,
+    measure: impl Fn(&str) -> usize,
+) -> Vec<String> {
+    let mut below: Vec<String> = rest
+        .iter()
+        .flat_map(|line| wrap(line, max_width, LABEL_LINES, &measure))
+        .collect();
+    below.truncate(LABEL_LINES.saturating_sub(1));
+    let room = LABEL_LINES.saturating_sub(below.len());
+    let mut lines = wrap(&format!("{name} {state}"), max_width, room, &measure);
+    if !lines.last().is_some_and(|line| line.ends_with(state)) {
+        lines = wrap(name, max_width, room, &measure);
+        if let Some(last) = lines.last_mut() {
+            let with_state = |head: &str| measure(&format!("{head} {state}"));
+            let head = truncate_with_dots(last.trim_end_matches('.'), max_width, &with_state);
+            *last = format!("{head} {state}");
+        }
+    }
+    lines.append(&mut below);
+    lines
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{AREA, GAP, Grid, VerticalScroll, ellipsize, text_width_limit, wrap};
+    use super::{AREA, GAP, Grid, LABEL_LINES, VerticalScroll, ellipsize, fit_label, text_width_limit, wrap};
     use crate::settings::canvas::tile_text_width;
     use proptest::prelude::*;
     use tehuti_core::tiles::{Focus, clamp};
@@ -383,7 +410,60 @@ mod tests {
         first.0 < second_right && second.0 < first_right && first.1 < second_bottom && second.1 < first_bottom
     }
 
+    fn page_label(name: &str, state: &str, rest: &[&str]) -> Vec<String> {
+        let rest: Vec<String> = rest.iter().map(|&line| line.to_owned()).collect();
+        fit_label(name, state, &rest, text_width_limit(100), |line| {
+            tile_text_width(line, 8)
+        })
+    }
+
+    #[test]
+    fn a_long_name_gives_way_to_its_state_and_source() {
+        let long = "STEELSERIES ARCTIS NOVA PRO WIRELESS MONO HEADSET EDITION";
+        let lines = page_label(long, "OFF", &["HEARS ITSELF"]);
+        assert_eq!(lines.len(), LABEL_LINES);
+        assert_eq!(lines.last().map(String::as_str), Some("HEARS ITSELF"));
+        assert!(
+            lines.get(1).is_some_and(|line| line.ends_with(".. OFF")),
+            "{lines:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .all(|line| tile_text_width(line, 8) <= text_width_limit(100))
+        );
+    }
+
+    #[test]
+    fn a_short_name_keeps_every_word() {
+        assert_eq!(page_label("ALL", "", &[]), ["ALL"]);
+        assert_eq!(page_label("AUTO", "", &[]), ["AUTO"]);
+        assert_eq!(page_label("GENERIC PAD #7", "", &[]).join(" "), "GENERIC PAD #7");
+        assert_eq!(page_label("USB", "OFF", &["MIC"]), ["USB OFF", "MIC"]);
+        assert_eq!(
+            page_label("AUDIORELAY", "", &["STREAM", "CONNECTED"]),
+            ["AUDIORELAY", "STREAM", "CONNECTED"]
+        );
+    }
+
     proptest! {
+        #[test]
+        fn labels_fit_and_keep_their_state(
+            name in "[A-Z0-9 #-]{1,60}",
+            off in any::<bool>(),
+            side in 60_usize..260,
+            points in 8_usize..12,
+        ) {
+            prop_assume!(!name.trim().is_empty());
+            let limit = text_width_limit(side);
+            let state = if off { "OFF" } else { "" };
+            let lines = fit_label(&name, state, &["MIC".to_owned()], limit, |line| tile_text_width(line, points));
+            prop_assert!(lines.len() <= LABEL_LINES);
+            prop_assert!(lines.iter().all(|line| tile_text_width(line, points) <= limit), "{lines:?}");
+            prop_assert_eq!(lines.last().map(String::as_str), Some("MIC"));
+            prop_assert!(!off || lines.iter().any(|line| line.ends_with("OFF")), "{lines:?}");
+        }
+
         #[test]
         fn shown_tiles_are_squares_inside_the_area_and_none_overlap(
             rows in prop::collection::vec(0_usize..16, 0..6),
@@ -491,11 +571,10 @@ mod tests {
         #[test]
         fn wrapped_labels_respect_both_limits(
             label in "[A-Z0-9 #-]{0,60}",
-            side in 60_usize..260_usize,
+            limit in 0_usize..250,
             points in 8_usize..20,
             max_lines in 0_usize..4,
         ) {
-            let limit = text_width_limit(side);
             let lines = wrap(&label, limit, max_lines, |line| tile_text_width(line, points));
             prop_assert!(lines.len() <= max_lines);
             prop_assert!(lines.iter().all(|line| tile_text_width(line, points) <= limit));

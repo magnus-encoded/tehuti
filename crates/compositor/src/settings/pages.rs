@@ -3,7 +3,7 @@
 use super::{
     AMBER, CYAN, WHITE,
     canvas::{Arrow, Canvas},
-    tiles::{DISPLAY_SIDE, Grid, VerticalScroll, ellipsize, text_width_limit, wrap},
+    tiles::{DISPLAY_SIDE, Grid, LABEL_LINES, VerticalScroll, ellipsize, fit_label, text_width_limit},
 };
 use tehuti_core::{
     dispatch::{
@@ -27,6 +27,10 @@ const SCREEN: [u8; 4] = [20, 14, 8, 255];
 
 /// A tile's box in reference pixels: left, top, width, height.
 type Area = (usize, usize, usize, usize);
+
+fn line_height(points: usize) -> usize {
+    points.saturating_mul(6).checked_div(5).unwrap_or(points)
+}
 
 impl Canvas {
     /// Draws the frame of tile (`row`, `col`) and returns its corner, or none when the row lacks it.
@@ -67,27 +71,36 @@ impl Canvas {
 
     /// Centres up to three wrapped lines in `area`.
     fn tile_text(&mut self, area: Area, lines: &[String], points: usize, colour: [u8; 4]) {
+        if let Some((name, rest)) = lines.split_first() {
+            self.tile_label(area, (name, true), rest, points, colour);
+        }
+    }
+
+    fn tile_label(
+        &mut self,
+        area: Area,
+        (name, enabled): (&str, bool),
+        rest: &[String],
+        points: usize,
+        colour: [u8; 4],
+    ) {
+        let state = if enabled { "" } else { "OFF" };
+        let fitted = fit_label(name, state, rest, text_width_limit(area.2), |text| {
+            self.measured_width(text, points)
+        });
+        self.tile_lines(area, &fitted, points, line_height(points), colour);
+    }
+
+    fn tile_lines(&mut self, area: Area, lines: &[String], points: usize, pitch: usize, colour: [u8; 4]) {
         let (left, top, width, height) = area;
-        let limit = text_width_limit(width);
-        let wrapped: Vec<String> = lines
-            .iter()
-            .flat_map(|line| wrap(line, limit, 3, |text| self.measured_width(text, points)))
-            .take(3)
-            .collect();
-        let default_line_height = points.saturating_mul(6).checked_div(5).unwrap_or(points);
-        let line_height = height
-            .checked_div(wrapped.len())
-            .map_or(default_line_height, |slot| {
-                default_line_height.min(slot.max(points))
-            });
-        let last = wrapped.len().saturating_sub(1);
+        let last = lines.len().saturating_sub(1);
         let middle = (
             left.saturating_mul(2).saturating_add(width),
             top.saturating_mul(2).saturating_add(height),
         );
-        for (index, line) in wrapped.iter().enumerate() {
+        for (index, line) in lines.iter().enumerate() {
             let twice = index.saturating_mul(2);
-            let offset = twice.abs_diff(last).saturating_mul(line_height);
+            let offset = twice.abs_diff(last).saturating_mul(pitch);
             let above = twice < last;
             let centre_y = if above {
                 middle.1.saturating_sub(offset)
@@ -96,6 +109,36 @@ impl Canvas {
             };
             self.centred((middle.0, centre_y), line, points, colour);
         }
+    }
+
+    fn controller_name(
+        &mut self,
+        corner: (usize, usize),
+        side: usize,
+        name: &str,
+        points: usize,
+        colour: [u8; 4],
+    ) {
+        let (x, y) = corner;
+        let lines = fit_label(name, "", &[], text_width_limit(side), |text| {
+            self.measured_width(text, points)
+        });
+        let height = side / 4;
+        let (down, pitch) = if lines.len() < LABEL_LINES {
+            (side.saturating_mul(2) / 3, line_height(points))
+        } else {
+            (
+                side.saturating_mul(63) / 100,
+                line_height(points).min((height / LABEL_LINES).max(points)),
+            )
+        };
+        self.tile_lines(
+            (x, y.saturating_add(down), side, height),
+            &lines,
+            points,
+            pitch,
+            colour,
+        );
     }
 
     pub(super) fn display(&mut self, settings: &Settings) {
@@ -290,9 +333,9 @@ impl Canvas {
                 corner,
                 side,
                 if settings.modality_log {
-                    "LOCAL ACTIVITY LOG ON"
+                    "ACTIVITY LOG ON"
                 } else {
-                    "LOCAL ACTIVITY LOG OFF"
+                    "ACTIVITY LOG OFF"
                 },
                 8,
                 WHITE,
@@ -439,12 +482,7 @@ impl Canvas {
                 self.selected_outline((x, y), side);
             }
             self.pad_drawing((x, y), side, controller.kind(), colour);
-            self.tile_text(
-                (x, y.saturating_add(side.saturating_mul(63) / 100), side, side / 4),
-                core::slice::from_ref(&controller.label),
-                points,
-                colour,
-            );
+            self.controller_name((x, y), side, &controller.label, points, colour);
             self.tile_foot(
                 (x, y),
                 side,
@@ -583,9 +621,8 @@ impl Canvas {
                         self.mic_drawing((x, y), side, MicKind::Generic, DIM);
                     }
                 }
-                let words = if enabled { label } else { format!("{label} OFF") };
                 let source = microphone.map(tehuti_core::dispatch::Microphone::source);
-                let mut lines = vec![words];
+                let mut lines = Vec::new();
                 if let Some(source) = &source {
                     lines.push(if source.kind.loops_back() {
                         "HEARS ITSELF".to_owned()
@@ -604,7 +641,8 @@ impl Canvas {
                     colour
                 };
                 let below = y.saturating_add(side.saturating_mul(7) / 10);
-                self.tile_text((x, below, side, side / 4), &lines, points, colour);
+                let area = (x, below, side, side / 4);
+                self.tile_label(area, (&label, enabled), &lines, points, colour);
             }
         }
     }

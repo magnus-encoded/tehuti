@@ -377,25 +377,6 @@ fn build_line() -> String {
 }
 
 #[must_use]
-pub fn tile_text_width(text: &str, points: usize) -> usize {
-    canvas::tile_text_width(text, points)
-}
-
-#[must_use]
-pub fn wrap_tile_text(label: &str, tile_width: usize, points: usize, max_lines: usize) -> Vec<String> {
-    tiles::wrap(label, tiles::text_width_limit(tile_width), max_lines, |line| {
-        canvas::tile_text_width(line, points)
-    })
-}
-
-#[must_use]
-pub fn ellipsize_tile_text(text: &str, tile_width: usize, points: usize) -> String {
-    tiles::ellipsize(text, tiles::text_width_limit(tile_width), |line| {
-        canvas::tile_text_width(line, points)
-    })
-}
-
-#[must_use]
 pub fn buffer(settings: &Settings, speech: &str, size: (i32, i32)) -> Option<MemoryRenderBuffer> {
     if !settings.open {
         return None;
