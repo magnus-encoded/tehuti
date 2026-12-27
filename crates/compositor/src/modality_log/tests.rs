@@ -404,3 +404,379 @@ proptest! {
         prop_assert!(report.session_ms <= span.last_unix_ms.saturating_sub(span.first_unix_ms), "{report:?}");
     }
 }
+
+#[derive(Clone, Default)]
+struct CapturedLogs(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for CapturedLogs {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .map_err(|_| std::io::Error::other("log lock poisoned"))?
+            .extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl CapturedLogs {
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
+struct ScriptedTransport {
+    outcomes: std::sync::Mutex<std::collections::VecDeque<std::io::Result<()>>>,
+    bodies: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl otlp::Transport for ScriptedTransport {
+    fn post(
+        &self,
+        _endpoint: &otlp::Endpoint,
+        body: &str,
+        _timeout: Duration,
+        _cancel: &core::sync::atomic::AtomicBool,
+    ) -> std::io::Result<()> {
+        self.bodies
+            .lock()
+            .map_err(|_| std::io::Error::other("bodies lock poisoned"))?
+            .push(body.to_owned());
+        self.outcomes
+            .lock()
+            .map_err(|_| std::io::Error::other("outcomes lock poisoned"))?
+            .pop_front()
+            .unwrap_or(Ok(()))
+    }
+}
+
+fn any_record() -> impl Strategy<Value = Record> {
+    let modality = prop_oneof![
+        Just(Modality::Keyboard),
+        Just(Modality::Pad),
+        Just(Modality::Voice),
+        Just(Modality::Pointer),
+        Just(Modality::Osk),
+    ];
+    let key_class = prop_oneof![
+        Just(KeyClass::TextEntry),
+        Just(KeyClass::Shortcut),
+        Just(KeyClass::Navigation),
+        Just(KeyClass::Editing),
+        Just(KeyClass::Function),
+    ];
+    let surface = prop_oneof![
+        Just(Surface::Launcher),
+        Just(Surface::SystemMenu),
+        Just(Surface::Keyboard),
+        Just(Surface::ChoiceList),
+    ];
+    let outcome = prop_oneof![
+        Just(SpeechOutcome::Matched),
+        Just(SpeechOutcome::Unmatched),
+        Just(SpeechOutcome::Dictated),
+    ];
+    let app_id = prop_oneof![
+        Just(None),
+        Just(Some("editor".to_owned())),
+        Just(Some("foot".to_owned()))
+    ];
+    prop_oneof![
+        Just(Record::SessionStart),
+        Just(Record::SessionEnd),
+        (
+            modality.clone(),
+            app_id.clone(),
+            proptest::option::of(key_class.clone())
+        )
+            .prop_map(|(modality, app_id, key_class)| Record::Input {
+                modality,
+                app_id,
+                key_class,
+            }),
+        (outcome, app_id.clone()).prop_map(|(outcome, app_id)| Record::Speech { outcome, app_id }),
+        (app_id.clone(), key_class, 0_u64..60_000).prop_map(|(app_id, key_class, after_ms)| {
+            Record::Fallback {
+                app_id,
+                key_class,
+                after_ms,
+            }
+        }),
+        (surface, modality, app_id).prop_map(|(surface, modality, app_id)| {
+            Record::SurfaceOpened {
+                surface,
+                modality,
+                app_id,
+            }
+        }),
+    ]
+}
+
+#[test]
+fn endpoint_parsing_accepts_http_and_https_and_rejects_unusable_values() {
+    assert_eq!(otlp::Endpoint::parse(""), Ok(None), "empty");
+    assert_eq!(otlp::Endpoint::parse("   \t "), Ok(None), "whitespace");
+    assert_eq!(
+        otlp::Endpoint::parse("http://localhost:4318")
+            .unwrap()
+            .unwrap()
+            .logs_url(),
+        "http://localhost:4318/v1/logs"
+    );
+    assert_eq!(
+        otlp::Endpoint::parse("http://localhost:4318/")
+            .unwrap()
+            .unwrap()
+            .logs_url(),
+        "http://localhost:4318/v1/logs"
+    );
+    assert_eq!(
+        otlp::Endpoint::parse("https://otel.example.com:4318/otlp/")
+            .unwrap()
+            .unwrap()
+            .logs_url(),
+        "https://otel.example.com:4318/otlp/v1/logs"
+    );
+    assert_eq!(
+        otlp::Endpoint::parse("http://[::1]:4318")
+            .unwrap()
+            .unwrap()
+            .logs_url(),
+        "http://[::1]:4318/v1/logs"
+    );
+    assert_eq!(
+        otlp::Endpoint::parse("localhost:4318"),
+        Err(otlp::EndpointError::MissingScheme)
+    );
+    assert_eq!(
+        otlp::Endpoint::parse("ftp://localhost:4318"),
+        Err(otlp::EndpointError::MissingScheme)
+    );
+    for invalid in [
+        "http://",
+        "https:///",
+        "http://localhost:4318 extra",
+        "http://localhost:4318?query=1",
+        "http://localhost:4318#frag",
+        "http://localhost:4318\"quote",
+    ] {
+        assert_eq!(
+            otlp::Endpoint::parse(invalid),
+            Err(otlp::EndpointError::InvalidUrl),
+            "{invalid}"
+        );
+    }
+}
+
+proptest! {
+    #[test]
+    fn every_encoded_otlp_record_matches_the_jsonl_record_fields(
+        time_unix_ms in 0_u64..2_000_000_000_000_u64,
+        record in any_record(),
+    ) {
+        let line = Line {
+            time_unix_ms,
+            record: record.clone(),
+        };
+        let payload = otlp::encode_batch(&[line]);
+        let resource_attrs = payload["resourceLogs"][0]["resource"]["attributes"]
+            .as_array()
+            .unwrap();
+        let has_service_name = resource_attrs.iter().any(|attr| {
+            attr["key"] == "service.name" && attr["value"]["stringValue"] == otlp::SERVICE_NAME
+        });
+        let has_service_version = resource_attrs.iter().any(|attr| {
+            attr["key"] == "service.version" && attr["value"]["stringValue"] == otlp::service_version()
+        });
+        prop_assert!(has_service_name, "service.name missing");
+        prop_assert!(has_service_version, "service.version missing");
+
+        let log_record = &payload["resourceLogs"][0]["scopeLogs"][0]["logRecords"][0];
+        let expected_time = time_unix_ms.saturating_mul(1_000_000).to_string();
+        prop_assert_eq!(
+            log_record["timeUnixNano"].as_str(),
+            Some(expected_time.as_str())
+        );
+
+        let serialized = serde_json::to_value(&record).unwrap();
+        let object = serialized.as_object().unwrap();
+        prop_assert_eq!(
+            log_record["body"]["stringValue"].as_str(),
+            object.get("name").and_then(serde_json::Value::as_str)
+        );
+        let expected_keys: std::collections::BTreeSet<String> = object
+            .iter()
+            .filter(|(key, value)| key.as_str() != "name" && !value.is_null())
+            .map(|(key, _)| format!("tehuti.{key}"))
+            .collect();
+        let actual_keys: std::collections::BTreeSet<String> = log_record["attributes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|attr| attr["key"].as_str().unwrap().to_owned())
+            .collect();
+        prop_assert_eq!(actual_keys, expected_keys);
+    }
+}
+
+#[test]
+fn exporter_batches_at_size_or_interval_and_flushes_on_shutdown() {
+    let bodies = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let transport = ScriptedTransport {
+        outcomes: std::sync::Mutex::new(std::collections::VecDeque::new()),
+        bodies: std::sync::Arc::clone(&bodies),
+    };
+    let endpoint = otlp::Endpoint::parse("http://localhost:4318").unwrap().unwrap();
+    let config = otlp::Config {
+        batch_size: 4,
+        flush_interval: Duration::from_millis(80),
+        request_timeout: Duration::from_secs(1),
+        queue_capacity: 20,
+        shutdown_wait: Duration::from_secs(1),
+    };
+    let exporter = otlp::Exporter::spawn(endpoint, transport, config).unwrap();
+    for index in 0..4_u64 {
+        exporter.enqueue(Line {
+            time_unix_ms: index,
+            record: Record::SessionStart,
+        });
+    }
+    for _ in 0..50 {
+        if !bodies.lock().unwrap().is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(bodies.lock().unwrap().len(), 1, "size batch sent immediately");
+
+    for index in 10..12_u64 {
+        exporter.enqueue(Line {
+            time_unix_ms: index,
+            record: Record::SessionStart,
+        });
+    }
+    for _ in 0..50 {
+        if bodies.lock().unwrap().len() >= 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(bodies.lock().unwrap().len(), 2, "interval batch sent");
+
+    exporter.enqueue(Line {
+        time_unix_ms: 99,
+        record: Record::SessionEnd,
+    });
+    exporter.flush_and_stop();
+    assert_eq!(bodies.lock().unwrap().len(), 3, "shutdown flushed remainder");
+}
+
+#[test]
+fn exporter_drops_failed_batches_warns_once_and_logs_dropped_count_on_recovery() {
+    let logs = CapturedLogs::default();
+    let writer = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_max_level(tracing::Level::INFO)
+        .with_writer(move || writer.clone())
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let bodies = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut outcomes = std::collections::VecDeque::new();
+    outcomes.push_back(Err(std::io::Error::other("collector down")));
+    outcomes.push_back(Err(std::io::Error::other("still down")));
+    outcomes.push_back(Ok(()));
+    outcomes.push_back(Ok(()));
+    let transport = ScriptedTransport {
+        outcomes: std::sync::Mutex::new(outcomes),
+        bodies: std::sync::Arc::clone(&bodies),
+    };
+    let endpoint = otlp::Endpoint::parse("http://localhost:4318").unwrap().unwrap();
+    let config = otlp::Config {
+        batch_size: 2,
+        flush_interval: Duration::from_secs(5),
+        request_timeout: Duration::from_secs(1),
+        queue_capacity: 20,
+        shutdown_wait: Duration::from_secs(1),
+    };
+    let exporter = otlp::Exporter::spawn(endpoint, transport, config).unwrap();
+    for index in 0..8_u64 {
+        exporter.enqueue(Line {
+            time_unix_ms: index,
+            record: Record::SessionStart,
+        });
+    }
+    exporter.flush_and_stop();
+    assert_eq!(bodies.lock().unwrap().len(), 4, "no retries of failed batches");
+    assert_eq!(exporter.dropped(), 4, "two batches of two dropped");
+    let captured = logs.text();
+    let warnings = captured
+        .lines()
+        .filter(|line| line.contains("WARN") && line.contains("otlp activity log export failed"))
+        .count();
+    let recoveries = captured
+        .lines()
+        .filter(|line| line.contains("INFO") && line.contains("otlp activity log export resumed"))
+        .collect::<Vec<_>>();
+    assert_eq!(warnings, 1, "one warning on first failure: {captured}");
+    assert_eq!(recoveries.len(), 1, "one recovery line: {captured}");
+    assert!(
+        recoveries[0].contains("dropped=4"),
+        "recovery reports dropped count: {captured}"
+    );
+}
+
+#[test]
+fn missing_curl_warns_once_naming_the_package() {
+    let logs = CapturedLogs::default();
+    let writer = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_max_level(tracing::Level::WARN)
+        .with_writer(move || writer.clone())
+        .finish();
+    let available = tracing::subscriber::with_default(subscriber, || {
+        otlp::CurlTransport::program_at(PathBuf::from("/nonexistent/tehuti-missing-curl")).available()
+    });
+    assert!(!available, "missing binary is unavailable");
+    let captured = logs.text();
+    let warnings = captured
+        .lines()
+        .filter(|line| line.contains("WARN") && line.contains("curl"))
+        .count();
+    assert_eq!(warnings, 1, "one warning naming curl: {captured}");
+}
+
+#[test]
+fn older_lines_in_the_local_file_are_not_sent() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("modality.jsonl");
+    std::fs::write(
+        &path,
+        "{\"time_unix_ms\":1,\"name\":\"input\",\"modality\":\"keyboard\",\"app_id\":\"older-app\",\"key_class\":\"text_entry\"}\n",
+    )
+    .unwrap();
+    let bodies = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let transport = ScriptedTransport {
+        outcomes: std::sync::Mutex::new(std::collections::VecDeque::new()),
+        bodies: std::sync::Arc::clone(&bodies),
+    };
+    let endpoint = otlp::Endpoint::parse("http://localhost:4318").unwrap().unwrap();
+    let exporter = otlp::Exporter::spawn(endpoint, transport, otlp::Config::default()).unwrap();
+    let sink = FileSink::open(path, FileSink::DEFAULT_CAP_BYTES).unwrap();
+    let recorder = Recorder::start_with_exporter(sink, stamp(10), Some(exporter));
+    drop(recorder.end(stamp(20)));
+    let joined = bodies.lock().unwrap().join("\n");
+    assert!(
+        !joined.contains("older-app"),
+        "older lines from file must not be sent: {joined}"
+    );
+    assert!(
+        joined.contains("session_start") && joined.contains("session_end"),
+        "new lines are sent: {joined}"
+    );
+}

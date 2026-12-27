@@ -295,8 +295,18 @@ Writing `off` to `$XDG_CONFIG_HOME/tehuti/modality-log` (otherwise
 Records contain input kind, key class and app id, never typed text or transcripts.
 `tehuti --keyboard-report [log-file]` ranks situations that needed the keyboard,
 with the dates and session hours the log covers and each situation's rate per hour.
-Nothing leaves the machine by default. OTLP export is separate work in #916
-and stays off until configured.
+Nothing leaves the machine by default.
+
+To send new activity records to an OpenTelemetry collector, put the collector's
+base URL (for example `http://localhost:4318`) on the first line of
+`$XDG_CONFIG_HOME/tehuti/otlp-endpoint` (otherwise
+`$HOME/.config/tehuti/otlp-endpoint`). Tehuti reads that file at startup,
+ignores `OTEL_*` environment variables, and posts OTLP JSON log records to
+`<base URL>/v1/logs` through `curl`. Only new activity log records are sent
+(input kind, key class, outcome, view, app id and time), never typed text,
+transcripts, older lines from `modality.jsonl` or the speech take log. Leaving
+the file absent or its first line empty, or turning the local activity log off,
+sends nothing.
 
 Writing `on` to the same switch file, or turning the tile on, also records
 each speech take in `speech.jsonl` beside the modality log: the focused app
