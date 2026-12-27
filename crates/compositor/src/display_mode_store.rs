@@ -1,6 +1,10 @@
 //! The confirmed display choice, replaced atomically in the user config directory.
 
-use std::{io, io::Write as _, path::PathBuf};
+use std::{
+    io,
+    io::Write as _,
+    path::{Path, PathBuf},
+};
 
 /// `$XDG_CONFIG_HOME`, otherwise `$HOME/.config`.
 ///
@@ -23,6 +27,11 @@ impl Store {
     #[must_use]
     pub const fn new(path: PathBuf) -> Self {
         Self { path }
+    }
+
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 
     /// # Errors

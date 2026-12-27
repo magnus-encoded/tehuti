@@ -1,4 +1,4 @@
-//! The modality log: which input kind carried each action, kept on this machine to show where the keyboard is still needed.
+//! The modality log: which input kind carried each action, and [its export](https://github.com/magnus-encoded/tehuti/issues/916).
 //!
 //! A record holds an input kind, a key class, the focused app id and a time. It never holds typed text, key codes
 //! of text keys or transcripts: the record types have no field that could carry them.
@@ -10,6 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub mod otlp;
 pub mod report;
 
 /// The input kind that carried one action.
@@ -64,6 +65,17 @@ impl KeyClass {
             Self::Function => "function",
         }
     }
+
+    #[must_use]
+    pub(crate) const fn wire_str(self) -> &'static str {
+        match self {
+            Self::TextEntry => "text_entry",
+            Self::Shortcut => "shortcut",
+            Self::Navigation => "navigation",
+            Self::Editing => "editing",
+            Self::Function => "function",
+        }
+    }
 }
 
 /// A view that opened during one action.
@@ -88,6 +100,16 @@ impl Surface {
             Self::ChoiceList => "choice list",
         }
     }
+
+    #[must_use]
+    pub(crate) const fn wire_str(self) -> &'static str {
+        match self {
+            Self::Launcher => "launcher",
+            Self::SystemMenu => "system_menu",
+            Self::Keyboard => "keyboard",
+            Self::ChoiceList => "choice_list",
+        }
+    }
 }
 
 /// What one transcript became, judged before it is routed.
@@ -100,6 +122,17 @@ pub enum SpeechOutcome {
     Unmatched,
     /// The on-screen keyboard or a password field takes it as text.
     Dictated,
+}
+
+impl SpeechOutcome {
+    #[must_use]
+    pub(crate) const fn wire_str(self) -> &'static str {
+        match self {
+            Self::Matched => "matched",
+            Self::Unmatched => "unmatched",
+            Self::Dictated => "dictated",
+        }
+    }
 }
 
 /// One entry of the modality log.
@@ -244,6 +277,7 @@ impl Sink for Vec<String> {
 #[derive(Debug)]
 pub struct Recorder<S: Sink> {
     sink: S,
+    exporter: Option<otlp::Exporter>,
     held_command_modifiers: Vec<u32>,
     fallback: FallbackWatch,
     failing: bool,
@@ -253,8 +287,14 @@ impl<S: Sink> Recorder<S> {
     /// Opens a session span.
     #[must_use]
     pub fn start(sink: S, when: Stamp) -> Self {
+        Self::start_with_exporter(sink, when, None)
+    }
+
+    #[must_use]
+    pub fn start_with_exporter(sink: S, when: Stamp, exporter: Option<otlp::Exporter>) -> Self {
         let mut recorder = Self {
             sink,
+            exporter,
             held_command_modifiers: Vec::new(),
             fallback: FallbackWatch::default(),
             failing: false,
@@ -267,7 +307,24 @@ impl<S: Sink> Recorder<S> {
     #[must_use]
     pub fn end(mut self, when: Stamp) -> S {
         self.write(when, Record::SessionEnd);
+        if let Some(exporter) = self.exporter.take() {
+            exporter.flush_and_stop();
+        }
         self.sink
+    }
+
+    #[must_use]
+    pub fn stop_export_and_end(mut self, when: Stamp) -> S {
+        if let Some(exporter) = self.exporter.take() {
+            exporter.stop_immediately();
+        }
+        self.write(when, Record::SessionEnd);
+        self.sink
+    }
+
+    #[must_use]
+    pub fn otlp_dropped_counter(&self) -> Option<std::sync::Arc<core::sync::atomic::AtomicU64>> {
+        self.exporter.as_ref().map(otlp::Exporter::dropped_counter)
     }
 
     /// One hardware key change, by evdev code.
@@ -372,6 +429,9 @@ impl<S: Sink> Recorder<S> {
                     tracing::warn!(%error, "modality log not written");
                 }
             }
+        }
+        if let Some(exporter) = self.exporter.as_ref() {
+            exporter.enqueue(line);
         }
     }
 }

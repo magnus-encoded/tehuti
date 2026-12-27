@@ -184,7 +184,8 @@ pub struct Compositor {
     menu_failures: (std::sync::mpsc::Sender<String>, std::sync::mpsc::Receiver<String>),
     settings_display: crate::settings::Display,
     bar_font_store: Option<crate::display_mode_store::Store>,
-    modality_log_store: Option<(crate::display_mode_store::Store, std::path::PathBuf)>,
+    modality_log_store: Option<ModalityLogStore>,
+    modality_log_otlp_dropped: Option<std::sync::Arc<core::sync::atomic::AtomicU64>>,
     /// The pad that drives Tehuti; previews before confirmation too.
     controller_names: Vec<String>,
     /// Pads the user turned off on the Input page.
@@ -299,6 +300,14 @@ pub struct Compositor {
     display: DisplayHandle,
     /// Commits held back because their client buffer is not ready yet.
     waiting_buffers: crate::buffer_gate::Waiting,
+}
+
+#[derive(Debug)]
+struct ModalityLogStore {
+    switch: crate::display_mode_store::Store,
+    path: std::path::PathBuf,
+    otlp_endpoint: Option<crate::modality_log::otlp::Endpoint>,
+    curl_available: Option<bool>,
 }
 
 #[derive(Debug)]
@@ -458,6 +467,7 @@ impl Compositor {
             settings_display: crate::settings::Display::default(),
             bar_font_store: None,
             modality_log_store: None,
+            modality_log_otlp_dropped: None,
             controller_names: Vec::new(),
             disabled_controllers: Vec::new(),
             recentre_requests: Vec::new(),
@@ -1593,7 +1603,13 @@ impl Compositor {
     /// Loads the local logging choice and starts recording when enabled.
     pub fn load_modality_log(&mut self, store: crate::display_mode_store::Store, path: std::path::PathBuf) {
         let enabled = crate::modality_log::enabled(&store);
-        self.modality_log_store = Some((store, path));
+        let otlp_endpoint = crate::modality_log::otlp::Endpoint::load(&store.sibling("otlp-endpoint"));
+        self.modality_log_store = Some(ModalityLogStore {
+            switch: store,
+            path,
+            otlp_endpoint,
+            curl_available: None,
+        });
         self.apply_modality_log(enabled);
     }
 
@@ -1602,7 +1618,7 @@ impl Compositor {
             .modality_log_store
             .as_ref()
             .ok_or_else(|| std::io::Error::other("modality log settings unavailable"))
-            .and_then(|(store, _)| store.write(if enabled { "on" } else { "off" }));
+            .and_then(|config| config.switch.write(if enabled { "on" } else { "off" }));
         match result {
             Ok(()) => {
                 self.apply_modality_log(enabled);
@@ -1615,15 +1631,45 @@ impl Compositor {
         }
     }
 
+    fn start_otlp_exporter(&mut self) -> Option<crate::modality_log::otlp::Exporter> {
+        let config = self.modality_log_store.as_mut()?;
+        let endpoint = config.otlp_endpoint.as_ref()?.clone();
+        let transport = crate::modality_log::otlp::CurlTransport::default();
+        let available = *config.curl_available.get_or_insert_with(|| transport.available());
+        if !available {
+            return None;
+        }
+        match crate::modality_log::otlp::Exporter::spawn(
+            endpoint,
+            transport,
+            crate::modality_log::otlp::Config::default(),
+        ) {
+            Ok(exporter) => Some(exporter),
+            Err(error) => {
+                tracing::warn!(%error, "otlp activity log export not started");
+                None
+            }
+        }
+    }
+
     fn apply_modality_log(&mut self, enabled: bool) {
-        drop(self.end_modality_log());
-        if enabled && let Some((_, path)) = &self.modality_log_store {
-            match crate::modality_log::FileSink::open(
-                path.clone(),
-                crate::modality_log::FileSink::DEFAULT_CAP_BYTES,
-            ) {
+        let stop_stamp = self.modality_stamp();
+        drop(
+            self.modality_log
+                .take()
+                .map(|log| log.stop_export_and_end(stop_stamp)),
+        );
+        if enabled && let Some(path) = self.modality_log_store.as_ref().map(|config| config.path.clone()) {
+            match crate::modality_log::FileSink::open(path, crate::modality_log::FileSink::DEFAULT_CAP_BYTES)
+            {
                 Ok(sink) => {
-                    self.set_modality_log(crate::modality_log::Recorder::start(sink, self.modality_stamp()));
+                    let exporter = self.start_otlp_exporter();
+                    let start_stamp = self.modality_stamp();
+                    self.set_modality_log(crate::modality_log::Recorder::start_with_exporter(
+                        sink,
+                        start_stamp,
+                        exporter,
+                    ));
                 }
                 Err(error) => tracing::warn!(%error, "modality log not started"),
             }
@@ -1633,6 +1679,7 @@ impl Compositor {
 
     /// Starts the modality log; every later action is recorded to it.
     pub fn set_modality_log(&mut self, recorder: crate::modality_log::SessionRecorder) {
+        self.modality_log_otlp_dropped = recorder.otlp_dropped_counter();
         self.modality_log = Some(recorder);
     }
 
@@ -1640,6 +1687,13 @@ impl Compositor {
     pub fn end_modality_log(&mut self) -> Option<crate::modality_log::FileSink> {
         let stamp = self.modality_stamp();
         self.modality_log.take().map(|log| log.end(stamp))
+    }
+
+    #[must_use]
+    pub fn modality_log_otlp_dropped(&self) -> u64 {
+        self.modality_log_otlp_dropped
+            .as_ref()
+            .map_or(0, |count| count.load(core::sync::atomic::Ordering::Acquire))
     }
 
     fn modality_stamp(&self) -> crate::modality_log::Stamp {
