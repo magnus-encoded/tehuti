@@ -13,6 +13,7 @@ mod system_menu {
             .env("PATH", "")
             .env("XDG_DATA_HOME", directory.path())
             .env("XDG_DATA_DIRS", directory.path())
+            .env("TEHUTI_TEST_DATA_ROOT", directory.path())
             .output()
             .unwrap();
         assert!(

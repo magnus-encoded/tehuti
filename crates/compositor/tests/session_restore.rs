@@ -743,6 +743,7 @@ mod tests {
             .env("TEHUTI_TERMINAL_RESTORE_PROBE", "1")
             .env("XDG_DATA_HOME", root.path())
             .env("XDG_DATA_DIRS", root.path())
+            .env("TEHUTI_TEST_DATA_ROOT", root.path())
             .env("PATH", root.path())
             .env("TEHUTI_TERMINAL_TRACE", &trace)
             .env("TEHUTI_APPLICATION_TRACE", &application_trace)

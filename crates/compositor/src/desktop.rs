@@ -1,5 +1,7 @@
 //! Desktop entry launch boundary.
 
+use std::path::{Path, PathBuf};
+
 /// Launches an installed desktop entry through the desktop's launcher.
 ///
 /// # Errors
@@ -19,60 +21,70 @@ pub fn launch_for(entry_id: &str, socket: &std::ffi::OsStr) -> Result<crate::lau
     if entry_id.is_empty() || entry_id.starts_with('-') || entry_id.contains('/') || entry_id.contains('\0') {
         return Err("invalid desktop entry id".into());
     }
-    Ok(crate::launch::Launch::new("gtk-launch", entry_id)
+    let launch = crate::launch::Launch::new("gtk-launch", entry_id)
         .arg(entry_id)
-        .on_socket(socket))
+        .on_socket(socket);
+    Ok(match std::env::join_paths(crate::data_dirs::directories()) {
+        Ok(directories) => launch.with_env("XDG_DATA_DIRS", directories),
+        Err(_) => launch,
+    })
 }
 
 /// Discovers desktop entry ids in the XDG data directories.
 #[must_use]
 pub fn installed_entries() -> Vec<String> {
-    let mut directories = Vec::new();
-    if let Some(home) = std::env::var_os("XDG_DATA_HOME") {
-        directories.push(std::path::PathBuf::from(home));
-    } else if let Some(home) = std::env::var_os("HOME") {
-        directories.push(std::path::PathBuf::from(home).join(".local/share"));
-    }
-    directories.extend(std::env::split_paths(
-        &std::env::var_os("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into()),
-    ));
-    entries_in(&directories)
+    entries_in(&crate::data_dirs::directories())
 }
 
 /// Discovers desktop entry ids beneath the supplied data directories.
 #[must_use]
-pub fn entries_in(directories: &[std::path::PathBuf]) -> Vec<String> {
+pub fn entries_in(directories: &[PathBuf]) -> Vec<String> {
     let mut entries = Vec::new();
-    for directory in directories {
-        collect_entries(&directory.join("applications"), "", 0, &mut entries);
-    }
+    visit_entries(directories, |entry_id, _| entries.push(entry_id));
     entries
 }
 
-fn collect_entries(directory: &std::path::Path, prefix: &str, depth: usize, entries: &mut Vec<String>) {
+pub(crate) fn visit_entries(directories: &[PathBuf], mut visit: impl FnMut(String, &Path)) {
+    let mut seen = std::collections::HashSet::new();
+    for directory in directories {
+        desktop_entries(&directory.join("applications"), "", 0, &mut seen, &mut visit);
+    }
+}
+
+fn desktop_entries(
+    directory: &Path,
+    prefix: &str,
+    depth: usize,
+    seen: &mut std::collections::HashSet<String>,
+    visit: &mut impl FnMut(String, &Path),
+) {
     if depth >= 16 {
         return;
     }
-    let Ok(children) = std::fs::read_dir(directory) else {
-        return;
-    };
-    for child in children.flatten() {
+    let mut children: Vec<_> = std::fs::read_dir(directory)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .collect();
+    children.sort_by_key(std::fs::DirEntry::file_name);
+    for child in children {
         let Ok(kind) = child.file_type() else {
             continue;
         };
-        let Some(name) = child.file_name().to_str().map(str::to_owned) else {
+        let Some(filename) = child.file_name().to_str().map(str::to_owned) else {
             continue;
         };
-        let entry_id = format!("{prefix}{name}");
+        let entry_id = format!("{prefix}{filename}");
         if kind.is_dir() {
-            collect_entries(
+            desktop_entries(
                 &child.path(),
                 &format!("{entry_id}-"),
                 depth.saturating_add(1),
-                entries,
+                seen,
+                visit,
             );
-        } else if name.ends_with(".desktop") && child.path().is_file() {
-            entries.push(entry_id);
+        } else if filename.ends_with(".desktop") && child.path().is_file() && seen.insert(entry_id.clone()) {
+            visit(entry_id, &child.path());
         }
     }
 }

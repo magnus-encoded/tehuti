@@ -13,6 +13,7 @@ mod desktop_cache {
             .args(["--exact", "desktop_cache::isolated_cache_probe"])
             .env("XDG_DATA_HOME", directory.path())
             .env("XDG_DATA_DIRS", directory.path())
+            .env("TEHUTI_TEST_DATA_ROOT", directory.path())
             .env("TEHUTI_CACHE_PROBE", &applications)
             .output()
             .unwrap();

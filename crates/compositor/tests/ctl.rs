@@ -112,6 +112,7 @@ mod tests {
             ])
             .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
             .env("XDG_DATA_DIRS", root.path().join("data"))
+            .env("TEHUTI_TEST_DATA_ROOT", root.path())
             .output()
             .unwrap();
         assert!(

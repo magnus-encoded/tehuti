@@ -2,23 +2,6 @@
 
 use std::path::{Path, PathBuf};
 
-fn data_directories() -> Vec<PathBuf> {
-    let mut directories = Vec::new();
-    if let Some(home) = std::env::var_os("XDG_DATA_HOME").filter(|home| !home.is_empty()) {
-        directories.push(PathBuf::from(home));
-    } else if let Some(home) = std::env::var_os("HOME") {
-        directories.push(PathBuf::from(home).join(".local/share"));
-    }
-    directories.extend(std::env::split_paths(
-        &std::env::var_os("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into()),
-    ));
-    if let Some(home) = std::env::var_os("HOME") {
-        directories.push(PathBuf::from(home).join(".local/share/flatpak/exports/share"));
-    }
-    directories.push(PathBuf::from("/var/lib/flatpak/exports/share"));
-    directories
-}
-
 /// Resolves PNG, then SVG, icons through theme directories, inheritance and unthemed fallbacks.
 #[must_use]
 pub fn icon_path(name: &str, roots: &[PathBuf], theme: &str) -> Option<PathBuf> {
@@ -106,7 +89,7 @@ fn theme_icon(index: &str, base: &Path, filename: &str, themes: &mut Vec<String>
 /// Resolves an icon using the desktop's data directories and theme.
 #[must_use]
 pub fn resolve_icon(name: &str) -> Option<PathBuf> {
-    icon_path(name, &icon_roots(&data_directories()), "hicolor")
+    icon_path(name, &icon_roots(&crate::data_dirs::directories()), "hicolor")
 }
 
 fn icon_roots(directories: &[PathBuf]) -> Vec<PathBuf> {

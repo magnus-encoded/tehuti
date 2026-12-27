@@ -1039,6 +1039,7 @@ mod synthetic_pad {
                 .env("TEHUTI_RESTORE_FOCUS_MODE", mode)
                 .env("XDG_DATA_HOME", root.path())
                 .env("XDG_DATA_DIRS", root.path())
+                .env("TEHUTI_TEST_DATA_ROOT", root.path())
                 .env("PATH", root.path())
                 .env(tehuti::session_restore::TOKEN_VARIABLE, "0")
                 .status()

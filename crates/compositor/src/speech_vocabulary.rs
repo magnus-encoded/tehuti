@@ -11,18 +11,12 @@ use tehuti_protocol::Context;
 pub fn load(contexts: &[Context]) -> Vec<String> {
     let home = std::env::var_os("HOME").map_or_default(PathBuf::from);
     let config = std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from);
-    let data_home =
-        std::env::var_os("XDG_DATA_HOME").map_or_else(|| home.join(".local/share"), PathBuf::from);
-    let mut data = vec![data_home];
-    data.extend(std::env::split_paths(
-        &std::env::var_os("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into()),
-    ));
     read(
         contexts,
         &config.join("tehuti"),
         &home.join("Projects"),
         &[home.join(".agents/skills"), home.join(".claude/skills")],
-        &data,
+        &crate::data_dirs::directories(),
     )
 }
 
@@ -53,9 +47,7 @@ pub fn read(
         .collect();
     phrases.sort();
     words.extend(phrases);
-    for directory in data {
-        application_names(&directory.join("applications"), 0, &mut words);
-    }
+    crate::desktop::visit_entries(data, |_, path| application_names(path, &mut words));
     bounded(words)
 }
 
@@ -115,35 +107,19 @@ pub(crate) fn read_text(path: &Path) -> String {
     text
 }
 
-fn application_names(directory: &Path, depth: usize, words: &mut Vec<String>) {
-    if depth >= 16 {
-        return;
-    }
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(directory)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
-        .collect();
-    paths.sort();
-    for path in paths {
-        if path.is_dir() {
-            application_names(&path, depth.saturating_add(1), words);
-        } else if path.extension().is_some_and(|extension| extension == "desktop") {
-            let mut in_entry = false;
-            for line in read_text(&path).lines().map(str::trim) {
-                if line.starts_with('[') {
-                    in_entry = line == "[Desktop Entry]";
-                } else if in_entry && let Some(("Name" | "GenericName", value)) = line.split_once('=') {
-                    words.push(
-                        value
-                            .replace("\\s", " ")
-                            .replace("\\n", " ")
-                            .replace("\\t", " ")
-                            .replace("\\\\", "\\"),
-                    );
-                }
-            }
+fn application_names(path: &Path, words: &mut Vec<String>) {
+    let mut in_entry = false;
+    for line in read_text(path).lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_entry = line == "[Desktop Entry]";
+        } else if in_entry && let Some(("Name" | "GenericName", value)) = line.split_once('=') {
+            words.push(
+                value
+                    .replace("\\s", " ")
+                    .replace("\\n", " ")
+                    .replace("\\t", " ")
+                    .replace("\\\\", "\\"),
+            );
         }
     }
 }

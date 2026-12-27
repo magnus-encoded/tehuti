@@ -211,20 +211,10 @@ impl Collection {
     #[must_use]
     pub fn from_env() -> Self {
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        let mut roots = Vec::new();
-        if let Some(data) = std::env::var_os("XDG_DATA_HOME")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| home.as_ref().map(|home| home.join(".local/share")))
-        {
-            roots.push(data.join("tehuti"));
-        }
-        roots.extend(
-            std::env::split_paths(
-                &std::env::var_os("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into()),
-            )
-            .map(|root| root.join("tehuti")),
-        );
+        let roots: Vec<_> = crate::data_dirs::directories()
+            .into_iter()
+            .map(|data| data.join("tehuti"))
+            .collect();
         let config = std::env::var_os("XDG_CONFIG_HOME")
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)

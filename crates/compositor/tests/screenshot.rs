@@ -26,6 +26,7 @@ mod tests {
             .env("XDG_CONFIG_HOME", directory.path().join("config"))
             .env("XDG_DATA_HOME", data)
             .env("XDG_DATA_DIRS", directory.path().join("none"))
+            .env("TEHUTI_TEST_DATA_ROOT", directory.path())
             .env_remove("TEHUTI_ALL_WALLPAPERS")
             .output()
             .unwrap();
@@ -322,6 +323,7 @@ mod tests {
             .env("XDG_CONFIG_HOME", config)
             .env("XDG_DATA_HOME", directory.path().join("data"))
             .env("XDG_DATA_DIRS", directory.path().join("none"))
+            .env("TEHUTI_TEST_DATA_ROOT", directory.path())
             .env("TEHUTI_TEST_SIZE", "1280x720")
             .env_remove("XDG_PICTURES_DIR");
         if matches!(mode, "explicit" | "failure") {
