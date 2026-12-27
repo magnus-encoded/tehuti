@@ -35,8 +35,17 @@ struct Key {
     ticker: Option<(std::sync::Arc<[ticker::Entry]>, usize)>,
     font: tehuti_core::bar::Font,
     update_marker: bool,
+    chips: Vec<Chip>,
+    corner_start: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Chip {
+    index: usize,
+    start: usize,
+    end: usize,
     scroll: usize,
-    feedback: Option<usize>,
+    clip: usize,
 }
 
 #[derive(Debug, Default)]
@@ -142,8 +151,8 @@ impl Buffer {
             ticker,
             font: self.font,
             update_marker: bar.update_marker(),
-            scroll: layout.scroll,
-            feedback: bar.feedback_segment(),
+            chips: layout.chips.clone(),
+            corner_start: layout.corner_start,
         };
         if self.key.as_ref() != Some(&key) {
             self.image = raster(
@@ -256,13 +265,29 @@ fn corner_width(readings: &[Reading], marker: bool) -> usize {
 
 const CLOCK_WIDTH: usize = 104;
 
+fn chip_wanted(segment: &Segment, unit: usize) -> usize {
+    segment
+        .text
+        .chars()
+        .count()
+        .saturating_mul(16)
+        .saturating_add(36)
+        .saturating_mul(unit)
+}
+
+struct ColumnBudget {
+    unit: usize,
+    chip_limit: usize,
+    ticker_visible: bool,
+    ticker_space: usize,
+}
+
 struct Layout {
     unit: usize,
     width: usize,
     corner_start: usize,
     arrow: usize,
-    chips: Vec<(usize, usize, usize)>,
-    scroll: usize,
+    chips: Vec<Chip>,
     ticker: (usize, usize),
 }
 
@@ -275,34 +300,23 @@ impl Layout {
             .saturating_add(margin.saturating_mul(2));
         let columns = bar.level() == tehuti_core::Level::Columns;
         let ticker_visible = bar.ticker().is_some();
-        let feedback = bar.feedback_segment();
         let arrow = if columns { 0 } else { 12usize.saturating_mul(unit) };
-        let chips = if columns {
-            let chip_width = if ticker_visible {
-                chip_limit
-                    .saturating_sub(ticker_space)
-                    .checked_div(segments.len())
-                    .unwrap_or_default()
-            } else {
-                chip_limit
+        let (mut chips, chips_end, pinned) = if columns {
+            let budget = ColumnBudget {
+                unit,
+                chip_limit,
+                ticker_visible,
+                ticker_space,
             };
-            Self::columns(bar, segments, unit, chip_width, chip_limit)
+            Self::columns_layout(bar, segments, &budget)
         } else {
-            Self::app(segments, unit, chip_limit.saturating_sub(arrow))
+            let chips = Self::app(segments, unit, chip_limit.saturating_sub(arrow));
+            let chips_end = chips
+                .last()
+                .map_or(0, |chip| chip.end.saturating_add(arrow))
+                .min(chip_limit);
+            (chips, chips_end, false)
         };
-        let scroll = if columns {
-            let target = feedback.or_else(|| bar.focused_window_segment());
-            chips
-                .iter()
-                .find(|(index, _, _)| Some(*index) == target)
-                .map_or(0, |(_, _, end)| end.saturating_sub(chip_limit))
-        } else {
-            0
-        };
-        let chips_end = chips
-            .last()
-            .map_or(0, |(_, _, end)| end.saturating_sub(scroll).saturating_add(arrow))
-            .min(chip_limit);
         let with_ticker = chips_end.saturating_add(ticker_space);
         let occupied = if ticker_visible && with_ticker <= chip_limit {
             with_ticker
@@ -312,13 +326,17 @@ impl Layout {
         let corner_start = width
             .saturating_sub(corner_width.saturating_mul(unit))
             .max(occupied);
+        if !pinned {
+            for chip in &mut chips {
+                chip.clip = corner_start;
+            }
+        }
         Self {
             unit,
             width,
             corner_start,
             arrow,
             chips,
-            scroll,
             ticker: (
                 chips_end.saturating_add(margin),
                 corner_start.saturating_sub(margin),
@@ -326,19 +344,12 @@ impl Layout {
         }
     }
 
-    fn app(segments: &[Segment], unit: usize, limit: usize) -> Vec<(usize, usize, usize)> {
+    fn app(segments: &[Segment], unit: usize, limit: usize) -> Vec<Chip> {
         let mut next_start = 0usize;
         let mut chips = Vec::new();
         for (index, segment) in segments.iter().enumerate() {
-            let wanted = segment
-                .text
-                .chars()
-                .count()
-                .saturating_mul(16)
-                .saturating_add(36)
-                .saturating_mul(unit);
             let available = limit.saturating_sub(next_start);
-            let wanted = wanted.min(
+            let wanted = chip_wanted(segment, unit).min(
                 available
                     .checked_div(segments.len().saturating_sub(index))
                     .unwrap_or_default(),
@@ -347,24 +358,41 @@ impl Layout {
             if end <= next_start {
                 break;
             }
-            chips.push((index, next_start, end));
+            chips.push(Chip {
+                index,
+                start: next_start,
+                end,
+                scroll: 0,
+                clip: limit,
+            });
             next_start = end;
         }
         chips
     }
 
-    fn columns(
-        bar: &Bar,
-        segments: &[Segment],
-        unit: usize,
-        chip_width: usize,
-        chip_limit: usize,
-    ) -> Vec<(usize, usize, usize)> {
+    fn columns_layout(bar: &Bar, segments: &[Segment], budget: &ColumnBudget) -> (Vec<Chip>, usize, bool) {
+        let split = bar.indicator_segments().start.min(segments.len());
+        if bar.has_feedback() || split == segments.len() {
+            return Self::columns_scrolling(bar, segments, budget);
+        }
+        Self::columns_with_trailing(bar, segments, split, budget)
+    }
+
+    fn columns_scrolling(bar: &Bar, segments: &[Segment], budget: &ColumnBudget) -> (Vec<Chip>, usize, bool) {
+        let chip_width = if budget.ticker_visible {
+            budget
+                .chip_limit
+                .saturating_sub(budget.ticker_space)
+                .checked_div(segments.len())
+                .unwrap_or_default()
+        } else {
+            budget.chip_limit
+        };
         let feedback = bar.feedback_segment();
         let indicators_start = bar.indicator_segments().start;
         let mut next = 0usize;
         let mut indicators_edge = 0usize;
-        segments
+        let mut chips: Vec<Chip> = segments
             .iter()
             .enumerate()
             .map(|(index, segment)| {
@@ -374,22 +402,138 @@ impl Layout {
                 let start = next;
                 let max_width = if Some(index) == feedback {
                     let preserved = start.saturating_sub(indicators_edge);
-                    chip_limit.saturating_sub(preserved).max(chip_limit.div_ceil(2))
+                    budget
+                        .chip_limit
+                        .saturating_sub(preserved)
+                        .max(budget.chip_limit.div_ceil(2))
                 } else {
                     chip_width
                 };
-                let wanted = segment
-                    .text
-                    .chars()
-                    .count()
-                    .saturating_mul(16)
-                    .saturating_add(36)
-                    .saturating_mul(unit)
-                    .min(max_width);
+                let wanted = chip_wanted(segment, budget.unit).min(max_width);
                 next = next.saturating_add(wanted);
-                (index, start, next)
+                Chip {
+                    index,
+                    start,
+                    end: next,
+                    scroll: 0,
+                    clip: budget.chip_limit,
+                }
             })
-            .collect()
+            .collect();
+        let target = feedback.or_else(|| bar.focused_window_segment());
+        let scroll = chips
+            .iter()
+            .find(|chip| Some(chip.index) == target)
+            .map_or(0, |chip| chip.end.saturating_sub(budget.chip_limit));
+        for chip in &mut chips {
+            chip.scroll = scroll;
+        }
+        let chips_end = chips
+            .last()
+            .map_or(0, |chip| chip.end.saturating_sub(scroll))
+            .min(budget.chip_limit);
+        (chips, chips_end, false)
+    }
+
+    fn columns_with_trailing(
+        bar: &Bar,
+        segments: &[Segment],
+        split: usize,
+        budget: &ColumnBudget,
+    ) -> (Vec<Chip>, usize, bool) {
+        if budget.ticker_visible {
+            let ticker_budget = budget.chip_limit.saturating_sub(budget.ticker_space);
+            let window_cap = ticker_budget.checked_div(segments.len()).unwrap_or_default();
+            let (chips, total) = Self::unpinned_columns(segments, split, budget, window_cap);
+            if total <= ticker_budget {
+                return (chips, total, false);
+            }
+        }
+        let (chips, total) = Self::unpinned_columns(segments, split, budget, budget.chip_limit);
+        if total <= budget.chip_limit {
+            return (chips, total, false);
+        }
+        Self::pinned_columns(bar, segments, split, budget)
+    }
+
+    fn unpinned_columns(
+        segments: &[Segment],
+        split: usize,
+        budget: &ColumnBudget,
+        window_cap: usize,
+    ) -> (Vec<Chip>, usize) {
+        let mut next = 0usize;
+        let chips = segments
+            .iter()
+            .enumerate()
+            .map(|(index, segment)| {
+                let start = next;
+                let wanted = if index < split {
+                    chip_wanted(segment, budget.unit).min(window_cap)
+                } else {
+                    chip_wanted(segment, budget.unit)
+                };
+                next = next.saturating_add(wanted);
+                Chip {
+                    index,
+                    start,
+                    end: next,
+                    scroll: 0,
+                    clip: budget.chip_limit,
+                }
+            })
+            .collect();
+        (chips, next)
+    }
+
+    fn pinned_columns(
+        bar: &Bar,
+        segments: &[Segment],
+        split: usize,
+        budget: &ColumnBudget,
+    ) -> (Vec<Chip>, usize, bool) {
+        let trailing_total: usize = segments
+            .iter()
+            .skip(split)
+            .map(|segment| chip_wanted(segment, budget.unit))
+            .fold(0usize, usize::saturating_add);
+        let window_limit = budget.chip_limit.saturating_sub(trailing_total);
+        let mut next = 0usize;
+        let mut chips = Vec::with_capacity(segments.len());
+        for (index, segment) in segments.iter().take(split).enumerate() {
+            let start = next;
+            let wanted = chip_wanted(segment, budget.unit).min(window_limit);
+            next = next.saturating_add(wanted);
+            chips.push(Chip {
+                index,
+                start,
+                end: next,
+                scroll: 0,
+                clip: window_limit,
+            });
+        }
+        let window_scroll = bar
+            .focused_window_segment()
+            .and_then(|focused| chips.get(focused))
+            .map_or(0, |chip| chip.end.saturating_sub(window_limit));
+        for chip in &mut chips {
+            chip.scroll = window_scroll;
+        }
+        let trailing_scroll = trailing_total.saturating_sub(budget.chip_limit);
+        let mut trailing_next = window_limit;
+        for (offset, segment) in segments.iter().skip(split).enumerate() {
+            let start = trailing_next;
+            let wanted = chip_wanted(segment, budget.unit);
+            trailing_next = trailing_next.saturating_add(wanted);
+            chips.push(Chip {
+                index: split.saturating_add(offset),
+                start,
+                end: trailing_next,
+                scroll: trailing_scroll,
+                clip: budget.chip_limit,
+            });
+        }
+        (chips, budget.chip_limit, true)
     }
 }
 
@@ -443,9 +587,9 @@ fn raster(
     if let (Some((_, offset)), Some(strip)) = (&key.ticker, strip) {
         canvas.ticker(strip, *offset, layout.ticker, unit);
     }
-    for (index, start, end) in layout.chips.iter().rev() {
-        if let Some(segment) = key.segments.get(*index) {
-            canvas.segment_chip(key.level, layout, (*start, *end), segment);
+    for chip in layout.chips.iter().rev() {
+        if let Some(segment) = key.segments.get(chip.index) {
+            canvas.segment_chip(key.level, layout, chip, segment);
         }
     }
     Some(MemoryRenderBuffer::from_slice(
@@ -479,33 +623,35 @@ struct Canvas {
 }
 
 impl Canvas {
-    fn segment_chip(
-        &mut self,
-        level: tehuti_core::Level,
-        layout: &Layout,
-        span: (usize, usize),
-        segment: &Segment,
-    ) {
-        let (start, end) = span;
+    fn segment_chip(&mut self, level: tehuti_core::Level, layout: &Layout, chip: &Chip, segment: &Segment) {
         let unit = layout.unit;
         if level == tehuti_core::Level::Columns {
-            let limit = layout.scroll.saturating_add(layout.corner_start);
-            let clipped_end = end.min(limit);
-            let draw_start = start.saturating_sub(layout.scroll).min(layout.corner_start);
-            let draw_end = clipped_end.saturating_sub(layout.scroll);
-            self.rectangle(draw_start, draw_end, colour(segment.tone));
-            self.scrolled_text(
-                &segment.text,
-                (
-                    start.saturating_add(18usize.saturating_mul(unit)),
-                    clipped_end.saturating_sub(4usize.saturating_mul(unit)),
-                ),
-                unit,
-                layout.scroll,
-                text_edge(segment.tone),
-            );
+            let limit = chip.scroll.saturating_add(chip.clip);
+            let clipped_end = chip.end.min(limit);
+            let draw_start = chip.start.saturating_sub(chip.scroll).min(chip.clip);
+            let draw_end = clipped_end.saturating_sub(chip.scroll);
+            if draw_start < draw_end {
+                self.rectangle(draw_start, draw_end, colour(segment.tone));
+                self.scrolled_text(
+                    &segment.text,
+                    (
+                        chip.start.saturating_add(18usize.saturating_mul(unit)),
+                        clipped_end.saturating_sub(4usize.saturating_mul(unit)),
+                    ),
+                    unit,
+                    chip.scroll,
+                    text_edge(segment.tone),
+                );
+            }
         } else {
-            self.chip(start, end, segment, layout.arrow, layout.corner_start, unit);
+            self.chip(
+                chip.start,
+                chip.end,
+                segment,
+                layout.arrow,
+                layout.corner_start,
+                unit,
+            );
         }
     }
     fn chip(&mut self, start: usize, end: usize, segment: &Segment, arrow: usize, limit: usize, unit: usize) {

@@ -425,6 +425,11 @@ impl Bar {
     }
 
     #[must_use]
+    pub const fn has_feedback(&self) -> bool {
+        self.feedback.is_some()
+    }
+
+    #[must_use]
     pub fn feedback_segment(&self) -> Option<usize> {
         let feedback = self.feedback.as_ref()?;
         if !matches!(feedback.tone, Tone::Live | Tone::Result | Tone::Error) {
@@ -726,12 +731,17 @@ mod tests {
             .with_adjuster("volume".into())
             .with_navigation("UP · Writing".into());
         bar.set_level(crate::Level::Columns);
+        assert!(!bar.has_feedback(), "bar starts without feedback");
         assert_eq!(bar.feedback_segment(), None);
 
         let context_bar = bar.clone().with_feedback(Segment {
             text: "Ready".into(),
             tone: Tone::Context,
         });
+        assert!(
+            context_bar.has_feedback(),
+            "context-toned feedback still counts as feedback"
+        );
         assert_eq!(context_bar.feedback_segment(), None);
 
         for tone in [Tone::Live, Tone::Result, Tone::Error] {
@@ -740,6 +750,10 @@ mod tests {
                 tone,
             };
             let with_feedback = bar.clone().with_feedback(segment.clone());
+            assert!(
+                with_feedback.has_feedback(),
+                "speech feedback is reported as feedback"
+            );
             let index = with_feedback.feedback_segment().unwrap();
             assert_eq!(with_feedback.segments().get(index), Some(&segment));
         }
