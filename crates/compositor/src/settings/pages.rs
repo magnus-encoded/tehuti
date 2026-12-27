@@ -74,7 +74,12 @@ impl Canvas {
             .flat_map(|line| wrap(line, limit, 3, |text| self.measured_width(text, points)))
             .take(3)
             .collect();
-        let line_height = points.saturating_mul(6).checked_div(5).unwrap_or(points);
+        let default_line_height = points.saturating_mul(6).checked_div(5).unwrap_or(points);
+        let line_height = height
+            .checked_div(wrapped.len())
+            .map_or(default_line_height, |slot| {
+                default_line_height.min(slot.max(points))
+            });
         let last = wrapped.len().saturating_sub(1);
         let middle = (
             left.saturating_mul(2).saturating_add(width),
@@ -435,7 +440,7 @@ impl Canvas {
             }
             self.pad_drawing((x, y), side, controller.kind(), colour);
             self.tile_text(
-                (x, y.saturating_add(side.saturating_mul(2) / 3), side, side / 4),
+                (x, y.saturating_add(side.saturating_mul(63) / 100), side, side / 4),
                 core::slice::from_ref(&controller.label),
                 points,
                 colour,

@@ -249,3 +249,113 @@ fn short_tile_names_are_drawn_whole() {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{TestResult, render_settings, tap};
+    use smithay::reexports::wayland_server::Display;
+    use tehuti::state::Compositor;
+    use tehuti_core::dispatch::{ControllerInfo, Origin, Page, Settings};
+    use tehuti_protocol::{ButtonName, Event, Text};
+
+    const FACE: [u8; 4] = [36, 26, 14, 255];
+    const FACE_FOCUSED: [u8; 4] = [65, 43, 12, 255];
+
+    fn inked_row_runs(
+        pixels: &[[u8; 4]],
+        size: (usize, usize),
+        tile_origin: (usize, usize),
+        background: [u8; 4],
+    ) -> Vec<(usize, usize)> {
+        let (width, height) = size;
+        let (tile_x, tile_y) = tile_origin;
+        let x_start = tile_x.saturating_add(12).saturating_mul(width) / 1280;
+        let x_end = tile_x.saturating_add(88).saturating_mul(width) / 1280;
+        let y_start = tile_y.saturating_add(55).saturating_mul(height) / 720;
+        let y_end = tile_y.saturating_add(96).saturating_mul(height) / 720;
+        let tile_top = tile_y.saturating_mul(height) / 720;
+        let mut runs = Vec::new();
+        let mut run_start: Option<usize> = None;
+        for row in y_start..y_end {
+            let lit = (x_start..x_end).any(|column| {
+                let pixel = pixels
+                    .get(row.saturating_mul(width).saturating_add(column))
+                    .copied()
+                    .unwrap_or(background);
+                pixel[0].abs_diff(background[0]) > 15
+                    || pixel[1].abs_diff(background[1]) > 15
+                    || pixel[2].abs_diff(background[2]) > 15
+            });
+            if lit {
+                if run_start.is_none() {
+                    run_start = Some(row);
+                }
+            } else if let Some(start) = run_start.take() {
+                runs.push((start.saturating_sub(tile_top), row.saturating_sub(tile_top)));
+            }
+        }
+        if let Some(start) = run_start {
+            runs.push((start.saturating_sub(tile_top), y_end.saturating_sub(tile_top)));
+        }
+        runs
+    }
+
+    #[test]
+    fn three_line_controller_names_stay_clear_of_their_icon_and_bottom_line() -> TestResult {
+        let display = Display::<Compositor>::new()?;
+        let mut compositor = Compositor::new(&display.handle())?;
+        compositor.handle(&Event::Speech {
+            text: Text::new("Pop the hood.".into())?,
+        });
+        tap(&mut compositor, ButtonName::DpadDown);
+        tap(&mut compositor, ButtonName::South);
+        compositor.show_fixture("input")?;
+        for _ in 0..4 {
+            tap(&mut compositor, ButtonName::DpadUp);
+        }
+        for _ in 0..3 {
+            tap(&mut compositor, ButtonName::DpadRight);
+        }
+
+        let expected_bands: [(usize, usize); 7] = [(0, 4), (1, 3), (2, 3), (3, 5), (4, 4), (5, 4), (6, 2)];
+        for (width, height) in [(1280_i32, 720_i32), (1920, 1080), (2560, 1440), (3840, 2160)] {
+            let pixels = render_settings(&compositor, (width, height))?;
+            let size = (usize::try_from(width)?, usize::try_from(height)?);
+            for (col, min_bands) in expected_bands {
+                let origin = (80_usize.saturating_add(col.saturating_mul(114)), 222);
+                let background = if col == 3 { FACE_FOCUSED } else { FACE };
+                let runs = inked_row_runs(&pixels, size, origin, background);
+                assert!(
+                    runs.len() >= min_bands,
+                    "controller tile (0,{col}) at {width}x{height} merged vertical bands: {runs:?}"
+                );
+            }
+        }
+
+        let mut settings = Settings::default();
+        settings.open = true;
+        settings.page = Page::Input;
+        settings.input.controllers = vec![ControllerInfo {
+            origin: Origin::VirtualOther,
+            name: "DualSense Wireless Controller".into(),
+            key: "dualsense-4".into(),
+            label: "DUALSENSE WIRELESS CONTROLLER #4".into(),
+        }];
+        for (width, height) in [(1280_i32, 720_i32), (2560, 1440), (3840, 2160)] {
+            let mut buffer = tehuti::settings::buffer(&settings, "OFF", (width, height))
+                .ok_or("missing settings artwork")?;
+            let mut pixels = Vec::new();
+            buffer.render().draw(|bytes| {
+                pixels = bytes.as_chunks::<4>().0.to_vec();
+                Ok::<_, core::convert::Infallible>(Vec::new())
+            })?;
+            let size = (usize::try_from(width)?, usize::try_from(height)?);
+            let runs = inked_row_runs(&pixels, size, (80, 222), FACE_FOCUSED);
+            assert!(
+                runs.len() >= 5,
+                "three-line controller name with VirtualOther caption merged at {width}x{height}: {runs:?}"
+            );
+        }
+        Ok(())
+    }
+}
