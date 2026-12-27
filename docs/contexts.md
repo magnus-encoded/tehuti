@@ -1070,12 +1070,13 @@ a context that names a paddle still loads there.
 Pop the hood → Input lists Controller, Push to talk and Microphone. Left and
 right browse controllers; Confirm applies the selection. Back cancels browsing.
 Push to talk edits the selected controller, or the last pad used when Controller
-is Auto. Choose Share, Menu or Context default. Guide+Menu still escapes.
+is Auto. Choose Share, Menu or Context default. The saved button works in every
+context, including passthrough. Guide+Menu still escapes.
 
-An explicit `[pad] push_to_talk` chord takes priority when the active pad has
-every button in it. If any member is missing, Tehuti uses the pad's saved
-button and names it once for that application. Without a usable saved button,
-Tehuti tries Share, Menu, View, then the south face button. Switching pads
+With Context default, an explicit `[pad] push_to_talk` chord applies when the
+active pad has every button in it. If any member is missing, Tehuti tries Share,
+Menu, View, then the south face button. When the context names a button the pad
+lacks, Tehuti names the button that talks once for that application. Switching pads
 updates the binding even while the same window has focus. An empty list
 disables push-to-talk. A custom Record action still needs a nonempty alternative
 and only runs when the pad has that alternative.

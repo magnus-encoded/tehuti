@@ -104,15 +104,24 @@ fn the_fallback_talk_button_is_named_once() -> TestResult {
 #[test]
 fn a_present_talk_button_is_used_as_configured() -> TestResult {
     let display = Display::new()?;
-    let mut compositor = setup(&display, PADDLE, vec![pad("extra", &[Record, Paddle3])])?;
+    let mut compositor = setup(&display, PADDLE, vec![pad("new", &[Record, Paddle3])])?;
     focus(&mut compositor, "editor");
     assert_eq!(compositor.visible_notice_text(), None);
-    assert!(
-        !button(&mut compositor, Record, Pressed)?,
-        "saved Share stays silent"
-    );
+    assert!(!button(&mut compositor, Record, Pressed)?, "Share stays silent");
     assert!(!button(&mut compositor, Record, Released)?, "Share released");
     assert!(button(&mut compositor, Paddle3, Pressed)?, "paddle starts a take");
+    Ok(())
+}
+
+#[test]
+fn a_saved_talk_button_works_where_the_context_names_another() -> TestResult {
+    let display = Display::new()?;
+    let mut compositor = setup(&display, PADDLE, vec![pad("extra", &[Record, Paddle3])])?;
+    focus(&mut compositor, "editor");
+    assert!(
+        button(&mut compositor, Record, Pressed)?,
+        "saved Share starts a take"
+    );
     Ok(())
 }
 
@@ -138,7 +147,7 @@ fn an_empty_talk_list_still_turns_talking_off() -> TestResult {
 fn a_chord_needs_every_button_on_the_active_pad_without_refocusing() -> TestResult {
     let display = Display::new()?;
     let plain = pad("plain", &[Start, LeftBumper]);
-    let extra = pad("extra", &[Record, LeftBumper, Paddle3]);
+    let extra = pad("new", &[Record, LeftBumper, Paddle3]);
     for passthrough in [false, true] {
         let settings = format!("push_to_talk = ['left_bumper', 'paddle_3']\npassthrough = {passthrough}");
         let mut compositor = setup(&display, &settings, vec![extra.clone(), plain.clone()])?;

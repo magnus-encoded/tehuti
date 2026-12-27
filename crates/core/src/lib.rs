@@ -251,11 +251,7 @@ impl State {
         use ownership::TalkSource;
         let (chord, source) = self.configured_talk();
         let available = self.supports_talk(chord);
-        if chord.is_empty()
-            || (source == TalkSource::Context
-                && available
-                && (self.controller_buttons.is_some() || self.record_override_active()))
-        {
+        if chord.is_empty() || (source == TalkSource::Context && available && self.record_override_active()) {
             return (chord, source);
         }
         if let Some(button) = &self.controller_talk
