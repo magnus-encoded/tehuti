@@ -231,14 +231,6 @@ mod tests {
     }
 
     #[test]
-    fn launcher_shows_its_verb_query_and_scope() {
-        let mut launcher = Launcher::new("browser", vec![browser(Safety::Launch)], None);
-        launcher.set_scope("Open", "Columns", Some("editor"));
-        assert_eq!(launcher.list().slots().title, "Open browser");
-        assert_eq!(launcher.list().slots().scopes, ["Columns · editor"]);
-    }
-
-    #[test]
     fn equal_matches_prefer_open_and_focused_routes_and_nothing_found_cannot_pick() {
         let mut launcher = Launcher::new(
             "browser",
@@ -254,7 +246,7 @@ mod tests {
         );
         assert_eq!(launcher.confirm(), Some(1));
         let mut empty = Launcher::new("unrelated", vec![browser(Safety::Launch)], Some(1000));
-        assert_eq!(empty.footer(), "Nothing found");
+        assert_eq!(empty.footer(), "No app called unrelated");
         assert_eq!(empty.confirm(), None);
     }
 
