@@ -1019,8 +1019,17 @@ fn sync_controller_names(data: &mut LoopData) {
             }
         }
     }
-    data.compositor
-        .configure_controllers(keyed.into_iter().map(|(_, info)| info).collect());
+    let controllers = keyed
+        .into_iter()
+        .map(|(path, mut info)| {
+            info.controls = data
+                .controllers
+                .get(&path)
+                .map(|controller| controller.pad.controls());
+            info
+        })
+        .collect();
+    data.compositor.configure_controllers(controllers);
 }
 
 fn insert_wayland_sources(
@@ -1271,7 +1280,6 @@ fn route_controller_input(data: &mut LoopData) -> PostAction {
     let was_attached = !data.controllers.is_empty();
     pump_virtual_pads(data);
     let (compositor, gate) = (&data.compositor, &mut data.pad_gate);
-    let mut identity = None;
     let keys = &mut data.pads;
     let mut event_controllers = Vec::new();
     let active = &mut data.active_pad;
@@ -1288,7 +1296,6 @@ fn route_controller_input(data: &mut LoopData) -> PostAction {
                     keys.on_button(path, *name, *state == tehuti_protocol::ButtonState::Pressed);
                 }
                 event_controllers.push(key);
-                identity = Some(controller.pad.identity());
                 *active = Some(path.to_path_buf());
             }
             admitted
@@ -1302,18 +1309,22 @@ fn route_controller_input(data: &mut LoopData) -> PostAction {
     if !removed.is_empty() {
         sync_controller_names(data);
     }
-    if let Some(identity) = identity {
-        data.compositor.set_pad_family(identity.family);
-    }
     if events.is_empty() && removed.is_empty() {
         data.pacing.pad_reads_without_input = data.pacing.pad_reads_without_input.saturating_add(1);
         return PostAction::Continue;
     }
     data.pacing.input_arrived = true;
+    if let Some(name) = event_controllers.last()
+        && !data.compositor.settings().input.controller_in_use(name)
+    {
+        data.compositor.activate_controller(name.clone());
+    }
     sync_pad_grab(data);
     advance_time(data);
     for (event, name) in events.into_iter().zip(event_controllers) {
-        data.compositor.activate_controller(name);
+        if !data.compositor.settings().input.controller_in_use(&name) {
+            data.compositor.activate_controller(name);
+        }
         data.compositor
             .controller_input(tehuti_core::controller::Input::Event(event));
         if data.compositor.quit_requested() {

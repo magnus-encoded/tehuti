@@ -3129,6 +3129,7 @@ impl Compositor {
         use crate::driver::Fixture;
         use tehuti_core::dispatch::Origin;
         let pad = |label: &str, key: &str, origin| tehuti_core::dispatch::ControllerInfo {
+            controls: None,
             origin,
             name: label.to_owned(),
             key: key.to_owned(),

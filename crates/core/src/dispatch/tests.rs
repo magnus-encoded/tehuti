@@ -4037,6 +4037,7 @@ fn a_same_model_pad_arriving_first_in_path_order_keeps_tiles_and_focus_by_stable
         name: "Xbox Controller".into(),
         key: key.into(),
         label: format!("XBOX CONTROLLER #{number}"),
+        controls: None,
         origin: crate::dispatch::Origin::Usb,
     };
     let state = world.run(state, Input::Controllers(vec![pad("old-a", 1), pad("old-b", 2)]));

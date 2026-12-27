@@ -19,6 +19,7 @@ const OUTPUTS: [(usize, usize); 4] = [(1280, 720), (1920, 1080), (2560, 1440), (
 
 fn pad(label: &str, origin: Origin) -> ControllerInfo {
     ControllerInfo {
+        controls: None,
         origin,
         name: label.to_owned(),
         key: format!("{label} {origin:?}"),

@@ -1383,7 +1383,40 @@ fn run_tasks(mut state: State, tasks: Vec<Task>, effects: Vec<Effect>) -> (State
     run(state, effects)
 }
 
-/// Inputs that only update the settings view.
+fn sync_controller(state: &mut State, effects: &mut Vec<Effect>) {
+    let input = &state.settings.input;
+    let active = input.active_controller.as_deref();
+    let binding = active.and_then(|key| input.pad_settings(key).push_to_talk);
+    let controls = input
+        .controllers
+        .iter()
+        .find(|pad| Some(pad.key.as_str()) == active)
+        .and_then(|pad| pad.controls.as_ref());
+    state.core.set_controller_push_to_talk(binding);
+    if let Some(controls) = controls {
+        state.core.set_pad_family(controls.family);
+        state.core.controller_buttons = Some(controls.buttons.clone());
+    } else {
+        state.core.controller_buttons = None;
+    }
+    effects.extend(state.core.talk_notice().map(Effect::Apply));
+}
+
+fn connected_controllers(state: &mut State, controllers: Vec<ControllerInfo>, effects: &mut Vec<Effect>) {
+    state.settings.configure_controllers(controllers);
+    let input = &mut state.settings.input;
+    let mut enabled = input
+        .controllers
+        .iter()
+        .filter(|pad| input.controller_enabled(&pad.key));
+    let active = enabled
+        .clone()
+        .find(|pad| input.controller_in_use(&pad.key))
+        .or_else(|| enabled.find(|pad| pad.controls.is_some()));
+    input.active_controller = active.map(|pad| pad.key.clone());
+    sync_controller(state, effects);
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "one exhaustive match over every input, handling settings variants"
@@ -1404,15 +1437,17 @@ fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         } => state.settings.configure_wallpapers(names, locked, current),
         Input::WallpaperSaved(index) => state.settings.wallpaper_saved(index),
         Input::ModeApplied(current) => state.settings.applied(current, &mut effects),
-        Input::ControllerBindings(bindings) => state.settings.input.restore_bindings(&bindings),
+        Input::ControllerBindings(bindings) => {
+            state.settings.input.restore_bindings(&bindings);
+            sync_controller(&mut state, &mut effects);
+        }
         Input::ControllerDeadzones(deadzones) => state.settings.input.controller_deadzones = deadzones,
         Input::ControllerRecentres(rests) => state.settings.input.controller_recentres = rests,
         Input::ActiveController(name) => {
-            let binding = state.settings.input.pad_settings(&name).push_to_talk;
-            state.core.set_controller_push_to_talk(binding);
             state.settings.input.active_controller = Some(name);
+            sync_controller(&mut state, &mut effects);
         }
-        Input::Controllers(names) => state.settings.configure_controllers(names),
+        Input::Controllers(pads) => connected_controllers(&mut state, pads, &mut effects),
         Input::Microphones(microphones) => state.settings.configure_microphones(microphones),
         Input::RemoteHosts(hosts) => state.settings.configure_remote_hosts(hosts),
         Input::InputChoices {
@@ -3138,7 +3173,7 @@ fn record_press(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> 
         return false;
     }
     let override_active = state.core.record_override_active();
-    if *name != ButtonName::Record && !(override_active && state.core.push_to_talk(*name)) {
+    if *name != ButtonName::Record && !(app_talk_chord(state) && state.core.push_to_talk(*name)) {
         return false;
     }
     let owner = if *name == ButtonName::Record && override_active {
@@ -3161,8 +3196,10 @@ fn record_press(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> 
     true
 }
 
-fn app_record_press(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
-    state.core.record_override_active() && record_press(state, event, effects)
+fn app_talk_chord(state: &State) -> bool {
+    let (chord, source) = state.core.talk_buttons();
+    state.core.record_override_active()
+        || (source == crate::ownership::TalkSource::Context && chord.len() > 1)
 }
 
 fn passthrough_phrase(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
@@ -3199,7 +3236,7 @@ fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>)
             return;
         }
     }
-    if app_record_press(state, &event, effects)
+    if (app_talk_chord(state) && record_press(state, &event, effects))
         || reserved_input(state, &event, effects)
         || record_press(state, &event, effects)
     {

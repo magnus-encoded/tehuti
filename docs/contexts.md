@@ -1063,15 +1063,22 @@ The log contains no window titles or content.
 Some pads have back paddles, which the kernel reports as BTN_GRIPL, BTN_GRIPR,
 BTN_GRIPL2 and BTN_GRIPR2. They are named `paddle_1` to `paddle_4` and work in
 `[buttons]` and in `push_to_talk`, like any other button. Most pads have none;
-a context that names a paddle still loads there, and the binding stays idle.
+a context that names a paddle still loads there.
 
 ## Per-controller push-to-talk
 
 Pop the hood → Input lists Controller, Push to talk and Microphone. Left and
 right browse controllers; Confirm applies the selection. Back cancels browsing.
 Push to talk edits the selected controller, or the last pad used when Controller
-is Auto. Choose Share, Menu or Context default. The binding follows input from
-that controller in every context, including passthrough. Guide+Menu still escapes.
+is Auto. Choose Share, Menu or Context default. Guide+Menu still escapes.
+
+An explicit `[pad] push_to_talk` chord takes priority when the active pad has
+every button in it. If any member is missing, Tehuti uses the pad's saved
+button and names it once for that application. Without a usable saved button,
+Tehuti tries Share, Menu, View, then the south face button. Switching pads
+updates the binding even while the same window has focus. An empty list
+disables push-to-talk. A custom Record action still needs a nonempty alternative
+and only runs when the pad has that alternative.
 
 `controller-talk.json` in the Tehuti config directory stores an object mapping
 kernel controller names to `"record"` (Share) or `"start"` (Menu). Missing entries
