@@ -1,5 +1,9 @@
 use std::path::PathBuf;
 
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "unreachable_pub requires crate visibility for this shared internal function"
+)]
 pub(crate) fn directories() -> Vec<PathBuf> {
     let home = std::env::var_os("XDG_DATA_HOME")
         .filter(|value| !value.is_empty())
