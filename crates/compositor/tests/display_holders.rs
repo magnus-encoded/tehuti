@@ -20,6 +20,7 @@ mod display_holders {
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("XDG_DATA_HOME", directory.path())
             .env("XDG_DATA_DIRS", directory.path())
+            .env("TEHUTI_TEST_DATA_ROOT", directory.path())
             .output()
             .unwrap();
         assert!(

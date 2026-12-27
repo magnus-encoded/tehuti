@@ -36,6 +36,7 @@ pub mod secret_delivery;
 pub mod secret_service;
 
 pub mod client_env;
+mod data_dirs;
 pub mod desktop;
 
 pub mod backend;

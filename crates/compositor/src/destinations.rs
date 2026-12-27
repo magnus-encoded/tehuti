@@ -90,10 +90,14 @@ impl Table {
         windows: &[Window],
     ) -> Result<Self, String> {
         let mut table = Self::default();
-        let mut seen = std::collections::HashSet::new();
-        for directory in data {
-            desktop_entries(&directory.join("applications"), "", 0, &mut seen, &mut table);
-        }
+        crate::desktop::visit_entries(data, |entry_id, path| {
+            if let Some((destination, desktop_name)) = desktop_destination(path, entry_id) {
+                if let Some(destination) = destination {
+                    table.insert(destination);
+                }
+                table.desktop_names.push(desktop_name);
+            }
+        });
         for name in crate::speech_vocabulary::directory_names(projects) {
             let routes: Vec<_> = contexts
                 .iter()
@@ -307,50 +311,6 @@ fn route(icon: &str, target: Target) -> Route {
             icon: icon.into(),
             target,
         }],
-    }
-}
-
-fn desktop_entries(
-    directory: &Path,
-    prefix: &str,
-    depth: usize,
-    seen: &mut std::collections::HashSet<String>,
-    table: &mut Table,
-) {
-    if depth >= 16 {
-        return;
-    }
-    let mut children: Vec<_> = std::fs::read_dir(directory)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .collect();
-    children.sort_by_key(std::fs::DirEntry::file_name);
-    for child in children {
-        let Ok(kind) = child.file_type() else {
-            continue;
-        };
-        let Some(filename) = child.file_name().to_str().map(str::to_owned) else {
-            continue;
-        };
-        let entry_id = format!("{prefix}{filename}");
-        if kind.is_dir() {
-            desktop_entries(
-                &child.path(),
-                &format!("{entry_id}-"),
-                depth.saturating_add(1),
-                seen,
-                table,
-            );
-        } else if filename.ends_with(".desktop")
-            && seen.insert(entry_id.clone())
-            && let Some((destination, desktop_name)) = desktop_destination(&child.path(), entry_id)
-        {
-            if let Some(destination) = destination {
-                table.insert(destination);
-            }
-            table.desktop_names.push(desktop_name);
-        }
     }
 }
 
@@ -602,15 +562,10 @@ impl Default for Paths {
         let config = std::env::var_os("XDG_CONFIG_HOME")
             .map_or_else(|| home.join(".config"), PathBuf::from)
             .join("tehuti");
-        let mut data =
-            vec![std::env::var_os("XDG_DATA_HOME").map_or_else(|| home.join(".local/share"), PathBuf::from)];
-        data.extend(std::env::split_paths(
-            &std::env::var_os("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into()),
-        ));
         Self {
             config,
             projects: home.join("Projects"),
-            data,
+            data: crate::data_dirs::directories(),
         }
     }
 }

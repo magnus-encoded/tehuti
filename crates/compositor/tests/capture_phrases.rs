@@ -54,6 +54,7 @@ fn clean_home(test: &str) -> Option<PathBuf> {
         .env("XDG_CONFIG_HOME", directory.path().join("config"))
         .env("XDG_DATA_HOME", directory.path().join("data"))
         .env("XDG_DATA_DIRS", directory.path().join("none"))
+        .env("TEHUTI_TEST_DATA_ROOT", directory.path())
         .env("TEHUTI_TEST_SIZE", "1280x720")
         .output()
         .unwrap();
