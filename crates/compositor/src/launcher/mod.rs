@@ -221,16 +221,11 @@ impl Session {
             .or_else(|| global.and_then(|settings| settings.delay_ms))
             .map_or(5000, core::num::NonZeroU32::get);
         launcher.configure(enabled, core::time::Duration::from_millis(u64::from(delay)));
-        let verb = match request.kind {
-            tehuti_core::unit_verbs::DestinationKind::Application => "Open",
-            tehuti_core::unit_verbs::DestinationKind::Project => "Work on",
-            tehuti_core::unit_verbs::DestinationKind::Creation => "New",
-        };
         let level = match level {
             tehuti_core::Level::App => "App",
             tehuti_core::Level::Columns => "Columns",
         };
-        launcher.set_scope(verb, level, focused);
+        launcher.set_scope(request.kind, level, focused);
         tracing::info!(query = request.query, rows = ?launcher.list().candidates(), "launcher local ranking");
         let jev = active
             .and_then(|settings| settings.jev)

@@ -1,5 +1,6 @@
 //! Pure launcher ranking, controller selection and conservative automatic picking.
 use crate::choice_list::{Candidate, Choice, List, Slots};
+use crate::unit_verbs::DestinationKind;
 use core::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,6 +100,7 @@ pub struct Launcher {
     delay: Duration,
     invitation: bool,
     origin: Origin,
+    kind: DestinationKind,
     open_for: Duration,
     usage: Option<Box<Usage>>,
 }
@@ -240,6 +242,7 @@ impl Launcher {
             delay: Duration::from_secs(5),
             invitation: false,
             origin: Origin::Spoken,
+            kind: DestinationKind::Application,
             open_for: Duration::ZERO,
             usage: None,
         };
@@ -289,14 +292,18 @@ impl Launcher {
         self.invitation
     }
 
-    pub fn set_scope(&mut self, verb: &str, level: &str, focused_app: Option<&str>) {
-        let title = if verb == "New" && self.list.slots().heard.is_empty() {
-            "New what?".into()
-        } else {
-            format!("{verb} {}", self.list.slots().heard)
+    pub fn set_scope(&mut self, kind: DestinationKind, level: &str, focused_app: Option<&str>) {
+        self.kind = kind;
+        let query = &self.list.slots().heard;
+        let title = match kind {
+            DestinationKind::Application => format!("Open {query}"),
+            DestinationKind::Project => format!("Work on {query}"),
+            DestinationKind::Creation if query.is_empty() => "New what?".into(),
+            DestinationKind::Creation => format!("New {query}"),
         };
         let scope = focused_app.map_or_else(|| level.to_owned(), |app| format!("{level} · {app}"));
         self.list.set_scope(title, vec![scope]);
+        self.decorate();
     }
 
     #[must_use]
@@ -391,8 +398,7 @@ impl Launcher {
             )
             .unwrap_or_default()
         });
-        let footer = self.footer().to_owned();
-        self.list.decorate(footer, fill);
+        self.list.decorate(self.footer_text(), fill);
     }
 
     /// The original destination for a row in the ranked list.
@@ -455,11 +461,27 @@ impl Launcher {
     }
 
     #[must_use]
-    pub const fn footer(&self) -> &str {
-        if self.invitation {
+    pub fn footer(&self) -> &str {
+        self.list.footer()
+    }
+
+    fn empty_message(&self) -> String {
+        let query = self.list.slots().heard.trim();
+        match self.kind {
+            DestinationKind::Application if query.is_empty() => "Nothing found".into(),
+            DestinationKind::Application => format!("No app called {query}"),
+            DestinationKind::Project if query.is_empty() => "No projects found".into(),
+            DestinationKind::Project => format!("No project called {query}"),
+            DestinationKind::Creation if query.is_empty() => "Nothing to create".into(),
+            DestinationKind::Creation => format!("No way to create {query}"),
+        }
+    }
+
+    fn footer_text(&self) -> String {
+        let message = if self.invitation {
             "Nothing is open yet"
         } else if self.indices.is_empty() {
-            "Nothing found"
+            return self.empty_message();
         } else if matches!(self.origin, Origin::Typed) {
             "Enter to open"
         } else if !self.enabled {
@@ -474,7 +496,8 @@ impl Launcher {
             "Confirm to open"
         } else {
             "Opening automatically"
-        }
+        };
+        message.into()
     }
 
     pub fn configure(&mut self, enabled: bool, delay: Duration) {
