@@ -1,16 +1,22 @@
 //! Command-line boundary for session control.
-use crate::ctl::{Command, send, socket_path};
+use crate::ctl::{Command, Percentage, Record, Settings, Volume, send, socket_path};
 use std::{
     ffi::OsString,
     io::{self, Write},
     path::PathBuf,
 };
 
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct UsageError(String);
+
 pub const USAGE: &str = "usage: tehuti ctl [--json] [--socket PATH] COMMAND
 status | windows | workspaces | outputs | events [--snapshot]
 layout ACTION | focus ID | close [ID] | launch APP | launch --command PROGRAM [ARGS...]
 notice TEXT | display mode WIDTHxHEIGHT[@HZ] | display mode --restore | display scale N
 shot [output|window] [PATH] | context list|active|reload|check [PATH] | plugin list | session restart
+volume [PCT|mute|unmute] | brightness [PCT] | record start|stop|status | settings open|close
+Omit PCT to read the value. PCT is an integer from 0 to 100. Brightness stays at or above 1%.
 Every command accepts --help and --json. Events always emit NDJSON.
 ";
 
@@ -46,11 +52,12 @@ fn run_inner(arguments: Vec<OsString>, output: &mut impl Write) -> Result<(), Bo
         if index >= words.len() {
             return Err("--socket requires a path".into());
         }
-        PathBuf::from(words.remove(index))
+        Some(PathBuf::from(words.remove(index)))
     } else {
-        socket_path()?
+        None
     };
-    let command = parse(&words)?;
+    let command = parse(&words).map_err(UsageError)?;
+    let path = path.map_or_else(socket_path, Ok)?;
     send(&path, command, output)?;
     Ok(())
 }
@@ -61,6 +68,7 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
     let words: Vec<_> = words.iter().map(String::as_str).collect();
     match words.as_slice() {
         ["status"] => Ok(Command::Status),
+        ["volume" | "brightness" | "record" | "settings", ..] => parse_controls(&words),
         ["windows"] => Ok(Command::Windows),
         ["workspaces"] => Ok(Command::Workspaces),
         ["outputs"] => Ok(Command::Outputs),
@@ -112,6 +120,46 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
     }
 }
 
+fn parse_controls(words: &[&str]) -> Result<Command, String> {
+    match words {
+        ["volume"] => Ok(Command::Volume { action: Volume::Read }),
+        ["volume", value] => Ok(Command::Volume {
+            action: match *value {
+                "mute" => Volume::Mute,
+                "unmute" => Volume::Unmute,
+                _ => Volume::Set(percentage(value)?),
+            },
+        }),
+        ["brightness"] => Ok(Command::Brightness { percent: None }),
+        ["brightness", value] => Ok(Command::Brightness {
+            percent: Some(percentage(value)?),
+        }),
+        ["record", action] => Ok(Command::Record {
+            action: match *action {
+                "start" => Record::Start,
+                "stop" => Record::Stop,
+                "status" => Record::Status,
+                _ => return Err(USAGE.into()),
+            },
+        }),
+        ["settings", "open"] => Ok(Command::Settings {
+            action: Settings::Open,
+        }),
+        ["settings", "close"] => Ok(Command::Settings {
+            action: Settings::Close,
+        }),
+        _ => Err(USAGE.into()),
+    }
+}
+
+fn percentage(value: &str) -> Result<Percentage, String> {
+    value
+        .parse::<u8>()
+        .ok()
+        .and_then(|value| Percentage::try_from(value).ok())
+        .ok_or_else(|| "usage: PCT must be an integer from 0 to 100".into())
+}
+
 fn parse_shot(arguments: &[&str]) -> Result<Command, String> {
     match arguments {
         [] | ["output"] => Ok(Command::Shot {
@@ -140,9 +188,7 @@ fn default_shot() -> Result<PathBuf, String> {
 
 fn not_yet(group: &str) -> String {
     let issue = match group {
-        "volume" | "audio" => 918,
-        "record" => 920,
-        "brightness" => 922,
+        "audio" => 918,
         "update" => 923,
         "help-overlay" => 924,
         "toggle" | "toggles" | "bar" => 925,

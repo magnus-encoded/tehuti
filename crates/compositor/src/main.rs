@@ -365,6 +365,14 @@ fn refuse(message: &dyn core::fmt::Display, code: u8) -> Result<ExitCode, Box<dy
     Ok(ExitCode::from(code))
 }
 
+fn run_control(arguments: Vec<std::ffi::OsString>) -> Result<ExitCode, Box<dyn Error>> {
+    match tehuti::ctl_cli::stdout(arguments) {
+        Ok(()) => Ok(ExitCode::SUCCESS),
+        Err(error) if error.is::<tehuti::ctl_cli::UsageError>() => refuse(&error, EXIT_USAGE),
+        Err(error) => Err(error),
+    }
+}
+
 fn main() -> Result<ExitCode, Box<dyn Error>> {
     let mut arguments = std::env::args_os().skip(1).peekable();
     let headless = arguments
@@ -374,10 +382,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         let _flag = arguments.next();
     }
     let (context_directory, program, application) = match tehuti::cli::parse(arguments) {
-        Ok(tehuti::cli::Invocation::Ctl(arguments)) => {
-            tehuti::ctl_cli::stdout(arguments)?;
-            return Ok(ExitCode::SUCCESS);
-        }
+        Ok(tehuti::cli::Invocation::Ctl(arguments)) => return run_control(arguments),
         Ok(tehuti::cli::Invocation::Help) => return print_usage(),
         Ok(tehuti::cli::Invocation::Version) => return print_version(),
         Ok(tehuti::cli::Invocation::CheckSetup) => return check_setup(headless),
@@ -615,7 +620,12 @@ fn start_session(
             report: tehuti::pacing::Interval::new(tehuti::pacing::STATISTICS_PERIOD),
         },
         control: match tehuti::ctl::socket_path().and_then(tehuti::ctl::Server::bind) {
-            Ok(server) => Some(server),
+            Ok(server) => {
+                if backend == tehuti::backend::Backend::Tty {
+                    server.watch_session_lock();
+                }
+                Some(server)
+            }
             Err(error) => {
                 warn!(%error, "session control unavailable");
                 None
@@ -1477,6 +1487,9 @@ fn poll_nested_control(data: &mut LoopData) {
     if let Some(mut control) = data.control.take() {
         control.poll(|command| {
             if let tehuti::ctl::Command::DisplayMode { mode: value } = command {
+                if data.compositor.control_blocked() {
+                    return Err("session locked or approval pending".into());
+                }
                 let request = tehuti::output_mode::Request::parse(&value).ok_or("invalid output mode")?;
                 let output = data.compositor.output.clone().ok_or("no active output")?;
                 let current = output.current_mode().ok_or("no output mode")?;
@@ -1505,7 +1518,7 @@ fn poll_nested_control(data: &mut LoopData) {
                     data.compositor.fill_output();
                     Ok::<_, String>(())
                 })?;
-                Ok(serde_json::json!({}))
+                Ok(tehuti::ctl::Response::Ready(serde_json::json!({})))
             } else {
                 data.compositor.control(command, &data.control_directory)
             }

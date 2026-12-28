@@ -288,7 +288,18 @@ Changes last for the session and do not write display settings. `display scale N
 accepts integers from 1 to 8. A seat modeset refuses an active settings preview.
 `context reload` retains the last good version of broken files and reports a
 failure. `session restart` requests the existing supervisor restart exit status.
-Commands outside phase one return a not-yet error naming their issue.
+
+| Command | Fields in `ok` | Behaviour |
+| --- | --- | --- |
+| `volume [PCT\|mute\|unmute]` | `volume`, `muted` | Read or set the default output. Muting preserves its level. |
+| `brightness [PCT]` | `brightness` | Read or set the output backlight. A request for 0 sets the minimum of 1%. |
+| `record start\|stop\|status` | `recording` | A second start fails and leaves the recording running. Stopping while idle succeeds. |
+| `settings open\|close` | `open` | Show or hide Settings. Repeating either action leaves it as it is. |
+
+Use a whole number from 0 to 100 for `PCT`. Omit it to read the current
+percentage. Unavailable devices return an error with the reason and a nonzero
+exit status. These commands refuse requests while the session is locked or
+an approval prompt is open.
 
 ### Local activity log
 
