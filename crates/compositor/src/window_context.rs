@@ -65,7 +65,7 @@ pub(crate) fn terminal_session(
     crate::session_restore::TerminalSession::from_command(&command, app_id(surface)?)
 }
 
-fn pid(surface: &WlSurface, display: &DisplayHandle) -> Option<i32> {
+pub(crate) fn pid(surface: &WlSurface, display: &DisplayHandle) -> Option<i32> {
     surface
         .client()?
         .get_credentials(display)

@@ -6,6 +6,9 @@ mod bar_corner;
 #[path = "recording.rs"]
 mod recording;
 
+#[path = "closing.rs"]
+mod closing;
+
 #[path = "ctl_state.rs"]
 mod control;
 
@@ -242,6 +245,7 @@ pub struct Compositor {
     speech_take: Option<SpeechTake>,
     speech_stop: Option<SpeechStop>,
     held_buttons: Vec<tehuti_protocol::ButtonName>,
+    closing: closing::Requests,
     closed_apps: Vec<(String, core::time::Duration)>,
     speech_title: String,
     warned_hotwords: crate::speech_vocabulary::OverCapWarned,
@@ -524,6 +528,7 @@ impl Compositor {
             speech_take: None,
             speech_stop: None,
             held_buttons: Vec::new(),
+            closing: closing::Requests::default(),
             closed_apps: Vec::new(),
             speech_title: String::new(),
             warned_hotwords: crate::speech_vocabulary::OverCapWarned::default(),
@@ -1287,6 +1292,7 @@ impl Compositor {
                 .confirmation
                 .unavailable(self.clock_elapsed())
                 .then(|| "SECRET DELIVERY UNAVAILABLE".into()),
+            Overlay::Notice if !self.speech_notice_visible() => self.closing_notice(),
             Overlay::Notice => self.speech_notice_visible().then(|| {
                 self.recording_failure
                     .clone()
@@ -2679,6 +2685,7 @@ impl Compositor {
                 }
             }
             if self.dispatch.busy() <= depth {
+                self.update_closing();
                 self.finish_dispatch_view(level);
                 return rejection;
             }
@@ -4067,7 +4074,7 @@ impl Compositor {
                 if !self.desktop_shown()
                     && let Some(key) = self.placement.focused().cloned()
                 {
-                    self.remove_layout_window(&key, true);
+                    self.request_close(&key);
                 }
             }
             Action::Layout { action } => self.apply_layout(*action),
@@ -5565,7 +5572,8 @@ impl Compositor {
             })
     }
 
-    fn remove_layout_window(&mut self, key: &WlSurface, close: bool) {
+    fn remove_layout_window(&mut self, key: &WlSurface) {
+        self.finish_close(key);
         if self.placement.focused() == Some(key) {
             self.dispatch.close_keyboard();
             self.finish_control_keyboard();
@@ -5577,9 +5585,6 @@ impl Compositor {
                     Self::toplevel_label(toplevel.wl_surface())
                 });
                 self.observe_window_removed(identity, app_id, title);
-            }
-            if close && let Some(toplevel) = window.toplevel() {
-                toplevel.send_close();
             }
             self.space.unmap_elem(&window);
             self.place_layout();
@@ -6284,7 +6289,7 @@ impl XdgShellHandler for Compositor {
             self.unfocused_window = None;
             let _rejection = self.dispatch(DispatchInput::FocusedWindowClosed);
         }
-        self.remove_layout_window(surface.wl_surface(), false);
+        self.remove_layout_window(surface.wl_surface());
     }
 
     fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {

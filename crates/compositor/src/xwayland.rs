@@ -5,6 +5,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
+static SATELLITE_PID: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+pub(crate) fn is_satellite(pid: u32) -> bool {
+    SATELLITE_PID.load(core::sync::atomic::Ordering::Relaxed) == pid
+}
+
 /// Chooses the first executable satellite in PATH order.
 #[must_use]
 pub fn find_binary(directories: &[PathBuf], executable: impl Fn(&Path) -> bool) -> Option<PathBuf> {
@@ -110,6 +116,7 @@ impl Satellite {
         {
             Ok(child) => {
                 tracing::info!(display = %self.display, pid = child.id(), "xwayland-satellite started");
+                SATELLITE_PID.store(child.id(), core::sync::atomic::Ordering::Relaxed);
                 self.child = Some(child);
             }
             Err(error) => {

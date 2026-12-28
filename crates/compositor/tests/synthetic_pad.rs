@@ -2276,9 +2276,7 @@ mod synthetic_pad {
             });
             assert_eq!(compositor.visible_notice_text().as_deref(), Some(notice));
         }
-        compositor.handle(&Event::Speech {
-            text: tehuti_protocol::Text::new("close".into()).unwrap(),
-        });
+        close_and_wait(&mut harness, &mut display, &mut compositor);
         compositor.handle(&Event::Button {
             name: ButtonName::South,
             state: ButtonState::Pressed,
@@ -2427,9 +2425,7 @@ mod synthetic_pad {
         display.flush_clients().unwrap();
         assert_geometry_matches_snapshot(&compositor);
         for _ in 0..3 {
-            compositor.handle(&Event::Speech {
-                text: tehuti_protocol::Text::new("close".into()).unwrap(),
-            });
+            close_and_wait(&mut harness, &mut display, &mut compositor);
             assert_geometry_matches_snapshot(&compositor);
         }
         harness.serve_until_ended(&mut display, &mut compositor, &clients.iter().collect::<Vec<_>>());
@@ -2508,9 +2504,7 @@ mod synthetic_pad {
             ));
         }
         for _ in 0..2 {
-            compositor.handle(&Event::Speech {
-                text: tehuti_protocol::Text::new("close".into()).unwrap(),
-            });
+            close_and_wait(&mut harness, &mut display, &mut compositor);
         }
         harness.serve_until_ended(&mut display, &mut compositor, &clients.iter().collect::<Vec<_>>());
         trace
@@ -2553,6 +2547,21 @@ mod synthetic_pad {
             ],
             "app level focuses and returns to the last focused window; columns level moves it and focus follows"
         );
+    }
+
+    fn close_and_wait(
+        harness: &mut crate::harness::Harness,
+        display: &mut Display<Compositor>,
+        compositor: &mut Compositor,
+    ) {
+        let before = compositor.layout_snapshot().focused_window.unwrap();
+        compositor.handle(&Event::Speech {
+            text: tehuti_protocol::Text::new("close".into()).unwrap(),
+        });
+        assert_eq!(compositor.layout_snapshot().focused_window, Some(before));
+        harness.serve_turns(display, compositor, |state| {
+            state.layout_snapshot().focused_window != Some(before)
+        });
     }
 
     fn start_action_client(

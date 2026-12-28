@@ -734,12 +734,19 @@ mod windows {
             &["shot", "window", "window.png"],
         );
         assert!(image::image_dimensions(path).unwrap().0 > 0);
-        let _closed_window = invoke(
+        let closed_window = invoke(
             &mut server,
             &mut compositor,
             directory.path(),
             &["close", &identity.to_string()],
         );
+        assert!(closed_window.get("ok").is_some());
+        assert_eq!(
+            driver.execute(&mut compositor, Request::Scene).unwrap()["focus"],
+            identity
+        );
+        first.finish();
+        let _events = display.dispatch_clients(&mut compositor).unwrap();
         assert_eq!(
             driver.execute(&mut compositor, Request::Scene).unwrap()["windows"]
                 .as_array()
@@ -747,13 +754,14 @@ mod windows {
                 .len(),
             1
         );
-        let _closed_focused = invoke(&mut server, &mut compositor, directory.path(), &["close"]);
+        let closed_focused = invoke(&mut server, &mut compositor, directory.path(), &["close"]);
+        assert!(closed_focused.get("ok").is_some());
+        second.finish();
+        let _events = display.dispatch_clients(&mut compositor).unwrap();
         assert_eq!(
             driver.execute(&mut compositor, Request::Scene).unwrap()["windows"],
             serde_json::json!([])
         );
-        first.finish();
-        second.finish();
     }
 
     #[derive(Debug)]
