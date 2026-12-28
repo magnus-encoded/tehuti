@@ -114,6 +114,7 @@ const fn dispatch_elapsed(input: &DispatchInput) -> core::time::Duration {
         | DispatchInput::DisplayScale(_)
         | DispatchInput::ModeApplied(_)
         | DispatchInput::ControllerBindings(_)
+        | DispatchInput::PressedButtons(_)
         | DispatchInput::ControllerDeadzones(_)
         | DispatchInput::ControllerRecentres(_)
         | DispatchInput::ActiveController(_)
@@ -986,6 +987,9 @@ impl Compositor {
     pub fn set_contexts(&mut self, mut contexts: Vec<tehuti_protocol::Context>) {
         crate::speech_vocabulary::configure_projects(&mut contexts, &self.launcher.paths().projects);
         *self.dispatch.core_mut() = tehuti_core::State::with_contexts(contexts).with_bar_agents(bar_agents());
+        if let Some(key) = self.settings().input.active_controller.clone() {
+            self.activate_controller(key);
+        }
         let hidden = self.menu_hidden();
         self.dispatch
             .core_mut()
@@ -1944,15 +1948,16 @@ impl Compositor {
     #[must_use]
     pub fn virtual_pad_consumed(&self, button: tehuti_protocol::ButtonName) -> bool {
         let core = self.dispatch.core();
-        (button == tehuti_protocol::ButtonName::Guide
-            && core
-                .pad_button_owner(
-                    &self.virtual_pad_buttons,
-                    false,
-                    button,
-                    tehuti_core::ownership::Phase::Pressed,
-                )
-                .hides_from_pad(core.guide_forwarded()))
+        self.settings().listening_pad().is_some()
+            || (button == tehuti_protocol::ButtonName::Guide
+                && core
+                    .pad_button_owner(
+                        &self.virtual_pad_buttons,
+                        false,
+                        button,
+                        tehuti_core::ownership::Phase::Pressed,
+                    )
+                    .hides_from_pad(core.guide_forwarded()))
             || self.chord_buttons.contains(&button)
             || self.virtual_pad_talk.contains(&button)
             || self
@@ -1968,6 +1973,12 @@ impl Compositor {
         state: tehuti_protocol::ButtonState,
     ) -> bool {
         use tehuti_core::ownership::{Owner, Phase, Why};
+        if self.settings().listening_pad().is_some() {
+            return true;
+        }
+        if matches!(button, tehuti_protocol::ButtonName::PadCode(_)) {
+            return self.dispatch.core().push_to_talk(button);
+        }
         let push_to_talk = self.dispatch.core().talk_buttons().0.to_vec();
         let mut talk = self.virtual_pad_talk.contains(&button);
         let chorded = self.chord_buttons.contains(&button);
@@ -2168,6 +2179,29 @@ impl Compositor {
 
     pub fn controller_input(&mut self, input: tehuti_core::controller::Input) {
         use crate::modality_log::Modality;
+        if let tehuti_core::controller::Input::Event(event @ Event::Button { name, state }) = &input {
+            if self.settings().listening_pad().is_some() {
+                if *state == tehuti_protocol::ButtonState::Released {
+                    self.held_buttons.retain(|held| held != name);
+                    let (session, _) = tehuti_core::controller::step(
+                        core::mem::take(&mut self.controller_session),
+                        tehuti_core::controller::Input::Event(event.clone()),
+                    );
+                    self.controller_session = session;
+                }
+                let elapsed = self.read_clock();
+                let _rejection = self.dispatch(DispatchInput::Event {
+                    event: event.clone(),
+                    elapsed,
+                });
+                return;
+            }
+            if matches!(name, tehuti_protocol::ButtonName::PadCode(_))
+                && !self.dispatch.core().push_to_talk(*name)
+            {
+                return;
+            }
+        }
         let modality = if self.dispatch.keyboard().is_open() {
             Modality::Osk
         } else {
@@ -2517,6 +2551,9 @@ impl Compositor {
 
     /// Runs one event through the core dispatch step and carries out its effects.
     pub fn handle(&mut self, event: &Event) {
+        if self.settings().listening_pad().is_some() && matches!(event, Event::Button { .. }) {
+            return;
+        }
         self.settle_restored_focus();
         self.prepare_button_event(event);
         if matches!(
@@ -3010,6 +3047,11 @@ impl Compositor {
             std::collections::BTreeMap::new()
         });
         let _bindings_rejection = self.dispatch(DispatchInput::ControllerBindings(bindings));
+        let pressed = store.pressed_buttons().unwrap_or_else(|error| {
+            tracing::warn!(%error, "saved button presses unreadable");
+            std::collections::BTreeMap::new()
+        });
+        let _pressed_rejection = self.dispatch(DispatchInput::PressedButtons(pressed));
         let deadzones = store.controller_deadzones().unwrap_or_else(|error| {
             tracing::warn!(%error, "controller deadzones unreadable; using the default");
             std::collections::BTreeMap::new()
@@ -3057,6 +3099,9 @@ impl Compositor {
     /// Whether input from the pad with this stable key drives Tehuti: every pad that is not turned off.
     #[must_use]
     pub fn controller_chosen(&self, key: &str) -> bool {
+        if let Some(listening) = self.settings().listening_pad() {
+            return listening == key;
+        }
         !self.disabled_controllers.iter().any(|disabled| disabled == key)
     }
 
@@ -3739,14 +3784,15 @@ impl Compositor {
             DispatchEffect::SettingsMode(index) => self.queue_settings(index, false),
             DispatchEffect::PersistMode(index) => self.queue_settings(index, true),
             DispatchEffect::SettingsController(choice) => self.choose_controller(&choice, false),
-            DispatchEffect::PersistControllerTalk(controller_name, button) => {
-                let mut bindings = self.settings().input.controller_bindings();
-                if let Some(button) = button {
-                    let _previous = bindings.insert(controller_name, button);
-                } else {
-                    let _previous = bindings.remove(&controller_name);
-                }
-                self.save_input_choice(|store| store.set_controller_bindings(&bindings));
+            DispatchEffect::PersistControllerTalk(controller_name, _) => {
+                let pressed = self.settings().input.pressed_buttons.clone();
+                let bindings = self.settings().input.controller_bindings();
+                self.save_input_choice(|store| {
+                    if !pressed.contains_key(&controller_name) {
+                        store.set_controller_bindings(&bindings)?;
+                    }
+                    store.set_pressed_buttons(&pressed)
+                });
                 if let Some(name) = self.settings().input.active_controller.clone() {
                     self.activate_controller(name);
                 }
@@ -3771,10 +3817,14 @@ impl Compositor {
                 self.save_input_choice(|store| store.set_disabled_microphones(&disabled));
             }
             DispatchEffect::ListMicrophones => {
-                self.microphone_listing = Some(crate::input_choice_store::list_microphones());
+                if matches!(self.driver_clock, crate::driver::Clock::Live) {
+                    self.microphone_listing = Some(crate::input_choice_store::list_microphones());
+                }
             }
             DispatchEffect::ListRemoteHosts => {
-                self.remote_host_listing = Some(crate::remote_hosts::list_remote_hosts());
+                if matches!(self.driver_clock, crate::driver::Clock::Live) {
+                    self.remote_host_listing = Some(crate::remote_hosts::list_remote_hosts());
+                }
             }
             DispatchEffect::ConnectRemoteMicrophone { host } => {
                 tracing::info!(%host, "remote microphone requested");

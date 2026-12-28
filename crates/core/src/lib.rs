@@ -69,6 +69,7 @@ pub struct State {
     held_keys: Vec<(ButtonName, KeyName)>,
     pad_family: pad::PadFamily,
     controller_talk: Option<ButtonName>,
+    pressed_talk: Option<ButtonName>,
     controller_buttons: Option<Vec<ButtonName>>,
     talk_notices: std::collections::BTreeSet<(String, &'static str)>,
     record: RecordState,
@@ -249,6 +250,9 @@ impl State {
     #[must_use]
     pub fn talk_buttons(&self) -> (&[ButtonName], ownership::TalkSource) {
         use ownership::TalkSource;
+        if let Some(button) = &self.pressed_talk {
+            return (core::slice::from_ref(button), TalkSource::Controller);
+        }
         let (chord, source) = self.configured_talk();
         let available = self.supports_talk(chord);
         if chord.is_empty() || (source == TalkSource::Context && available && self.record_override_active()) {
@@ -299,7 +303,8 @@ impl State {
     }
 
     fn record_override_active(&self) -> bool {
-        self.level == Level::App
+        self.pressed_talk.is_none()
+            && self.level == Level::App
             && !self.record.suspended
             && !self.passthrough_context()
             && self.menu.is_none()
@@ -454,6 +459,7 @@ impl State {
             held_keys: Vec::new(),
             pad_family: pad::PadFamily::Letters,
             controller_talk: None,
+            pressed_talk: None,
             controller_buttons: None,
             talk_notices: std::collections::BTreeSet::new(),
             record: RecordState::default(),
@@ -1615,6 +1621,7 @@ const fn columns_level_action(button: ButtonName) -> Option<LayoutAction> {
         | ButtonName::Paddle1
         | ButtonName::Paddle2
         | ButtonName::Paddle3
+        | ButtonName::PadCode(_)
         | ButtonName::Paddle4 => None,
     }
 }
@@ -1727,6 +1734,7 @@ const fn guide_dpad_action(level: Level, name: ButtonName) -> Option<LayoutActio
             | ButtonName::Paddle1
             | ButtonName::Paddle2
             | ButtonName::Paddle3
+            | ButtonName::PadCode(_)
             | ButtonName::Paddle4,
         ) => None,
     }

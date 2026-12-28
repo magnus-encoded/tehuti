@@ -12,12 +12,14 @@ use std::collections::VecDeque;
 use tehuti_protocol::{Action, ButtonName, ButtonState, Event, Permission};
 
 mod input_settings;
+mod listening;
 pub use crate::pad::Origin;
 pub use input_settings::{
     CONTROLLER_ROW, CONTROLLER_SETTINGS_ROW, ControllerChoice, ControllerInfo, DEADZONE_STEPS,
     DEFAULT_DEADZONE, InputSettings, MICROPHONE_ROW, MicKind, Microphone, MicrophoneChoice, PadKind,
     REMOTE_ROW, RelayState, TALK_OPTIONS,
 };
+pub use listening::{button_label, can_learn};
 
 mod settings;
 pub use settings::{Category, Page, Settings};
@@ -78,6 +80,7 @@ pub enum Input {
     /// The connected pads and their labels, in device path order.
     Controllers(Vec<ControllerInfo>),
     ControllerBindings(std::collections::BTreeMap<String, ButtonName>),
+    PressedButtons(std::collections::BTreeMap<String, ButtonName>),
     /// The saved stick deadzones by pad id, in thousandths.
     ControllerDeadzones(std::collections::BTreeMap<String, u16>),
     /// The saved stick rest offsets by pad id: X, Y, right X, right Y, in thousandths of half travel.
@@ -418,6 +421,7 @@ pub struct State {
     core: crate::State,
     speech: SpeechState,
     take: Take,
+    take_pad: Option<String>,
     mouse: mouse::State,
     keyboard: crate::keyboard::Keyboard,
     tool_pad: ToolPad,
@@ -494,6 +498,7 @@ impl State {
             core,
             speech: SpeechState::default(),
             take: Take::Idle,
+            take_pad: None,
             mouse: mouse::State::default(),
             keyboard: crate::keyboard::Keyboard::default(),
             tool_pad: ToolPad::default(),
@@ -550,7 +555,8 @@ impl State {
 
     #[must_use]
     pub fn overlay_owns_pad(&self) -> bool {
-        self.update.confirmation().is_some()
+        self.settings.listening_pad().is_some()
+            || self.update.confirmation().is_some()
             || self.command_overlay.is_some()
             || !self.command_overlay_buttons.is_empty()
             || self.adjuster.is_some()
@@ -935,6 +941,20 @@ fn prepare_input(state: &mut State, input: &Input) {
 /// Advances routing by one input. Performs no I/O.
 #[must_use]
 pub fn step(mut state: State, input: Input) -> (State, Vec<Effect>) {
+    if let Input::Event {
+        event: Event::Button { name, state: button },
+        elapsed,
+    } = &input
+        && state.settings.listening_pad().is_some()
+    {
+        state.passthrough_buttons.retain(|held| held != name);
+        let mut effects = Vec::new();
+        if let Some(save) = state.settings.listen_button(*name, *button, *elapsed) {
+            effects.push(save);
+            sync_controller(&mut state, &mut effects);
+        }
+        return (state, effects);
+    }
     prepare_input(&mut state, &input);
     let had_adjuster = state.adjuster.is_some();
     let mut closed = Vec::new();
@@ -1157,6 +1177,7 @@ fn step_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::WallpaperSaved(_)
         | Input::ModeApplied(_)
         | Input::ControllerBindings(_)
+        | Input::PressedButtons(_)
         | Input::ControllerDeadzones(_)
         | Input::ControllerRecentres(_)
         | Input::ActiveController(_)
@@ -1280,6 +1301,7 @@ fn frame_input(state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::DisplayScale(_)
         | Input::ModeApplied(_)
         | Input::ControllerBindings(_)
+        | Input::PressedButtons(_)
         | Input::ControllerDeadzones(_)
         | Input::ControllerRecentres(_)
         | Input::ActiveController(_)
@@ -1333,7 +1355,13 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
                 return run_tasks(state, vec![Task::Speech(SpeechInput::Cancel)], effects);
             }
         }
-        Input::ControllerDisconnected => disconnect_controller(&mut state, &mut effects),
+        Input::ControllerDisconnected => {
+            state.settings.stop_listening();
+            disconnect_controller(&mut state, &mut effects);
+            if state.speech.held {
+                return run_tasks(state, vec![Task::Speech(SpeechInput::Disconnected)], effects);
+            }
+        }
         Input::FocusedWindowClosed
         | Input::Menu(_)
         | Input::Launcher(_)
@@ -1358,6 +1386,7 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
         | Input::DisplayScale(_)
         | Input::ModeApplied(_)
         | Input::ControllerBindings(_)
+        | Input::PressedButtons(_)
         | Input::ControllerDeadzones(_)
         | Input::ControllerRecentres(_)
         | Input::ActiveController(_)
@@ -1406,6 +1435,7 @@ fn sync_controller(state: &mut State, effects: &mut Vec<Effect>) {
         .find(|pad| Some(pad.key.as_str()) == active)
         .and_then(|pad| pad.controls.as_ref());
     state.core.set_controller_push_to_talk(binding);
+    state.core.pressed_talk = active.and_then(|key| input.pressed_buttons.get(key).copied());
     if let Some(controls) = controls {
         state.core.set_pad_family(controls.family);
         state.core.controller_buttons = Some(controls.buttons.clone());
@@ -1450,6 +1480,10 @@ fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         } => state.settings.configure_wallpapers(names, locked, current),
         Input::WallpaperSaved(index) => state.settings.wallpaper_saved(index),
         Input::ModeApplied(current) => state.settings.applied(current, &mut effects),
+        Input::PressedButtons(bindings) => {
+            state.settings.input.pressed_buttons = bindings;
+            sync_controller(&mut state, &mut effects);
+        }
         Input::ControllerBindings(bindings) => {
             state.settings.input.restore_bindings(&bindings);
             sync_controller(&mut state, &mut effects);
@@ -1460,7 +1494,17 @@ fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
             state.settings.input.active_controller = Some(name);
             sync_controller(&mut state, &mut effects);
         }
-        Input::Controllers(pads) => connected_controllers(&mut state, pads, &mut effects),
+        Input::Controllers(pads) => {
+            let lost = state
+                .take_pad
+                .as_ref()
+                .is_some_and(|key| !pads.iter().any(|pad| pad.key == *key));
+            connected_controllers(&mut state, pads, &mut effects);
+            if lost {
+                state.passthrough_ptt = false;
+                return run_tasks(state, vec![Task::Speech(SpeechInput::Disconnected)], effects);
+            }
+        }
         Input::Microphones(microphones) => state.settings.configure_microphones(microphones),
         Input::RemoteHosts(hosts) => state.settings.configure_remote_hosts(hosts),
         Input::InputChoices {
@@ -3504,11 +3548,17 @@ fn speech(state: &mut State, input: SpeechInput, effects: &mut Vec<Effect>) {
         None
     };
     let fresh_press = input == SpeechInput::Press && !state.speech.held;
+    if fresh_press {
+        state.take_pad.clone_from(&state.settings.input.active_controller);
+    }
     let (next, speech) = state.core.capture(core::mem::take(&mut state.speech), input);
     if fresh_press && speech.is_empty() {
         effects.push(Effect::RetrySpeech);
     }
     state.speech = next;
+    if !state.speech.held {
+        state.take_pad = None;
+    }
     match speech.first() {
         Some(SpeechEffect::Start { .. }) if state.take != Take::AfterOwnHold => {
             state.take = Take::Held(Duration::ZERO);

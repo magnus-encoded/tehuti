@@ -537,9 +537,36 @@ impl Canvas {
                 colour,
             );
         }
+        let learned = input.pressed_buttons.get(&controller.key);
+        let tile = (
+            CONTROLLER_SETTINGS_ROW,
+            tehuti_core::dispatch::InputSettings::PRESS_BUTTON_COLUMN,
+        );
+        if let Some(corner) = self.tile_frame(grid, tile, focus, learned.is_some()) {
+            let family = controller
+                .controls
+                .as_ref()
+                .map(|controls| controls.family)
+                .unwrap_or_default();
+            let label = learned.map_or_else(
+                || "TALK".to_owned(),
+                |button| format!("TALK {}", tehuti_core::dispatch::button_label(family, *button)),
+            );
+            self.input_icon(corner, side, "generic-pad", CYAN);
+            self.centred(
+                (
+                    corner.0.saturating_mul(2).saturating_add(side),
+                    corner.1.saturating_mul(2).saturating_add(side / 4),
+                ),
+                &label,
+                points,
+                AMBER,
+            );
+            self.tile_foot(corner, side, "Press a button", points, WHITE);
+        }
         for (index, option) in TALK_OPTIONS.into_iter().enumerate() {
             let col = index.saturating_add(1);
-            let marked = input.talk_choice() == option;
+            let marked = learned.is_none() && input.talk_choice() == option;
             if let Some((x, y)) = self.tile_frame(grid, (CONTROLLER_SETTINGS_ROW, col), focus, marked) {
                 let icon = match option {
                     None => "button-view",
