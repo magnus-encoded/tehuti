@@ -74,6 +74,7 @@ pub struct State {
     talk_notices: std::collections::BTreeSet<(String, String)>,
     record: RecordState,
     app_names: Vec<(String, String)>,
+    app_queries: std::collections::BTreeSet<String>,
     /// Invoke words each plugin supplies, kept per plugin so its exit clears exactly its own.
     plugin_invoke_words: Vec<(usize, Vec<String>)>,
     sticks: stick_actions::StickActions,
@@ -464,6 +465,7 @@ impl State {
             talk_notices: std::collections::BTreeSet::new(),
             record: RecordState::default(),
             app_names: Vec::new(),
+            app_queries: std::collections::BTreeSet::new(),
             plugin_invoke_words: Vec::new(),
             sticks: stick_actions::StickActions::default(),
             dictated: None,
@@ -699,6 +701,11 @@ impl State {
 
     /// Supplies each application's desktop entry `Name`, keyed by app id.
     pub fn set_app_names(&mut self, names: Vec<(String, String)>) {
+        self.app_queries = names
+            .iter()
+            .map(|(_, name)| tehuti_protocol::normalize_phrase(name))
+            .filter(|query| !query.is_empty())
+            .collect();
         self.app_names = names;
         self.refresh_labels();
     }

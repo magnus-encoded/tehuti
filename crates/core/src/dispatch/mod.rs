@@ -629,7 +629,23 @@ impl State {
     /// Whether a transcript maps to nothing; see [`crate::speech_falls_through`].
     #[must_use]
     pub fn speech_falls_through(&self, phrase: &str) -> bool {
+        self.unmapped_speech(phrase)
+            && crate::phrases::installed_app_query(phrase, &self.core.app_queries).is_none()
+    }
+
+    fn unmapped_speech(&self, phrase: &str) -> bool {
         !self.handles_built_in_speech(phrase) && crate::speech_falls_through(&self.core, phrase)
+    }
+
+    fn launcher_request(&self, phrase: &str) -> Option<crate::unit_verbs::LauncherRequest> {
+        crate::unit_verbs::launcher_request(phrase).or_else(|| {
+            let query = crate::phrases::installed_app_query(phrase, &self.core.app_queries)?;
+            self.unmapped_speech(phrase)
+                .then_some(crate::unit_verbs::LauncherRequest {
+                    kind: crate::unit_verbs::DestinationKind::Application,
+                    query,
+                })
+        })
     }
 
     fn handles_built_in_speech(&self, phrase: &str) -> bool {
@@ -2252,7 +2268,7 @@ fn route_event(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
         return;
     }
     if let Event::Speech { text } = &event
-        && let Some(request) = crate::unit_verbs::launcher_request(text.as_str())
+        && let Some(request) = state.launcher_request(text.as_str())
     {
         effects.push(Effect::OpenLauncher(request));
         return;
@@ -2881,12 +2897,13 @@ fn launcher_step(state: &mut State, event: &Event, effects: &mut Vec<Effect>) ->
         Event::Speech { text } => {
             launcher.stop_timer();
             launcher.replace();
-            let request = crate::unit_verbs::launcher_request(text.as_str()).unwrap_or_else(|| {
-                crate::unit_verbs::LauncherRequest {
-                    kind: crate::unit_verbs::DestinationKind::Application,
-                    query: text.as_str().into(),
-                }
-            });
+            let request =
+                state
+                    .launcher_request(text.as_str())
+                    .unwrap_or_else(|| crate::unit_verbs::LauncherRequest {
+                        kind: crate::unit_verbs::DestinationKind::Application,
+                        query: text.as_str().into(),
+                    });
             effects.push(Effect::OpenLauncher(request));
             true
         }

@@ -375,3 +375,187 @@ fn focused_and_global_media_mappings_send_their_own_keys() {
         );
     }
 }
+
+fn editor_with_app(name: &str, mappings: &str) -> State {
+    editor_with_apps(vec![("example".into(), name.into())], mappings)
+}
+
+fn editor_with_apps(names: Vec<(String, String)>, mappings: &str) -> State {
+    let editor = parse_context(&format!(
+        "app_id = 'editor'\nunmatched_speech = 'type'\n[speech]\n{mappings}"
+    ))
+    .unwrap();
+    let mut core = tehuti_core::State::with_contexts(vec![editor]);
+    core.set_app_names(names);
+    let (state, _) = send_event(
+        State::new(core),
+        Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        },
+    );
+    step(
+        state,
+        Input::TextField {
+            active: true,
+            changed: true,
+            kind: tehuti_core::keyboard::FieldKind::Normal,
+        },
+    )
+    .0
+}
+
+fn installed_apps() -> tehuti::destinations::Table {
+    let root = tempfile::tempdir().unwrap();
+    let apps = root.path().join("applications");
+    std::fs::create_dir(&apps).unwrap();
+    std::fs::write(
+        apps.join("example.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Codex\n",
+    )
+    .unwrap();
+    tehuti::destinations::Table::read(
+        root.path(),
+        &root.path().join("projects"),
+        &[root.path().into()],
+        &[],
+        &[],
+    )
+    .unwrap()
+}
+
+fn assert_no_typing_or_launch(effects: &[Effect]) {
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Apply(_) | Effect::ChooseLauncher(_))),
+        "{effects:?}"
+    );
+}
+
+fn ask_to_open(phrase: &str) -> State {
+    let table = installed_apps();
+    let state = editor_with_apps(table.app_names(), "");
+    assert!(!state.speech_falls_through(phrase), "{phrase}");
+    let (state, effects) = say(state, phrase);
+    assert_no_typing_or_launch(&effects);
+    let request = effects
+        .iter()
+        .find_map(|effect| {
+            let Effect::OpenLauncher(request) = effect else {
+                return None;
+            };
+            Some(request)
+        })
+        .unwrap_or_else(|| panic!("{phrase}: {effects:?}"));
+    assert_eq!(request.kind, DestinationKind::Application);
+    assert_eq!(request.query, "codex");
+    let (rows, _) = tehuti::launcher::destinations(table.entries(), request.kind, Some("editor"));
+    let launcher = tehuti_core::launcher::Launcher::new(&request.query, rows, None);
+    let (state, opening) = step(state, Input::Launcher(Box::new(launcher)));
+    assert_no_typing_or_launch(&opening);
+    let (state, timer) = send_event(
+        state,
+        Event::Tick {
+            elapsed: Duration::from_secs(10),
+        },
+    );
+    assert_no_typing_or_launch(&timer);
+    let list = state.choice_list().expect("waiting for confirmation");
+    let first = list.candidates().first().unwrap();
+    assert_eq!(first.candidate.name, "Codex");
+    assert_eq!(list.selected(), Some(first.choice));
+    state
+}
+
+fn assert_dictated(state: State, phrase: &str) {
+    let (_, effects) = say(state, phrase);
+    assert!(
+        effects.contains(&Effect::Apply(Action::Text {
+            text: Text::new(format!("{phrase} ")).unwrap(),
+        })),
+        "{phrase}: {effects:?}"
+    );
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::OpenLauncher(_))),
+        "{phrase}: {effects:?}"
+    );
+}
+
+#[test]
+fn a_joined_open_and_app_name_opens_the_launcher() {
+    for phrase in ["OpenCodex", "Open Codex."] {
+        let _state = ask_to_open(phrase);
+    }
+    assert_dictated(editor_with_app("Codex", ""), "OpenCodex tomorrow");
+}
+
+#[test]
+fn a_word_that_sounds_like_open_before_an_app_name_opens_the_launcher() {
+    for phrase in ["Upon Codex", "Oppen Codex!"] {
+        let _state = ask_to_open(phrase);
+    }
+    for phrase in ["Upon arrival", "Upon Codex tomorrow", "Upon Code"] {
+        assert_dictated(editor_with_app("Codex", ""), phrase);
+    }
+}
+
+#[test]
+fn a_bare_app_name_asks_in_the_launcher() {
+    let mut state = ask_to_open("Codex");
+    for edge in [ButtonState::Pressed, ButtonState::Released] {
+        let effects;
+        (state, effects) = send_event(
+            state,
+            Event::Button {
+                name: ButtonName::East,
+                state: edge,
+            },
+        );
+        assert_no_typing_or_launch(&effects);
+    }
+    assert!(state.choice_list().is_none());
+}
+
+#[test]
+fn a_sentence_that_mentions_an_app_is_typed() {
+    for phrase in ["We should open Codex tomorrow", "Codex wrote this part"] {
+        assert_dictated(editor_with_app("Codex", ""), phrase);
+    }
+}
+
+#[test]
+fn a_context_phrase_wins_over_a_misheard_open() {
+    for phrase in ["upon codex", "opencodex", "codex"] {
+        let state = editor_with_app("Codex", &format!("'{phrase}' = {{ key = 'enter' }}"));
+        let (_, effects) = say(state, phrase);
+        assert!(
+            effects.contains(&Effect::Apply(Action::Key {
+                key: KeyName::Enter,
+                mods: Vec::new()
+            })),
+            "{phrase}: {effects:?}"
+        );
+        assert!(
+            !effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::OpenLauncher(_))),
+            "{phrase}: {effects:?}"
+        );
+    }
+}
+
+proptest::proptest! {
+    #[test]
+    fn six_or_more_words_are_dictated_even_when_the_app_name_matches(
+        prefix in proptest::sample::select(vec!["Open ", "Open", "Upon ", ""]),
+        words in proptest::collection::vec("[a-z]{1,8}", 4..20),
+    ) {
+        let name = format!("Codex {}", words.join(" "));
+        let phrase = format!("{prefix}{name}");
+        proptest::prop_assume!(phrase.split_whitespace().count() >= 6);
+        assert_dictated(editor_with_app(&name, ""), &phrase);
+    }
+}
