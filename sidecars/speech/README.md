@@ -72,15 +72,24 @@ Commands and replies are one JSON object per line, capped at 64 KiB:
 {"session":1,"error":"model failed"}
 {"session":2,"error":"silent"}
 {"session":3,"error":"recorder failed"}
+{"session":4,"error":"no microphone"}
 {"warning":"source missing"}
 ```
 
 The `source missing` warning is sent at most once per sidecar run, when the
-microphone saved in settings is not among the capture devices; the sidecar
-falls back to the other sources and the compositor shows "Saved mic missing,
-using another".
+saved microphone is missing and another source is available. The sidecar
+uses the other sources and the compositor shows "Saved mic missing, using
+another".
 
-An `error` reply shows "Speech failed" (notice SPEECH FAILED) instead of NO SPEECH MAPPING.
+The `no microphone` error shows "No microphone" (notice NO MICROPHONE).
+The sidecar sends it when PipeWire lists no capture sources or all are off.
+A failed listing falls back to the default source unless a microphone is off.
+Each press checks the choice again. With `auto`, the sidecar records the
+default immediately and checks the listing only if it receives no bytes.
+If any microphones are off, it checks that the default is enabled in the
+background before opening it.
+
+Other errors show "Speech failed" (notice SPEECH FAILED) with two exceptions.
 The `recorder failed` error shows "Recorder failed" (notice RECORDER FAILED):
 the sidecar sends it when neither supported recorder is installed or every
 recording source exits without delivering audio, and logs the failed recorder's

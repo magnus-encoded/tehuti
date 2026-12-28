@@ -3990,6 +3990,7 @@ impl Compositor {
                     SpeechFailure::Silent => "MIC SILENT",
                     SpeechFailure::TooShort => "HOLD TO TALK",
                     SpeechFailure::Recorder => "RECORDER FAILED",
+                    SpeechFailure::NoMicrophone => "NO MICROPHONE",
                     SpeechFailure::Transcription => "SPEECH FAILED",
                 });
             }
