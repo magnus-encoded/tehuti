@@ -726,7 +726,7 @@ fn no_key_stays_down_across_a_layout_change() {
     });
     assert_eq!(client.keys, [(30, KeyState::Pressed), (30, KeyState::Released)]);
     assert_eq!(client.key_counts_at_leave, [2]);
-    assert!(client.entries[1].1.is_empty());
+    assert_eq!(client.entries[1].1, Vec::<u8>::new());
 }
 
 fn check_context(source: &str) -> (bool, String) {
@@ -771,13 +771,16 @@ fn an_unknown_context_layout_keeps_the_session_layout() {
 
 #[test]
 fn a_layout_in_the_global_context_is_an_error() {
-    let (success, report) = check_context("app_id = '*'\n[keyboard]\nlayout = 'us'");
-    assert!(!success && report.contains("system layout"), "{report}");
-    let (success, report) = check_context("app_id = 'notes'\n[keyboard]\nvariant = 'nodeadkeys'");
-    assert!(
-        !success && report.contains("keyboard.variant requires keyboard.layout"),
-        "{report}"
-    );
+    for (source, expected) in [
+        ("app_id = '*'\n[keyboard]\nlayout = 'us'", "system layout"),
+        (
+            "app_id = 'notes'\n[keyboard]\nvariant = 'nodeadkeys'",
+            "keyboard.variant requires keyboard.layout",
+        ),
+    ] {
+        let (success, report) = check_context(source);
+        assert!(!success && report.contains(expected), "{report}");
+    }
 }
 
 #[test]
