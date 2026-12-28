@@ -38,8 +38,7 @@ pub enum Reply {
 
 #[derive(Debug)]
 enum Work {
-    Command(Request),
-    Control(Request, crate::ctl::Responder),
+    Command(Request, Option<crate::ctl::Responder>),
     SampleMute(&'static str, mpsc::Sender<Option<bool>>),
 }
 
@@ -66,18 +65,7 @@ impl Backend {
         let _worker = std::thread::Builder::new().name("volume".into()).spawn(move || {
             while let Ok(request) = input.recv() {
                 let reply = match request {
-                    Work::Command(command) => handle_request(&mut run, command),
-                    Work::Control(command, sender) => {
-                        let result = control(&mut run, &command);
-                        let muted = result.as_ref().map(|(_, muted)| *muted).map_err(Clone::clone);
-                        let _sent = sender.send(result.and_then(|(level, muted)| {
-                            Ok(crate::ctl::Reply::Volume {
-                                volume: level.try_into()?,
-                                muted,
-                            })
-                        }));
-                        Reply::Mute(muted)
-                    }
+                    Work::Command(command, responder) => handle_request(&mut run, command, responder),
                     Work::SampleMute(target, sender) => {
                         let _sent = sender.send(read_level(&mut run, target).ok().map(|(_, muted)| muted));
                         continue;
@@ -94,14 +82,16 @@ impl Backend {
     /// # Errors
     /// The audio worker exited.
     pub fn request(&self, request: Request) -> Result<(), String> {
-        self.requests
-            .send(Work::Command(request))
-            .map_err(|error| error.to_string())
+        self.submit(request, None)
     }
 
-    pub(crate) fn control(&self, request: Request, sender: crate::ctl::Responder) -> Result<(), String> {
+    pub(crate) fn submit(
+        &self,
+        request: Request,
+        responder: Option<crate::ctl::Responder>,
+    ) -> Result<(), String> {
         self.requests
-            .send(Work::Control(request, sender))
+            .send(Work::Command(request, responder))
             .map_err(|error| error.to_string())
     }
 
@@ -121,24 +111,15 @@ impl Backend {
     }
 }
 
-fn control(
-    run: &mut impl FnMut(&[String]) -> Result<String, String>,
-    request: &Request,
-) -> Result<(u8, bool), String> {
-    match request {
-        Request::Read => read_level(run, DEFAULT_SINK),
-        Request::Set(value) => {
-            set_volume(run, *value)?;
-            read_level(run, DEFAULT_SINK)
-        }
-        Request::SetMute(muted) => set_mute(run, DEFAULT_SINK, if *muted { "1" } else { "0" }),
-        Request::ToggleMute
-        | Request::SetMicrophoneMute(_)
-        | Request::ToggleMicrophoneMute
-        | Request::ListOutputs
-        | Request::SelectOutputId(_)
-        | Request::SelectOutput(_) => Err("unsupported volume request".into()),
-    }
+fn report_level(sender: &crate::ctl::Responder, result: Result<(u8, bool), String>) -> Reply {
+    let bar = result.as_ref().map(|(_, muted)| *muted).map_err(Clone::clone);
+    let _sent = sender.send(result.and_then(|(level, muted)| {
+        Ok(crate::ctl::Reply::Volume {
+            volume: level.try_into()?,
+            muted,
+        })
+    }));
+    Reply::Mute(bar)
 }
 
 fn set_volume(run: &mut impl FnMut(&[String]) -> Result<String, String>, value: u8) -> Result<(), String> {
@@ -150,12 +131,32 @@ fn set_volume(run: &mut impl FnMut(&[String]) -> Result<String, String>, value: 
     .map(|_| ())
 }
 
-fn handle_request(run: &mut impl FnMut(&[String]) -> Result<String, String>, request: Request) -> Reply {
+fn handle_request(
+    run: &mut impl FnMut(&[String]) -> Result<String, String>,
+    request: Request,
+    responder: Option<crate::ctl::Responder>,
+) -> Reply {
     match request {
-        Request::Read => Reply::Read(read_level(run, DEFAULT_SINK).map(|(level, _)| level)),
-        Request::Set(value) => Reply::Set(set_volume(run, value)),
+        Request::Read => {
+            let result = read_level(run, DEFAULT_SINK);
+            match responder {
+                Some(sender) => report_level(&sender, result),
+                None => Reply::Read(result.map(|(level, _)| level)),
+            }
+        }
+        Request::Set(value) => {
+            let result = set_volume(run, value);
+            match responder {
+                Some(sender) => report_level(&sender, result.and_then(|()| read_level(run, DEFAULT_SINK))),
+                None => Reply::Set(result),
+            }
+        }
         Request::SetMute(muted) => {
-            Reply::Mute(set_mute(run, DEFAULT_SINK, if muted { "1" } else { "0" }).map(|(_, muted)| muted))
+            let result = set_mute(run, DEFAULT_SINK, if muted { "1" } else { "0" });
+            match responder {
+                Some(sender) => report_level(&sender, result),
+                None => Reply::Mute(result.map(|(_, state)| state)),
+            }
         }
         Request::ToggleMute => Reply::Mute(set_mute(run, DEFAULT_SINK, "toggle").map(|(_, muted)| muted)),
         Request::SetMicrophoneMute(muted) => Reply::MicrophoneMute(

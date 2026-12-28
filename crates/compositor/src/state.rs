@@ -6938,16 +6938,9 @@ impl Compositor {
 
     fn volume_request(&mut self, request: crate::volume::Request, responder: Option<crate::ctl::Responder>) {
         let (input, notice) = Self::volume_failure(&request);
-        if let Err(error) =
-            send_work(
-                &mut self.volume,
-                crate::volume::Backend::start,
-                |worker| match responder {
-                    Some(sender) => worker.control(request, sender),
-                    None => worker.request(request),
-                },
-            )
-        {
+        if let Err(error) = send_work(&mut self.volume, crate::volume::Backend::start, |worker| {
+            worker.submit(request, responder)
+        }) {
             tracing::warn!(%error, "audio worker unavailable");
             let _rejection = self.dispatch(input);
             self.show_notice(notice);

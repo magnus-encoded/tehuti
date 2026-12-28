@@ -16,6 +16,9 @@ fn ctl_volume_reads_sets_and_mutes() {
         assert_eq!(session.ok(&["volume"]), muted);
         assert_eq!(session.ok(&["volume", "unmute"]), audible);
         assert_eq!(session.ok(&["volume"]), audible);
+        assert_eq!(session.ok(&["volume", "100"])["volume"], 100);
+        assert_eq!(session.ok(&["volume", "0"])["volume"], 0);
+        assert_eq!(session.ok(&["volume", "40"]), audible);
         session.error(&["volume", "101"], "usage");
         assert_eq!(session.run(&["volume", "101"]).status.code(), Some(2));
         assert_eq!(session.ok(&["volume"]), audible);
@@ -166,7 +169,9 @@ mod tests {
         volume::Backend::with_command(move |args| {
             match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
                 ["get-volume", "@DEFAULT_AUDIO_SINK@"] => Ok(format!(
-                    "Volume: 0.{level:02}{}",
+                    "Volume: {}.{:02}{}",
+                    level / 100,
+                    level % 100,
                     if muted { " [MUTED]" } else { "" }
                 )),
                 ["set-volume", "@DEFAULT_AUDIO_SINK@", value] => {
@@ -299,6 +304,10 @@ mod tests {
             for locked in [true, false] {
                 session.server.set_session_locked(locked);
                 if !locked {
+                    assert_eq!(
+                        session.ok(&["volume"]),
+                        serde_json::json!({"volume":25,"muted":false})
+                    );
                     session.desktop.open_choice(Choice::yes_no(
                         "Approve?",
                         Entry::new("Yes"),
