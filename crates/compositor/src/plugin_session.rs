@@ -14,6 +14,7 @@ use std::{
     io,
     time::Instant,
 };
+use tehuti_core::plugin::matches_app;
 use tehuti_protocol::{
     Action, Call, Event, Initialize, MAX_MESSAGE_BYTES, Manifest, Message, Method, ResultValue, RpcVersion,
     Subscription,
@@ -274,12 +275,6 @@ impl Session {
         self.status == Status::Failed
     }
 
-    /// Whether the manifest lists this application; focus notices go to no other plugin.
-    #[must_use]
-    pub(crate) fn owns_app(&self, app_id: Option<&String>) -> bool {
-        app_id.is_some_and(|app_id| self.manifest.app_ids.contains(app_id))
-    }
-
     pub(crate) fn observe(&mut self, event: &Event) {
         if let Event::Focus { app_id, title } = event {
             self.latest_focus = Some((app_id.clone(), title.clone()));
@@ -439,7 +434,7 @@ impl Session {
                 self.healthy_since = Some(now);
                 if self.events.contains(&Subscription::Focus)
                     && let Some((app_id, title)) = self.latest_focus.clone()
-                    && self.owns_app(app_id.as_ref())
+                    && matches_app(&self.manifest, app_id.as_deref())
                     && let Err(error) = self.queue(&Call {
                         jsonrpc: RpcVersion::Two,
                         request_id: None,
@@ -599,7 +594,8 @@ impl Session {
                 (Some(request_id), Method::Speech { text: text.clone() })
             }
             Event::Focus { app_id, title }
-                if self.events.contains(&Subscription::Focus) && self.owns_app(app_id.as_ref()) =>
+                if self.events.contains(&Subscription::Focus)
+                    && matches_app(&self.manifest, app_id.as_deref()) =>
             {
                 (
                     None,

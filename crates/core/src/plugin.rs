@@ -3,7 +3,12 @@
 use core::time::Duration;
 use tehuti_protocol::{Action, Event, Permission};
 
-use crate::State;
+use crate::{AppIdentity, State};
+
+#[must_use]
+pub fn matches_app(manifest: &tehuti_protocol::Manifest, app_id: Option<&str>) -> bool {
+    app_id.is_some_and(|name| AppIdentity::new(name).find_in(&manifest.app_ids).is_some())
+}
 
 pub const BUTTON_BUDGET: Duration = Duration::from_millis(100);
 pub const BUTTON_LATENCY_BUDGET: Duration = Duration::from_millis(250);

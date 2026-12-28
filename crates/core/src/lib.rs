@@ -713,15 +713,14 @@ impl State {
     /// The bar chip label for windows of `app_id`: the context's label, else the desktop entry name.
     #[must_use]
     pub fn label(&self, app_id: Option<&str>) -> Option<&str> {
-        let app_id = app_id.filter(|app_id| *app_id != GLOBAL_APP_ID)?;
-        self.contexts
-            .iter()
-            .find(|context| context.app_id() == app_id && context.title_match().is_none())
+        let app_id = app_id?;
+        untitled_context(&self.contexts, app_id)
             .and_then(Context::label)
             .or_else(|| {
+                let key = AppIdentity::new(app_id).key()?;
                 self.app_names
                     .iter()
-                    .find(|(named, _)| named == app_id)
+                    .find(|(named, _)| named == key)
                     .map(|(_, name)| name.as_str())
             })
     }
@@ -732,8 +731,11 @@ impl State {
             .contexts
             .iter()
             .map(Context::app_id)
-            .chain(self.app_names.iter().map(|(app_id, _)| app_id.as_str()))
-            .filter_map(|app_id| Some((app_id.to_owned(), self.label(Some(app_id))?.to_owned())))
+            .filter_map(|app_id| {
+                let key = AppIdentity::new(app_id).key()?;
+                Some((key.to_owned(), self.label(Some(app_id))?.to_owned()))
+            })
+            .chain(self.app_names.iter().cloned())
             .collect();
         let titled = self
             .contexts
@@ -1555,6 +1557,60 @@ fn fuzzy_speech_match(
 /// App id of the global context, whose mappings apply wherever the focused context has none.
 pub const GLOBAL_APP_ID: &str = "*";
 
+#[derive(Debug, Clone, Copy)]
+pub struct AppIdentity<'name> {
+    written: &'name str,
+    key: Option<&'name str>,
+}
+
+impl<'name> AppIdentity<'name> {
+    #[must_use]
+    pub fn new(written: &'name str) -> Self {
+        let key = written.strip_suffix(".desktop").unwrap_or(written);
+        Self {
+            written,
+            key: match key {
+                "" | GLOBAL_APP_ID => None,
+                _ => Some(key),
+            },
+        }
+    }
+
+    #[must_use]
+    pub const fn as_written(self) -> &'name str {
+        self.written
+    }
+
+    #[must_use]
+    pub const fn key(self) -> Option<&'name str> {
+        self.key
+    }
+
+    #[must_use]
+    pub fn matches(self, other: AppIdentity<'_>) -> bool {
+        self.key.is_some() && self.key == other.key
+    }
+
+    #[must_use]
+    pub fn find_in(self, names: &[String]) -> Option<&str> {
+        names
+            .iter()
+            .map(String::as_str)
+            .find(|name| self.matches(AppIdentity::new(name)))
+    }
+}
+
+#[must_use]
+pub fn untitled_context<'contexts>(
+    contexts: &'contexts [Context],
+    app_id: &str,
+) -> Option<&'contexts Context> {
+    let app = AppIdentity::new(app_id);
+    contexts
+        .iter()
+        .find(|context| app.matches(AppIdentity::new(context.app_id())) && context.title_match().is_none())
+}
+
 /// Window context selection follows `docs/contexts.md`.
 #[must_use]
 pub fn own_context<'contexts>(
@@ -1562,10 +1618,11 @@ pub fn own_context<'contexts>(
     app_id: &str,
     title: &str,
 ) -> Option<&'contexts Context> {
+    let app = AppIdentity::new(app_id);
     select_title_match(
         contexts
             .iter()
-            .filter(|context| context.app_id() != GLOBAL_APP_ID && context.app_id() == app_id)
+            .filter(|context| app.matches(AppIdentity::new(context.app_id())))
             .map(|context| (context.title_match(), context)),
         title,
     )
@@ -1587,13 +1644,9 @@ fn focused_context(state: &State) -> Option<&Context> {
         if app_id != &state.focused_app_id {
             return None;
         }
-        ancestors.iter().find_map(|ancestor| {
-            state.contexts.iter().find(|context| {
-                context.app_id() != GLOBAL_APP_ID
-                    && context.app_id() == ancestor
-                    && context.title_match().is_none()
-            })
-        })
+        ancestors
+            .iter()
+            .find_map(|ancestor| untitled_context(&state.contexts, ancestor))
     })
 }
 

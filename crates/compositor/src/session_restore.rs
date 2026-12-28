@@ -214,13 +214,9 @@ impl Saved {
                 for tile in &view.tiles {
                     if windows.len() < MAX_WINDOWS
                         && let Some(app_id) = app_id_of(tile.window).and_then(|app_id| {
-                            installed
-                                .iter()
-                                .find(|entry| {
-                                    *entry == &app_id
-                                        || entry.strip_suffix(".desktop") == Some(app_id.as_str())
-                                })
-                                .cloned()
+                            tehuti_core::AppIdentity::new(&app_id)
+                                .find_in(installed)
+                                .map(str::to_owned)
                         })
                     {
                         if snapshot.focused_window == Some(tile.window) {

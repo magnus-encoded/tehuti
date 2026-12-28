@@ -20,6 +20,7 @@
 | Origin | Where a Pad comes from: USB cable, Bluetooth, wireless dongle, streamed, another app's virtual device, Tehuti's own virtual pad, or unknown. The tile shows it. |
 | Tile | One equal square of a settings page row (controller, microphone, resolution, refresh rate, scale, font). Rows fill from the left like windows in the columns layout; moving focus never changes a setting, confirm applies the focused tile, and a tile that arrives late joins the row end without moving focus. |
 | Consumed | An event handled by a layer, with or without an action. Later layers never see it. |
+| AppIdentity | An application name as written and its case-sensitive comparison key. The key drops one trailing `.desktop`. An empty key or `*` matches no application. |
 | Context | A set of input mappings for one application id, optionally narrowed to one exact window title. |
 | Active context | The context selected for the focused window's application id, or its nearest launcher ancestor with a context when it has none of its own. |
 | Global context | The context with application id `*`. Its mapped buttons and phrases apply wherever the active context maps none; a phrase it maps beats the active context's `unmatched_speech` typing. |

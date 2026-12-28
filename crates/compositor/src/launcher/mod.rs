@@ -4,7 +4,7 @@ use crate::{
     launch::{Failure, Launch, Launches},
 };
 use std::time::Instant;
-use tehuti_core::unit_verbs::DestinationKind;
+use tehuti_core::{AppIdentity, unit_verbs::DestinationKind};
 
 #[must_use]
 pub fn destinations(
@@ -45,10 +45,9 @@ pub fn destinations(
                 route: description,
                 open,
                 settings: entry.settings,
-                focused: route
-                    .context
-                    .as_deref()
-                    .is_some_and(|context| Some(context) == focused),
+                focused: route.context.as_deref().is_some_and(|context| {
+                    focused.is_some_and(|name| AppIdentity::new(context).matches(AppIdentity::new(name)))
+                }),
                 safety: if route.steps.iter().any(|step| {
                     matches!(
                         step.target,
@@ -95,13 +94,14 @@ fn duplicates_desktop_route(route: &Route, entries: &[Destination]) -> bool {
     let Target::Application(application) = &step.target else {
         return false;
     };
+    let app = AppIdentity::new(application);
     entries.iter().any(|entry| {
         entry.source == Source::Desktop
             && entry.routes.iter().any(|desktop_route| {
                 desktop_route.steps.iter().any(|desktop_step| {
                     matches!(&desktop_step.target,
                         Target::Desktop(desktop_id)
-                            if desktop_id.strip_suffix(".desktop") == Some(application.as_str()))
+                            if app.matches(AppIdentity::new(desktop_id)))
                 })
             })
     })
@@ -360,6 +360,7 @@ impl Session {
     /// The name the launcher shows for a desktop entry id, else the id without its suffix.
     fn display_name(&self, entry: &str) -> String {
         use crate::destinations::Target;
+        let app = AppIdentity::new(entry);
         self.table
             .entries()
             .iter()
@@ -368,7 +369,7 @@ impl Session {
                     route
                         .steps
                         .iter()
-                        .any(|step| matches!(&step.target, Target::Desktop(value) if value == entry))
+                        .any(|step| matches!(&step.target, Target::Desktop(value) if app.matches(AppIdentity::new(value))))
                 })
             })
             .map_or_else(

@@ -91,6 +91,32 @@ mod destinations {
     }
 
     #[test]
+    fn a_saved_application_with_a_desktop_ending_does_not_duplicate_its_launcher_entry() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("applications")).unwrap();
+        std::fs::write(
+            root.path().join("applications/reader.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Reader\nExec=reader\n",
+        )
+        .unwrap();
+        let window = Window {
+            identity: 3,
+            app_id: "reader.desktop".into(),
+            title: "Reading".into(),
+            chip: "Books".into(),
+        };
+        tehuti::destinations::save(root.path(), "Library", &window).unwrap();
+        let table = Table::read(root.path(), root.path(), &[root.path().into()], &[], &[]).unwrap();
+        let (rows, _) = tehuti::launcher::destinations(
+            table.entries(),
+            tehuti_core::unit_verbs::DestinationKind::Application,
+            None,
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].name, "Reader");
+    }
+
+    #[test]
     fn saved_window_survives_reload_and_custom_routes_replace_generated_names() {
         let root = tempfile::tempdir().unwrap();
         let window = Window {

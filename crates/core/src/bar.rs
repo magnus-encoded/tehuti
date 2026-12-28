@@ -228,23 +228,22 @@ impl Bar {
 
     #[must_use]
     pub fn label(&self, app_id: Option<&str>, title: &str) -> Option<&str> {
-        let app_id = app_id?;
+        let app = crate::AppIdentity::new(app_id?);
         crate::select_title_match(
             self.titled_labels
                 .iter()
-                .filter(|((labelled, _), _)| labelled == app_id)
+                .filter(|((labelled, _), _)| app.matches(crate::AppIdentity::new(labelled)))
                 .map(|((_, named), label)| (named, label)),
             title,
         )
         .and_then(|label| label.as_deref())
-        .or_else(|| self.app_label(app_id))
-    }
-
-    fn app_label(&self, app_id: &str) -> Option<&str> {
-        self.labels
-            .iter()
-            .find(|(labelled, _)| labelled == app_id)
-            .map(|(_, label)| label.as_str())
+        .or_else(|| {
+            let key = app.key()?;
+            self.labels
+                .iter()
+                .find(|(labelled, _)| labelled == key)
+                .map(|(_, label)| label.as_str())
+        })
     }
 
     #[must_use]

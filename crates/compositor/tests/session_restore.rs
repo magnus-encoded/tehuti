@@ -570,6 +570,15 @@ mod tests {
     }
 
     #[test]
+    fn capture_keeps_the_installed_spelling_and_ignores_only_one_ending() {
+        let (layout, names) = layout_with(&[(1, "editor.desktop"), (2, "reader.desktop.desktop")], &[]);
+        let saved = capture(&layout, &names, &["editor", "reader.desktop"]);
+        let loaded = Saved::parse(&saved.to_text()).unwrap();
+        assert_eq!(loaded.windows().len(), 1);
+        assert_eq!(loaded.windows()[0].app_id, "editor");
+    }
+
+    #[test]
     fn persistent_terminal_identity_survives_the_session_file() {
         let text = r#"{"version":1,"windows":[{"app_id":"org.example.Terminal.desktop","workspace":0,"column":0,"terminal":{"emulator":"foot","target":"work","socket":"restore-tests"}}]}"#;
         let saved = Saved::parse(text).expect("terminal session");
