@@ -1099,14 +1099,13 @@ impl Session {
         self.compositor
             .choice()
             .filter(|open| open.is_open())
-            .map(|open| {
+            .map_or_default(|open| {
                 open.choice()
                     .entries()
                     .iter()
                     .map(|entry| entry.label.as_str())
                     .collect()
             })
-            .unwrap_or_default()
     }
 }
 
@@ -1129,7 +1128,7 @@ fn a_closing_window_stays_until_its_application_closes_it() {
     assert_eq!(session.total_open_windows(), 1);
     assert!(session.compositor.visible_notice_text().is_none());
     session.advance(10000);
-    assert!(session.answers().is_empty());
+    assert_eq!(session.answers(), Vec::<&str>::new());
 }
 
 #[test]
@@ -1214,7 +1213,7 @@ fn a_window_that_does_not_close_offers_force_quit() {
     session.tap(ButtonName::West);
     for _ in 0..2 {
         session.advance(9999);
-        assert!(session.answers().is_empty());
+        assert_eq!(session.answers(), Vec::<&str>::new());
         session.advance(1);
         assert_eq!(session.answers(), ["Wait", "Force quit"]);
         assert!(
@@ -1227,7 +1226,7 @@ fn a_window_that_does_not_close_offers_force_quit() {
                 .contains("all windows")
         );
         session.tap(ButtonName::South);
-        assert!(session.answers().is_empty());
+        assert_eq!(session.answers(), Vec::<&str>::new());
         assert_eq!(session.total_open_windows(), 2);
     }
 }
@@ -1272,5 +1271,5 @@ fn a_spoken_close_cannot_force_quit_the_compositor() {
     session.advance(10000);
     assert_eq!(session.answers(), ["Wait"]);
     session.close_window("org.example.Document");
-    assert!(session.answers().is_empty());
+    assert_eq!(session.answers(), Vec::<&str>::new());
 }

@@ -253,34 +253,22 @@ fn with_two_apps(
     let first_id = first_app.to_owned();
     let second_id = second_app.to_owned();
     let worker_a = harness.client(move || run_app(client_a, first_id, &ready_a_tx));
+    harness.serve_until(&mut display, &mut compositor, || ready_a_rx.try_recv().is_ok());
     let worker_b = harness.client(move || run_app(client_b, second_id, &ready_b_tx));
-    let mut a_ready = false;
-    let mut b_ready = false;
-    let mut scenario = Some(scenario);
-    let mut closing = false;
-    harness.serve_turns(&mut display, &mut compositor, |compositor| {
-        if ready_a_rx.try_recv().is_ok() {
-            a_ready = true;
-        }
-        if ready_b_rx.try_recv().is_ok() {
-            b_ready = true;
-        }
-        if a_ready
-            && b_ready
-            && let Some(run) = scenario.take()
-        {
-            compositor.apply_layout_command(LayoutCommand::FocusColumnLeft);
-            run(compositor, &mut clock);
-            if compositor.adjuster().is_some() {
-                tap(compositor, ButtonName::South);
-            }
-            release_taps(&mut clock, compositor);
-            say(compositor, "close");
-            say(compositor, "close");
-            closing = true;
-        }
-        closing && worker_a.has_ended() && worker_b.has_ended()
+    harness.serve_until(&mut display, &mut compositor, || ready_b_rx.try_recv().is_ok());
+    compositor.apply_layout_command(LayoutCommand::FocusColumnLeft);
+    scenario(&mut compositor, &mut clock);
+    if compositor.adjuster().is_some() {
+        tap(&mut compositor, ButtonName::South);
+    }
+    release_taps(&mut clock, &mut compositor);
+    let focused = compositor.layout_snapshot().focused_window;
+    say(&mut compositor, "close");
+    harness.serve_turns(&mut display, &mut compositor, |state| {
+        state.layout_snapshot().focused_window != focused
     });
+    say(&mut compositor, "close");
+    harness.serve_until_ended(&mut display, &mut compositor, &[&worker_a, &worker_b]);
     (worker_a.join(), worker_b.join())
 }
 
