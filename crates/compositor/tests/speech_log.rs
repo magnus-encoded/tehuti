@@ -479,6 +479,18 @@ fn back_escape_reopen_and_pad_verb_correct_the_take() {
 }
 
 #[test]
+fn reopening_with_a_desktop_ending_corrects_the_original_take() {
+    let mut session = Session::new();
+    with_window(&mut session.display, &mut session.compositor, false, |window| {
+        say(window.compositor, &mut session.spoken, "zebra close");
+        window.commands.send(Command::Reopen("vault.desktop")).unwrap();
+        window.await_ready();
+    });
+    let closed = takes_named(&session.records(), "zebra close");
+    assert_eq!(session.corrections(), [(closed, Correction::Reopened)]);
+}
+
+#[test]
 fn back_that_closes_an_overlay_is_no_correction() {
     let mut session = Session::new();
     session.contexts(&[EDITOR]);
@@ -973,7 +985,7 @@ struct Window<'session> {
 }
 
 enum Command {
-    Reopen,
+    Reopen(&'static str),
     Stop,
 }
 
@@ -1008,7 +1020,7 @@ impl Window<'_> {
     }
 
     fn reopen(&mut self) {
-        self.commands.send(Command::Reopen).unwrap();
+        self.commands.send(Command::Reopen("vault")).unwrap();
         self.await_ready();
     }
 }
@@ -1061,6 +1073,7 @@ fn open(
     wm_base: &XdgWmBase,
     queue: &mut wayland_client::EventQueue<App>,
     app: &mut App,
+    app_id: &str,
 ) -> Toplevel {
     let handle = queue.handle();
     let surface = compositor.create_surface(&handle, ());
@@ -1070,7 +1083,7 @@ fn open(
     toplevel.set_app_id("vault-opening".into());
     surface.commit();
     let _initial = queue.roundtrip(app).unwrap();
-    toplevel.set_app_id("vault".into());
+    toplevel.set_app_id(app_id.into());
     for _ in 0..20 {
         let _events = queue.roundtrip(app).unwrap();
         if let Some(serial) = app.configured.take() {
@@ -1100,17 +1113,17 @@ fn client(stream: UnixStream, password: bool, ready: &mpsc::Sender<()>, commands
         let manager: ZwpTextInputManagerV3 = globals.bind(&handle, 1..=1, ()).unwrap();
         let _input = manager.get_text_input(&seat, &handle, ());
     }
-    let mut window = open(&compositor, &wm_base, &mut queue, &mut app);
+    let mut window = open(&compositor, &wm_base, &mut queue, &mut app, "vault");
     ready.send(()).unwrap();
     loop {
         match commands.try_recv() {
             Ok(Command::Stop) | Err(mpsc::TryRecvError::Disconnected) => break,
-            Ok(Command::Reopen) => {
+            Ok(Command::Reopen(app_id)) => {
                 window.role.destroy();
                 window.xdg.destroy();
                 window.surface.destroy();
                 let _events = queue.roundtrip(&mut app).unwrap();
-                window = open(&compositor, &wm_base, &mut queue, &mut app);
+                window = open(&compositor, &wm_base, &mut queue, &mut app, app_id);
                 ready.send(()).unwrap();
             }
             Err(mpsc::TryRecvError::Empty) => {

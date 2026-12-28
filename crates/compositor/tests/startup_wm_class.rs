@@ -183,6 +183,19 @@ fn with_focused_window(root: &Path, app_id: &str, title: &str, check: impl FnOnc
 }
 
 #[test]
+fn a_window_with_a_desktop_ending_uses_the_entry_name() {
+    let root = tempfile::tempdir().unwrap();
+    write_desktop(
+        root.path(),
+        "org.example.App.desktop",
+        "[Desktop Entry]\nType=Application\nName=Reader\nExec=reader\n",
+    );
+    with_focused_window(root.path(), "org.example.App.desktop", "Chapter", |compositor| {
+        assert_eq!(compositor.voice_bar().segments()[0].text, "Reader");
+    });
+}
+
+#[test]
 fn startup_wm_class_names_a_window_with_another_app_id() {
     let root = tempfile::tempdir().unwrap();
     write_desktop(

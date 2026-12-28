@@ -89,6 +89,7 @@ use smithay::{
         viewporter::ViewporterState,
     },
 };
+use tehuti_core::AppIdentity;
 use tehuti_core::dispatch::{Effect as DispatchEffect, Input as DispatchInput};
 use tehuti_protocol::{Action, Event, KeyName};
 
@@ -1542,16 +1543,18 @@ impl Compositor {
         let Some(app_id) = toplevel_app_id(closing) else {
             return;
         };
+        let app = AppIdentity::new(&app_id);
         let still_open = self.xdg_shell_state.toplevel_surfaces().iter().any(|toplevel| {
             toplevel.wl_surface() != closing.wl_surface()
-                && toplevel_app_id(toplevel).as_deref() == Some(app_id.as_str())
+                && toplevel_app_id(toplevel).is_some_and(|name| app.matches(AppIdentity::new(&name)))
         });
         if still_open {
             return;
         }
         let now = self.modality_stamp().elapsed;
         self.expire_closed_apps(now);
-        self.closed_apps.retain(|(closed, _)| *closed != app_id);
+        self.closed_apps
+            .retain(|(closed, _)| !app.matches(AppIdentity::new(closed)));
         self.closed_apps.push((app_id, now));
     }
 
@@ -1560,7 +1563,12 @@ impl Compositor {
             return;
         };
         self.expire_closed_apps(self.modality_stamp().elapsed);
-        let Some(index) = self.closed_apps.iter().position(|(closed, _)| closed == app_id) else {
+        let app = AppIdentity::new(app_id);
+        let Some(index) = self
+            .closed_apps
+            .iter()
+            .position(|(closed, _)| app.matches(AppIdentity::new(closed)))
+        else {
             return;
         };
         let (closed, _) = self.closed_apps.remove(index);
@@ -3678,11 +3686,12 @@ impl Compositor {
                 }
                 Target::Window(identity) => self.focus_launcher_window(identity),
                 Target::Application(app_id) => {
+                    let app = AppIdentity::new(&app_id);
                     if let Some(identity) = self
                         .launcher
                         .windows()
                         .iter()
-                        .find(|window| window.app_id == app_id)
+                        .find(|window| app.matches(AppIdentity::new(&window.app_id)))
                         .map(|window| window.identity)
                     {
                         self.focus_launcher_window(identity);
@@ -5777,7 +5786,7 @@ impl Compositor {
         let focus_at_start = self.placement.focused();
         let placements =
             crate::session_restore::Placements::begin(saved, now, focus_at_start, |token, window| {
-                if !installed.contains(&window.app_id) {
+                if AppIdentity::new(&window.app_id).find_in(&installed).is_none() {
                     tracing::warn!(app_id = %window.app_id, "restore skipped: no desktop entry");
                     return false;
                 }
@@ -5931,11 +5940,7 @@ impl Compositor {
             .collect::<Vec<_>>();
         crate::window_context::ancestors(surface, &windows, &self.display)
             .iter()
-            .find_map(|ancestor| {
-                self.contexts().iter().find(|context| {
-                    ancestor != "*" && context.app_id() == ancestor && context.title_match().is_none()
-                })
-            })
+            .find_map(|ancestor| tehuti_core::untitled_context(self.contexts(), ancestor))
     }
 
     fn sync_window_focus(&mut self) {

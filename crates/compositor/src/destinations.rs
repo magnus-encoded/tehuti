@@ -5,6 +5,7 @@ use std::{
     os::unix::fs::OpenOptionsExt as _,
     path::{Path, PathBuf},
 };
+use tehuti_core::AppIdentity;
 use tehuti_protocol::{Action, Context};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -328,7 +329,7 @@ fn desktop_destination(path: &Path, entry_id: String) -> Option<(Option<Destinat
     if fields.get("Type") != Some(&"Application") || fields.get("Hidden") == Some(&"true") {
         return None;
     }
-    let app_id = entry_id.strip_suffix(".desktop")?.to_owned();
+    let app_id = AppIdentity::new(&entry_id).key()?.to_owned();
     if fields.get("NoDisplay") == Some(&"true") {
         return Some((
             None,
@@ -342,8 +343,8 @@ fn desktop_destination(path: &Path, entry_id: String) -> Option<(Option<Destinat
     let name = fields.get("Name").filter(|name| !name.is_empty())?;
     let startup_wm_class = fields
         .get("StartupWMClass")
-        .filter(|class| !class.is_empty())
-        .map(|class| (*class).to_owned());
+        .and_then(|class| AppIdentity::new(class).key())
+        .map(str::to_owned);
     let desktop_name = DesktopName {
         app_id,
         name: Some((*name).into()),
@@ -520,10 +521,10 @@ impl Table {
     pub fn vocabulary_for(&self, context: Option<&str>) -> Vec<String> {
         Self::names(self.entries.iter().filter(|entry| {
             entry.routes.iter().any(|route| {
-                route
-                    .context
-                    .as_deref()
-                    .is_none_or(|scope| scope == "*" || Some(scope) == context)
+                route.context.as_deref().is_none_or(|scope| {
+                    scope == "*"
+                        || context.is_some_and(|name| AppIdentity::new(scope).matches(AppIdentity::new(name)))
+                })
             })
         }))
     }

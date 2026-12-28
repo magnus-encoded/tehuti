@@ -1575,6 +1575,29 @@ impl Harness {
 }
 
 #[test]
+fn a_plugin_with_a_desktop_ending_gets_its_focus_event() {
+    let mut config = manifest();
+    config.app_ids = vec!["org.example.App.desktop".into()];
+    config.start = tehuti_protocol::StartPolicy::OnFocus;
+    let directory = tempfile::tempdir().unwrap();
+    write_executable(&directory.path().join(&config.executable), "original");
+    write_manifest(directory.path(), "plugin.json", &config);
+    let mut harness = Harness::from_directory(directory);
+    harness.send([focus("org.example.App")]);
+    harness.pump_until(|test| !test.messages("plugin", "focus").is_empty());
+    assert_eq!(
+        harness.messages("plugin", "focus")[0]["params"]["app_id"],
+        "org.example.App"
+    );
+    harness.send([focus("org.example.app"), focus("org.example.App.desktop")]);
+    harness.pump_until(|test| test.messages("plugin", "focus").len() >= 2);
+    assert_eq!(
+        harness.messages("plugin", "focus")[1]["params"]["app_id"],
+        "org.example.App.desktop"
+    );
+}
+
+#[test]
 fn replacing_a_plugin_executable_restarts_only_that_plugin() {
     let mut harness = Harness::running(&manifest(), true);
     let peer = harness.pid("peer");

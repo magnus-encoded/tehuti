@@ -81,10 +81,9 @@ impl Compositor {
             }
             Command::Launch { app } => {
                 let installed = self.launcher.installed();
-                let entry = installed
-                    .iter()
-                    .find(|entry| **entry == app || entry.strip_suffix(".desktop") == Some(app.as_str()))
-                    .cloned()
+                let entry = tehuti_core::AppIdentity::new(&app)
+                    .find_in(&installed)
+                    .map(str::to_owned)
                     .or_else(|| {
                         self.launcher
                             .table()

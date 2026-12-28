@@ -19,6 +19,7 @@ use std::{
     rc::Rc,
     time::Instant,
 };
+use tehuti_core::plugin::matches_app;
 use tehuti_protocol::{
     Action, Adjuster, Call, Event, Manifest, Method, Permission, PluginKind, RpcVersion, StartPolicy,
     Subscription,
@@ -202,9 +203,7 @@ impl Plugins {
     /// Initialized plugins that match the focused application, in manifest order.
     fn focused_ready(&self) -> impl Iterator<Item = &Entry> {
         self.entries.iter().filter(|entry| {
-            self.focus
-                .as_ref()
-                .is_some_and(|app_id| entry.manifest.app_ids.contains(app_id))
+            matches_app(&entry.manifest, self.focus.as_deref())
                 && entry
                     .session
                     .as_ref()
@@ -218,10 +217,7 @@ impl Plugins {
             .iter()
             .filter(|entry| {
                 (entry.manifest.kind == PluginKind::Verb
-                    || self
-                        .focus
-                        .as_ref()
-                        .is_some_and(|app_id| entry.manifest.app_ids.contains(app_id)))
+                    || matches_app(&entry.manifest, self.focus.as_deref()))
                     && entry
                         .session
                         .as_ref()
@@ -237,8 +233,7 @@ impl Plugins {
             .map(|entry| {
                 let words = entry.session.as_ref().filter(|session| {
                     entry.manifest.kind == PluginKind::Application
-                        && app_id
-                            .is_some_and(|app_id| entry.manifest.app_ids.iter().any(|name| name == app_id))
+                        && matches_app(&entry.manifest, app_id)
                         && session.borrow().status == Status::Ready
                 });
                 (
@@ -254,8 +249,7 @@ impl Plugins {
         self.entries
             .iter()
             .filter(|entry| {
-                entry.manifest.kind == PluginKind::Application
-                    && entry.manifest.app_ids.iter().any(|name| name == app_id)
+                entry.manifest.kind == PluginKind::Application && matches_app(&entry.manifest, Some(app_id))
             })
             .filter_map(|entry| entry.session.as_ref())
             .filter(|session| session.borrow().status == Status::Ready)
@@ -268,8 +262,7 @@ impl Plugins {
         self.entries
             .iter()
             .filter(|entry| {
-                entry.manifest.kind == PluginKind::Application
-                    && entry.manifest.app_ids.iter().any(|name| name == app_id)
+                entry.manifest.kind == PluginKind::Application && matches_app(&entry.manifest, Some(app_id))
             })
             .filter_map(|entry| entry.session.as_ref())
             .filter(|session| session.borrow().status == Status::Ready)
@@ -466,10 +459,7 @@ impl Plugins {
             }
             if !entry.started
                 && (entry.manifest.start == StartPolicy::Always
-                    || self
-                        .focus
-                        .as_ref()
-                        .is_some_and(|app_id| entry.manifest.app_ids.contains(app_id)))
+                    || matches_app(&entry.manifest, self.focus.as_deref()))
             {
                 Self::start_entry(&self.start, entry, (self.clock)());
             }
@@ -489,10 +479,10 @@ impl Plugins {
     }
 
     /// The focus that governs verbs: the press snapshot while an utterance runs.
-    const fn verb_focus(&self) -> Option<&String> {
+    fn verb_focus(&self) -> Option<&str> {
         match &self.utterance_focus {
-            UtteranceFocus::Live => self.focus.as_ref(),
-            UtteranceFocus::Pressed(focus) => focus.as_ref(),
+            UtteranceFocus::Live => self.focus.as_deref(),
+            UtteranceFocus::Pressed(focus) => focus.as_deref(),
         }
     }
 
@@ -500,9 +490,7 @@ impl Plugins {
     fn verbs_apply(&self, entry: &Entry) -> bool {
         match VerbScope::from_kind(entry.manifest.kind) {
             VerbScope::Everywhere => true,
-            VerbScope::WhileFocused => self
-                .verb_focus()
-                .is_some_and(|app_id| entry.manifest.app_ids.contains(app_id)),
+            VerbScope::WhileFocused => matches_app(&entry.manifest, self.verb_focus()),
         }
     }
 
@@ -615,10 +603,7 @@ impl Plugins {
     /// Whether an application plugin serves the focused application for this event.
     fn matches(&self, entry: &Entry, event: &Event) -> bool {
         entry.manifest.kind == PluginKind::Application
-            && self
-                .focus
-                .as_ref()
-                .is_some_and(|app_id| entry.manifest.app_ids.contains(app_id))
+            && matches_app(&entry.manifest, self.focus.as_deref())
             && entry.session.as_ref().is_some_and(|session| {
                 let session = session.borrow();
                 session.status == Status::Ready
