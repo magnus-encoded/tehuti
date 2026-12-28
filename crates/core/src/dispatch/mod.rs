@@ -1267,15 +1267,15 @@ fn mapping_answer(state: &mut State, effects: &mut Vec<Effect>) {
     }
 }
 
+fn title_tasks(focus: Event) -> Vec<Task> {
+    vec![Task::Supervise, Task::Route(focus), Task::ReadClock]
+}
+
 fn frame_input(state: State, input: Input) -> (State, Vec<Effect>) {
     let tasks = match input {
         Input::Tick { elapsed } => tick_tasks(elapsed).into(),
         Input::Event { event, elapsed } => event_tasks(event, elapsed),
-        Input::FocusTitle { app_id, title } => vec![
-            Task::Supervise,
-            Task::Route(Event::Focus { app_id, title }),
-            Task::ReadClock,
-        ],
+        Input::FocusTitle { app_id, title } => title_tasks(Event::Focus { app_id, title }),
         Input::Speech(input) => vec![Task::Speech(input)],
         Input::PluginExited { plugin } => vec![Task::PluginExited(plugin)],
         Input::Menu(_)
@@ -3027,7 +3027,10 @@ fn settings_input_layer(
     dictation: bool,
     effects: &mut Vec<Effect>,
 ) -> bool {
-    if dictation || state.core.menu().is_some() {
+    if dictation
+        || state.core.menu().is_some()
+        || matches!(event, Event::Button { name, .. } if state.core.pressed_talk == Some(*name))
+    {
         return false;
     }
     settings_event(state, event, effects)

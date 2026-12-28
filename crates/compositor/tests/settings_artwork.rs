@@ -161,7 +161,8 @@ mod tests {
     }
 
     #[test]
-    fn the_recentre_tile_shows_once_measured() -> Result<(), Box<dyn core::error::Error>> {
+    fn the_recentre_tile_is_the_last_of_the_row_and_shows_once_measured()
+    -> Result<(), Box<dyn core::error::Error>> {
         let drawn = |measured: bool| -> Result<Vec<[u8; 4]>, Box<dyn core::error::Error>> {
             let mut settings = Settings::default();
             settings.open = true;

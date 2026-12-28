@@ -1323,19 +1323,7 @@ fn route_controller_input(data: &mut LoopData) -> PostAction {
     sync_pad_grab(data);
     advance_time(data);
     for (event, name) in events.into_iter().zip(event_controllers) {
-        if data
-            .compositor
-            .settings()
-            .listening_pad()
-            .is_some_and(|key| key != name)
-        {
-            continue;
-        }
-        if !data.compositor.settings().input.controller_in_use(&name) {
-            data.compositor.activate_controller(name);
-        }
-        data.compositor
-            .controller_input(tehuti_core::controller::Input::Event(event));
+        data.compositor.pad_event(name, event);
         if data.compositor.quit_requested() {
             break;
         }

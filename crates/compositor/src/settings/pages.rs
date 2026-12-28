@@ -7,8 +7,8 @@ use super::{
 };
 use tehuti_core::{
     dispatch::{
-        CONTROLLER_ROW, CONTROLLER_SETTINGS_ROW, MICROPHONE_ROW, MicKind, MicrophoneChoice, Origin, PadKind,
-        REMOTE_ROW, Settings, TALK_OPTIONS,
+        CONTROLLER_ROW, CONTROLLER_SETTINGS_ROW, InputSettings, MICROPHONE_ROW, MicKind, MicrophoneChoice,
+        Origin, PadKind, REMOTE_ROW, Settings, TALK_OPTIONS,
     },
     tiles::{Focus, clamp},
 };
@@ -314,7 +314,7 @@ impl Canvas {
         self.remote_row(settings, &grid, focus);
         if let Some(corner) = self.tile_frame(
             &grid,
-            (tehuti_core::dispatch::InputSettings::MODALITY_LOG_ROW, 0),
+            (InputSettings::MODALITY_LOG_ROW, 0),
             focus,
             settings.modality_log,
         ) {
@@ -537,32 +537,50 @@ impl Canvas {
                 colour,
             );
         }
+        self.talk_tiles(settings, grid, focus, points);
+        let deadzone = (CONTROLLER_SETTINGS_ROW, InputSettings::DEADZONE_COLUMN);
+        if let Some((x, y)) = self.tile_frame(grid, deadzone, focus, true) {
+            let percent = input
+                .deadzone(&controller.key)
+                .checked_div(10)
+                .unwrap_or_default();
+            self.input_icon((x, y), side, "deadzone", WHITE);
+            self.tile_foot((x, y), side, &format!("DEADZONE {percent}%"), points, WHITE);
+        }
+        let recentre = (CONTROLLER_SETTINGS_ROW, InputSettings::RECENTRE_COLUMN);
+        let measured = input.controller_recentres.contains_key(&controller.key);
+        if let Some((x, y)) = self.tile_frame(grid, recentre, focus, measured) {
+            let words = if measured { "RECENTRE SET" } else { "RECENTRE" };
+            self.input_icon((x, y), side, "recentre", WHITE);
+            self.tile_foot((x, y), side, words, points, WHITE);
+        }
+    }
+
+    fn talk_tiles(&mut self, settings: &Settings, grid: &Grid, focus: Focus, points: usize) {
+        let input = &settings.input;
+        let Some(controller) = input.selected_controller() else {
+            return;
+        };
+        let side = grid.side();
         let learned = input.pressed_buttons.get(&controller.key);
-        let tile = (
-            CONTROLLER_SETTINGS_ROW,
-            tehuti_core::dispatch::InputSettings::PRESS_BUTTON_COLUMN,
-        );
+        let tile = (CONTROLLER_SETTINGS_ROW, InputSettings::PRESS_BUTTON_COLUMN);
         if let Some(corner) = self.tile_frame(grid, tile, focus, learned.is_some()) {
             let family = controller
                 .controls
                 .as_ref()
-                .map(|controls| controls.family)
-                .unwrap_or_default();
+                .map_or_default(|controls| controls.family);
             let label = learned.map_or_else(
-                || "TALK".to_owned(),
-                |button| format!("TALK {}", tehuti_core::dispatch::button_label(family, *button)),
+                || "TALK OTHER".to_owned(),
+                |button| {
+                    if let tehuti_protocol::ButtonName::PadCode(code) = button {
+                        format!("TALK #{code}")
+                    } else {
+                        format!("TALK {}", family.label(*button).to_uppercase())
+                    }
+                },
             );
-            self.input_icon(corner, side, "generic-pad", CYAN);
-            self.centred(
-                (
-                    corner.0.saturating_mul(2).saturating_add(side),
-                    corner.1.saturating_mul(2).saturating_add(side / 4),
-                ),
-                &label,
-                points,
-                AMBER,
-            );
-            self.tile_foot(corner, side, "Press a button", points, WHITE);
+            self.input_icon(corner, side, "generic-pad", WHITE);
+            self.tile_foot(corner, side, &label, points, WHITE);
         }
         for (index, option) in TALK_OPTIONS.into_iter().enumerate() {
             let col = index.saturating_add(1);
@@ -573,26 +591,10 @@ impl Canvas {
                     Some(tehuti_protocol::ButtonName::Record) => "button-share",
                     Some(_) => "button-menu",
                 };
-                let label = tehuti_core::dispatch::InputSettings::talk_label(option);
+                let label = InputSettings::talk_label(option);
                 self.input_icon((x, y), side, icon, WHITE);
                 self.tile_foot((x, y), side, &format!("TALK {label}"), points, WHITE);
             }
-        }
-        let deadzone = (CONTROLLER_SETTINGS_ROW, TALK_OPTIONS.len().saturating_add(1));
-        if let Some((x, y)) = self.tile_frame(grid, deadzone, focus, true) {
-            let percent = input
-                .deadzone(&controller.key)
-                .checked_div(10)
-                .unwrap_or_default();
-            self.input_icon((x, y), side, "deadzone", WHITE);
-            self.tile_foot((x, y), side, &format!("DEADZONE {percent}%"), points, WHITE);
-        }
-        let recentre = (CONTROLLER_SETTINGS_ROW, TALK_OPTIONS.len().saturating_add(2));
-        let measured = input.controller_recentres.contains_key(&controller.key);
-        if let Some((x, y)) = self.tile_frame(grid, recentre, focus, measured) {
-            let words = if measured { "RECENTRE SET" } else { "RECENTRE" };
-            self.input_icon((x, y), side, "recentre", WHITE);
-            self.tile_foot((x, y), side, words, points, WHITE);
         }
     }
 

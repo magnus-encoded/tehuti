@@ -1948,8 +1948,7 @@ const fn parse_button(code: KeyCode, value: i32) -> Option<Event> {
         PADDLE_2 => ButtonName::Paddle2,
         PADDLE_3 => ButtonName::Paddle3,
         PADDLE_4 => ButtonName::Paddle4,
-        KeyCode::BTN_TL2 => ButtonName::LeftTrigger,
-        KeyCode::BTN_TR2 => ButtonName::RightTrigger,
+        KeyCode::BTN_TL2 | KeyCode::BTN_TR2 => return None,
         _ if matches!(code.code(), 0x100..=0x13f | 0x150..=0x15f | 0x220..=0x22f | 0x2c0..=0x2ff) => {
             ButtonName::PadCode(code.code())
         }
@@ -2531,6 +2530,9 @@ mod tests {
         );
         let mut large = trigger_pad(1023);
         assert_eq!(large.translate(&hat(AbsoluteAxisCode::ABS_Z, 110)), []);
+        let digital =
+            evdev::InputEvent::new(evdev::EventType::KEY.0, KeyCode::BTN_TL2.code(), 1).destructure();
+        assert_eq!(large.translate(&digital), [], "the axis alone reports a trigger");
     }
 
     proptest! {

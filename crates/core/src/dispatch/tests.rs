@@ -4127,11 +4127,11 @@ fn the_deadzone_tile_steps_the_open_pads_deadzone_and_wraps() {
     let mut state = press_all(
         &mut world,
         state,
-        &[DpadDown, DpadRight, DpadRight, DpadRight, DpadRight],
+        &[DpadDown, DpadRight, DpadRight, DpadRight, DpadRight, DpadRight],
     );
     assert_eq!(
         state.settings().input.focus,
-        crate::tiles::Focus { row: 1, col: 4 }
+        crate::tiles::Focus { row: 1, col: 5 }
     );
     for expected in [200, 250, 300, 350, 0, 50] {
         state = press_all(&mut world, state, &[South]);
@@ -4156,11 +4156,13 @@ fn the_recentre_tile_asks_for_a_measurement_and_a_saved_rest_is_restored() {
     let state = press_all(
         &mut world,
         state,
-        &[DpadDown, DpadRight, DpadRight, DpadRight, DpadRight, DpadRight],
+        &[
+            DpadDown, DpadRight, DpadRight, DpadRight, DpadRight, DpadRight, DpadRight,
+        ],
     );
     assert_eq!(
         state.settings().input.focus,
-        crate::tiles::Focus { row: 1, col: 5 }
+        crate::tiles::Focus { row: 1, col: 6 }
     );
     let state = press_all(&mut world, state, &[South]);
     assert!(

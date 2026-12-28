@@ -2177,10 +2177,27 @@ impl Compositor {
         self.waiting_buffers.hold(surface, gate);
     }
 
+    pub fn pad_event(&mut self, key: String, event: Event) {
+        if self
+            .settings()
+            .listening_pad()
+            .is_some_and(|selected| selected != key)
+        {
+            return;
+        }
+        if !self.settings().input.controller_in_use(&key) {
+            self.activate_controller(key);
+        }
+        self.controller_input(tehuti_core::controller::Input::Event(event));
+    }
+
     pub fn controller_input(&mut self, input: tehuti_core::controller::Input) {
         use crate::modality_log::Modality;
         if let tehuti_core::controller::Input::Event(event @ Event::Button { name, state }) = &input {
-            if self.settings().listening_pad().is_some() {
+            let listening = self.settings().listening_pad().is_some();
+            let unused = matches!(name, tehuti_protocol::ButtonName::PadCode(_))
+                && !self.dispatch.core().push_to_talk(*name);
+            if listening || unused {
                 if *state == tehuti_protocol::ButtonState::Released {
                     self.held_buttons.retain(|held| held != name);
                     let (session, _) = tehuti_core::controller::step(
@@ -2189,16 +2206,13 @@ impl Compositor {
                     );
                     self.controller_session = session;
                 }
-                let elapsed = self.read_clock();
-                let _rejection = self.dispatch(DispatchInput::Event {
-                    event: event.clone(),
-                    elapsed,
-                });
-                return;
-            }
-            if matches!(name, tehuti_protocol::ButtonName::PadCode(_))
-                && !self.dispatch.core().push_to_talk(*name)
-            {
+                if listening {
+                    let elapsed = self.read_clock();
+                    let _rejection = self.dispatch(DispatchInput::Event {
+                        event: event.clone(),
+                        elapsed,
+                    });
+                }
                 return;
             }
         }

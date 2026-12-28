@@ -51,6 +51,7 @@ impl Pads {
             },
             "two".into(),
         ]);
+        compositor.activate_controller("one".into());
         compositor.speech_input(SpeechInput::Available);
         Ok(Self {
             compositor,
@@ -74,6 +75,12 @@ impl Pads {
     }
 
     fn send(&mut self, name: ButtonName, state: ButtonState) -> TestResult {
+        if self.compositor.settings().listening_pad().is_some() {
+            assert!(
+                self.compositor.virtual_pad_button(name, state),
+                "mirror blocks {name:?}"
+            );
+        }
         let mut pad = SyntheticPad::default();
         pad.push(Event::Button { name, state });
         route(&mut self.compositor, &mut pad)?;
@@ -85,9 +92,9 @@ impl Pads {
         self.send(name, Released)
     }
 
-    fn wait(&mut self, ms: u64) {
+    fn wait(&mut self, millis: u64) {
         self.compositor.handle(&Event::Tick {
-            elapsed: Duration::from_millis(ms),
+            elapsed: Duration::from_millis(millis),
         });
     }
 
@@ -103,11 +110,15 @@ impl Pads {
         self.tap(DpadDown)?;
         self.tap(South)?;
         self.tap(DpadDown)?;
-        for _ in 0..6 {
+        for _ in 0..4 {
             self.tap(DpadRight)?;
         }
         self.tap(South)?;
-        assert_eq!(self.compositor.settings().listening_pad(), Some("one"));
+        assert_eq!(
+            self.compositor.settings().listening_pad(),
+            Some("one"),
+            "the page listens"
+        );
         assert!(self.message().contains("Hold a button"), "hold instruction");
         Ok(())
     }
@@ -122,8 +133,12 @@ impl Pads {
         assert!(!self.recording(), "learning never records");
         self.wait(2000);
         self.send(name, Released)?;
-        assert_eq!(self.compositor.settings().listening_pad(), None);
-        self.toggle()
+        assert_eq!(
+            self.compositor.settings().listening_pad(),
+            None,
+            "listening has ended"
+        );
+        Ok(())
     }
 
     fn talks(&mut self, name: ButtonName) -> TestResult {
@@ -153,6 +168,8 @@ fn a_pressed_button_becomes_the_talk_button() -> TestResult {
     for name in [Record, Start, Paddle3] {
         let mut pads = Pads::new(Origin::Usb)?;
         pads.learn(name)?;
+        pads.talks(name)?;
+        pads.toggle()?;
         assert_eq!(pads.saved()?, serde_json::json!({"one": name}));
         pads.focus(false)?;
         pads.talks(name)?;
@@ -201,9 +218,9 @@ fn a_button_without_a_name_can_talk() -> TestResult {
 fn a_button_that_only_taps_is_refused() -> TestResult {
     let mut pads = Pads::new(Origin::Usb)?;
     pads.listen()?;
-    for ms in [0, 50] {
+    for millis in [0, 50] {
         pads.send(Paddle3, Pressed)?;
-        pads.wait(ms);
+        pads.wait(millis);
         pads.send(Paddle3, Released)?;
     }
     assert_eq!(
@@ -223,11 +240,21 @@ fn a_silent_button_names_the_connection() -> TestResult {
     ] {
         let mut pads = Pads::new(origin)?;
         pads.listen()?;
-        pads.compositor.activate_controller("two".into());
-        pads.send(Paddle3, Pressed)?;
+        pads.compositor.pad_event(
+            "two".into(),
+            Event::Button {
+                name: Paddle3,
+                state: Pressed,
+            },
+        );
         pads.wait(2000);
-        pads.send(Paddle3, Released)?;
-        pads.compositor.activate_controller("one".into());
+        pads.compositor.pad_event(
+            "two".into(),
+            Event::Button {
+                name: Paddle3,
+                state: Released,
+            },
+        );
         pads.compositor.handle(&Event::Button {
             name: East,
             state: Pressed,
@@ -249,6 +276,20 @@ fn a_silent_button_names_the_connection() -> TestResult {
 }
 
 #[test]
+fn a_button_held_past_the_time_limit_is_saved_on_release() -> TestResult {
+    let mut pads = Pads::new(Origin::Usb)?;
+    pads.listen()?;
+    pads.wait(9000);
+    pads.send(Paddle3, Pressed)?;
+    pads.wait(2000);
+    assert_eq!(pads.compositor.settings().listening_pad(), Some("one"));
+    pads.send(Paddle3, Released)?;
+    assert_eq!(pads.saved()?, serde_json::json!({"one": Paddle3}));
+    pads.toggle()?;
+    pads.talks(Paddle3)
+}
+
+#[test]
 fn a_reserved_button_is_not_taken_for_talking() -> TestResult {
     let mut pads = Pads::new(Origin::Usb)?;
     pads.listen()?;
@@ -259,10 +300,6 @@ fn a_reserved_button_is_not_taken_for_talking() -> TestResult {
         (LeftBumper, "LB"),
         (DpadDown, "Down"),
     ] {
-        assert!(
-            pads.compositor.virtual_pad_button(button, Pressed),
-            "mirror blocks {label}"
-        );
         pads.tap(button)?;
         assert!(
             pads.message().starts_with(&format!("{label} is taken")),
@@ -279,7 +316,7 @@ fn a_reserved_button_is_not_taken_for_talking() -> TestResult {
 
 #[test]
 fn each_preset_clears_the_pressed_button_even_when_the_old_preset_matches() -> TestResult {
-    for (steps, expected) in [(3, Some(Start)), (4, Some(Record)), (5, None)] {
+    for (steps, expected) in [(1, Some(Start)), (2, Some(Record)), (3, None)] {
         let mut pads = Pads::new(Origin::Usb)?;
         pads.listen()?;
         pads.send(Paddle3, Pressed)?;
@@ -305,6 +342,7 @@ fn each_preset_clears_the_pressed_button_even_when_the_old_preset_matches() -> T
 fn a_pad_lost_while_talking_discards_the_take() -> TestResult {
     let mut pads = Pads::new(Origin::Usb)?;
     pads.learn(Paddle3)?;
+    pads.toggle()?;
     pads.focus(true)?;
     pads.send(Paddle3, Pressed)?;
     pads.wait(2000);
@@ -313,6 +351,15 @@ fn a_pad_lost_while_talking_discards_the_take() -> TestResult {
     pads.compositor.configure_controllers(vec!["two".into()]);
     assert!(!pads.recording(), "loss ends the take with another pad connected");
     pads.send(Paddle3, Released)?;
+    assert!(
+        !pads
+            .compositor
+            .voice_bar()
+            .segments()
+            .iter()
+            .any(|part| part.text == "Transcribing…"),
+        "the lost take never goes to transcription"
+    );
     pads.compositor.speech_input(SpeechInput::Transcript {
         session: 0,
         text: Text::new("Pop the hood.".into())?,

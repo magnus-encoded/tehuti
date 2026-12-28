@@ -11,6 +11,10 @@ use tehuti_core::{
 };
 use tehuti_protocol::{ButtonName, ButtonState, Event, Text, parse_context};
 
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "only dispatch queries need replies during setup"
+)]
 fn drive(mut state: State, mut input: Input) -> State {
     loop {
         let effects;
@@ -40,6 +44,7 @@ fn open(passthrough: bool, mapping: &str, saved: ButtonName) -> Result<State, St
     );
     let mut state = State::new(tehuti_core::State::with_contexts(vec![parse_context(&source)?]));
     state = drive(state, Input::Controllers(vec!["pad".into()]));
+    state = drive(state, Input::ActiveController("pad".into()));
     state = drive(state, Input::ControllerBindings([("pad".into(), saved)].into()));
     state = drive(state, Input::Speech(SpeechInput::Available));
     let event = |event| Input::Event {
@@ -61,7 +66,7 @@ fn open(passthrough: bool, mapping: &str, saved: ButtonName) -> Result<State, St
     );
     let buttons = [ButtonName::DpadDown, ButtonName::South, ButtonName::DpadDown]
         .into_iter()
-        .chain(core::iter::repeat_n(ButtonName::DpadRight, 6))
+        .chain(core::iter::repeat_n(ButtonName::DpadRight, 4))
         .chain([ButtonName::South]);
     for name in buttons {
         for edge in [ButtonState::Pressed, ButtonState::Released] {
@@ -85,8 +90,8 @@ fn listening_for_a_button_runs_nothing() {
     )| {
         let mut state = open(passthrough, mapping, saved).map_err(TestCaseError::fail)?;
         prop_assert_eq!(state.settings().listening_pad(), Some("pad"));
-        for (name, edge, ms) in sequence {
-            let input = Input::Event { event: Event::Button { name, state: edge }, elapsed: Duration::from_millis(ms) };
+        for (name, edge, millis) in sequence {
+            let input = Input::Event { event: Event::Button { name, state: edge }, elapsed: Duration::from_millis(millis) };
             let (next, effects) = step(state, input);
             prop_assert_eq!(next.busy(), 0);
             prop_assert!(effects.iter().all(|effect| matches!(effect, Effect::PersistControllerTalk(..))), "{:?}", effects);

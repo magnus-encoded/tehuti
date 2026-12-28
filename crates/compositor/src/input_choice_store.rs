@@ -207,9 +207,10 @@ impl Store {
             .map(|(key, button)| {
                 (
                     key,
-                    match button {
-                        ButtonName::PadCode(code) => SavedButton::Code(*code),
-                        name => SavedButton::Name(*name),
+                    if let ButtonName::PadCode(code) = button {
+                        SavedButton::Code(*code)
+                    } else {
+                        SavedButton::Name(*button)
                     },
                 )
             })

@@ -655,8 +655,10 @@ impl Settings {
                         "Hold a button and let go within 10 seconds. B cancels."
                             .clone_into(&mut self.input.talk_message);
                     }
-                    Some(index) if index == TALK_OPTIONS.len() => self.step_deadzone(name, effects),
-                    Some(index) if index == TALK_OPTIONS.len().saturating_add(1) => {
+                    Some(_) if focus.col == InputSettings::DEADZONE_COLUMN => {
+                        self.step_deadzone(name, effects);
+                    }
+                    Some(_) if focus.col == InputSettings::RECENTRE_COLUMN => {
                         effects.push(Effect::RecentreController(name));
                     }
                     Some(index) => {

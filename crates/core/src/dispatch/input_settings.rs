@@ -250,7 +250,9 @@ pub struct InputSettings {
 }
 
 impl InputSettings {
-    pub const PRESS_BUTTON_COLUMN: usize = TALK_OPTIONS.len() + 3;
+    pub const PRESS_BUTTON_COLUMN: usize = TALK_OPTIONS.len() + 1;
+    pub const DEADZONE_COLUMN: usize = Self::PRESS_BUTTON_COLUMN + 1;
+    pub const RECENTRE_COLUMN: usize = Self::DEADZONE_COLUMN + 1;
     pub const MODALITY_LOG_ROW: usize = 4;
 
     /// The controller whose tile or settings row has focus.
@@ -267,7 +269,7 @@ impl InputSettings {
             if self.controllers.is_empty() {
                 0
             } else {
-                Self::PRESS_BUTTON_COLUMN.saturating_add(1)
+                Self::RECENTRE_COLUMN.saturating_add(1)
             },
             self.microphone_options().len(),
             self.remote_hosts.len(),

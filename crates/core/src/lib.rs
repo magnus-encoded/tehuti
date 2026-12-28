@@ -71,7 +71,7 @@ pub struct State {
     controller_talk: Option<ButtonName>,
     pressed_talk: Option<ButtonName>,
     controller_buttons: Option<Vec<ButtonName>>,
-    talk_notices: std::collections::BTreeSet<(String, &'static str)>,
+    talk_notices: std::collections::BTreeSet<(String, String)>,
     record: RecordState,
     app_names: Vec<(String, String)>,
     /// Invoke words each plugin supplies, kept per plugin so its exit clears exactly its own.
@@ -294,8 +294,8 @@ impl State {
             GLOBAL_APP_ID
         };
         let button = *self.talk_buttons().0.first()?;
-        let label = self.pad_family.label(button);
-        if !self.talk_notices.insert((app.to_owned(), label)) {
+        let label = dispatch::button_label(self.pad_family, button);
+        if !self.talk_notices.insert((app.to_owned(), label.clone())) {
             return None;
         }
         let text = tehuti_protocol::Text::new(format!("Hold {label} to talk on this pad")).ok()?;

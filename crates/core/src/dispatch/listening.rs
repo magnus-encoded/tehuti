@@ -19,9 +19,10 @@ pub const fn can_learn(button: ButtonName) -> bool {
 
 #[must_use]
 pub fn button_label(family: PadFamily, button: ButtonName) -> String {
-    match button {
-        ButtonName::PadCode(code) => format!("Button {code}"),
-        _ => family.label(button).to_owned(),
+    if let ButtonName::PadCode(code) = button {
+        format!("Button {code}")
+    } else {
+        family.label(button).to_owned()
     }
 }
 
@@ -55,7 +56,7 @@ impl Listening {
 
     pub(super) fn expired(&mut self, elapsed: Duration, message: &mut String) -> bool {
         self.elapsed = self.elapsed.saturating_add(elapsed);
-        if self.elapsed < Duration::from_secs(10) {
+        if self.held.is_some() || self.elapsed < Duration::from_secs(10) {
             return false;
         }
         let connection = match self.origin {
@@ -63,7 +64,7 @@ impl Listening {
             Origin::Usb => "USB",
             Origin::Streamed => "streamed",
             Origin::Unknown => "unknown connection",
-            other => other.caption(),
+            Origin::Dongle | Origin::VirtualOther | Origin::Tehuti => self.origin.caption(),
         };
         *message = format!(
             "Nothing arrived from that button ({connection}).\nCheck the button in the pad maker's app or try another connection."
