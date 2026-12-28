@@ -243,6 +243,7 @@ fn reservation(phrase: &str, include: impl Fn(Reservation) -> bool) -> Option<Cl
         Some((owner, words, argument))
     })?;
     let words = match owner {
+        Launcher(Application) if !short_take(&normalized) => return None,
         Launcher(Project) if WORK.argument(WORK_ON.primary) == Some(argument) => return None,
         Brightness if !argument.is_empty() && crate::adjuster::brightness_target(argument).is_none() => {
             return None;
@@ -256,6 +257,31 @@ fn reservation(phrase: &str, include: impl Fn(Reservation) -> bool) -> Option<Cl
         words,
         argument: argument.into(),
     })
+}
+
+fn short_take(normalized: &str) -> bool {
+    normalized.split_whitespace().nth(5).is_none()
+}
+
+pub(super) fn installed_app_query(
+    phrase: &str,
+    names: &std::collections::BTreeSet<String>,
+) -> Option<String> {
+    let normalized = normalize_phrase(phrase);
+    if !short_take(&normalized) {
+        return None;
+    }
+    if names.contains(&normalized) {
+        return Some(normalized);
+    }
+    if let Some(joined) = normalized.strip_prefix(OPEN.primary)
+        && names.contains(joined)
+    {
+        return Some(joined.to_owned());
+    }
+    let (verb, query) = normalized.split_once(' ')?;
+    crate::invoke::snap(verb, [OPEN.primary, "upon"])?;
+    names.get(query).cloned()
 }
 
 pub(super) fn launcher(phrase: &str) -> Option<crate::unit_verbs::LauncherRequest> {
