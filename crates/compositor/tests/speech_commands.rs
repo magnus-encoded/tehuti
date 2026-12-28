@@ -309,3 +309,69 @@ fn check_save_destination() {
         Some("NO FOCUSED WINDOW")
     );
 }
+
+#[test]
+fn only_whole_media_phrases_interrupt_dictation() {
+    let context = parse_context("app_id = 'editor'\nunmatched_speech = 'type'\n[buttons]").unwrap();
+    let (initial, _) = send_event(
+        State::new(tehuti_core::State::with_contexts(vec![context])),
+        Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        },
+    );
+    for phrase in ["play", "pause", "Play the music.", "Pause the music!"] {
+        assert!(!initial.speech_falls_through(phrase), "{phrase}");
+        let (_, effects) = say(initial.clone(), phrase);
+        assert!(
+            !effects.iter().any(|effect| matches!(effect, Effect::Apply(_))),
+            "{phrase}: {effects:?}"
+        );
+    }
+    for phrase in [
+        "play the music tomorrow",
+        "I need a pause.",
+        "pause for a moment",
+        "press play",
+        "play music",
+        "replay",
+        "pause-the-music",
+    ] {
+        let (_, effects) = say(initial.clone(), phrase);
+        assert!(
+            effects.contains(&Effect::Apply(Action::Text {
+                text: Text::new(format!("{phrase} ")).unwrap(),
+            })),
+            "{phrase}: {effects:?}"
+        );
+    }
+}
+
+#[test]
+fn focused_and_global_media_mappings_send_their_own_keys() {
+    let contexts = vec![
+        parse_context("app_id = '*'\n[speech]\nplay = { key = 'enter' }\npause = { key = 'tab' }").unwrap(),
+        parse_context("app_id = 'editor'\n[speech]\npause = { key = 'space' }").unwrap(),
+    ];
+    let (initial, _) = send_event(
+        State::new(tehuti_core::State::with_contexts(contexts)),
+        Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        },
+    );
+    for (phrase, key) in [("Pause.", KeyName::Space), ("play", KeyName::Enter)] {
+        let (_, effects) = say(initial.clone(), phrase);
+        assert!(
+            effects.contains(&Effect::Apply(Action::Key {
+                key,
+                mods: Vec::new()
+            })),
+            "{phrase}: {effects:?}"
+        );
+        assert!(
+            !effects.iter().any(|effect| matches!(effect, Effect::Playback(_))),
+            "{phrase}: {effects:?}"
+        );
+    }
+}

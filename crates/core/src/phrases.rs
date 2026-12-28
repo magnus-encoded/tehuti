@@ -78,6 +78,28 @@ macro_rules! commands {
     };
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Playback {
+    Pause,
+    Play,
+}
+
+impl Playback {
+    pub(super) const fn entry(self) -> &'static Entry {
+        match self {
+            Self::Pause => &PAUSE,
+            Self::Play => &PLAY,
+        }
+    }
+
+    pub(super) fn parse(phrase: &str) -> Option<Self> {
+        [Self::Pause, Self::Play].into_iter().find(|goal| {
+            goal.entry()
+                .matches_sentence(phrase, crate::dictation::FINAL_PUNCTUATION)
+        })
+    }
+}
+
 commands! {
     CLOSE: "close_window", Whole, None, CommandOverlay, ["close"];
     TAB_LEFT: "tab_left", Whole, None, Nowhere, ["tab left"];
@@ -119,6 +141,8 @@ commands! {
     INVOKE: "invoke", Tail, Some(Invoke), Nowhere, ["invoke"];
     TYPE: "type", Tail, None, Nowhere, ["type"];
     SAVE: "save_this_as", Tail, None, Nowhere, ["save this as"];
+    PAUSE: "pause", Whole, None, CommandOverlay, ["pause", "pause the music"];
+    PLAY: "play", Whole, None, CommandOverlay, ["play", "play the music"];
     MUTE: "mute", Whole, Some(Sound), CommandOverlay, ["mute"];
     UNMUTE: "unmute", Whole, Some(Sound), CommandOverlay, ["unmute"];
     MIC_MUTE: "microphone_mute", Whole, Some(Sound), CommandOverlay, ["microphone mute"];
@@ -178,8 +202,9 @@ impl Entry {
     }
 
     pub(super) fn matches_sentence(&self, heard: &str, punctuation: &[char]) -> bool {
-        self.literal_remainder(heard.trim().trim_end_matches(punctuation))
-            .is_some_and(str::is_empty)
+        let sentence = heard.trim().trim_end_matches(punctuation);
+        self.words()
+            .any(|words| tehuti_protocol::phrase_tail(sentence, words).is_some_and(str::is_empty))
     }
 
     pub(super) fn literal_remainder<'a>(&self, heard: &'a str) -> Option<&'a str> {

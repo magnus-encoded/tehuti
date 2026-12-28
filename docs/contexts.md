@@ -194,6 +194,14 @@ word breaks are ignored ("bay-3" and "bay3" match "Bay three"); then a plain plu
 or singular of a last word of four or more letters matches. A phrase matched by
 fold or plural takes the utterance before spoken keys do, as exact phrases already do.
 The first initialized plugin subscribed to speech whose `app_ids` contain the focused application id replaces these mappings; it need not subscribe to buttons.
+
+Say “pause” or “pause the music” to pause the MPRIS player that started
+playing most recently. Other players keep playing. Say “play” or “play the music”
+to resume the most recent player. If none has played since Tehuti started,
+“play” chooses the first paused player by bus name. A focused or global
+context can map any of these phrases itself. Longer sentences still go to
+dictation. If no player can make the change, Tehuti shows “NO MEDIA PLAYER”.
+
 Set top-level `unmatched_speech = "type"` (the only accepted value) before any TOML table to type unmatched
 speech into the focused window. Mapped phrases still win.
 A field that reports its surrounding text gets no trailing space, and a leading

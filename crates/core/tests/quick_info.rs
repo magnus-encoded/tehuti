@@ -36,6 +36,7 @@ mod quick_info {
             | Effect::RetrySpeech
             | Effect::PasswordSpeechIgnored
             | Effect::ShowInfo(_)
+            | Effect::Playback(_)
             | Effect::DismissInfo
             | Effect::RunMenuCommand(_)
             | Effect::SettingsMode(_)
