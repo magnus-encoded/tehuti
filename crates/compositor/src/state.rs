@@ -5833,8 +5833,8 @@ impl Compositor {
         app_id: Option<&str>,
         title: Option<&str>,
     ) -> Option<&tehuti_protocol::Context> {
-        if let Some(context) =
-            app_id.and_then(|id| tehuti_core::own_context(self.contexts(), id, title.unwrap_or_default()))
+        if let Some(context) = app_id
+            .and_then(|app_id| tehuti_core::own_context(self.contexts(), app_id, title.unwrap_or_default()))
         {
             return Some(context);
         }
