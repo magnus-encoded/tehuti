@@ -501,6 +501,7 @@ fn start_session(
     }
     compositor.enable_invitation();
     if driver.is_none() {
+        compositor.start_media(None);
         start_modality_log(&mut compositor);
     }
     compositor.set_decorations(tehuti::decorations::from_env());

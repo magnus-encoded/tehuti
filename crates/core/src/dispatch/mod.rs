@@ -187,6 +187,7 @@ pub enum Effect {
     },
     LayoutCommand(crate::adjuster::StackStep),
     Desktop(crate::desktop::DesktopAction),
+    Playback(crate::phrases::Playback),
     SetVolume(u8),
     /// Sets default audio sink mute state ("mute" / "unmute").
     SetMute(bool),
@@ -2455,7 +2456,7 @@ fn reserved_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -
         || sound_phrase(state, event, dictation, effects)
         || desktop_phrase(state, event, dictation, effects)
         || command_overlay_phrase(state, event, dictation)
-        || quick_info_phrase(state, event, dictation, effects)
+        || default_phrase(state, event, dictation, effects)
         || settings_phrase(state, event, dictation, effects)
         || crate::menu_button_release(&mut state.core, event)
         || reserved_safety(state, event, dictation, effects)
@@ -2561,6 +2562,10 @@ fn run_command_overlay_action(
             state.core.keyboard_feedback(shown.voice_name());
             effects.push(Effect::ShowInfo(shown));
         }
+        EntryAction::Playback(goal) => {
+            state.core.keyboard_feedback(goal.entry().primary);
+            effects.push(Effect::Playback(goal));
+        }
         EntryAction::SetMute(muted) => effects.push(Effect::SetMute(muted)),
         EntryAction::SetMicrophoneMute(muted) => effects.push(Effect::SetMicrophoneMute(muted)),
         EntryAction::ToggleMute => effects.push(Effect::ToggleMute),
@@ -2623,7 +2628,7 @@ fn desktop_phrase(state: &mut State, event: &Event, dictation: bool, effects: &m
     true
 }
 
-fn quick_info_phrase(state: &mut State, event: &Event, dictation: bool, effects: &mut Vec<Effect>) -> bool {
+fn default_phrase(state: &mut State, event: &Event, dictation: bool, effects: &mut Vec<Effect>) -> bool {
     let blocking_list = state.choice_list_open()
         && !state
             .launcher
@@ -2640,15 +2645,10 @@ fn quick_info_phrase(state: &mut State, event: &Event, dictation: bool, effects:
     let Event::Speech { text } = event else {
         return false;
     };
-    if !crate::quick_info_default(&state.core, text.as_str()) {
-        return false;
-    }
-    let Some(item) = crate::quick_info::from_phrase(text.as_str()) else {
+    let Some(action) = crate::default_speech(&state.core, text.as_str()) else {
         return false;
     };
-    let shown = state.quick_info.show(item);
-    state.core.keyboard_feedback(shown.voice_name());
-    effects.push(Effect::ShowInfo(shown));
+    run_command_overlay_action(state, event, action, effects);
     true
 }
 
@@ -3240,7 +3240,7 @@ fn passthrough_phrase(state: &mut State, event: &Event, effects: &mut Vec<Effect
         || sound_phrase(state, event, dictation, effects)
         || desktop_phrase(state, event, dictation, effects)
         || command_overlay_phrase(state, event, dictation)
-        || quick_info_phrase(state, event, false, effects)
+        || default_phrase(state, event, false, effects)
 }
 
 fn routed_controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {

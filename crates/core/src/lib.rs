@@ -1115,7 +1115,7 @@ const NO_MAPPING_NOTICE: &str = "NO SPEECH MAPPING";
 pub fn speech_falls_through(state: &State, phrase: &str) -> bool {
     if phrase.trim().is_empty()
         || !phrases::phrase_reaches_contexts(phrase)
-        || quick_info_default(state, phrase)
+        || default_speech(state, phrase).is_some()
         || (update::parse_phrase(phrase).is_some() && !state.context_maps_speech(phrase))
     {
         return false;
@@ -1260,12 +1260,16 @@ fn maps_phrase(context: &Context, phrase: &str) -> bool {
         || context.plural_speech_action(phrase).is_some()
 }
 
-fn quick_info_default(state: &State, phrase: &str) -> bool {
-    quick_info::from_phrase(phrase).is_some()
-        && ![focused_context(state), global_context(state)]
-            .into_iter()
-            .flatten()
-            .any(|context| maps_phrase(context, phrase))
+fn default_speech(state: &State, phrase: &str) -> Option<command_overlay::EntryAction> {
+    use command_overlay::EntryAction;
+    let action = phrases::Playback::parse(phrase)
+        .map(EntryAction::Playback)
+        .or_else(|| quick_info::from_phrase(phrase).map(EntryAction::ShowInfo))?;
+    let mapped = [focused_context(state), global_context(state)]
+        .into_iter()
+        .flatten()
+        .any(|context| maps_phrase(context, phrase));
+    (!mapped).then_some(action)
 }
 
 fn words_to_type(phrase: &str) -> Option<&str> {
@@ -1442,7 +1446,7 @@ fn active_context(state: &State, event: &Event) -> Option<Mapping> {
         let phrase = text.as_str();
         if phrases::taken_before_contexts(phrase)
             || (update::parse_phrase(phrase).is_some() && !state.context_maps_speech(phrase))
-            || quick_info_default(state, phrase)
+            || default_speech(state, phrase).is_some()
         {
             return None;
         }

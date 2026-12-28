@@ -309,3 +309,40 @@ fn check_save_destination() {
         Some("NO FOCUSED WINDOW")
     );
 }
+
+#[test]
+fn only_whole_media_phrases_interrupt_dictation() {
+    let context = parse_context("app_id = 'editor'\nunmatched_speech = 'type'\n[buttons]").unwrap();
+    let (initial, _) = send_event(
+        State::new(tehuti_core::State::with_contexts(vec![context])),
+        Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        },
+    );
+    for phrase in ["play", "pause", "Play the music.", "Pause the music!"] {
+        assert!(!initial.speech_falls_through(phrase), "{phrase}");
+        let (_, effects) = say(initial.clone(), phrase);
+        assert!(
+            !effects.iter().any(|effect| matches!(effect, Effect::Apply(_))),
+            "{phrase}: {effects:?}"
+        );
+    }
+    for phrase in [
+        "play the music tomorrow",
+        "I need a pause.",
+        "pause for a moment",
+        "press play",
+        "play music",
+        "replay",
+        "pause-the-music",
+    ] {
+        let (_, effects) = say(initial.clone(), phrase);
+        assert!(
+            effects.contains(&Effect::Apply(Action::Text {
+                text: Text::new(format!("{phrase} ")).unwrap(),
+            })),
+            "{phrase}: {effects:?}"
+        );
+    }
+}

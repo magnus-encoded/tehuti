@@ -28,6 +28,7 @@ pub mod plugins;
 pub mod say;
 pub mod speech;
 
+mod media;
 pub mod notice;
 pub mod quick_info;
 

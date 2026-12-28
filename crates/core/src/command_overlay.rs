@@ -1,4 +1,5 @@
 use crate::pad::{PadFamily, Role};
+use crate::phrases::Playback;
 use crate::quick_info::InfoItem;
 use crate::ticker::{CommandEntry, Piece, command_entries_for};
 use tehuti_protocol::{Action, ButtonName, ButtonState, Context, LayoutAction, normalize_phrase};
@@ -33,6 +34,7 @@ pub enum EntryAction {
     OpenKeyboard,
     ToggleMouseMode,
     ShowInfo(InfoItem),
+    Playback(Playback),
     SetMute(bool),
     SetMicrophoneMute(bool),
     ToggleMute,
@@ -563,6 +565,14 @@ fn builtin_global_items(pad: PadFamily, level: crate::Level, passthrough_app: bo
     items.extend(builtin_desktop_items());
     items.extend(builtin_sound_items(pad));
     items.extend(builtin_info_and_settings_items());
+    for (goal, label) in [(Playback::Pause, "Pause media"), (Playback::Play, "Play media")] {
+        items.push(builtin_item(
+            Vec::new(),
+            Some(goal.entry().primary),
+            label,
+            EntryAction::Playback(goal),
+        ));
+    }
     items
 }
 

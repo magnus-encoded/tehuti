@@ -231,6 +231,7 @@ pub struct Compositor {
     notice_text: Option<String>,
     info_notice: InfoNotice,
     quick_info: crate::quick_info::Source,
+    media: Option<crate::media::Media>,
     recording_failure: Option<String>,
     workspace_feedback: crate::workspace_feedback::Feedback,
     launcher: crate::launcher::Session,
@@ -512,6 +513,7 @@ impl Compositor {
             notice_text: None,
             info_notice: InfoNotice::Idle,
             quick_info: crate::quick_info::Source::system(),
+            media: None,
             recording_failure: None,
             workspace_feedback: crate::workspace_feedback::Feedback::default(),
             launcher: crate::launcher::Session::new()?,
@@ -3384,6 +3386,7 @@ impl Compositor {
             | DispatchEffect::ConnectRemoteMicrophone { .. }
             | DispatchEffect::RetrySpeech
             | DispatchEffect::PasswordSpeechIgnored
+            | DispatchEffect::Playback(_)
             | DispatchEffect::ShowInfo(_)
             | DispatchEffect::DismissInfo
             | DispatchEffect::RunMenuCommand(_)
@@ -3527,6 +3530,13 @@ impl Compositor {
         tracing::info!(?lines, "closed display holders");
         self.show_notice(&lines.join("\n"));
         self.scan_display_holders();
+    }
+
+    pub fn start_media(&mut self, address: Option<String>) {
+        match crate::media::Media::start(address) {
+            Ok(media) => self.media = Some(media),
+            Err(error) => tracing::warn!(%error, "media worker unavailable"),
+        }
     }
 
     fn poll_menu_failures(&mut self) {
@@ -3771,6 +3781,11 @@ impl Compositor {
             DispatchEffect::PasswordSpeechIgnored => {
                 tracing::info!("push-to-talk ignored: password field active");
             }
+            DispatchEffect::Playback(goal) => {
+                if !self.media.as_ref().is_some_and(|media| media.request(goal)) {
+                    self.show_notice(crate::media::NOTICE);
+                }
+            }
             DispatchEffect::ShowInfo(item) => self.show_info_notice(item),
             DispatchEffect::DismissInfo => self.dismiss_info_notice(),
             DispatchEffect::RunMenuCommand(command) => self.run_menu_command(command),
@@ -3808,6 +3823,9 @@ impl Compositor {
                 self.poll_microphones();
                 self.poll_remote_hosts();
                 self.poll_menu_failures();
+                if self.media.as_ref().is_some_and(crate::media::Media::failed) {
+                    self.show_notice(crate::media::NOTICE);
+                }
                 self.poll_corner();
                 self.poll_volume();
                 self.poll_update();

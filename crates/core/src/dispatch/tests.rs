@@ -132,6 +132,7 @@ impl World {
                     | Effect::ConnectRemoteMicrophone { .. }
                     | Effect::RunMenuCommand(_)
                     | Effect::ShowInfo(_)
+                    | Effect::Playback(_)
                     | Effect::DismissInfo
                     | Effect::RetrySpeech
                     | Effect::PasswordSpeechIgnored

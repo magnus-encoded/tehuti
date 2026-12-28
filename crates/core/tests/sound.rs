@@ -111,6 +111,7 @@ mod tests {
                     | Effect::ReadBrightness
                     | Effect::SetBrightness(_)
                     | Effect::ShowInfo(_)
+                    | Effect::Playback(_)
                     | Effect::DismissInfo
                     | Effect::ApplyUpdate
                     | Effect::ApplyRollback

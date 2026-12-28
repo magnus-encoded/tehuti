@@ -426,6 +426,7 @@ for line in sys.stdin:
             | Effect::SetBrightness(_)
             | Effect::AdjusterValue { .. }
             | Effect::ShowInfo(_)
+            | Effect::Playback(_)
             | Effect::DismissInfo
             | Effect::RunMenuCommand(_)
             | Effect::SettingsMode(_)
