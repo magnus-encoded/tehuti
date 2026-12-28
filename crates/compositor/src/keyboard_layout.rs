@@ -243,6 +243,14 @@ impl fmt::Debug for CompiledLayout {
 pub(crate) struct ContextLayouts {
     session: CompiledLayout,
     overrides: HashMap<(String, String), xkb::Keymap>,
+    selected: Selected,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Selected {
+    Nothing,
+    Session,
+    Override((String, String)),
 }
 
 impl fmt::Debug for ContextLayouts {
@@ -251,6 +259,7 @@ impl fmt::Debug for ContextLayouts {
             .debug_struct("ContextLayouts")
             .field("session", &self.session)
             .field("overrides", &self.overrides.keys())
+            .field("selected", &self.selected)
             .finish()
     }
 }
@@ -290,11 +299,13 @@ impl ContextLayouts {
         Self {
             session: session.clone(),
             overrides: HashMap::new(),
+            selected: Selected::Nothing,
         }
     }
 
     pub(crate) fn load(&mut self, contexts: &[tehuti_protocol::Context]) {
         self.overrides.clear();
+        self.selected = Selected::Nothing;
         for context in contexts {
             if let Some(request) = requested_layout(context)
                 && let std::collections::hash_map::Entry::Vacant(entry) = self.overrides.entry(request)
@@ -309,12 +320,25 @@ impl ContextLayouts {
         }
     }
 
-    pub(crate) fn keymap(&self, context: Option<&tehuti_protocol::Context>) -> xkb::Keymap {
-        context
+    pub(crate) fn settled(&self) -> bool {
+        self.overrides.is_empty() && self.selected == Selected::Session
+    }
+
+    pub(crate) fn select(&mut self, context: Option<&tehuti_protocol::Context>) -> Option<xkb::Keymap> {
+        let selected = context
             .and_then(requested_layout)
-            .and_then(|request| self.overrides.get(&request))
-            .unwrap_or(&self.session.keymap)
-            .clone()
+            .filter(|request| self.overrides.contains_key(request))
+            .map_or(Selected::Session, Selected::Override);
+        if selected == self.selected {
+            return None;
+        }
+        let keymap = match &selected {
+            Selected::Override(request) => self.overrides.get(request)?,
+            Selected::Session | Selected::Nothing => &self.session.keymap,
+        }
+        .clone();
+        self.selected = selected;
+        Some(keymap)
     }
 }
 

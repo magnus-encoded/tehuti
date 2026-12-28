@@ -5817,11 +5817,18 @@ impl Compositor {
     }
 
     fn sync_keyboard_layout(&mut self, focus: Option<&WlSurface>) {
-        let context = focus.and_then(|surface| {
-            let (app_id, title) = Self::toplevel_label(surface);
-            self.window_context(surface, app_id.as_deref(), title.as_deref())
-        });
-        let keymap = self.context_layouts.keymap(context);
+        if self.context_layouts.settled() {
+            return;
+        }
+        let context = focus
+            .and_then(|surface| {
+                let (app_id, title) = Self::toplevel_label(surface);
+                self.window_context(surface, app_id.as_deref(), title.as_deref())
+            })
+            .cloned();
+        let Some(keymap) = self.context_layouts.select(context.as_ref()) else {
+            return;
+        };
         if let Err(error) = self.set_keymap(&keymap) {
             tracing::warn!(%error, "could not install keyboard layout");
         }
