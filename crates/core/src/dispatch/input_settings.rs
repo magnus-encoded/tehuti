@@ -223,6 +223,8 @@ impl Microphone {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct InputSettings {
     pub focus: Focus,
+    pub pressed_buttons: std::collections::BTreeMap<String, tehuti_protocol::ButtonName>,
+    pub talk_message: String,
     /// The controller tile whose settings row is open below it.
     pub controller_cursor: usize,
     /// Connected pads: first seen first, late arrivals at the end.
@@ -248,6 +250,9 @@ pub struct InputSettings {
 }
 
 impl InputSettings {
+    pub const PRESS_BUTTON_COLUMN: usize = TALK_OPTIONS.len() + 1;
+    pub const DEADZONE_COLUMN: usize = Self::PRESS_BUTTON_COLUMN + 1;
+    pub const RECENTRE_COLUMN: usize = Self::DEADZONE_COLUMN + 1;
     pub const MODALITY_LOG_ROW: usize = 4;
 
     /// The controller whose tile or settings row has focus.
@@ -264,7 +269,7 @@ impl InputSettings {
             if self.controllers.is_empty() {
                 0
             } else {
-                TALK_OPTIONS.len().saturating_add(3)
+                Self::RECENTRE_COLUMN.saturating_add(1)
             },
             self.microphone_options().len(),
             self.remote_hosts.len(),

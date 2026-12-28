@@ -279,17 +279,11 @@ impl Driver {
             Request::Scene => return Ok(compositor.driver_scene()),
             Request::Press { button } => {
                 for state in [ButtonState::Pressed, ButtonState::Released] {
-                    compositor.handle(&Event::Button { name: button, state });
+                    press(compositor, button, state);
                 }
             }
-            Request::Hold { button } => compositor.handle(&Event::Button {
-                name: button,
-                state: ButtonState::Pressed,
-            }),
-            Request::Release { button } => compositor.handle(&Event::Button {
-                name: button,
-                state: ButtonState::Released,
-            }),
+            Request::Hold { button } => press(compositor, button, ButtonState::Pressed),
+            Request::Release { button } => press(compositor, button, ButtonState::Released),
             Request::Stick { left, right } => {
                 if [left.0, left.1, right.0, right.1]
                     .iter()
@@ -326,6 +320,15 @@ impl Driver {
 impl Drop for Driver {
     fn drop(&mut self) {
         let _removed = std::fs::remove_file(&self.path);
+    }
+}
+
+fn press(compositor: &mut crate::state::Compositor, name: ButtonName, state: ButtonState) {
+    let event = Event::Button { name, state };
+    if let Some(pad) = compositor.settings().listening_pad().map(str::to_owned) {
+        compositor.pad_event(pad, event);
+    } else {
+        compositor.handle(&event);
     }
 }
 

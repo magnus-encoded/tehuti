@@ -423,7 +423,19 @@ fn draw(settings: &Settings, speech: &str, size: (i32, i32), hint: &[Piece]) -> 
         if settings.failed() && settings.page == Page::Display {
             canvas.text(80, 606, "MODE REJECTED / PREVIOUS MODE RESTORED", 2, AMBER);
         }
-        canvas.footer(hint, 654, CYAN);
+        if settings.page == Page::Input && !settings.input.talk_message.is_empty() {
+            for (line, words) in settings.input.talk_message.lines().enumerate() {
+                canvas.text(
+                    80,
+                    650_usize.saturating_add(line.saturating_mul(26)),
+                    words,
+                    2,
+                    AMBER,
+                );
+            }
+        } else {
+            canvas.footer(hint, 654, CYAN);
+        }
     }
     Some(MemoryRenderBuffer::from_slice(
         &canvas.pixels,
@@ -799,12 +811,12 @@ mod tests {
         assert_eq!(compositor.settings().page, tehuti_core::dispatch::Page::Input);
         assert!(compositor.settings_buffer((1024, 600)).is_some());
         press(&mut compositor, ButtonName::DpadDown);
-        for _ in 0..5 {
+        for _ in 0..6 {
             press(&mut compositor, ButtonName::DpadRight);
         }
         assert_eq!(
             compositor.settings().input.focus,
-            tehuti_core::tiles::Focus { row: 1, col: 5 }
+            tehuti_core::tiles::Focus { row: 1, col: 6 }
         );
         assert!(
             compositor.take_recentre_requests().is_empty(),

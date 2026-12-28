@@ -3717,7 +3717,7 @@ fn the_input_page_draws_and_navigates_while_the_microphone_listing_never_replies
     let mut world = World::default();
     let mut state = open_input(&mut world);
     assert!(world.trace.contains(&Effect::ListMicrophones));
-    assert_eq!(state.settings().input.rows(), [2, 6, 2, 0, 1]);
+    assert_eq!(state.settings().input.rows(), [2, 7, 2, 0, 1]);
     for button in [
         ButtonName::DpadRight,
         ButtonName::DpadDown,
@@ -4127,11 +4127,11 @@ fn the_deadzone_tile_steps_the_open_pads_deadzone_and_wraps() {
     let mut state = press_all(
         &mut world,
         state,
-        &[DpadDown, DpadRight, DpadRight, DpadRight, DpadRight],
+        &[DpadDown, DpadRight, DpadRight, DpadRight, DpadRight, DpadRight],
     );
     assert_eq!(
         state.settings().input.focus,
-        crate::tiles::Focus { row: 1, col: 4 }
+        crate::tiles::Focus { row: 1, col: 5 }
     );
     for expected in [200, 250, 300, 350, 0, 50] {
         state = press_all(&mut world, state, &[South]);
@@ -4156,11 +4156,13 @@ fn the_recentre_tile_asks_for_a_measurement_and_a_saved_rest_is_restored() {
     let state = press_all(
         &mut world,
         state,
-        &[DpadDown, DpadRight, DpadRight, DpadRight, DpadRight, DpadRight],
+        &[
+            DpadDown, DpadRight, DpadRight, DpadRight, DpadRight, DpadRight, DpadRight,
+        ],
     );
     assert_eq!(
         state.settings().input.focus,
-        crate::tiles::Focus { row: 1, col: 5 }
+        crate::tiles::Focus { row: 1, col: 6 }
     );
     let state = press_all(&mut world, state, &[South]);
     assert!(

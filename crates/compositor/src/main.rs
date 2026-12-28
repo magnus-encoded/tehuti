@@ -1004,6 +1004,17 @@ fn sync_controller_names(data: &mut LoopData) {
         })
         .collect();
     let keyed = controller::keyed_controllers(&mut data.pads, devices);
+    let controllers = keyed
+        .into_iter()
+        .map(|(path, mut info)| {
+            info.controls = data
+                .controllers
+                .get(&path)
+                .map(|controller| controller.pad.controls());
+            info
+        })
+        .collect();
+    data.compositor.configure_controllers(controllers);
     for (path, effect) in data.pads.take_effects() {
         match effect {
             tehuti_core::pad::PadEffect::ForgetGate => data.pad_gate.forget(&path),
@@ -1020,17 +1031,6 @@ fn sync_controller_names(data: &mut LoopData) {
             }
         }
     }
-    let controllers = keyed
-        .into_iter()
-        .map(|(path, mut info)| {
-            info.controls = data
-                .controllers
-                .get(&path)
-                .map(|controller| controller.pad.controls());
-            info
-        })
-        .collect();
-    data.compositor.configure_controllers(controllers);
 }
 
 fn insert_wayland_sources(
@@ -1323,11 +1323,7 @@ fn route_controller_input(data: &mut LoopData) -> PostAction {
     sync_pad_grab(data);
     advance_time(data);
     for (event, name) in events.into_iter().zip(event_controllers) {
-        if !data.compositor.settings().input.controller_in_use(&name) {
-            data.compositor.activate_controller(name);
-        }
-        data.compositor
-            .controller_input(tehuti_core::controller::Input::Event(event));
+        data.compositor.pad_event(name, event);
         if data.compositor.quit_requested() {
             break;
         }

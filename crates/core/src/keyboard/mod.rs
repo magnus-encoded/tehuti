@@ -490,6 +490,7 @@ impl Direction {
             | ButtonName::Paddle1
             | ButtonName::Paddle2
             | ButtonName::Paddle3
+            | ButtonName::PadCode(_)
             | ButtonName::Paddle4 => None,
         }
     }
@@ -1010,6 +1011,7 @@ impl Keyboard {
             | ButtonName::Paddle1
             | ButtonName::Paddle2
             | ButtonName::Paddle3
+            | ButtonName::PadCode(_)
             | ButtonName::Paddle4
             | ButtonName::LeftTrigger
             | ButtonName::RightTrigger
@@ -1458,6 +1460,7 @@ const fn captures(name: ButtonName, shoulders_move_caret: bool) -> bool {
         | ButtonName::Paddle1
         | ButtonName::Paddle2
         | ButtonName::Paddle3
+        | ButtonName::PadCode(_)
         | ButtonName::Paddle4
         | ButtonName::LeftTrigger
         | ButtonName::RightTrigger

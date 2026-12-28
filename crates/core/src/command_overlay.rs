@@ -282,6 +282,7 @@ impl CommandOverlay {
             | ButtonName::Paddle1
             | ButtonName::Paddle2
             | ButtonName::Paddle3
+            | ButtonName::PadCode(_)
             | ButtonName::Paddle4 => {}
         }
         Response::Moved

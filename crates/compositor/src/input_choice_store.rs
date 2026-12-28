@@ -5,10 +5,21 @@
 //! at each press.
 
 use core::time::Duration;
+use std::collections::BTreeMap;
 use std::{io, io::Write as _, path::PathBuf};
 
 use tehuti_core::bar_corner::{Corner, Item};
 use tehuti_core::dispatch::{ControllerChoice, Microphone, MicrophoneChoice, RelayState};
+use tehuti_protocol::ButtonName;
+
+const PRESSED: &str = "controller-pressed.json";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+enum SavedButton {
+    Name(ButtonName),
+    Code(u16),
+}
 
 #[derive(Debug, Clone)]
 pub struct Store {
@@ -166,6 +177,45 @@ impl Store {
             "controller-talk.json",
             &serde_json::to_string(bindings).map_err(io::Error::other)?,
         )
+    }
+
+    pub(crate) fn pressed_buttons(&self) -> io::Result<BTreeMap<String, ButtonName>> {
+        let Some(source) = self.line(PRESSED)? else {
+            return Ok(BTreeMap::new());
+        };
+        let saved: BTreeMap<String, SavedButton> = serde_json::from_str(&source).map_err(io::Error::other)?;
+        saved
+            .into_iter()
+            .map(|(key, value)| {
+                let button = match value {
+                    SavedButton::Name(name) => name,
+                    SavedButton::Code(code) => crate::controller::unnamed_button(code).ok_or_else(|| {
+                        io::Error::new(io::ErrorKind::InvalidData, "invalid pad button code")
+                    })?,
+                };
+                if !tehuti_core::dispatch::can_learn(button) {
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, "reserved pad button"));
+                }
+                Ok((key, button))
+            })
+            .collect()
+    }
+
+    pub(crate) fn set_pressed_buttons(&self, buttons: &BTreeMap<String, ButtonName>) -> io::Result<()> {
+        let saved: BTreeMap<_, _> = buttons
+            .iter()
+            .map(|(key, button)| {
+                (
+                    key,
+                    if let ButtonName::PadCode(code) = button {
+                        SavedButton::Code(*code)
+                    } else {
+                        SavedButton::Name(*button)
+                    },
+                )
+            })
+            .collect();
+        self.replace(PRESSED, &serde_json::to_string(&saved).map_err(io::Error::other)?)
     }
 
     /// The saved stick deadzones by pad id, in thousandths of full travel.

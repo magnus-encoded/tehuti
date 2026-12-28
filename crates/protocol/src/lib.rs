@@ -118,6 +118,9 @@ pub enum ButtonName {
     /// A back paddle (`BTN_GRIPR2`); only some pads have one.
     #[serde(rename = "paddle_4")]
     Paddle4,
+    #[serde(skip)]
+    #[cfg_attr(feature = "arbitrary", proptest(skip))]
+    PadCode(u16),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

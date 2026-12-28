@@ -1771,7 +1771,7 @@ impl DpadHat {
     /// either way. The leftover buttons map to a code nothing reads.
     const fn face_code(&self, code: KeyCode) -> KeyCode {
         use tehuti_core::pad::PadFamily;
-        let unmapped = KeyCode::BTN_TRIGGER_HAPPY1;
+        let unmapped = KeyCode::KEY_RESERVED;
         let paired = match self.identity.family {
             PadFamily::Remote => false,
             PadFamily::RemotePaired => true,
@@ -1911,7 +1911,16 @@ const PADDLE_2: KeyCode = KeyCode::new(0x225);
 const PADDLE_3: KeyCode = KeyCode::new(0x226);
 const PADDLE_4: KeyCode = KeyCode::new(0x227);
 
-/// Parses an evdev key event. Autorepeat (value 2) and unknown codes give `None`.
+pub(crate) fn unnamed_button(code: u16) -> Option<ButtonName> {
+    match parse_button(KeyCode::new(code), 1) {
+        Some(Event::Button {
+            name: name @ ButtonName::PadCode(_),
+            ..
+        }) => Some(name),
+        _ => None,
+    }
+}
+
 const fn parse_button(code: KeyCode, value: i32) -> Option<Event> {
     let state = match value {
         1 => ButtonState::Pressed,
@@ -1939,6 +1948,10 @@ const fn parse_button(code: KeyCode, value: i32) -> Option<Event> {
         PADDLE_2 => ButtonName::Paddle2,
         PADDLE_3 => ButtonName::Paddle3,
         PADDLE_4 => ButtonName::Paddle4,
+        KeyCode::BTN_TL2 | KeyCode::BTN_TR2 => return None,
+        _ if matches!(code.code(), 0x100..=0x13f | 0x150..=0x15f | 0x220..=0x22f | 0x2c0..=0x2ff) => {
+            ButtonName::PadCode(code.code())
+        }
         _ => return None,
     };
     Some(Event::Button { name, state })
@@ -2517,6 +2530,9 @@ mod tests {
         );
         let mut large = trigger_pad(1023);
         assert_eq!(large.translate(&hat(AbsoluteAxisCode::ABS_Z, 110)), []);
+        let digital =
+            evdev::InputEvent::new(evdev::EventType::KEY.0, KeyCode::BTN_TL2.code(), 1).destructure();
+        assert_eq!(large.translate(&digital), [], "the axis alone reports a trigger");
     }
 
     proptest! {

@@ -6,6 +6,7 @@ use super::{
         CONTROLLER_ROW, CONTROLLER_SETTINGS_ROW, ControllerChoice, InputSettings, MICROPHONE_ROW, REMOTE_ROW,
         TALK_OPTIONS,
     },
+    listening::{Listening, Outcome},
 };
 use crate::pad::{PadFamily, Role};
 use crate::ticker::{Piece, Rgb, Shape};
@@ -74,6 +75,7 @@ pub struct Settings {
     previous: Option<usize>,
     status: Status,
     cancel_preview: bool,
+    listening: Option<Listening>,
     confirm: Option<ButtonState>,
     held: Vec<ButtonName>,
 }
@@ -141,6 +143,11 @@ impl Settings {
 
     /// Sets the connected pads shown on the Input page; a new pad joins the end of the row.
     pub(super) fn configure_controllers(&mut self, controllers: Vec<super::ControllerInfo>) {
+        if let Some(key) = self.listening_pad()
+            && !controllers.iter().any(|pad| pad.key == key)
+        {
+            self.stop_listening();
+        }
         let focused = self.input.focused_controller().cloned();
         self.input.controllers = settle(&self.input.controllers, controllers, |controller| {
             controller.key.clone()
@@ -272,12 +279,54 @@ impl Settings {
     }
 
     pub(super) fn tick(&mut self, elapsed: Duration, effects: &mut Vec<Effect>) {
+        self.listen_tick(elapsed);
         if let Some(remaining) = &mut self.remaining {
             *remaining = remaining.saturating_sub(elapsed);
             if remaining.is_zero() {
                 self.revert(effects);
             }
         }
+    }
+
+    #[must_use]
+    pub fn listening_pad(&self) -> Option<&str> {
+        self.listening.as_ref().map(|listen| listen.key.as_str())
+    }
+
+    pub(super) fn stop_listening(&mut self) {
+        self.listening = None;
+        self.input.talk_message.clear();
+    }
+
+    fn listen_tick(&mut self, elapsed: Duration) {
+        if let Some(listen) = &mut self.listening
+            && listen.expired(elapsed, &mut self.input.talk_message)
+        {
+            self.listening = None;
+        }
+    }
+
+    pub(super) fn listen_button(
+        &mut self,
+        name: ButtonName,
+        state: ButtonState,
+        elapsed: Duration,
+    ) -> Option<Effect> {
+        self.listen_tick(elapsed);
+        let listen = self.listening.as_mut()?;
+        if self.input.active_controller.as_ref() != Some(&listen.key) {
+            return None;
+        }
+        match listen.button(name, state, &mut self.input.talk_message) {
+            Outcome::Wait => return None,
+            Outcome::End => self.listening = None,
+            Outcome::Save(button) => {
+                let pad = self.listening.take()?.key;
+                let _old = self.input.pressed_buttons.insert(pad.clone(), button);
+                return Some(Effect::PersistControllerTalk(pad, Some(button)));
+            }
+        }
+        None
     }
 
     fn revert(&mut self, effects: &mut Vec<Effect>) {
@@ -314,6 +363,7 @@ impl Settings {
     }
 
     pub(super) fn close(&mut self, effects: &mut Vec<Effect>) {
+        self.stop_listening();
         self.end_preview(effects);
         self.open = false;
         self.updates.pending = None;
@@ -456,6 +506,7 @@ impl Settings {
             | ButtonName::Paddle1
             | ButtonName::Paddle2
             | ButtonName::Paddle3
+            | ButtonName::PadCode(_)
             | ButtonName::Paddle4 => {}
         }
     }
@@ -545,6 +596,7 @@ impl Settings {
             | ButtonName::Paddle1
             | ButtonName::Paddle2
             | ButtonName::Paddle3
+            | ButtonName::PadCode(_)
             | ButtonName::Paddle4
             | ButtonName::DpadDown
             | ButtonName::DpadRight => {}
@@ -552,6 +604,7 @@ impl Settings {
     }
 
     fn input_button(&mut self, name: ButtonName, effects: &mut Vec<Effect>) {
+        self.input.talk_message.clear();
         if name == self.pad_family.button(Role::Back) {
             if self.input.pending_disable.take().is_none() {
                 self.back(effects);
@@ -593,8 +646,19 @@ impl Settings {
                 };
                 match focus.col.checked_sub(1) {
                     None => self.toggle_controller(name, effects),
-                    Some(index) if index == TALK_OPTIONS.len() => self.step_deadzone(name, effects),
-                    Some(index) if index == TALK_OPTIONS.len().saturating_add(1) => {
+                    Some(_) if focus.col == InputSettings::PRESS_BUTTON_COLUMN => {
+                        self.release_buttons();
+                        self.listening = self
+                            .input
+                            .selected_controller()
+                            .map(|pad| Listening::new(pad, self.pad_family));
+                        "Hold a button and let go within 10 seconds. B cancels."
+                            .clone_into(&mut self.input.talk_message);
+                    }
+                    Some(_) if focus.col == InputSettings::DEADZONE_COLUMN => {
+                        self.step_deadzone(name, effects);
+                    }
+                    Some(_) if focus.col == InputSettings::RECENTRE_COLUMN => {
                         effects.push(Effect::RecentreController(name));
                     }
                     Some(index) => {
@@ -675,7 +739,7 @@ impl Settings {
         let Some(name) = self.input.selected_controller().map(|pad| pad.key.clone()) else {
             return;
         };
-        if self.input.talk_choice() == option {
+        if self.input.pressed_buttons.remove(&name).is_none() && self.input.talk_choice() == option {
             return;
         }
         let mut chosen = self.input.pad_settings(&name);
@@ -925,6 +989,7 @@ impl Default for Settings {
             scale: core::num::NonZeroU32::MIN,
             updates: super::UpdatesPage::default(),
             remaining: None,
+            listening: None,
             previous: None,
             status: Status::Ready,
             cancel_preview: false,
