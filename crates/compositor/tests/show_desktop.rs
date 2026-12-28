@@ -1149,6 +1149,43 @@ fn a_question_asked_on_close_can_be_answered() {
     assert_eq!(answer.keys_pressed, [28]);
 }
 
+#[test]
+fn a_cancelled_close_is_not_asked_about_again() {
+    let mut session = closing_session();
+    session.open_window("org.example.Document", "Draft", [20, 40, 220, 255]);
+    session.tap(ButtonName::West);
+    assert_eq!(session.client_snapshot().close_requests, ["org.example.Document"]);
+    session.open_window("org.example.Question", "Save changes?", [20, 200, 40, 255]);
+    session.advance(30000);
+    assert_eq!(session.answers(), Vec::<&str>::new(), "the application is asking");
+    session.close_window("org.example.Question");
+    session.advance(1);
+    assert!(session.compositor.visible_notice_text().is_none());
+    session.advance(10000);
+    assert_eq!(session.answers(), Vec::<&str>::new());
+    assert_eq!(session.total_open_windows(), 1);
+}
+
+#[test]
+fn using_a_closing_window_ends_the_close() {
+    for passthrough in [false, true] {
+        let mut session = closing_session();
+        let source = format!(
+            "app_id = 'org.example.Document'\n[pad]\npassthrough = {passthrough}\n[buttons]\nsouth = {{ key = 'enter' }}\n"
+        );
+        session
+            .compositor
+            .set_contexts(vec![parse_context(&source).unwrap()]);
+        session.open_window("org.example.Document", "Draft", [20, 40, 220, 255]);
+        session.say("close");
+        assert!(session.compositor.visible_notice_text().is_some());
+        session.tap(ButtonName::South);
+        assert!(session.compositor.visible_notice_text().is_none());
+        session.advance(10000);
+        assert_eq!(session.answers(), Vec::<&str>::new());
+    }
+}
+
 struct StalledClient(std::process::Child);
 
 impl StalledClient {
@@ -1245,6 +1282,15 @@ fn force_quit_ends_the_program() {
     session.advance(10000);
     assert_eq!(session.answers(), ["Wait", "Force quit"]);
     session.tap(ButtonName::West);
+    session.advance(1);
+    assert_eq!(
+        session.answers(),
+        ["Wait", "Force quit"],
+        "a press as the question appears is not an answer"
+    );
+    assert!(client.0.try_wait().unwrap().is_none());
+    session.advance(500);
+    session.tap(ButtonName::West);
     session
         .harness
         .serve_turns(&mut session.display, &mut session.compositor, |state| {
@@ -1270,6 +1316,10 @@ fn a_spoken_close_cannot_force_quit_the_compositor() {
     );
     session.advance(10000);
     assert_eq!(session.answers(), ["Wait"]);
+    session.tap(ButtonName::South);
+    session.advance(10000);
+    assert_eq!(session.answers(), Vec::<&str>::new());
+    assert!(session.compositor.visible_notice_text().is_none());
     session.close_window("org.example.Document");
     assert_eq!(session.answers(), Vec::<&str>::new());
 }

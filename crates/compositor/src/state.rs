@@ -2327,6 +2327,9 @@ impl Compositor {
                 self.place_layout();
             }
         }
+        if pressed {
+            self.note_client_press();
+        }
         let event = smithay::input::pointer::ButtonEvent {
             serial: SERIAL_COUNTER.next_serial(),
             time: self.pointer_time(),
@@ -2568,6 +2571,19 @@ impl Compositor {
         if let Event::Button { name, state } = event {
             self.log_button(*name, *state);
             self.note_speech_button(*name, *state);
+            if *state == tehuti_protocol::ButtonState::Pressed
+                && matches!(
+                    name,
+                    tehuti_protocol::ButtonName::South
+                        | tehuti_protocol::ButtonName::East
+                        | tehuti_protocol::ButtonName::West
+                        | tehuti_protocol::ButtonName::North
+                )
+                && self.pad_passthrough()
+                && !self.held_buttons.contains(&tehuti_protocol::ButtonName::Guide)
+            {
+                self.note_client_press();
+            }
             // The menu opens a moment after Guide goes down; look for holders once, now.
             if *name == tehuti_protocol::ButtonName::Guide && *state == tehuti_protocol::ButtonState::Pressed
             {
@@ -4835,6 +4851,9 @@ impl Compositor {
     }
 
     fn send_keycode(&mut self, keycode: Keycode, state: smithay::backend::input::KeyState) {
+        if state == smithay::backend::input::KeyState::Pressed {
+            self.note_client_press();
+        }
         let keyboard = self.keyboard.clone();
         let time = self.millis_since_start();
         let _forwarded: Option<()> = keyboard.input(

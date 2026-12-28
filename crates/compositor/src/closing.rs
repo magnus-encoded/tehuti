@@ -5,11 +5,19 @@ use std::{os::fd::OwnedFd, sync::mpsc};
 use tehuti_core::choice::{Choice, Entry, Open, Outcome, Slot};
 
 const WAIT: Duration = Duration::from_secs(10);
+const STRAY_PRESS: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Default)]
 pub(super) struct Requests {
     pending: Vec<Request>,
-    offered: Option<(WlSurface, Choice)>,
+    offered: Option<Offer>,
+}
+
+#[derive(Debug)]
+struct Offer {
+    key: WlSurface,
+    question: Choice,
+    opened: Duration,
 }
 
 #[derive(Debug)]
@@ -17,6 +25,8 @@ struct Request {
     key: WlSurface,
     due: Duration,
     owner: Owner,
+    dialogs: usize,
+    asking: bool,
 }
 
 #[derive(Debug)]
@@ -47,12 +57,52 @@ impl Compositor {
             return;
         };
         let owner = self.close_owner(key).unwrap_or(Owner::Unknown);
+        let dialogs = self.dialogs(key);
         toplevel.send_close();
         self.closing.pending.push(Request {
             key: key.clone(),
             due: self.clock_elapsed().saturating_add(WAIT),
             owner,
+            dialogs,
+            asking: false,
         });
+    }
+
+    fn dialogs(&self, key: &WlSurface) -> usize {
+        self.placement
+            .windows()
+            .filter_map(|window| window.toplevel()?.parent())
+            .filter(|parent| parent == key)
+            .count()
+    }
+
+    pub(super) fn note_client_press(&mut self) {
+        if !self.closing.pending.is_empty()
+            && let Some(key) = self.placement.focused().cloned()
+        {
+            self.finish_close(&key);
+        }
+    }
+
+    fn follow_dialogs(&mut self, now: Duration) {
+        let mut requests = core::mem::take(&mut self.closing.pending);
+        let mut answered = Vec::new();
+        requests.retain_mut(|request| {
+            if self.dialogs(&request.key) > request.dialogs {
+                request.asking = true;
+                request.due = now.saturating_add(WAIT);
+                answered.push(request.key.clone());
+                return true;
+            }
+            if request.asking {
+                answered.push(request.key.clone());
+            }
+            !request.asking
+        });
+        self.closing.pending = requests;
+        for key in answered {
+            self.withdraw_offer(&key);
+        }
     }
 
     fn close_owner(&self, key: &WlSurface) -> Option<Owner> {
@@ -84,8 +134,12 @@ impl Compositor {
 
     pub(super) fn finish_close(&mut self, key: &WlSurface) {
         self.closing.pending.retain(|request| request.key != *key);
-        if let Some((_, question)) = self.closing.offered.take_if(|(target, _)| target == key) {
-            self.dispatch.dismiss_choice(&question);
+        self.withdraw_offer(key);
+    }
+
+    fn withdraw_offer(&mut self, key: &WlSurface) {
+        if let Some(offer) = self.closing.offered.take_if(|offer| offer.key == *key) {
+            self.dispatch.dismiss_choice(&offer.question);
         }
     }
 
@@ -109,30 +163,9 @@ impl Compositor {
             return;
         }
         let now = self.clock_elapsed();
-        if let Some((key, question)) = &self.closing.offered {
-            let outcome = self
-                .choice()
-                .filter(|open| open.choice() == question)
-                .map(Open::outcome);
-            if outcome == Some(Outcome::Pending) {
-                return;
-            }
-            if let Some(request) = self
-                .closing
-                .pending
-                .iter_mut()
-                .find(|request| request.key == *key)
-            {
-                request.due = now.saturating_add(WAIT);
-                if outcome == Some(Outcome::Picked(1))
-                    && let Owner::Local(handle) = &request.owner
-                    && let Err(error) = pidfd_send_signal(handle, Signal::KILL)
-                {
-                    tracing::warn!(%error, "force quit failed");
-                    self.show_notice("Force quit failed");
-                }
-            }
-            self.closing.offered = None;
+        self.follow_dialogs(now);
+        if !self.settle_offer(now) {
+            return;
         }
         if self.choice().is_some_and(Open::is_open)
             || self
@@ -143,9 +176,56 @@ impl Compositor {
         }
         if let Some(request) = self.closing.pending.iter_mut().find(|request| now >= request.due) {
             let question = request.question();
-            self.closing.offered = Some((request.key.clone(), question.clone()));
+            self.closing.offered = Some(Offer {
+                key: request.key.clone(),
+                question: question.clone(),
+                opened: now,
+            });
             self.open_choice(question);
         }
+    }
+
+    fn settle_offer(&mut self, now: Duration) -> bool {
+        let Some(shown) = &self.closing.offered else {
+            return true;
+        };
+        let outcome = self
+            .choice()
+            .filter(|open| open.choice() == &shown.question)
+            .map(Open::outcome);
+        if outcome == Some(Outcome::Pending) {
+            return false;
+        }
+        let Some(offer) = self.closing.offered.take() else {
+            return true;
+        };
+        let stray = now.saturating_sub(offer.opened) < STRAY_PRESS;
+        let force = outcome == Some(Outcome::Picked(1));
+        self.closing
+            .pending
+            .retain(|request| request.key != offer.key || matches!(request.owner, Owner::Local(_)));
+        let Some(request) = self
+            .closing
+            .pending
+            .iter_mut()
+            .find(|request| request.key == offer.key)
+        else {
+            return true;
+        };
+        request.due = if force && stray {
+            now
+        } else {
+            now.saturating_add(WAIT)
+        };
+        if force
+            && !stray
+            && let Owner::Local(handle) = &request.owner
+            && let Err(error) = pidfd_send_signal(handle, Signal::KILL)
+        {
+            tracing::warn!(%error, "force quit failed");
+            self.show_notice("Force quit failed");
+        }
+        true
     }
 }
 
