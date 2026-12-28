@@ -746,7 +746,7 @@ mod windows {
             identity
         );
         first.finish();
-        let _events = display.dispatch_clients(&mut compositor).unwrap();
+        let _first_disconnect = display.dispatch_clients(&mut compositor).unwrap();
         assert_eq!(
             driver.execute(&mut compositor, Request::Scene).unwrap()["windows"]
                 .as_array()
@@ -757,7 +757,7 @@ mod windows {
         let closed_focused = invoke(&mut server, &mut compositor, directory.path(), &["close"]);
         assert!(closed_focused.get("ok").is_some());
         second.finish();
-        let _events = display.dispatch_clients(&mut compositor).unwrap();
+        let _second_disconnect = display.dispatch_clients(&mut compositor).unwrap();
         assert_eq!(
             driver.execute(&mut compositor, Request::Scene).unwrap()["windows"],
             serde_json::json!([])
