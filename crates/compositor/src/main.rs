@@ -9,7 +9,7 @@ mod segv_backtrace;
 mod tty;
 
 use core::{error::Error, time::Duration};
-use std::{collections::BTreeMap, os::fd::AsFd, path::PathBuf, process::ExitCode, sync::Arc};
+use std::{collections::BTreeMap, os::fd::AsFd, path::PathBuf, process::ExitCode, sync::Arc, time::Instant};
 
 use smithay::{
     reexports::{
@@ -832,6 +832,7 @@ fn run(
     let termination = tehuti::shutdown::Termination::register()?;
     let signal = event_loop.get_signal();
     let handle = event_loop.handle();
+    let finish_stalls = data.compositor.monitor_loop_stalls(&handle, Instant::now)?;
     let heartbeat = start_watchdog(data);
     let result = event_loop.run(Some(tehuti::pacing::LOOP_TIMEOUT), data, |data| {
         heartbeat.iter().for_each(tehuti::watchdog::Heartbeat::beat);
@@ -880,6 +881,7 @@ fn run(
             signal.stop();
         }
     });
+    finish_stalls();
     if let Some(child) = child.as_mut() {
         tehuti::shutdown::terminate(child, false);
     }
