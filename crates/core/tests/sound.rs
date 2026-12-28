@@ -117,6 +117,7 @@ mod tests {
                     | Effect::RestartIntoUpdate
                     | Effect::UpdateNotice(_)
                     | Effect::Desktop(_)
+                    | Effect::GuideChord { .. }
                     | Effect::SpeechRouted { .. } => {}
                 }
             }

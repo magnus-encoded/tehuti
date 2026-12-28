@@ -349,6 +349,8 @@ fn the_activity_log_records_a_tool_word_as_matched() -> Result<(), Box<dyn core:
                 | Record::SessionEnd
                 | Record::Input { .. }
                 | Record::Fallback { .. }
+                | Record::GuideChord { .. }
+                | Record::LevelChanged { .. }
                 | Record::SurfaceOpened { .. } => None,
             })
             .collect();
@@ -454,6 +456,8 @@ fn the_activity_log_records_built_in_phrases_as_matched() -> Result<(), Box<dyn 
                 | Record::SessionEnd
                 | Record::Input { .. }
                 | Record::Fallback { .. }
+                | Record::GuideChord { .. }
+                | Record::LevelChanged { .. }
                 | Record::SurfaceOpened { .. } => None,
             })
             .collect();

@@ -81,7 +81,10 @@ pub fn build(lines: &[Line], skipped: u64) -> Report {
         report.records = report.records.saturating_add(1);
         clock.observe(line);
         match &line.record {
-            Record::SessionStart | Record::SessionEnd => {}
+            Record::SessionStart
+            | Record::SessionEnd
+            | Record::GuideChord { .. }
+            | Record::LevelChanged { .. } => {}
             Record::Input {
                 modality,
                 app_id,
@@ -111,7 +114,12 @@ pub fn build(lines: &[Line], skipped: u64) -> Report {
         }
     }
     clock.finish(&mut report);
-    report.situations = tallies
+    report.situations = ranked_situations(tallies);
+    report
+}
+
+fn ranked_situations(tallies: BTreeMap<Key, Tally>) -> Vec<Situation> {
+    let mut situations: Vec<_> = tallies
         .into_iter()
         .map(|((app_id, key_class), tally)| Situation {
             app_id,
@@ -121,7 +129,7 @@ pub fn build(lines: &[Line], skipped: u64) -> Report {
             after_unmatched_speech: tally.fallbacks,
         })
         .collect();
-    report.situations.sort_by(|left, right| {
+    situations.sort_by(|left, right| {
         right
             .occurrences
             .cmp(&left.occurrences)
@@ -129,7 +137,7 @@ pub fn build(lines: &[Line], skipped: u64) -> Report {
             .then_with(|| left.app_id.cmp(&right.app_id))
             .then(left.key_class.cmp(&right.key_class))
     });
-    report
+    situations
 }
 
 #[derive(Default)]

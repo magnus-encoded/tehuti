@@ -2710,8 +2710,13 @@ impl Compositor {
 
     fn finish_dispatch_view(&mut self, previous: tehuti_core::Level) {
         self.update_closing();
-        if previous != self.dispatch.core().level() {
+        let level = self.dispatch.core().level();
+        if previous != level {
             self.dim_elapsed = core::time::Duration::ZERO;
+            let stamp = self.modality_stamp();
+            if let Some(log) = &mut self.modality_log {
+                log.level_changed(level, stamp);
+            }
         }
         self.update_window_dimming();
         self.reserve_keyboard_height();
@@ -3398,6 +3403,7 @@ impl Compositor {
             | DispatchEffect::FocusGapExpired
             | DispatchEffect::SpeechFailed { .. }
             | DispatchEffect::TranscriptReceived { .. }
+            | DispatchEffect::GuideChord { .. }
             | DispatchEffect::SpeechRouted { .. }
             | DispatchEffect::ApplyUpdate
             | DispatchEffect::ApplyRollback
@@ -3885,6 +3891,12 @@ impl Compositor {
                     self.speech_take = Some(self.speech_take_before(Some(text.as_str())));
                 }
                 log_transcript(session, &text, admitted);
+            }
+            DispatchEffect::GuideChord { button, ran } => {
+                let stamp = self.modality_stamp();
+                if let Some(log) = &mut self.modality_log {
+                    log.guide_chord(button, self.dispatch.core().level(), ran, stamp);
+                }
             }
             DispatchEffect::SpeechRouted {
                 text,

@@ -143,7 +143,7 @@ fn authority_is_loopback(authority: &str) -> Option<bool> {
     port_valid.then_some(loopback)
 }
 
-fn attr_string(key: &str, value: &str) -> serde_json::Value {
+fn attr_string(key: &str, value: &(impl serde::Serialize + ?Sized)) -> serde_json::Value {
     serde_json::json!({
         "key": key,
         "value": { "stringValue": value },
@@ -163,15 +163,29 @@ fn record_body_and_attributes(record: &Record) -> (&'static str, Vec<serde_json:
     match record {
         Record::SessionStart => ("session_start", attributes),
         Record::SessionEnd => ("session_end", attributes),
+        Record::GuideChord {
+            modifier,
+            button,
+            level,
+            outcome,
+        } => {
+            attributes.push(attr_string("tehuti.modifier", modifier));
+            attributes.push(attr_string("tehuti.button", button));
+            attributes.push(attr_string("tehuti.level", level));
+            attributes.push(attr_string("tehuti.outcome", outcome));
+            ("guide_chord", attributes)
+        }
+        Record::LevelChanged { level } => {
+            attributes.push(attr_string("tehuti.level", level));
+            ("level_changed", attributes)
+        }
         Record::Input {
             modality,
             app_id,
             key_class,
         } => {
             attributes.push(attr_string("tehuti.modality", modality.as_str()));
-            if let Some(app) = app_id {
-                attributes.push(attr_string("tehuti.app_id", app));
-            }
+            attributes.extend(app_id.iter().map(|app| attr_string("tehuti.app_id", app)));
             if let Some(class) = key_class {
                 attributes.push(attr_string("tehuti.key_class", class.wire_str()));
             }
@@ -179,9 +193,7 @@ fn record_body_and_attributes(record: &Record) -> (&'static str, Vec<serde_json:
         }
         Record::Speech { outcome, app_id } => {
             attributes.push(attr_string("tehuti.outcome", outcome.wire_str()));
-            if let Some(app) = app_id {
-                attributes.push(attr_string("tehuti.app_id", app));
-            }
+            attributes.extend(app_id.iter().map(|app| attr_string("tehuti.app_id", app)));
             ("speech", attributes)
         }
         Record::Fallback {
@@ -189,9 +201,7 @@ fn record_body_and_attributes(record: &Record) -> (&'static str, Vec<serde_json:
             key_class,
             after_ms,
         } => {
-            if let Some(app) = app_id {
-                attributes.push(attr_string("tehuti.app_id", app));
-            }
+            attributes.extend(app_id.iter().map(|app| attr_string("tehuti.app_id", app)));
             attributes.push(attr_string("tehuti.key_class", key_class.wire_str()));
             attributes.push(attr_int("tehuti.after_ms", *after_ms));
             ("fallback", attributes)
@@ -203,9 +213,7 @@ fn record_body_and_attributes(record: &Record) -> (&'static str, Vec<serde_json:
         } => {
             attributes.push(attr_string("tehuti.surface", surface.wire_str()));
             attributes.push(attr_string("tehuti.modality", modality.as_str()));
-            if let Some(app) = app_id {
-                attributes.push(attr_string("tehuti.app_id", app));
-            }
+            attributes.extend(app_id.iter().map(|app| attr_string("tehuti.app_id", app)));
             ("surface_opened", attributes)
         }
     }

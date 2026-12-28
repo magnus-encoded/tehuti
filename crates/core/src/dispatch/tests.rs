@@ -149,6 +149,7 @@ impl World {
                     | Effect::PluginRejected(_)
                     | Effect::SpeechFailed { .. }
                     | Effect::TranscriptReceived { .. }
+                    | Effect::GuideChord { .. }
                     | Effect::SpeechRouted { .. }
                     | Effect::ApplyUpdate
                     | Effect::ApplyRollback

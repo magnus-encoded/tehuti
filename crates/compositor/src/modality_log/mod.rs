@@ -135,12 +135,44 @@ impl SpeechOutcome {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PadLevel {
+    App,
+    Columns,
+}
+
+impl From<tehuti_core::Level> for PadLevel {
+    fn from(level: tehuti_core::Level) -> Self {
+        match level {
+            tehuti_core::Level::App => Self::App,
+            tehuti_core::Level::Columns => Self::Columns,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GuideOutcome {
+    Ran,
+    NoAction,
+}
+
 /// One entry of the modality log.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "name", rename_all = "snake_case")]
 pub enum Record {
     SessionStart,
     SessionEnd,
+    GuideChord {
+        modifier: tehuti_protocol::ButtonName,
+        button: tehuti_protocol::ButtonName,
+        level: PadLevel,
+        outcome: GuideOutcome,
+    },
+    LevelChanged {
+        level: PadLevel,
+    },
     Input {
         modality: Modality,
         app_id: Option<String>,
@@ -377,6 +409,32 @@ impl<S: Sink> Recorder<S> {
                 key_class: None,
             },
         );
+    }
+
+    pub(crate) fn guide_chord(
+        &mut self,
+        button: tehuti_protocol::ButtonName,
+        level: tehuti_core::Level,
+        ran: bool,
+        when: Stamp,
+    ) {
+        self.write(
+            when,
+            Record::GuideChord {
+                modifier: tehuti_protocol::ButtonName::Guide,
+                button,
+                level: level.into(),
+                outcome: if ran {
+                    GuideOutcome::Ran
+                } else {
+                    GuideOutcome::NoAction
+                },
+            },
+        );
+    }
+
+    pub(crate) fn level_changed(&mut self, level: tehuti_core::Level, when: Stamp) {
+        self.write(when, Record::LevelChanged { level: level.into() });
     }
 
     /// One transcript arrived; its text is not kept.

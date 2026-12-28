@@ -280,6 +280,8 @@ for line in sys.stdin:
                 | Record::SessionEnd
                 | Record::Input { .. }
                 | Record::Fallback { .. }
+                | Record::GuideChord { .. }
+                | Record::LevelChanged { .. }
                 | Record::SurfaceOpened { .. } => None,
             })
             .collect();
@@ -462,6 +464,7 @@ for line in sys.stdin:
             | Effect::FocusGapExpired
             | Effect::SpeechFailed { .. }
             | Effect::TranscriptReceived { .. }
+            | Effect::GuideChord { .. }
             | Effect::SpeechRouted { .. }
             | Effect::ApplyUpdate
             | Effect::ApplyRollback

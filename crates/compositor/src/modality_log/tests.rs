@@ -93,6 +93,8 @@ fn a_modifier_alone_is_no_action_and_a_key_under_it_is_a_shortcut() {
             | Record::SessionEnd
             | Record::Speech { .. }
             | Record::Fallback { .. }
+            | Record::GuideChord { .. }
+            | Record::LevelChanged { .. }
             | Record::SurfaceOpened { .. } => None,
         })
         .collect();
@@ -171,6 +173,8 @@ proptest! {
                 | Record::SessionEnd
                 | Record::Input { .. }
                 | Record::Speech { .. }
+                | Record::GuideChord { .. }
+                | Record::LevelChanged { .. }
                 | Record::SurfaceOpened { .. } => None,
             }).collect();
             if keyboard {
@@ -453,6 +457,22 @@ impl otlp::Transport for ScriptedTransport {
     }
 }
 
+fn pad_record() -> impl Strategy<Value = Record> {
+    let level = prop_oneof![Just(PadLevel::App), Just(PadLevel::Columns)];
+    let outcome = prop_oneof![Just(GuideOutcome::Ran), Just(GuideOutcome::NoAction)];
+    prop_oneof![
+        level.clone().prop_map(|level| Record::LevelChanged { level }),
+        (any::<tehuti_protocol::ButtonName>(), level, outcome).prop_map(|(button, level, outcome)| {
+            Record::GuideChord {
+                modifier: tehuti_protocol::ButtonName::Guide,
+                button,
+                level,
+                outcome,
+            }
+        }),
+    ]
+}
+
 fn any_record() -> impl Strategy<Value = Record> {
     let modality = prop_oneof![
         Just(Modality::Keyboard),
@@ -487,6 +507,7 @@ fn any_record() -> impl Strategy<Value = Record> {
     prop_oneof![
         Just(Record::SessionStart),
         Just(Record::SessionEnd),
+        pad_record(),
         (
             modality.clone(),
             app_id.clone(),
