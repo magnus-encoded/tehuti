@@ -60,7 +60,7 @@ fn log_summary(stalls: &Stalls) {
 #[derive(Debug, Default, Clone, Copy)]
 enum Keys {
     #[default]
-    Up,
+    Idle,
     Down,
     ReleasedThisTurn,
 }
@@ -76,9 +76,9 @@ impl KeyActivity {
     fn finish_turn(&self) -> bool {
         let keys = self.0.get();
         if matches!(keys, Keys::ReleasedThisTurn) {
-            self.0.set(Keys::Up);
+            self.0.set(Keys::Idle);
         }
-        !matches!(keys, Keys::Up)
+        !matches!(keys, Keys::Idle)
     }
 }
 
@@ -151,13 +151,13 @@ impl Compositor {
         handle: &LoopHandle<'a, Data>,
         now: Clock,
     ) -> calloop::Result<impl FnOnce() + 'a + use<'a, Data, Clock>> {
-        let monitor = Monitor {
+        let source = Monitor {
             stalls: Stalls::new(now()),
             now,
             woke: None,
             keys: self.key_activity.clone(),
         };
-        let dispatcher = Dispatcher::new(monitor, |(), (), _| {});
+        let dispatcher = Dispatcher::new(source, |(), (), _| {});
         let token = handle.register_dispatcher(dispatcher.clone())?;
         let handle = handle.clone();
         Ok(move || {
