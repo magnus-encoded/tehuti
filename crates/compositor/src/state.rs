@@ -3,6 +3,9 @@
 #[path = "bar_corner.rs"]
 mod bar_corner;
 
+#[path = "loop_stalls.rs"]
+mod loop_stalls;
+
 #[path = "media.rs"]
 mod media;
 
@@ -283,6 +286,7 @@ pub struct Compositor {
     primary_selection_source: Option<ObjectId>,
     pending_primary_source: Option<ObjectId>,
     keyboard: KeyboardHandle<Self>,
+    key_activity: loop_stalls::KeyActivity,
     window_focus: Option<(WlSurface, Option<String>)>,
     /// The window focus last left for no window, until a window takes focus.
     unfocused_window: Option<smithay::reexports::wayland_server::Weak<WlSurface>>,
@@ -570,6 +574,7 @@ impl Compositor {
             primary_selection_source: None,
             pending_primary_source: None,
             keyboard,
+            key_activity: loop_stalls::KeyActivity::default(),
             controller_session: tehuti_core::controller::State::default(),
             seat,
             shortcut_keycodes: Vec::new(),
@@ -4992,6 +4997,8 @@ impl Compositor {
             time,
             |_, _, _| FilterResult::Forward,
         );
+        self.key_activity
+            .note(state == smithay::backend::input::KeyState::Pressed || !keyboard.pressed_keys().is_empty());
         self.flush_focus_change();
     }
 
