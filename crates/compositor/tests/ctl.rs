@@ -325,6 +325,8 @@ mod tests {
             tehuti::driver::Driver::bind(directory.path(), tehuti::backend::Backend::Nested).unwrap();
         let initial = compositor
             .control(tehuti::ctl::Command::Events, directory.path())
+            .unwrap()
+            .ready()
             .unwrap();
         let _pad_button = driver
             .execute(
@@ -345,6 +347,8 @@ mod tests {
             .unwrap();
         let outside = compositor
             .control(tehuti::ctl::Command::Events, directory.path())
+            .unwrap()
+            .ready()
             .unwrap();
         let outside_events = outside.as_array().unwrap();
         assert_eq!(outside_events.len(), initial.as_array().unwrap().len() + 3);
@@ -362,6 +366,8 @@ mod tests {
         assert!(compositor.on_screen_keyboard().is_open());
         let opened = compositor
             .control(tehuti::ctl::Command::Events, directory.path())
+            .unwrap()
+            .ready()
             .unwrap();
         for button in [
             tehuti_protocol::ButtonName::DpadRight,
@@ -418,6 +424,8 @@ mod tests {
         assert_eq!(
             compositor
                 .control(tehuti::ctl::Command::Events, directory.path())
+                .unwrap()
+                .ready()
                 .unwrap(),
             opened
         );
@@ -432,6 +440,8 @@ mod tests {
         assert!(!compositor.on_screen_keyboard().is_open());
         let closed = compositor
             .control(tehuti::ctl::Command::Events, directory.path())
+            .unwrap()
+            .ready()
             .unwrap();
         let closed_events = closed.as_array().unwrap();
         assert_eq!(closed_events.len(), opened.as_array().unwrap().len() + 1);
@@ -508,6 +518,7 @@ mod tests {
             "volume",
             "record",
             "brightness",
+            "settings",
             "update",
             "help-overlay",
             "toggle",
@@ -521,9 +532,7 @@ mod tests {
             );
         }
         for (command, issue) in [
-            ("volume", "918"),
-            ("record", "920"),
-            ("brightness", "922"),
+            ("audio", "918"),
             ("update", "923"),
             ("help-overlay", "924"),
             ("toggle", "925"),
@@ -597,6 +606,8 @@ mod windows {
     ) -> Vec<serde_json::Value> {
         compositor
             .control(tehuti::ctl::Command::Events, directory)
+            .unwrap()
+            .ready()
             .unwrap()
             .as_array()
             .unwrap()
@@ -1300,7 +1311,7 @@ assert data == b'', data
         while child.try_wait().unwrap().is_none() && Instant::now() < deadline {
             server.poll(|_| {
                 called = true;
-                Ok(serde_json::json!({}))
+                Ok(tehuti::ctl::Response::Ready(serde_json::json!({})))
             });
             std::thread::sleep(Duration::from_millis(1));
         }

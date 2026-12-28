@@ -634,7 +634,7 @@ impl tehuti::frame_recovery::Frames<LoopData> for Tty {
                         .as_mut()
                         .ok_or("no active output")?
                         .external_request(&self.device, request, data)?;
-                    Ok(serde_json::json!({}))
+                    Ok(tehuti::ctl::Response::Ready(serde_json::json!({})))
                 } else {
                     data.compositor.control(command, &data.control_directory)
                 }

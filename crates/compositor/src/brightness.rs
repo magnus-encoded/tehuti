@@ -56,6 +56,7 @@ pub enum Reply {
 #[derive(Debug)]
 enum Work {
     Command(Request),
+    Control(Request, crate::ctl::Responder),
     Sample(mpsc::Sender<Option<u8>>),
 }
 
@@ -148,6 +149,17 @@ impl Backend {
             .map_err(|error| error.to_string())
     }
 
+    pub(crate) fn control(
+        &self,
+        request: Request,
+        connector: Option<String>,
+        sender: crate::ctl::Responder,
+    ) -> Result<(), String> {
+        self.requests
+            .send((Work::Control(request, sender), connector))
+            .map_err(|error| error.to_string())
+    }
+
     pub(crate) fn sample(
         &self,
         connector: Option<String>,
@@ -198,8 +210,9 @@ fn run_worker(
             targeted.extend(selected.iter().cloned());
             ddc(&targeted)
         };
-        let request = match request {
-            Work::Command(command) => command,
+        let (request, responder) = match request {
+            Work::Command(command) => (command, None),
+            Work::Control(command, sender) => (command, Some(sender)),
             Work::Sample(sender) => {
                 let value = sample_brightness(sysfs_root, &mut ddc_max, &mut unavailable, &mut targeted_ddc);
                 let _sent = sender.send(value);
@@ -223,10 +236,26 @@ fn run_worker(
             }
             publish_written(value, written_output, samples);
         }
-        if output.send(reply).is_err() {
+        if let Some(sender) = responder {
+            let _sent = sender.send(control_reply(request, reply));
+        } else if output.send(reply).is_err() {
             break;
         }
     }
+}
+
+fn control_reply(request: Request, reply: Reply) -> Result<crate::ctl::Reply, String> {
+    let level = match (request, reply) {
+        (_, Reply::Read(result)) => result.map_err(|error| error.to_string())?,
+        (Request::Set(value), Reply::Set(result)) => {
+            result.map_err(|error| error.to_string())?;
+            clamp_brightness(value)
+        }
+        (Request::Read, Reply::Set(_)) => return Err("missing brightness reading".into()),
+    };
+    Ok(crate::ctl::Reply::Brightness {
+        brightness: level.try_into()?,
+    })
 }
 
 fn publish_written(value: Option<u8>, output: &mpsc::Sender<u8>, samples: Vec<SampleSender>) {
@@ -253,7 +282,7 @@ fn next_work(
     pending.extend(input.try_iter());
     let index = pending
         .iter()
-        .position(|(work, _)| matches!(work, Work::Command(_)))
+        .position(|(work, _)| !matches!(work, Work::Sample(_)))
         .unwrap_or(0);
     let (mut request, connector) = pending.remove(index)?;
     let mut samples = Vec::new();
@@ -265,7 +294,7 @@ fn next_work(
                     Work::Command(Request::Set(_)) if find_sysfs_device(sysfs_root).is_none() => {
                         request = next;
                     }
-                    other @ Work::Command(_) => {
+                    other @ (Work::Command(_) | Work::Control(..)) => {
                         pending.push_front((other, next_connector));
                         break;
                     }

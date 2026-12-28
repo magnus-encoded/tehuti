@@ -568,6 +568,29 @@ impl State {
                 && (self.settings.open || self.keyboard.is_open() || self.mouse.active()))
     }
 
+    #[must_use]
+    pub fn approval_pending(&self) -> bool {
+        self.secret_prompt_visible()
+            || self.choice_open()
+            || self.update.confirmation().is_some()
+            || self.core.menu().is_some()
+            || self.settings.remaining.is_some()
+            || (self.settings.open
+                && (self.settings.updates.pending.is_some() || self.settings.input.pending_disable.is_some()))
+    }
+
+    #[must_use]
+    pub fn set_settings_open(&mut self, open: bool) -> Vec<Effect> {
+        let mut effects = Vec::new();
+        if self.settings.open != open {
+            self.settings.toggle(&mut effects);
+            if self.core.passthrough() && open {
+                self.tool_pad = ToolPad::Held;
+            }
+        }
+        effects
+    }
+
     pub const fn set_recording(&mut self, recording: bool) {
         self.recording = if recording {
             Recording::Active
@@ -2357,10 +2380,7 @@ fn toggle_settings_phrase(state: &mut State, event: &Event, effects: &mut Vec<Ef
     if !crate::phrases::is_settings_phrase(text.as_str()) {
         return false;
     }
-    state.settings.toggle(effects);
-    if state.core.passthrough() && state.settings.open {
-        state.tool_pad = ToolPad::Held;
-    }
+    effects.extend(state.set_settings_open(!state.settings.open));
     true
 }
 

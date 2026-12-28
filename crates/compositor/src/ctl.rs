@@ -10,10 +10,99 @@ use std::{
         net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
+    sync::mpsc,
     time::Instant,
 };
 
 const LIMIT: usize = 65_536;
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(try_from = "u8")]
+pub struct Percentage(u8);
+
+impl TryFrom<u8> for Percentage {
+    type Error = &'static str;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        if value <= 100 {
+            Ok(Self(value))
+        } else {
+            Err("percentage must be from 0 to 100")
+        }
+    }
+}
+
+impl From<Percentage> for u8 {
+    fn from(value: Percentage) -> Self {
+        value.0
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Volume {
+    Read,
+    Set(Percentage),
+    Mute,
+    Unmute,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Record {
+    Start,
+    Stop,
+    Status,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Settings {
+    Open,
+    Close,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum Reply {
+    Volume { volume: Percentage, muted: bool },
+    Brightness { brightness: Percentage },
+    Recording { recording: bool },
+    Settings { open: bool },
+}
+
+pub(crate) type Responder = mpsc::Sender<Result<Reply, String>>;
+
+#[derive(Debug)]
+pub enum Response {
+    Ready(Value),
+    Pending(mpsc::Receiver<Result<Reply, String>>),
+}
+
+impl Command {
+    pub(crate) const fn changes_controls(&self) -> bool {
+        matches!(
+            self,
+            Self::Volume {
+                action: Volume::Set(_) | Volume::Mute | Volume::Unmute
+            } | Self::Brightness { percent: Some(_) }
+                | Self::Record {
+                    action: Record::Start | Record::Stop
+                }
+                | Self::Settings { .. }
+        )
+    }
+}
+
+impl Response {
+    #[must_use]
+    pub fn ready(self) -> Option<Value> {
+        match self {
+            Self::Ready(value) => Some(value),
+            Self::Pending(_) => None,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,6 +116,18 @@ pub struct Request {
 #[serde(tag = "name", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
     Status,
+    Volume {
+        action: Volume,
+    },
+    Brightness {
+        percent: Option<Percentage>,
+    },
+    Record {
+        action: Record,
+    },
+    Settings {
+        action: Settings,
+    },
     Windows,
     Workspaces,
     Outputs,
@@ -184,6 +285,7 @@ struct Peer {
     written: usize,
     started: Instant,
     subscription: Subscription,
+    waiting: Option<mpsc::Receiver<Result<Reply, String>>>,
     last: Option<Value>,
     last_state: Vec<Value>,
     log_cursor: u64,
@@ -239,7 +341,7 @@ impl Server {
     }
 
     /// Services bounded requests; slow subscribers are disconnected.
-    pub fn poll(&mut self, mut execute: impl FnMut(Command) -> Result<Value, String>) {
+    pub fn poll(&mut self, mut execute: impl FnMut(Command) -> Result<Response, String>) {
         for _ in 0..16 {
             if self.peers.len() >= 32 {
                 break;
@@ -258,6 +360,7 @@ impl Server {
                 written: 0,
                 started: Instant::now(),
                 subscription: Subscription::None,
+                waiting: None,
                 last: None,
                 last_state: vec![],
                 log_cursor: 0,
@@ -273,7 +376,7 @@ fn same_user(stream: &UnixStream) -> bool {
         .is_ok_and(|credentials| credentials.uid == rustix::process::getuid())
 }
 
-fn service(peer: &mut Peer, execute: &mut impl FnMut(Command) -> Result<Value, String>) -> bool {
+fn service(peer: &mut Peer, execute: &mut impl FnMut(Command) -> Result<Response, String>) -> bool {
     let subscribed = peer.subscription != Subscription::None;
     if peer.started.elapsed() > Duration::from_secs(5)
         && (!subscribed || !peer.output.is_empty() || !peer.pending.is_empty())
@@ -312,7 +415,15 @@ fn service(peer: &mut Peer, execute: &mut impl FnMut(Command) -> Result<Value, S
     write_output(peer)
 }
 
-fn read_request(peer: &mut Peer, execute: &mut impl FnMut(Command) -> Result<Value, String>) -> bool {
+fn read_request(peer: &mut Peer, execute: &mut impl FnMut(Command) -> Result<Response, String>) -> bool {
+    if let Some(waiting) = &peer.waiting {
+        let result = match waiting.try_recv() {
+            Ok(reply) => reply.map(|value| json!(value)),
+            Err(mpsc::TryRecvError::Empty) => return true,
+            Err(mpsc::TryRecvError::Disconnected) => Err("device worker unavailable".into()),
+        };
+        return queue_response(peer, result);
+    }
     let mut buffer = [0; 4096];
     match peer.stream.read(&mut buffer) {
         Ok(0) => return false,
@@ -341,6 +452,17 @@ fn read_request(peer: &mut Peer, execute: &mut impl FnMut(Command) -> Result<Val
         };
         execute(request.command)
     });
+    match result {
+        Ok(Response::Pending(waiting)) => {
+            peer.waiting = Some(waiting);
+            true
+        }
+        Ok(Response::Ready(value)) => queue_response(peer, Ok(value)),
+        Err(error) => queue_response(peer, Err(error)),
+    }
+}
+
+fn queue_response(peer: &mut Peer, result: Result<Value, String>) -> bool {
     let reply = match result {
         Ok(value) if peer.subscription == Subscription::Events => {
             let Value::Array(items) = value else {
@@ -364,8 +486,8 @@ fn read_request(peer: &mut Peer, execute: &mut impl FnMut(Command) -> Result<Val
     queue_line(peer, &reply)
 }
 
-fn poll_events(peer: &mut Peer, execute: &mut impl FnMut(Command) -> Result<Value, String>) -> bool {
-    let Ok(Value::Array(items)) = execute(Command::Events) else {
+fn poll_events(peer: &mut Peer, execute: &mut impl FnMut(Command) -> Result<Response, String>) -> bool {
+    let Ok(Response::Ready(Value::Array(items))) = execute(Command::Events) else {
         return false;
     };
     let (state_items, log_items) = split_events(items);
@@ -393,8 +515,8 @@ fn poll_events(peer: &mut Peer, execute: &mut impl FnMut(Command) -> Result<Valu
     true
 }
 
-fn poll_snapshot(peer: &mut Peer, execute: &mut impl FnMut(Command) -> Result<Value, String>) -> bool {
-    let Ok(snapshot) = execute(Command::EventsSnapshot) else {
+fn poll_snapshot(peer: &mut Peer, execute: &mut impl FnMut(Command) -> Result<Response, String>) -> bool {
+    let Ok(Response::Ready(snapshot)) = execute(Command::EventsSnapshot) else {
         return false;
     };
     if peer.last.as_ref() == Some(&snapshot) {

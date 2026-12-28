@@ -365,6 +365,14 @@ fn refuse(message: &dyn core::fmt::Display, code: u8) -> Result<ExitCode, Box<dy
     Ok(ExitCode::from(code))
 }
 
+fn run_control(arguments: Vec<std::ffi::OsString>) -> Result<ExitCode, Box<dyn Error>> {
+    match tehuti::ctl_cli::stdout(arguments) {
+        Ok(()) => Ok(ExitCode::SUCCESS),
+        Err(error) if error.is::<tehuti::ctl_cli::UsageError>() => refuse(&error, EXIT_USAGE),
+        Err(error) => Err(error),
+    }
+}
+
 fn main() -> Result<ExitCode, Box<dyn Error>> {
     let mut arguments = std::env::args_os().skip(1).peekable();
     let headless = arguments
@@ -374,10 +382,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         let _flag = arguments.next();
     }
     let (context_directory, program, application) = match tehuti::cli::parse(arguments) {
-        Ok(tehuti::cli::Invocation::Ctl(arguments)) => {
-            tehuti::ctl_cli::stdout(arguments)?;
-            return Ok(ExitCode::SUCCESS);
-        }
+        Ok(tehuti::cli::Invocation::Ctl(arguments)) => return run_control(arguments),
         Ok(tehuti::cli::Invocation::Help) => return print_usage(),
         Ok(tehuti::cli::Invocation::Version) => return print_version(),
         Ok(tehuti::cli::Invocation::CheckSetup) => return check_setup(headless),
@@ -1505,7 +1510,7 @@ fn poll_nested_control(data: &mut LoopData) {
                     data.compositor.fill_output();
                     Ok::<_, String>(())
                 })?;
-                Ok(serde_json::json!({}))
+                Ok(tehuti::ctl::Response::Ready(serde_json::json!({})))
             } else {
                 data.compositor.control(command, &data.control_directory)
             }

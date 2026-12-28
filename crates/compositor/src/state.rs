@@ -3488,7 +3488,7 @@ impl Compositor {
             | DispatchEffect::RestartIntoUpdate
             | DispatchEffect::UpdateNotice(_)
             | DispatchEffect::Desktop(_)) => {
-                self.carry_out(effect);
+                self.carry_out(effect, None);
                 None
             }
         }
@@ -3707,7 +3707,7 @@ impl Compositor {
 
     /// Runs an effect that needs no reply; `run_effect` answers the queries.
     #[expect(clippy::too_many_lines, reason = "one flat table of every effect")]
-    fn carry_out(&mut self, effect: DispatchEffect) {
+    fn carry_out(&mut self, effect: DispatchEffect, responder: Option<crate::ctl::Responder>) {
         use tehuti_core::speech::SpeechFailure;
         match effect {
             DispatchEffect::ConfigureCurrentContext { app_id } => {
@@ -3730,26 +3730,34 @@ impl Compositor {
                     self.follow_launcher_route(route);
                 }
             }
-            DispatchEffect::ReadVolume => self.volume_request(crate::volume::Request::Read),
-            DispatchEffect::SetVolume(value) => self.volume_request(crate::volume::Request::Set(value)),
-            DispatchEffect::SetMute(muted) => self.volume_request(crate::volume::Request::SetMute(muted)),
-            DispatchEffect::ToggleMute => self.volume_request(crate::volume::Request::ToggleMute),
+            DispatchEffect::ReadVolume => self.volume_request(crate::volume::Request::Read, responder),
+            DispatchEffect::SetVolume(value) => {
+                self.volume_request(crate::volume::Request::Set(value), responder);
+            }
+            DispatchEffect::SetMute(muted) => {
+                self.volume_request(crate::volume::Request::SetMute(muted), responder);
+            }
+            DispatchEffect::ToggleMute => self.volume_request(crate::volume::Request::ToggleMute, responder),
             DispatchEffect::SetMicrophoneMute(muted) => {
-                self.volume_request(crate::volume::Request::SetMicrophoneMute(muted));
+                self.volume_request(crate::volume::Request::SetMicrophoneMute(muted), responder);
             }
             DispatchEffect::ToggleMicrophoneMute => {
-                self.volume_request(crate::volume::Request::ToggleMicrophoneMute);
+                self.volume_request(crate::volume::Request::ToggleMicrophoneMute, responder);
             }
-            DispatchEffect::ListAudioOutputs => self.volume_request(crate::volume::Request::ListOutputs),
+            DispatchEffect::ListAudioOutputs => {
+                self.volume_request(crate::volume::Request::ListOutputs, responder);
+            }
             DispatchEffect::SelectAudioOutputId(node_id) => {
-                self.volume_request(crate::volume::Request::SelectOutputId(node_id));
+                self.volume_request(crate::volume::Request::SelectOutputId(node_id), responder);
             }
             DispatchEffect::SelectAudioOutput(query) => {
-                self.volume_request(crate::volume::Request::SelectOutput(query));
+                self.volume_request(crate::volume::Request::SelectOutput(query), responder);
             }
-            DispatchEffect::ReadBrightness => self.brightness_request(crate::brightness::Request::Read),
+            DispatchEffect::ReadBrightness => {
+                self.brightness_request(crate::brightness::Request::Read, responder);
+            }
             DispatchEffect::SetBrightness(value) => {
-                self.brightness_request(crate::brightness::Request::Set(value));
+                self.brightness_request(crate::brightness::Request::Set(value), responder);
             }
             DispatchEffect::ReadWindowSize(axis) => {
                 let size = (!self.desktop_shown())
@@ -6928,10 +6936,10 @@ impl Compositor {
         }
     }
 
-    fn volume_request(&mut self, request: crate::volume::Request) {
+    fn volume_request(&mut self, request: crate::volume::Request, responder: Option<crate::ctl::Responder>) {
         let (input, notice) = Self::volume_failure(&request);
         if let Err(error) = send_work(&mut self.volume, crate::volume::Backend::start, |worker| {
-            worker.request(request)
+            worker.submit(request, responder)
         }) {
             tracing::warn!(%error, "audio worker unavailable");
             let _rejection = self.dispatch(input);
@@ -6987,11 +6995,18 @@ impl Compositor {
         }
     }
 
-    fn brightness_request(&mut self, request: crate::brightness::Request) {
+    fn brightness_request(
+        &mut self,
+        request: crate::brightness::Request,
+        responder: Option<crate::ctl::Responder>,
+    ) {
         if let Err(error) = send_work(
             &mut self.brightness,
             crate::brightness::Backend::start,
-            |worker| worker.request_for_output(request, self.brightness_connector.clone()),
+            |worker| match responder {
+                Some(sender) => worker.control(request, self.brightness_connector.clone(), sender),
+                None => worker.request_for_output(request, self.brightness_connector.clone()),
+            },
         ) {
             tracing::warn!(%error, "brightness worker unavailable");
             let _rejection = self.dispatch(DispatchInput::Brightness(None));

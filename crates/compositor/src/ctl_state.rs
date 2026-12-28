@@ -1,26 +1,55 @@
 //! Session control uses explicit actions, never input routing.
 use super::Compositor;
-use crate::ctl::Command;
+use crate::ctl::{Command, Record, Reply, Response, Settings, Volume};
 use serde_json::{Value, json};
 use std::path::Path;
+use tehuti_core::dispatch::Effect;
 
 impl Compositor {
     /// # Errors
     /// Validates destinations and reports failures without changing approval state.
     #[expect(clippy::too_many_lines, reason = "exhaustive typed control dispatch")]
-    pub fn control(&mut self, command: Command, directory: &Path) -> Result<Value, String> {
+    pub fn control(&mut self, command: Command, directory: &Path) -> Result<Response, String> {
+        let ready = |value| Ok(Response::Ready(value));
+        if command.changes_controls() && self.prompt_open() {
+            return Err("a menu or approval is open".into());
+        }
         match command {
+            Command::Volume { action } => {
+                let effect = match action {
+                    Volume::Read => Effect::ReadVolume,
+                    Volume::Set(value) => Effect::SetVolume(value.into()),
+                    Volume::Mute => Effect::SetMute(true),
+                    Volume::Unmute => Effect::SetMute(false),
+                };
+                return Ok(self.control_device(effect));
+            }
+            Command::Brightness { percent } => {
+                let effect = percent.map_or(Effect::ReadBrightness, |value| {
+                    Effect::SetBrightness(tehuti_core::adjuster::clamp_brightness(value.into()))
+                });
+                return Ok(self.control_device(effect));
+            }
+            Command::Record { action } => return ready(json!(self.control_record(action)?)),
+            Command::Settings { action } => {
+                for effect in self.dispatch.set_settings_open(matches!(action, Settings::Open)) {
+                    let _reply = self.run_effect(effect);
+                }
+                return ready(json!(Reply::Settings {
+                    open: self.settings().open
+                }));
+            }
             Command::Status => {
                 let focused = self.focused_identity();
-                return Ok(
+                return ready(
                     json!({"pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "id": focused, "focused": focused.is_some(), "app_id": self.focused_window_label().0, "restart_requested": self.restart_requested()}),
                 );
             }
-            Command::Windows => return Ok(self.control_windows()),
-            Command::Workspaces => return Ok(self.control_workspaces()),
-            Command::Outputs => return Ok(self.control_outputs()),
+            Command::Windows => return ready(self.control_windows()),
+            Command::Workspaces => return ready(self.control_workspaces()),
+            Command::Outputs => return ready(self.control_outputs()),
             Command::Events | Command::EventsSnapshot => {
-                return Ok(json!(self.control_events()));
+                return ready(json!(self.control_events()));
             }
             Command::Layout { action } => self.apply_layout(action),
             Command::Focus { identity } => {
@@ -115,7 +144,7 @@ impl Compositor {
             }
             Command::Shot { path } => {
                 crate::driver_shot::save(self, &path).map_err(|_| "output capture failed".to_owned())?;
-                return Ok(json!({"path": path}));
+                return ready(json!({"path": path}));
             }
             Command::ShotWindow { path } => {
                 if self.desktop_shown() {
@@ -156,15 +185,15 @@ impl Compositor {
                     .to_image()
                     .save_with_format(&path, image::ImageFormat::Png)
                     .map_err(|_| "cannot save window capture")?;
-                return Ok(json!({"path": path}));
+                return ready(json!({"path": path}));
             }
-            Command::ContextList => return Ok(self.control_contexts()),
+            Command::ContextList => return ready(self.control_contexts()),
             Command::ContextActive => {
                 let (app, title) = self.focused_window_label();
                 let active = app.as_deref().and_then(|app| {
                     tehuti_core::own_context(self.contexts(), app, title.as_deref().unwrap_or_default())
                 });
-                return Ok(
+                return ready(
                     json!({"app_id": active.map(tehuti_protocol::Context::app_id), "global": self.contexts().iter().any(|context| context.app_id() == "*")}),
                 );
             }
@@ -176,7 +205,7 @@ impl Compositor {
                 if skipped {
                     return Err("invalid context files; last good versions retained".into());
                 }
-                return Ok(self.control_contexts());
+                return ready(self.control_contexts());
             }
             Command::ContextCheck { path } => {
                 let checked = crate::contexts::check(path.as_deref().unwrap_or(directory))
@@ -184,17 +213,56 @@ impl Compositor {
                 if !checked.skipped.is_empty() || !checked.phrase_warnings.is_empty() {
                     return Err("context check failed; repair invalid files or phrases".into());
                 }
-                return Ok(json!({"valid": true, "count": checked.contexts.len()}));
+                return ready(json!({"valid": true, "count": checked.contexts.len()}));
             }
             Command::PluginList => {
-                return Ok(self
-                    .plugins
-                    .as_ref()
-                    .map_or_else(|| json!([]), crate::plugins::Plugins::control_list));
+                return ready(
+                    self.plugins
+                        .as_ref()
+                        .map_or_else(|| json!([]), crate::plugins::Plugins::control_list),
+                );
             }
             Command::SessionRestart => self.apply(&tehuti_protocol::Action::Restart),
         }
-        Ok(json!({}))
+        ready(json!({}))
+    }
+
+    fn prompt_open(&self) -> bool {
+        self.dispatch.approval_pending() || self.secret_confirmation_text().is_some()
+    }
+
+    fn control_device(&mut self, effect: Effect) -> Response {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.carry_out(effect, Some(sender));
+        Response::Pending(receiver)
+    }
+
+    fn control_record(&mut self, action: Record) -> Result<Reply, String> {
+        use tehuti_core::menu::Command as Menu;
+        match action {
+            Record::Start => {
+                if self.recording_active() {
+                    return Err("already recording".into());
+                }
+                if self.recording.is_some() {
+                    return Err("recording is still saving".into());
+                }
+                let _reply = self.run_effect(Effect::RunMenuCommand(Menu::StartRecording));
+                if !self.recording_active() {
+                    return Err(self
+                        .recording_failure
+                        .clone()
+                        .unwrap_or_else(|| "recording unavailable".into()));
+                }
+            }
+            Record::Stop => {
+                let _reply = self.run_effect(Effect::RunMenuCommand(Menu::StopRecording));
+            }
+            Record::Status => {}
+        }
+        Ok(Reply::Recording {
+            recording: self.recording_active(),
+        })
     }
 
     pub(crate) fn observe_control_input(&mut self, input: &tehuti_core::dispatch::Input) {

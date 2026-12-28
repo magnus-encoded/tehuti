@@ -1022,9 +1022,19 @@ mod desktop_visibility {
         let directory = std::path::Path::new("/nonexistent");
 
         session.say("show desktop");
-        let status = session.compositor.control(Control::Status, directory).unwrap();
+        let status = session
+            .compositor
+            .control(Control::Status, directory)
+            .unwrap()
+            .ready()
+            .unwrap();
         assert_eq!(status["focused"], false);
-        let windows = session.compositor.control(Control::Windows, directory).unwrap();
+        let windows = session
+            .compositor
+            .control(Control::Windows, directory)
+            .unwrap()
+            .ready()
+            .unwrap();
         assert_eq!(windows[0]["focused"], false);
         let _refused = session
             .compositor
@@ -1033,7 +1043,12 @@ mod desktop_visibility {
         assert_eq!(session.total_open_windows(), 1);
 
         session.say("hide desktop");
-        let restored = session.compositor.control(Control::Status, directory).unwrap();
+        let restored = session
+            .compositor
+            .control(Control::Status, directory)
+            .unwrap()
+            .ready()
+            .unwrap();
         assert_eq!(restored["focused"], true);
     }
 
