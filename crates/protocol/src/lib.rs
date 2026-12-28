@@ -285,6 +285,8 @@ pub enum OnTextField {
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeyboardConfig {
+    pub layout: Option<String>,
+    pub variant: Option<String>,
     /// Keeps the local draft between keyboard openings.
     pub keep_draft: Option<bool>,
     pub on_text_field: Option<OnTextField>,
@@ -1896,6 +1898,15 @@ pub fn parse_context(source: &str) -> Result<Context, String> {
     let record_action = validate_record_action(&context)?;
     validate_push_to_talk(context.pad.push_to_talk.as_deref())?;
     validate_buttons(&context)?;
+    if context.keyboard.variant.is_some() && context.keyboard.layout.is_none() {
+        return Err("keyboard.variant requires keyboard.layout".into());
+    }
+    if context.app_id == "*" && context.keyboard.layout.is_some() {
+        return Err(
+            "the global context cannot set keyboard.layout because the system layout covers other windows"
+                .into(),
+        );
+    }
     validate_keyboard_button(context.keyboard.button)?;
     validate_word_picking(&context.keyboard)?;
     validate_keyboard_repeat(&context.keyboard)?;

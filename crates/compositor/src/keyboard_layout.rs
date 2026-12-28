@@ -225,6 +225,7 @@ impl ChosenLayout {
     }
 }
 
+#[derive(Clone)]
 pub struct CompiledLayout {
     pub chosen: ChosenLayout,
     pub keymap: xkb::Keymap,
@@ -236,6 +237,84 @@ impl fmt::Debug for CompiledLayout {
             .debug_struct("CompiledLayout")
             .field("chosen", &self.chosen)
             .finish_non_exhaustive()
+    }
+}
+
+pub(crate) struct ContextLayouts {
+    session: CompiledLayout,
+    overrides: HashMap<(String, String), xkb::Keymap>,
+}
+
+impl fmt::Debug for ContextLayouts {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ContextLayouts")
+            .field("session", &self.session)
+            .field("overrides", &self.overrides.keys())
+            .finish()
+    }
+}
+
+fn requested_layout(context: &tehuti_protocol::Context) -> Option<(String, String)> {
+    let keyboard = context.keyboard();
+    Some((
+        keyboard.layout.clone()?,
+        keyboard.variant.clone().unwrap_or_default(),
+    ))
+}
+
+impl CompiledLayout {
+    pub(crate) fn compile_context(&self, context: &tehuti_protocol::Context) -> Result<xkb::Keymap, String> {
+        let Some((layout, variant)) = requested_layout(context) else {
+            return Ok(self.keymap.clone());
+        };
+        let session = &self.chosen.names;
+        let names = LayoutNames::new(
+            session.rules.clone(),
+            session.model.clone(),
+            layout.clone(),
+            variant.clone(),
+            session.options.clone(),
+        );
+        names.ok().and_then(|names| compile_keymap(&names)).ok_or_else(|| {
+            format!(
+                "context {:?}: XKB cannot build layout {layout:?} variant {variant:?}, using the session layout",
+                context.app_id()
+            )
+        })
+    }
+}
+
+impl ContextLayouts {
+    pub(crate) fn new(session: &CompiledLayout) -> Self {
+        Self {
+            session: session.clone(),
+            overrides: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn load(&mut self, contexts: &[tehuti_protocol::Context]) {
+        self.overrides.clear();
+        for context in contexts {
+            if let Some(request) = requested_layout(context)
+                && let std::collections::hash_map::Entry::Vacant(entry) = self.overrides.entry(request)
+            {
+                match self.session.compile_context(context) {
+                    Ok(keymap) => {
+                        let _installed = entry.insert(keymap);
+                    }
+                    Err(message) => tracing::warn!("{message}"),
+                }
+            }
+        }
+    }
+
+    pub(crate) fn keymap(&self, context: Option<&tehuti_protocol::Context>) -> xkb::Keymap {
+        context
+            .and_then(requested_layout)
+            .and_then(|request| self.overrides.get(&request))
+            .unwrap_or(&self.session.keymap)
+            .clone()
     }
 }
 

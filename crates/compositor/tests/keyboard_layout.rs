@@ -265,12 +265,15 @@ fn an_unknown_system_layout_falls_back_to_the_default() {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ClientNote {
-    Ready,
+    Ready(usize),
 }
 
 #[derive(Debug, Default)]
 struct KeyboardClient {
     keymap_source: String,
+    map_count: usize,
+    entries: Vec<(String, Vec<u8>)>,
+    key_counts_at_leave: Vec<usize>,
     keys: Vec<(u32, KeyState)>,
     finished: bool,
 }
@@ -286,6 +289,7 @@ impl Dispatch<WlKeyboard, ()> for KeyboardClient {
     ) {
         match event {
             wl_keyboard::Event::Keymap { fd: descriptor, .. } => {
+                client.map_count = client.map_count.saturating_add(1);
                 client.keymap_source.clear();
                 let mut keymap_file = std::fs::File::from(descriptor);
                 let _offset = keymap_file.seek(SeekFrom::Start(0)).expect("seek keymap");
@@ -306,9 +310,11 @@ impl Dispatch<WlKeyboard, ()> for KeyboardClient {
                     client.keys.push((key, state));
                 }
             }
-            wl_keyboard::Event::Enter { .. }
-            | wl_keyboard::Event::Leave { .. }
-            | wl_keyboard::Event::Modifiers { .. }
+            wl_keyboard::Event::Enter { keys, .. } => {
+                client.entries.push((client.keymap_source.clone(), keys));
+            }
+            wl_keyboard::Event::Leave { .. } => client.key_counts_at_leave.push(client.keys.len()),
+            wl_keyboard::Event::Modifiers { .. }
             | wl_keyboard::Event::RepeatInfo { .. }
             | wl_keyboard::Event::Key { .. }
             | _ => {}
@@ -363,7 +369,11 @@ delegate_noop!(KeyboardClient: ignore WlSurface);
 delegate_noop!(KeyboardClient: ignore WlSeat);
 delegate_noop!(KeyboardClient: ignore XdgToplevel);
 
-fn run_keyboard_client(stream: UnixStream, notes: &harness::Notifier<ClientNote>) -> KeyboardClient {
+fn run_keyboard_client(
+    stream: UnixStream,
+    notes: &harness::Notifier<ClientNote>,
+    windows: &[&str],
+) -> KeyboardClient {
     let connection = WaylandConnection::from_socket(stream).expect("client connection");
     let (globals, mut queue) = registry_queue_init::<KeyboardClient>(&connection).expect("registry");
     let handle = queue.handle();
@@ -373,20 +383,23 @@ fn run_keyboard_client(stream: UnixStream, notes: &harness::Notifier<ClientNote>
     let _keyboard = seat.get_keyboard(&handle, ());
     let mut client = KeyboardClient::default();
 
-    let surface = compositor.create_surface(&handle, ());
-    let xdg_surface = wm_base.get_xdg_surface(&surface, &handle, ());
-    let toplevel = xdg_surface.get_toplevel(&handle, ());
-    toplevel.set_title("Notes".into());
-    toplevel.set_app_id("notes".into());
-    surface.commit();
-    let _mapped = queue.roundtrip(&mut client).expect("map roundtrip");
-    let _focused = queue.roundtrip(&mut client).expect("focus roundtrip");
-    notes.send(ClientNote::Ready).expect("send ready");
+    for (index, app_id) in windows.iter().enumerate() {
+        let surface = compositor.create_surface(&handle, ());
+        let xdg_surface = wm_base.get_xdg_surface(&surface, &handle, ());
+        let toplevel = xdg_surface.get_toplevel(&handle, ());
+        toplevel.set_title("Notes".into());
+        toplevel.set_app_id((*app_id).into());
+        surface.commit();
+        let _mapped = queue.roundtrip(&mut client).expect("map roundtrip");
+        let _focused = queue.roundtrip(&mut client).expect("focus roundtrip");
+        client.finished = false;
+        notes.send(ClientNote::Ready(index)).expect("send ready");
 
-    while !client.finished {
-        let _dispatched = queue.blocking_dispatch(&mut client).expect("dispatch");
+        while !client.finished {
+            let _dispatched = queue.blocking_dispatch(&mut client).expect("dispatch");
+        }
+        let _drained = queue.roundtrip(&mut client).expect("final roundtrip");
     }
-    let _drained = queue.roundtrip(&mut client).expect("final roundtrip");
     client
 }
 
@@ -464,11 +477,11 @@ fn typed_with_system_layout(layout: &str, typed: &str) -> String {
         .expect("insert client");
     let mut test_harness = harness::Harness::new();
     let (notifier, notes) = test_harness.channel();
-    let worker = test_harness.client(move || run_keyboard_client(client_end, &notifier));
+    let worker = test_harness.client(move || run_keyboard_client(client_end, &notifier, &["notes"]));
 
     let mut triggered = false;
     test_harness.serve_turns(&mut display, &mut compositor, |compositor| {
-        if !triggered && matches!(notes.try_recv(), Ok(ClientNote::Ready)) {
+        if !triggered && matches!(notes.try_recv(), Ok(ClientNote::Ready(0))) {
             triggered = true;
             for button in [ButtonName::South, ButtonName::East] {
                 for state in [ButtonState::Pressed, ButtonState::Released] {
@@ -486,15 +499,7 @@ fn typed_with_system_layout(layout: &str, typed: &str) -> String {
     let client_keymap_source = client.keymap_source.trim_end_matches('\0');
     assert_eq!(client_keymap_source, compositor.keymap());
 
-    let xkb_context = xkb::Context::new(xkb::CONTEXT_NO_ENVIRONMENT_NAMES);
-    let client_keymap = xkb::Keymap::new_from_string(
-        &xkb_context,
-        client_keymap_source.to_owned(),
-        xkb::KEYMAP_FORMAT_TEXT_V1,
-        xkb::KEYMAP_COMPILE_NO_FLAGS,
-    )
-    .expect("compile client keymap");
-
+    let client_keymap = client_map(client_keymap_source);
     if typed == "ø" {
         assert!(
             keymap_types_text(&client_keymap, "ø"),
@@ -638,4 +643,168 @@ fn layout_selection_logs_source_and_layout() {
         logged.contains("source=system") && logged.contains("layout=\"no\""),
         "expected source=system and layout=\"no\" in log, got: {logged}"
     );
+}
+
+fn client_map(source: &str) -> xkb::Keymap {
+    xkb::Keymap::new_from_string(
+        &xkb::Context::new(xkb::CONTEXT_NO_ENVIRONMENT_NAMES),
+        source.trim_end_matches('\0').to_owned(),
+        xkb::KEYMAP_FORMAT_TEXT_V1,
+        xkb::KEYMAP_COMPILE_NO_FLAGS,
+    )
+    .expect("compile advertised keymap")
+}
+
+fn focus_windows(
+    windows: &'static [&'static str],
+    contexts: &[&str],
+    mut focused: impl FnMut(&mut Compositor, usize),
+) -> KeyboardClient {
+    let mut display = Display::<Compositor>::new().unwrap();
+    let session = EnvironmentLayout {
+        layout: Some("no".into()),
+        options: Some("caps:escape".into()),
+        ..EnvironmentLayout::default()
+    };
+    let mut compositor = Compositor::new_with_keyboard_layout(&display.handle(), &session, None).unwrap();
+    compositor.instant_taps();
+    compositor.set_contexts(
+        contexts
+            .iter()
+            .map(|source| tehuti_protocol::parse_context(source).unwrap())
+            .collect(),
+    );
+    let (server, stream) = UnixStream::pair().unwrap();
+    let _client = display
+        .handle()
+        .insert_client(server, Arc::new(ClientState::default()))
+        .unwrap();
+    let mut harness = harness::Harness::new();
+    let (notifier, notes) = harness.channel();
+    let worker = harness.client(move || run_keyboard_client(stream, &notifier, windows));
+    harness.serve_turns(&mut display, &mut compositor, |compositor| {
+        if let Ok(ClientNote::Ready(index)) = notes.try_recv() {
+            focused(compositor, index);
+            for pressed in [true, false] {
+                compositor.host_key(xkb::Keycode::new(9), pressed);
+            }
+        }
+        worker.has_ended()
+    });
+    worker.join()
+}
+
+const US_NOTES: &str = "app_id = 'notes'\n[keyboard]\nlayout = 'us'";
+
+#[test]
+fn a_context_layout_applies_while_its_window_has_focus() {
+    let client = focus_windows(&["notes", "plain"], &[US_NOTES], |_, _| {});
+    assert_eq!(client.entries.len(), 2);
+    let american = client_map(&client.entries[0].0);
+    assert_eq!(american.layout_get_name(0), "English (US)");
+    assert_eq!(
+        american.key_get_syms_by_level(xkb::Keycode::new(66), 0, 0),
+        &[xkb::keysym_from_name("Escape", xkb::KEYSYM_NO_FLAGS)]
+    );
+    assert_eq!(client_map(&client.entries[1].0).layout_get_name(0), "Norwegian");
+}
+
+#[test]
+fn focus_between_windows_with_one_layout_sends_no_new_keymap() {
+    let client = focus_windows(&["notes", "plain"], &[], |_, _| {});
+    assert_eq!(client.entries.len(), 2);
+    assert_eq!(client.map_count, 1);
+    let overridden = focus_windows(&["notes", "notes"], &[US_NOTES], |_, _| {});
+    assert_eq!(overridden.entries.len(), 2);
+    assert_eq!(overridden.map_count, 2);
+}
+
+#[test]
+fn no_key_stays_down_across_a_layout_change() {
+    let client = focus_windows(&["notes", "plain"], &[US_NOTES], |compositor, index| {
+        compositor.host_key(xkb::Keycode::new(38), index == 0);
+    });
+    assert_eq!(client.keys, [(30, KeyState::Pressed), (30, KeyState::Released)]);
+    assert_eq!(client.key_counts_at_leave, [2]);
+    assert!(client.entries[1].1.is_empty());
+}
+
+fn check_context(source: &str) -> (bool, String) {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("context.toml"), source).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_tehuti"))
+        .arg("--check-config")
+        .arg(directory.path())
+        .env_clear()
+        .env("XKB_DEFAULT_LAYOUT", "no")
+        .output()
+        .unwrap();
+    (output.status.success(), String::from_utf8(output.stdout).unwrap())
+}
+
+#[test]
+fn an_unknown_context_layout_keeps_the_session_layout() {
+    let source = "app_id = 'notes'\n[keyboard]\nlayout = 'nosuch'";
+    let buffer = Arc::new(Mutex::new(Vec::new()));
+    let writer = LogBuffer(Arc::clone(&buffer));
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let client = tracing::subscriber::with_default(subscriber, || {
+        focus_windows(&["notes", "plain", "notes"], &[source], |_, _| {})
+    });
+    let logged = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
+    let warnings: Vec<_> = logged
+        .lines()
+        .filter(|line| line.contains("WARN") && line.contains("nosuch"))
+        .collect();
+    assert_eq!(warnings.len(), 1, "{logged}");
+    assert!(warnings[0].contains("notes"), "{logged}");
+    assert_eq!(client.map_count, 1);
+    assert_eq!(client_map(&client.entries[0].0).layout_get_name(0), "Norwegian");
+    let (success, report) = check_context(source);
+    assert!(success, "{report}");
+    assert_eq!(report.matches("nosuch").count(), 1, "{report}");
+    assert!(report.contains("notes") && report.contains("warning"), "{report}");
+}
+
+#[test]
+fn a_layout_in_the_global_context_is_an_error() {
+    let (success, report) = check_context("app_id = '*'\n[keyboard]\nlayout = 'us'");
+    assert!(!success && report.contains("system layout"), "{report}");
+    let (success, report) = check_context("app_id = 'notes'\n[keyboard]\nvariant = 'nodeadkeys'");
+    assert!(
+        !success && report.contains("keyboard.variant requires keyboard.layout"),
+        "{report}"
+    );
+}
+
+#[test]
+fn reloading_the_focused_context_changes_text_and_key_actions_together() {
+    let client = focus_windows(&["notes"], &[US_NOTES], |compositor, _| {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(
+            directory.path().join("context.toml"),
+            r#"
+app_id = "notes"
+[keyboard]
+layout = "de"
+variant = "nodeadkeys"
+[buttons]
+south = { text = "z^" }
+east = { key = "y" }
+"#,
+        )
+        .unwrap();
+        compositor.apply_reload(tehuti::contexts::reload(directory.path()));
+        for name in [ButtonName::South, ButtonName::East] {
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                compositor.handle(&Event::Button { name, state });
+            }
+        }
+    });
+    let german = client_map(&client.keymap_source);
+    assert_eq!(german.layout_get_name(0), "German (no dead keys)");
+    assert_eq!(decode_key_events(&german, &client.keys), "z^y");
 }
