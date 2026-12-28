@@ -722,6 +722,12 @@ impl State {
         self.choice.as_ref()
     }
 
+    pub fn dismiss_choice(&mut self, question: &crate::choice::Choice) {
+        if self.choice().is_some_and(|open| open.choice() == question) {
+            self.choice = None;
+        }
+    }
+
     fn choice_open(&self) -> bool {
         self.choice.as_ref().is_some_and(crate::choice::Open::is_open)
     }

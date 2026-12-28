@@ -44,7 +44,7 @@ impl Compositor {
                     .find(|placed| placed.identity == identity)
                     .map(|placed| placed.key.clone())
                     .ok_or("unknown window id")?;
-                self.remove_layout_window(&key, true);
+                self.request_close(&key);
             }
             Command::Notice { text } => {
                 let text = tehuti_protocol::Text::new(text)?;

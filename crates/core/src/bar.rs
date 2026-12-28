@@ -634,7 +634,7 @@ impl Bar {
                     }
                 }
                 Action::SecretRequest { .. } => ("Confirm secret".into(), Tone::Result),
-                Action::Close => ("Closed".into(), Tone::Result),
+                Action::Close => ("Closing".into(), Tone::Result),
                 Action::Layout { action } => (crate::ticker::layout_text(*action), Tone::Result),
                 Action::ToggleTicker => ("Ticker".into(), Tone::Result),
                 Action::UndoDictation => ("Undone".into(), Tone::Result),

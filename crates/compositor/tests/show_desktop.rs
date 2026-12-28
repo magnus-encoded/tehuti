@@ -24,7 +24,7 @@ use tehuti::{
 };
 use tehuti_core::dispatch::PointerButton;
 use tehuti_core::layout::{Command, PresetSize, SizeChange, Snapshot, WindowId, WorkspaceId};
-use tehuti_protocol::{Text, parse_context};
+use tehuti_protocol::{ButtonName, ButtonState, Event, Text, parse_context};
 use wayland_client::{
     Connection, Dispatch, QueueHandle, WEnum, delegate_noop,
     globals::{GlobalListContents, registry_queue_init},
@@ -361,6 +361,13 @@ impl ClientGlobals {
             .wm_base
             .get_xdg_surface(&surface, &handle, spec.app_id.clone());
         let toplevel = xdg.get_toplevel(&handle, spec.app_id.clone());
+        if let Some(parent) = app
+            .windows
+            .iter()
+            .find(|window| app.close_requests.contains(&window.app_id))
+        {
+            toplevel.set_parent(Some(&parent.toplevel));
+        }
         toplevel.set_app_id(spec.app_id.clone());
         toplevel.set_title(spec.title);
         surface.commit();
@@ -1062,4 +1069,257 @@ mod desktop_visibility {
             assert_eq!(session.compositor.visible_notice_text(), None);
         }
     }
+}
+
+fn closing_session() -> Session {
+    let mut session = Session::start();
+    session.compositor.set_contexts(vec![
+        parse_context("app_id = 'org.example.Document'\n[buttons]\nwest = { close = 'focused' }\n").unwrap(),
+        parse_context("app_id = 'org.example.Question'\n[buttons]\nsouth = { key = 'enter' }\n").unwrap(),
+    ]);
+    session
+}
+
+impl Session {
+    fn tap(&mut self, name: ButtonName) {
+        let mut pad = tehuti::input::SyntheticPad::default();
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            pad.push(Event::Button { name, state });
+        }
+        tehuti::input::route(&mut self.compositor, &mut pad).unwrap();
+    }
+
+    fn advance(&mut self, millis: u64) {
+        self.compositor.handle(&Event::Tick {
+            elapsed: core::time::Duration::from_millis(millis),
+        });
+    }
+
+    fn answers(&self) -> Vec<&str> {
+        self.compositor
+            .choice()
+            .filter(|open| open.is_open())
+            .map_or_default(|open| {
+                open.choice()
+                    .entries()
+                    .iter()
+                    .map(|entry| entry.label.as_str())
+                    .collect()
+            })
+    }
+}
+
+#[test]
+fn a_closing_window_stays_until_its_application_closes_it() {
+    let mut session = closing_session();
+    session.open_window("org.example.Other", "Other", [20, 200, 40, 255]);
+    session.open_window("org.example.Document", "Draft", [20, 40, 220, 255]);
+    let before = session.compositor.layout_snapshot();
+    session.tap(ButtonName::West);
+    assert_eq!(session.client_snapshot().close_requests, ["org.example.Document"]);
+    session.advance(9999);
+    assert_eq!(session.compositor.layout_snapshot(), before);
+    assert!(has_colour(&session.render_pixels(), [220, 40, 20, 255]));
+    assert_eq!(
+        session.compositor.visible_notice_text().as_deref(),
+        Some("Closing Draft")
+    );
+    session.close_window("org.example.Document");
+    assert_eq!(session.total_open_windows(), 1);
+    assert!(session.compositor.visible_notice_text().is_none());
+    session.advance(10000);
+    assert_eq!(session.answers(), Vec::<&str>::new());
+}
+
+#[test]
+fn a_question_asked_on_close_can_be_answered() {
+    let mut session = closing_session();
+    session.open_window("org.example.Document", "Draft", [20, 40, 220, 255]);
+    session.tap(ButtonName::West);
+    assert_eq!(session.client_snapshot().close_requests, ["org.example.Document"]);
+    session.open_window("org.example.Question", "Save changes?", [20, 200, 40, 255]);
+    assert_eq!(session.total_open_windows(), 2);
+    assert_eq!(
+        session.client_snapshot().keyboard_focus.as_deref(),
+        Some("org.example.Question")
+    );
+    session.tap(ButtonName::South);
+    let answer = session.client_snapshot();
+    assert_eq!(answer.keyboard_focus.as_deref(), Some("org.example.Question"));
+    assert_eq!(answer.keys_pressed, [28]);
+}
+
+#[test]
+fn a_cancelled_close_is_not_asked_about_again() {
+    let mut session = closing_session();
+    session.open_window("org.example.Document", "Draft", [20, 40, 220, 255]);
+    session.tap(ButtonName::West);
+    assert_eq!(session.client_snapshot().close_requests, ["org.example.Document"]);
+    session.open_window("org.example.Question", "Save changes?", [20, 200, 40, 255]);
+    session.advance(30000);
+    assert_eq!(session.answers(), Vec::<&str>::new(), "the application is asking");
+    session.close_window("org.example.Question");
+    session.advance(1);
+    assert!(session.compositor.visible_notice_text().is_none());
+    session.advance(10000);
+    assert_eq!(session.answers(), Vec::<&str>::new());
+    assert_eq!(session.total_open_windows(), 1);
+}
+
+#[test]
+fn using_a_closing_window_ends_the_close() {
+    for passthrough in [false, true] {
+        let mut session = closing_session();
+        let source = format!(
+            "app_id = 'org.example.Document'\n[pad]\npassthrough = {passthrough}\n[buttons]\nsouth = {{ key = 'enter' }}\n"
+        );
+        session
+            .compositor
+            .set_contexts(vec![parse_context(&source).unwrap()]);
+        session.open_window("org.example.Document", "Draft", [20, 40, 220, 255]);
+        session.say("close");
+        assert!(session.compositor.visible_notice_text().is_some());
+        session.tap(ButtonName::South);
+        assert!(session.compositor.visible_notice_text().is_none());
+        session.advance(10000);
+        assert_eq!(session.answers(), Vec::<&str>::new());
+    }
+}
+
+struct StalledClient(std::process::Child);
+
+impl StalledClient {
+    fn start(session: &mut Session) -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("display");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let child = Self(
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "force_quit_ends_the_program"])
+                .env("TEHUTI_STALLED_CLIENT", &path)
+                .spawn()
+                .unwrap(),
+        );
+        let (server, _) = listener.accept().unwrap();
+        let peer = rustix::net::sockopt::socket_peercred(&server).unwrap();
+        assert_eq!(u32::try_from(peer.pid.as_raw_pid()).unwrap(), child.0.id());
+        let _handle = session
+            .display
+            .handle()
+            .insert_client(server, Arc::new(ClientState::default()))
+            .unwrap();
+        let before = session.total_open_windows();
+        session
+            .harness
+            .serve_turns(&mut session.display, &mut session.compositor, |state| {
+                state.space.elements().filter(|window| window.mapped()).count() == before.saturating_add(2)
+            });
+        child
+    }
+}
+
+impl Drop for StalledClient {
+    fn drop(&mut self) {
+        let _killed = self.0.kill();
+        let _waited = self.0.wait();
+    }
+}
+
+fn stall_on_close(path: std::ffi::OsString) {
+    let stream = UnixStream::connect(path).unwrap();
+    let (send, commands) = mpsc::channel();
+    let (reply, _replies) = harness::silent_channel();
+    for (application, title) in [
+        ("org.example.Sibling", "Sibling"),
+        ("org.example.Document", "Draft"),
+    ] {
+        send.send(ClientCommand::OpenWindow {
+            app_id: application.into(),
+            title: title.into(),
+            colour: [20, 40, 220, 255],
+        })
+        .unwrap();
+    }
+    run_client(stream, &commands, &reply);
+}
+
+#[test]
+fn a_window_that_does_not_close_offers_force_quit() {
+    let mut session = closing_session();
+    let _client = StalledClient::start(&mut session);
+    session.tap(ButtonName::West);
+    for _ in 0..2 {
+        session.advance(9999);
+        assert_eq!(session.answers(), Vec::<&str>::new());
+        session.advance(1);
+        assert_eq!(session.answers(), ["Wait", "Force quit"]);
+        assert!(
+            session
+                .compositor
+                .choice()
+                .unwrap()
+                .choice()
+                .question()
+                .contains("all windows")
+        );
+        session.tap(ButtonName::South);
+        assert_eq!(session.answers(), Vec::<&str>::new());
+        assert_eq!(session.total_open_windows(), 2);
+    }
+}
+
+#[test]
+fn force_quit_ends_the_program() {
+    use std::os::unix::process::ExitStatusExt as _;
+    if let Some(path) = std::env::var_os("TEHUTI_STALLED_CLIENT") {
+        stall_on_close(path);
+        return;
+    }
+    let mut session = closing_session();
+    let mut client = StalledClient::start(&mut session);
+    session.tap(ButtonName::West);
+    session.open_window("org.example.Other", "Other", [20, 200, 40, 255]);
+    session.advance(10000);
+    assert_eq!(session.answers(), ["Wait", "Force quit"]);
+    session.tap(ButtonName::West);
+    session.advance(1);
+    assert_eq!(
+        session.answers(),
+        ["Wait", "Force quit"],
+        "a press as the question appears is not an answer"
+    );
+    assert!(client.0.try_wait().unwrap().is_none());
+    session.advance(500);
+    session.tap(ButtonName::West);
+    session
+        .harness
+        .serve_turns(&mut session.display, &mut session.compositor, |state| {
+            count_windows(&state.layout_snapshot()) == 1
+        });
+    assert_eq!(client.0.wait().unwrap().signal(), Some(libc::SIGKILL));
+    assert_eq!(
+        session.client_snapshot().keyboard_focus.as_deref(),
+        Some("org.example.Other")
+    );
+    assert!(session.compositor.visible_notice_text().is_none());
+}
+
+#[test]
+fn a_spoken_close_cannot_force_quit_the_compositor() {
+    let mut session = closing_session();
+    session.open_window("org.example.Document", "Draft", [20, 40, 220, 255]);
+    session.say("close");
+    assert_eq!(session.client_snapshot().close_requests, ["org.example.Document"]);
+    assert_eq!(
+        session.compositor.visible_notice_text().as_deref(),
+        Some("Closing Draft")
+    );
+    session.advance(10000);
+    assert_eq!(session.answers(), ["Wait"]);
+    session.tap(ButtonName::South);
+    session.advance(10000);
+    assert_eq!(session.answers(), Vec::<&str>::new());
+    assert!(session.compositor.visible_notice_text().is_none());
+    session.close_window("org.example.Document");
+    assert_eq!(session.answers(), Vec::<&str>::new());
 }

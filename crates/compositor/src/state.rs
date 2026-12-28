@@ -6,6 +6,9 @@ mod bar_corner;
 #[path = "recording.rs"]
 mod recording;
 
+#[path = "closing.rs"]
+mod closing;
+
 #[path = "ctl_state.rs"]
 mod control;
 
@@ -242,6 +245,7 @@ pub struct Compositor {
     speech_take: Option<SpeechTake>,
     speech_stop: Option<SpeechStop>,
     held_buttons: Vec<tehuti_protocol::ButtonName>,
+    closing: closing::Requests,
     closed_apps: Vec<(String, core::time::Duration)>,
     speech_title: String,
     warned_hotwords: crate::speech_vocabulary::OverCapWarned,
@@ -524,6 +528,7 @@ impl Compositor {
             speech_take: None,
             speech_stop: None,
             held_buttons: Vec::new(),
+            closing: closing::Requests::default(),
             closed_apps: Vec::new(),
             speech_title: String::new(),
             warned_hotwords: crate::speech_vocabulary::OverCapWarned::default(),
@@ -1287,6 +1292,7 @@ impl Compositor {
                 .confirmation
                 .unavailable(self.clock_elapsed())
                 .then(|| "SECRET DELIVERY UNAVAILABLE".into()),
+            Overlay::Notice if !self.speech_notice_visible() => self.closing_notice(),
             Overlay::Notice => self.speech_notice_visible().then(|| {
                 self.recording_failure
                     .clone()
@@ -2321,6 +2327,9 @@ impl Compositor {
                 self.place_layout();
             }
         }
+        if pressed {
+            self.note_client_press();
+        }
         let event = smithay::input::pointer::ButtonEvent {
             serial: SERIAL_COUNTER.next_serial(),
             time: self.pointer_time(),
@@ -2562,6 +2571,19 @@ impl Compositor {
         if let Event::Button { name, state } = event {
             self.log_button(*name, *state);
             self.note_speech_button(*name, *state);
+            if *state == tehuti_protocol::ButtonState::Pressed
+                && matches!(
+                    name,
+                    tehuti_protocol::ButtonName::South
+                        | tehuti_protocol::ButtonName::East
+                        | tehuti_protocol::ButtonName::West
+                        | tehuti_protocol::ButtonName::North
+                )
+                && self.pad_passthrough()
+                && !self.held_buttons.contains(&tehuti_protocol::ButtonName::Guide)
+            {
+                self.note_client_press();
+            }
             // The menu opens a moment after Guide goes down; look for holders once, now.
             if *name == tehuti_protocol::ButtonName::Guide && *state == tehuti_protocol::ButtonState::Pressed
             {
@@ -2687,6 +2709,7 @@ impl Compositor {
     }
 
     fn finish_dispatch_view(&mut self, previous: tehuti_core::Level) {
+        self.update_closing();
         if previous != self.dispatch.core().level() {
             self.dim_elapsed = core::time::Duration::ZERO;
         }
@@ -4067,7 +4090,7 @@ impl Compositor {
                 if !self.desktop_shown()
                     && let Some(key) = self.placement.focused().cloned()
                 {
-                    self.remove_layout_window(&key, true);
+                    self.request_close(&key);
                 }
             }
             Action::Layout { action } => self.apply_layout(*action),
@@ -4828,6 +4851,9 @@ impl Compositor {
     }
 
     fn send_keycode(&mut self, keycode: Keycode, state: smithay::backend::input::KeyState) {
+        if state == smithay::backend::input::KeyState::Pressed {
+            self.note_client_press();
+        }
         let keyboard = self.keyboard.clone();
         let time = self.millis_since_start();
         let _forwarded: Option<()> = keyboard.input(
@@ -5565,7 +5591,8 @@ impl Compositor {
             })
     }
 
-    fn remove_layout_window(&mut self, key: &WlSurface, close: bool) {
+    fn remove_layout_window(&mut self, key: &WlSurface) {
+        self.finish_close(key);
         if self.placement.focused() == Some(key) {
             self.dispatch.close_keyboard();
             self.finish_control_keyboard();
@@ -5577,9 +5604,6 @@ impl Compositor {
                     Self::toplevel_label(toplevel.wl_surface())
                 });
                 self.observe_window_removed(identity, app_id, title);
-            }
-            if close && let Some(toplevel) = window.toplevel() {
-                toplevel.send_close();
             }
             self.space.unmap_elem(&window);
             self.place_layout();
@@ -6284,7 +6308,7 @@ impl XdgShellHandler for Compositor {
             self.unfocused_window = None;
             let _rejection = self.dispatch(DispatchInput::FocusedWindowClosed);
         }
-        self.remove_layout_window(surface.wl_surface(), false);
+        self.remove_layout_window(surface.wl_surface());
     }
 
     fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
