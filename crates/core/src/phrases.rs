@@ -280,7 +280,7 @@ pub(super) fn installed_app_query(
         return Some(joined.to_owned());
     }
     let (verb, query) = normalized.split_once(' ')?;
-    crate::invoke::snap(verb, [OPEN.primary, "upon"])?;
+    let _matched = crate::invoke::snap(verb, [OPEN.primary, "upon"])?;
     names.get(query).cloned()
 }
 
