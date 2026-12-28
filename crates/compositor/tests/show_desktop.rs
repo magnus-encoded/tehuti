@@ -1193,12 +1193,12 @@ fn stall_on_close(path: std::ffi::OsString) {
     let stream = UnixStream::connect(path).unwrap();
     let (send, commands) = mpsc::channel();
     let (reply, _replies) = harness::silent_channel();
-    for (id, title) in [
+    for (application, title) in [
         ("org.example.Sibling", "Sibling"),
         ("org.example.Document", "Draft"),
     ] {
         send.send(ClientCommand::OpenWindow {
-            app_id: id.into(),
+            app_id: application.into(),
             title: title.into(),
             colour: [20, 40, 220, 255],
         })
@@ -1240,9 +1240,9 @@ fn force_quit_ends_the_program() {
         return;
     }
     let mut session = closing_session();
-    session.open_window("org.example.Other", "Other", [20, 200, 40, 255]);
     let mut client = StalledClient::start(&mut session);
     session.tap(ButtonName::West);
+    session.open_window("org.example.Other", "Other", [20, 200, 40, 255]);
     session.advance(10000);
     assert_eq!(session.answers(), ["Wait", "Force quit"]);
     session.tap(ButtonName::West);
@@ -1257,4 +1257,20 @@ fn force_quit_ends_the_program() {
         Some("org.example.Other")
     );
     assert!(session.compositor.visible_notice_text().is_none());
+}
+
+#[test]
+fn a_spoken_close_cannot_force_quit_the_compositor() {
+    let mut session = closing_session();
+    session.open_window("org.example.Document", "Draft", [20, 40, 220, 255]);
+    session.say("close");
+    assert_eq!(session.client_snapshot().close_requests, ["org.example.Document"]);
+    assert_eq!(
+        session.compositor.visible_notice_text().as_deref(),
+        Some("Closing Draft")
+    );
+    session.advance(10000);
+    assert_eq!(session.answers(), ["Wait"]);
+    session.close_window("org.example.Document");
+    assert!(session.answers().is_empty());
 }

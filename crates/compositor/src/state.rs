@@ -2685,7 +2685,6 @@ impl Compositor {
                 }
             }
             if self.dispatch.busy() <= depth {
-                self.update_closing();
                 self.finish_dispatch_view(level);
                 return rejection;
             }
@@ -2694,6 +2693,7 @@ impl Compositor {
     }
 
     fn finish_dispatch_view(&mut self, previous: tehuti_core::Level) {
+        self.update_closing();
         if previous != self.dispatch.core().level() {
             self.dim_elapsed = core::time::Duration::ZERO;
         }

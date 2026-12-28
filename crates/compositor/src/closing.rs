@@ -98,10 +98,7 @@ impl Compositor {
         let first = names.next()?;
         let mut notice = format!("Closing {first}");
         for name in names {
-            notice.push_str(
-                "
-Closing ",
-            );
+            notice.push_str("\nClosing ");
             notice.push_str(&name);
         }
         Some(notice)
@@ -159,7 +156,7 @@ fn window_name(key: &WlSurface) -> String {
         .or(app)
         .unwrap_or_else(|| "window".into())
         .chars()
-        .filter(|ch| !ch.is_control())
+        .filter(|character| !character.is_control())
         .take(36)
         .collect()
 }
@@ -180,7 +177,7 @@ impl Request {
         } else {
             "Force quit unavailable"
         };
-        Choice::placed(format!("{} — {warning}", window_name(&self.key)), entries)
+        Choice::placed(format!("{} · {warning}", window_name(&self.key)), entries)
     }
 }
 
@@ -192,7 +189,7 @@ fn x11_owner(title: &str) -> Option<OwnedFd> {
     let display = crate::child_process::display()?.to_str()?;
     let (connection, _) = x11rb::connect(Some(display)).ok()?;
     let focus = || Some(connection.get_input_focus().ok()?.reply().ok()?.focus);
-    let window = focus().filter(|id| *id > 1)?;
+    let window = focus().filter(|resource| *resource > 1)?;
     let name = connection
         .intern_atom(true, b"_NET_WM_NAME")
         .ok()?
@@ -218,9 +215,9 @@ fn x11_owner(title: &str) -> Option<OwnedFd> {
         .reply()
         .ok()?
         .ids;
-    let [id] = ids.as_slice() else {
+    let [owner] = ids.as_slice() else {
         return None;
     };
-    let handle = process_handle(*id.value.first()?)?;
-    (id.spec.mask == mask && focus() == Some(window)).then_some(handle)
+    let handle = process_handle(*owner.value.first()?)?;
+    (owner.spec.mask == mask && focus() == Some(window)).then_some(handle)
 }
