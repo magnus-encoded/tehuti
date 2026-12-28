@@ -105,6 +105,7 @@ pub fn check(directory: &Path) -> Report {
                     Err(error) => report.push(&error.path, Severity::Error, error.message),
                 }
             }
+            report_keyboard_layouts(&mut report, &loaded);
             report_skipped_phrases(&mut report, &loaded);
             report_shadowing(&mut report, &loaded);
             report_legacy_favourites(&mut report, &loaded);
@@ -132,6 +133,23 @@ pub fn check(directory: &Path) -> Report {
     }
     check_plugins(directory, &mut report);
     report
+}
+
+fn report_keyboard_layouts(report: &mut Report, loaded: &[(PathBuf, tehuti_protocol::Context)]) {
+    let mut session = None;
+    for (path, context) in loaded {
+        if context.keyboard().layout.is_none() {
+            continue;
+        }
+        match session.get_or_insert_with(crate::keyboard_layout::resolve_startup_layout) {
+            Ok(layout) => {
+                if let Err(message) = layout.compile_context(context) {
+                    report.push(path, Severity::Warning, message);
+                }
+            }
+            Err(error) => report.push(path, Severity::Error, error.to_string()),
+        }
+    }
 }
 
 fn title_suffix(context: &tehuti_protocol::Context) -> String {

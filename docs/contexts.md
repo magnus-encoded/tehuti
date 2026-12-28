@@ -652,6 +652,28 @@ focused context's `[sticks]` apply. The mapping ticker lists the stick
 entries of the held modifier, such as `Y + L↓ → [Pg↑]`, or the unmodified
 ones when none is held.
 
+## Keyboard layout
+
+Set `layout = "us"` in an application's `[keyboard]` section to use the US
+layout while its window has focus. Use XKB names. For example, German
+without dead keys uses both settings.
+
+```toml
+[keyboard]
+layout = "de"
+variant = "nodeadkeys"
+```
+
+`variant` requires `layout`. Omitting it selects the layout's default variant.
+The session's model and options still apply. Saving the file updates the
+focused window immediately. Tehuti releases held keys before switching
+layouts, including when it returns to the session layout.
+
+The global context (`app_id = "*"`) cannot set a layout. The system layout
+already covers other windows. If XKB cannot build a layout, Tehuti uses the
+session layout and names the context in a warning. Run `tehuti --check-config`
+to see the warning.
+
 ## Keyboard intent
 
 The keyboard opens only from its button (Y unless `button` says otherwise) or the spoken word "keyboard". Entering app

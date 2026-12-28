@@ -18,7 +18,9 @@ mod control;
 use crate::pending_sequence::{PendingSequence, PendingStep};
 use std::time::Instant;
 
-use crate::keyboard_layout::{CompiledLayout, EnvironmentLayout, resolve_layout, resolve_startup_layout};
+use crate::keyboard_layout::{
+    CompiledLayout, ContextLayouts, EnvironmentLayout, resolve_layout, resolve_startup_layout,
+};
 use crate::layout_window::LayoutWindow;
 
 use smithay::{
@@ -288,6 +290,7 @@ pub struct Compositor {
     shortcut_keycodes: Vec<(Keycode, u32)>,
     text_keys: std::collections::HashMap<char, (Keycode, ModifiersState)>,
     dead_text_keys: std::collections::HashMap<char, (Keycode, ModifiersState)>,
+    context_layouts: ContextLayouts,
     keymap: String,
     pub(crate) text_input: crate::text_input::TextInput,
     pub(crate) capture_sessions: crate::image_capture::Sessions,
@@ -387,6 +390,12 @@ impl Compositor {
     /// Smithay could not install the compiled map.
     pub fn set_keymap(&mut self, keymap: &xkb::Keymap) -> Result<(), smithay::input::keyboard::Error> {
         let serialized = keymap.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1);
+        if self.keymap == serialized {
+            return Ok(());
+        }
+        let releases = self.taps.release_all();
+        self.apply_tap_events(releases);
+        self.release_client_keys();
         self.keyboard
             .clone()
             .set_keymap_from_string(self, serialized.clone())?;
@@ -565,6 +574,7 @@ impl Compositor {
             shortcut_keycodes: Vec::new(),
             text_keys: std::collections::HashMap::new(),
             dead_text_keys: std::collections::HashMap::new(),
+            context_layouts: ContextLayouts::new(compiled),
             keymap: String::new(),
             text_input: crate::text_input::TextInput::default(),
             capture_sessions: crate::image_capture::Sessions::default(),
@@ -985,6 +995,7 @@ impl Compositor {
     /// Installs contexts before accepting clients.
     pub fn set_contexts(&mut self, mut contexts: Vec<tehuti_protocol::Context>) {
         crate::speech_vocabulary::configure_projects(&mut contexts, &self.launcher.paths().projects);
+        self.context_layouts.load(&contexts);
         *self.dispatch.core_mut() = tehuti_core::State::with_contexts(contexts).with_bar_agents(bar_agents());
         let hidden = self.menu_hidden();
         self.dispatch
@@ -1038,7 +1049,9 @@ impl Compositor {
             Ok(mut contexts) => {
                 crate::speech_vocabulary::configure_projects(&mut contexts, &self.launcher.paths().projects);
                 tracing::info!(count = contexts.len(), "contexts reloaded");
+                self.context_layouts.load(&contexts);
                 self.dispatch.replace_contexts(contexts);
+                self.sync_keyboard_layout(self.keyboard.current_focus().as_ref());
                 self.sync_destination_windows();
                 self.update_window_dimming();
                 self.show_notice("CONTEXTS RELOADED");
@@ -4358,7 +4371,10 @@ impl Compositor {
             mods.push(Modifier::Alt);
         }
         let keycode = match chord.key {
-            ChordKey::Named(key) => Keycode::new(key.evdev_code().saturating_add(XKB_KEYCODE_OFFSET)),
+            ChordKey::Named(key) => {
+                let _sent: bool = self.tap_with_modifiers(key, &mods);
+                return;
+            }
             ChordKey::Char(character) => {
                 let Some((keycode, level)) = self.text_keys.get(&character).copied() else {
                     tracing::warn!(?character, "chord character unavailable in keymap; skipped");
@@ -4580,6 +4596,9 @@ impl Compositor {
             return;
         }
         if self.host_key_in_launcher(keycode, pressed) {
+            return;
+        }
+        if !pressed && !self.keyboard.pressed_keys().contains(&keycode) {
             return;
         }
         let state = if pressed {
@@ -4836,7 +4855,6 @@ impl Compositor {
         if let Some(log) = self.modality_log.as_mut() {
             log.release_keys();
         }
-        self.held_pad_keys.clear();
         for (_, name) in core::mem::take(&mut self.overlay_host_keys) {
             self.handle(&Event::Button {
                 name,
@@ -4845,6 +4863,11 @@ impl Compositor {
         }
         self.release_synthesised_pad_buttons();
         self.consumed_host_keys.clear();
+        self.release_client_keys();
+    }
+
+    fn release_client_keys(&mut self) {
+        self.held_pad_keys.clear();
         for keycode in self.keyboard.pressed_keys() {
             self.send_keycode(keycode, smithay::backend::input::KeyState::Released);
         }
@@ -4934,9 +4957,9 @@ impl Compositor {
         let surface = smithay::reexports::wayland_server::Resource::id(&focus);
         for character in text.chars() {
             if character == '\n' {
-                self.tap_keycode(Keycode::new(
-                    KeyName::Enter.evdev_code().saturating_add(XKB_KEYCODE_OFFSET),
-                ));
+                if let Some(enter) = self.resolve_keysym(KeyName::Enter.keysym_name()) {
+                    self.tap_keycode(enter);
+                }
                 continue;
             }
             if let Some((keycode, modifiers)) = self.text_keys.get(&character).copied() {
@@ -5793,12 +5816,59 @@ impl Compositor {
         }
     }
 
+    fn sync_keyboard_layout(&mut self, focus: Option<&WlSurface>) {
+        if self.context_layouts.settled() {
+            return;
+        }
+        let context = focus
+            .and_then(|surface| {
+                let (app_id, title) = Self::toplevel_label(surface);
+                self.window_context(surface, app_id.as_deref(), title.as_deref())
+            })
+            .cloned();
+        let Some(keymap) = self.context_layouts.select(context.as_ref()) else {
+            return;
+        };
+        if let Err(error) = self.set_keymap(&keymap) {
+            tracing::warn!(%error, "could not install keyboard layout");
+        }
+    }
+
+    fn window_context(
+        &self,
+        surface: &WlSurface,
+        app_id: Option<&str>,
+        title: Option<&str>,
+    ) -> Option<&tehuti_protocol::Context> {
+        if let Some(context) = app_id
+            .and_then(|app_id| tehuti_core::own_context(self.contexts(), app_id, title.unwrap_or_default()))
+        {
+            return Some(context);
+        }
+        let windows = self
+            .placement
+            .windows()
+            .filter_map(|window| window.toplevel().map(|toplevel| toplevel.wl_surface().clone()))
+            .collect::<Vec<_>>();
+        crate::window_context::ancestors(surface, &windows, &self.display)
+            .iter()
+            .find_map(|ancestor| {
+                self.contexts().iter().find(|context| {
+                    ancestor != "*" && context.app_id() == ancestor && context.title_match().is_none()
+                })
+            })
+    }
+
     fn sync_window_focus(&mut self) {
         self.sync_destination_windows();
         let focus = (!self.desktop_shown())
             .then(|| self.placement.focused().cloned())
             .flatten();
-        let had_focus = self.keyboard.current_focus().is_some();
+        let previous = self.keyboard.current_focus();
+        let had_focus = previous.is_some();
+        if previous != focus || self.window_focus.is_none() {
+            self.sync_keyboard_layout(focus.as_ref());
+        }
         self.keyboard
             .clone()
             .set_focus(self, focus.clone(), SERIAL_COUNTER.next_serial());
@@ -6138,24 +6208,9 @@ impl Compositor {
     fn map_toplevel(&mut self, surface: ToplevelSurface) {
         self.fill_output();
         let (app_id, window_title) = Self::toplevel_label(surface.wl_surface());
-        let windows = self
-            .placement
-            .windows()
-            .filter_map(|window| window.toplevel().map(|toplevel| toplevel.wl_surface().clone()))
-            .collect::<Vec<_>>();
-        let ancestors = crate::window_context::ancestors(surface.wl_surface(), &windows, &self.display);
-        let title = window_title.clone().unwrap_or_default();
-        let context = app_id
-            .as_deref()
-            .and_then(|app_id| tehuti_core::own_context(self.contexts(), app_id, &title))
-            .or_else(|| {
-                ancestors.iter().find_map(|ancestor| {
-                    self.contexts().iter().find(|context| {
-                        ancestor != "*" && context.app_id() == ancestor && context.title_match().is_none()
-                    })
-                })
-            });
-        let context = context.cloned();
+        let context = self
+            .window_context(surface.wl_surface(), app_id.as_deref(), window_title.as_deref())
+            .cloned();
         let width = context.as_ref().and_then(|context| self.opening_width(context));
         let context = context.as_ref();
         let mut rules = Self::window_rules(&surface, context, width);
@@ -6312,6 +6367,9 @@ impl XdgShellHandler for Compositor {
     }
 
     fn app_id_changed(&mut self, surface: ToplevelSurface) {
+        if self.keyboard.current_focus().as_ref() == Some(surface.wl_surface()) {
+            self.sync_keyboard_layout(Some(surface.wl_surface()));
+        }
         self.note_window_opened(toplevel_app_id(&surface).as_deref());
         self.sync_destination_windows();
         self.update_focus(&surface);
@@ -6323,6 +6381,7 @@ impl XdgShellHandler for Compositor {
         }
         self.sync_destination_windows();
         if let Some(Event::Focus { app_id, title }) = self.focus_event(&surface) {
+            self.sync_keyboard_layout(Some(surface.wl_surface()));
             self.focused_title_changed(app_id, title);
         }
     }
