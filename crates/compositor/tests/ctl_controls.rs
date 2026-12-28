@@ -10,18 +10,18 @@ fn ctl_volume_reads_sets_and_mutes() {
     isolated(|session| {
         let audible = json!({"volume":40, "muted":false});
         let muted = json!({"volume":40, "muted":true});
-        assert_eq!(session.ok(&["volume", "40"]), audible);
-        assert_eq!(session.ok(&["volume"]), audible);
-        assert_eq!(session.ok(&["volume", "mute"]), muted);
-        assert_eq!(session.ok(&["volume"]), muted);
-        assert_eq!(session.ok(&["volume", "unmute"]), audible);
-        assert_eq!(session.ok(&["volume"]), audible);
-        assert_eq!(session.ok(&["volume", "100"])["volume"], 100);
-        assert_eq!(session.ok(&["volume", "0"])["volume"], 0);
-        assert_eq!(session.ok(&["volume", "40"]), audible);
+        assert_eq!(session.query(&["volume", "40"]), audible);
+        assert_eq!(session.query(&["volume"]), audible);
+        assert_eq!(session.query(&["volume", "mute"]), muted);
+        assert_eq!(session.query(&["volume"]), muted);
+        assert_eq!(session.query(&["volume", "unmute"]), audible);
+        assert_eq!(session.query(&["volume"]), audible);
+        assert_eq!(session.query(&["volume", "100"])["volume"], 100);
+        assert_eq!(session.query(&["volume", "0"])["volume"], 0);
+        assert_eq!(session.query(&["volume", "40"]), audible);
         session.error(&["volume", "101"], "usage");
         assert_eq!(session.run(&["volume", "101"]).status.code(), Some(2));
-        assert_eq!(session.ok(&["volume"]), audible);
+        assert_eq!(session.query(&["volume"]), audible);
         session
             .desktop
             .set_volume_backend(tehuti::volume::Backend::with_command(|_| Err("no sink".into())).unwrap());
@@ -38,12 +38,12 @@ fn ctl_volume_reads_sets_and_mutes() {
 )]
 fn ctl_brightness_reads_and_sets_or_reports_no_control() {
     isolated(|session| {
-        assert_eq!(session.ok(&["brightness"])["brightness"], 55);
-        assert_eq!(session.ok(&["brightness", "75"])["brightness"], 75);
-        assert_eq!(session.ok(&["brightness"])["brightness"], 75);
+        assert_eq!(session.query(&["brightness"])["brightness"], 55);
+        assert_eq!(session.query(&["brightness", "75"])["brightness"], 75);
+        assert_eq!(session.query(&["brightness"])["brightness"], 75);
         session.error(&["brightness", "101"], "usage");
-        assert_eq!(session.ok(&["brightness", "0"])["brightness"], 1);
-        assert_eq!(session.ok(&["brightness"])["brightness"], 1);
+        assert_eq!(session.query(&["brightness", "0"])["brightness"], 1);
+        assert_eq!(session.query(&["brightness"])["brightness"], 1);
         std::fs::remove_file(session.root.join("lights/panel/max_brightness")).unwrap();
         session.error(&["brightness"], "no backlight device");
         session.error(&["brightness", "60"], "no backlight device");
@@ -58,11 +58,11 @@ fn ctl_brightness_reads_and_sets_or_reports_no_control() {
 fn ctl_record_starts_stops_and_reports() {
     isolated(|session| {
         let status = &["record", "status"];
-        assert_eq!(session.ok(status)["recording"], false);
-        assert_eq!(session.ok(&["record", "start"])["recording"], true);
-        assert_eq!(session.ok(status)["recording"], true);
+        assert_eq!(session.query(status)["recording"], false);
+        assert_eq!(session.query(&["record", "start"])["recording"], true);
+        assert_eq!(session.query(status)["recording"], true);
         session.error(&["record", "start"], "already recording");
-        assert_eq!(session.ok(status)["recording"], true);
+        assert_eq!(session.query(status)["recording"], true);
         assert_eq!(session.scene()["recording"], true);
         assert_eq!(
             std::fs::read_dir(session.root.join("Videos/Recordings"))
@@ -70,10 +70,10 @@ fn ctl_record_starts_stops_and_reports() {
                 .count(),
             1
         );
-        assert_eq!(session.ok(&["record", "stop"])["recording"], false);
-        assert_eq!(session.ok(status)["recording"], false);
+        assert_eq!(session.query(&["record", "stop"])["recording"], false);
+        assert_eq!(session.query(status)["recording"], false);
         assert_eq!(session.scene()["recording"], false);
-        assert_eq!(session.ok(&["record", "stop"])["recording"], false);
+        assert_eq!(session.query(&["record", "stop"])["recording"], false);
     });
 }
 
@@ -85,7 +85,7 @@ fn ctl_record_starts_stops_and_reports() {
 fn ctl_settings_opens_and_closes() {
     isolated(|session| {
         for (action, open) in [("open", true), ("open", true), ("close", false), ("close", false)] {
-            assert_eq!(session.ok(&["settings", action])["open"], open);
+            assert_eq!(session.query(&["settings", action])["open"], open);
             assert_eq!(session.scene()["overlays"]["settings"], open);
         }
     });
@@ -107,7 +107,7 @@ fn ctl_new_commands_print_help_and_json() {
             let help = session.run(&[words[0], "--help"]);
             assert!(help.status.success());
             assert!(String::from_utf8_lossy(&help.stdout).contains(syntax));
-            assert!(session.ok(words).is_object());
+            assert!(session.query(words).is_object());
         }
     });
 }
@@ -188,6 +188,10 @@ mod tests {
         .unwrap()
     }
 
+    #[expect(
+        clippy::redundant_pub_crate,
+        reason = "only the top-level acceptance tests share this fixture"
+    )]
     pub(super) struct Session {
         pub(super) desktop: Compositor,
         pub(super) root: PathBuf,
@@ -195,6 +199,10 @@ mod tests {
         driver: Driver,
     }
 
+    #[expect(
+        clippy::redundant_pub_crate,
+        reason = "only the top-level acceptance tests share this fixture"
+    )]
     pub(super) fn isolated(check: impl FnOnce(&mut Session)) {
         if std::env::var_os("TEHUTI_CTL_CONTROLS_TEST").is_none() {
             let root = tempfile::tempdir().unwrap();
@@ -216,7 +224,7 @@ mod tests {
         let display = Display::<Compositor>::new().unwrap();
         let mut desktop = Compositor::new(&display.handle()).unwrap();
         let capture = Rc::new(core::cell::RefCell::new(()));
-        desktop.set_capture_source(&capture, |_, _, _| Ok(image::RgbaImage::new(64, 64)));
+        desktop.set_capture_source(&capture, |(), _, _| Ok(image::RgbaImage::new(64, 64)));
         desktop.set_recording_runtime(Rc::new(Recorder));
         desktop.set_volume_backend(audio());
         let panel = path.join("lights/panel");
@@ -274,7 +282,7 @@ mod tests {
             assert_eq!(object.as_object().unwrap().len(), 2);
             object
         }
-        pub(super) fn ok(&mut self, words: &[&str]) -> Value {
+        pub(super) fn query(&mut self, words: &[&str]) -> Value {
             self.reply(words, true)["ok"].clone()
         }
         pub(super) fn error(&mut self, words: &[&str], reason: &str) {
@@ -305,7 +313,7 @@ mod tests {
                 session.server.set_session_locked(locked);
                 if !locked {
                     assert_eq!(
-                        session.ok(&["volume"]),
+                        session.query(&["volume"]),
                         serde_json::json!({"volume":25,"muted":false})
                     );
                     session.desktop.open_choice(Choice::yes_no(
