@@ -80,7 +80,6 @@ pub enum Response {
 }
 
 impl Command {
-    /// Whether this changes a device, a recording or Settings.
     pub(crate) const fn changes_controls(&self) -> bool {
         matches!(
             self,
