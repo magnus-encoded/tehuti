@@ -12,10 +12,10 @@ const PREFIX: &str = "org.mpris.MediaPlayer2.";
 const PATH: &str = "/org/mpris/MediaPlayer2";
 const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
-pub(crate) const NOTICE: &str = "NO MEDIA PLAYER";
+pub(super) const NOTICE: &str = "NO MEDIA PLAYER";
 
 #[derive(Debug)]
-pub(crate) struct Media {
+pub(super) struct Media {
     requests: Arc<mpsc::SyncSender<Request>>,
     failures: mpsc::Receiver<()>,
 }
@@ -26,7 +26,7 @@ enum Request {
 }
 
 impl Media {
-    pub(crate) fn start(address: Option<String>) -> std::io::Result<Self> {
+    pub(super) fn start(address: Option<String>) -> std::io::Result<Self> {
         let (sender, receiver) = mpsc::sync_channel(64);
         let requests = Arc::new(sender);
         let signals = Arc::downgrade(&requests);
@@ -49,11 +49,11 @@ impl Media {
         Ok(Self { requests, failures })
     }
 
-    pub(crate) fn request(&self, goal: Playback) -> bool {
+    pub(super) fn request(&self, goal: Playback) -> bool {
         self.requests.try_send(Request::Command(goal)).is_ok()
     }
 
-    pub(crate) fn failed(&self) -> bool {
+    pub(super) fn failed(&self) -> bool {
         self.failures.try_recv().is_ok()
     }
 }

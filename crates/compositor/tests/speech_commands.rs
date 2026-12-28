@@ -346,3 +346,32 @@ fn only_whole_media_phrases_interrupt_dictation() {
         );
     }
 }
+
+#[test]
+fn focused_and_global_media_mappings_send_their_own_keys() {
+    let contexts = vec![
+        parse_context("app_id = '*'\n[speech]\nplay = { key = 'enter' }\npause = { key = 'tab' }").unwrap(),
+        parse_context("app_id = 'editor'\n[speech]\npause = { key = 'space' }").unwrap(),
+    ];
+    let (initial, _) = send_event(
+        State::new(tehuti_core::State::with_contexts(contexts)),
+        Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        },
+    );
+    for (phrase, key) in [("Pause.", KeyName::Space), ("play", KeyName::Enter)] {
+        let (_, effects) = say(initial.clone(), phrase);
+        assert!(
+            effects.contains(&Effect::Apply(Action::Key {
+                key,
+                mods: Vec::new()
+            })),
+            "{phrase}: {effects:?}"
+        );
+        assert!(
+            !effects.iter().any(|effect| matches!(effect, Effect::Playback(_))),
+            "{phrase}: {effects:?}"
+        );
+    }
+}

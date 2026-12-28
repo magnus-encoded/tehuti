@@ -202,8 +202,9 @@ impl Entry {
     }
 
     pub(super) fn matches_sentence(&self, heard: &str, punctuation: &[char]) -> bool {
-        self.literal_remainder(heard.trim().trim_end_matches(punctuation))
-            .is_some_and(str::is_empty)
+        let sentence = heard.trim().trim_end_matches(punctuation);
+        self.words()
+            .any(|words| tehuti_protocol::phrase_tail(sentence, words).is_some_and(str::is_empty))
     }
 
     pub(super) fn literal_remainder<'a>(&self, heard: &'a str) -> Option<&'a str> {

@@ -3,6 +3,9 @@
 #[path = "bar_corner.rs"]
 mod bar_corner;
 
+#[path = "media.rs"]
+mod media;
+
 #[path = "recording.rs"]
 mod recording;
 
@@ -231,7 +234,7 @@ pub struct Compositor {
     notice_text: Option<String>,
     info_notice: InfoNotice,
     quick_info: crate::quick_info::Source,
-    media: Option<crate::media::Media>,
+    media: Option<media::Media>,
     recording_failure: Option<String>,
     workspace_feedback: crate::workspace_feedback::Feedback,
     launcher: crate::launcher::Session,
@@ -3533,7 +3536,7 @@ impl Compositor {
     }
 
     pub fn start_media(&mut self, address: Option<String>) {
-        match crate::media::Media::start(address) {
+        match media::Media::start(address) {
             Ok(media) => self.media = Some(media),
             Err(error) => tracing::warn!(%error, "media worker unavailable"),
         }
@@ -3783,7 +3786,7 @@ impl Compositor {
             }
             DispatchEffect::Playback(goal) => {
                 if !self.media.as_ref().is_some_and(|media| media.request(goal)) {
-                    self.show_notice(crate::media::NOTICE);
+                    self.show_notice(media::NOTICE);
                 }
             }
             DispatchEffect::ShowInfo(item) => self.show_info_notice(item),
@@ -3823,8 +3826,8 @@ impl Compositor {
                 self.poll_microphones();
                 self.poll_remote_hosts();
                 self.poll_menu_failures();
-                if self.media.as_ref().is_some_and(crate::media::Media::failed) {
-                    self.show_notice(crate::media::NOTICE);
+                if self.media.as_ref().is_some_and(media::Media::failed) {
+                    self.show_notice(media::NOTICE);
                 }
                 self.poll_corner();
                 self.poll_volume();
