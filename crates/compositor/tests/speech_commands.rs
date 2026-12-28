@@ -441,24 +441,26 @@ fn ask_to_open(phrase: &str) -> State {
     assert_no_typing_or_launch(&effects);
     let request = effects
         .iter()
-        .find_map(|effect| match effect {
-            Effect::OpenLauncher(request) => Some(request),
-            _ => None,
+        .find_map(|effect| {
+            let Effect::OpenLauncher(request) = effect else {
+                return None;
+            };
+            Some(request)
         })
         .unwrap_or_else(|| panic!("{phrase}: {effects:?}"));
     assert_eq!(request.kind, DestinationKind::Application);
     assert_eq!(request.query, "codex");
     let (rows, _) = tehuti::launcher::destinations(table.entries(), request.kind, Some("editor"));
     let launcher = tehuti_core::launcher::Launcher::new(&request.query, rows, None);
-    let (state, effects) = step(state, Input::Launcher(Box::new(launcher)));
-    assert_no_typing_or_launch(&effects);
-    let (state, effects) = send_event(
+    let (state, opening) = step(state, Input::Launcher(Box::new(launcher)));
+    assert_no_typing_or_launch(&opening);
+    let (state, timer) = send_event(
         state,
         Event::Tick {
             elapsed: Duration::from_secs(10),
         },
     );
-    assert_no_typing_or_launch(&effects);
+    assert_no_typing_or_launch(&timer);
     let list = state.choice_list().expect("waiting for confirmation");
     let first = list.candidates().first().unwrap();
     assert_eq!(first.candidate.name, "Codex");
