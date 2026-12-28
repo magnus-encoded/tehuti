@@ -4415,7 +4415,6 @@ impl Compositor {
     }
 
     fn show_notice(&mut self, text: &str) {
-        let _effect = self.placement.window_action(tehuti_core::windows::Input::Notify);
         self.info_notice = InfoNotice::Idle;
         self.notice_text = Some(text.into());
         self.notice_until = self.clock_now().checked_add(core::time::Duration::from_secs(3));
@@ -5755,18 +5754,12 @@ impl Compositor {
     }
 
     fn launch_application(&mut self, desktop_entry: &tehuti_protocol::Text) {
-        let installed = self.launcher.installed();
-        let decision = self.placement.window_action(tehuti_core::windows::Input::Launch {
-            desktop_entry: desktop_entry.as_str().into(),
-            installed,
-        });
-        if decision != Some(tehuti_core::windows::Effect::Launch) {
-            self.show_launch_failure();
-            return;
-        }
-        if !self
-            .launcher
-            .launch_application(desktop_entry.as_str(), self.launch_socket.as_deref())
+        let entry = desktop_entry.as_str();
+        let installed = self.launcher.installed().iter().any(|name| name == entry);
+        if !installed
+            || !self
+                .launcher
+                .launch_application(entry, self.launch_socket.as_deref())
         {
             self.show_launch_failure();
         }

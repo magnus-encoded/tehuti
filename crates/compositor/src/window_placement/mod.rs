@@ -107,7 +107,7 @@ impl<Key: Clone + Eq, Window> Placement<Key, Window> {
     }
 
     pub(crate) fn map(&mut self, key: Key, window: Window, rules: WindowRules) -> Result<(), LayoutError> {
-        let _effect = self.windows.step(tehuti_core::windows::Input::Map(key.clone()));
+        self.windows.step(tehuti_core::windows::Input::Map(key.clone()));
         let identity = WindowId(self.next_window);
         self.next_window = self.next_window.saturating_add(1);
         let fullscreen = self.early_fullscreen.contains(&key);
@@ -135,7 +135,7 @@ impl<Key: Clone + Eq, Window> Placement<Key, Window> {
         self.early_fullscreen.retain(|candidate| candidate != key);
         let index = self.entries.iter().position(|entry| &entry.key == key)?;
         let entry = self.entries.remove(index);
-        let _effect = self.windows.step(tehuti_core::windows::Input::Unmap(entry.key));
+        self.windows.step(tehuti_core::windows::Input::Unmap(entry.key));
         if let Err(error) = self.layout.remove_window(entry.identity) {
             tracing::warn!(%error, "window removal failed");
         }
@@ -302,13 +302,6 @@ impl<Key: Clone + Eq, Window> Placement<Key, Window> {
                 .find(|entry| entry.identity == identity)
                 .and_then(|entry| app_id(&entry.window))
         })
-    }
-
-    pub(crate) fn window_action(
-        &mut self,
-        input: tehuti_core::windows::Input<Key>,
-    ) -> Option<tehuti_core::windows::Effect<Key>> {
-        self.windows.step(input)
     }
 }
 
