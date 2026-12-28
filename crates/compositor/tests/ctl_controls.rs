@@ -305,50 +305,47 @@ mod tests {
     }
 
     #[test]
-    fn locked_session_and_approval_refuse_control_without_input() {
+    fn an_open_approval_refuses_changes_but_not_reading() {
         use tehuti_core::choice::{Choice, Entry, Outcome};
         isolated(|session| {
             let before = session.events();
-            for locked in [true, false] {
-                session.server.set_session_locked(locked);
-                if !locked {
-                    assert_eq!(
-                        session.query(&["volume"]),
-                        serde_json::json!({"volume":25,"muted":false})
-                    );
-                    session.desktop.open_choice(Choice::yes_no(
-                        "Approve?",
-                        Entry::new("Yes"),
-                        Entry::new("No"),
-                    ));
-                }
-                for words in [
-                    &["settings", "open"][..],
-                    &["settings", "close"],
-                    &["record", "start"],
-                    &["record", "stop"],
-                    &["record", "status"],
-                    &["volume"],
-                    &["volume", "mute"],
-                    &["volume", "unmute"],
-                    &["volume", "40"],
-                    &["brightness"],
-                    &["brightness", "25"],
-                    &["launch", "--command", "false"],
-                ] {
-                    session.error(words, if locked { "locked" } else { "approval" });
-                }
-                assert!(!session.desktop.settings().open);
-                assert_eq!(
-                    fs::read_to_string(session.root.join("lights/panel/brightness")).unwrap(),
-                    "55"
-                );
-                assert_eq!(session.scene()["recording"], false);
-                assert!(session.desktop.adjuster().is_none());
+            session
+                .desktop
+                .open_choice(Choice::yes_no("Approve?", Entry::new("Yes"), Entry::new("No")));
+            for words in [
+                &["settings", "open"][..],
+                &["settings", "close"],
+                &["record", "start"],
+                &["record", "stop"],
+                &["volume", "mute"],
+                &["volume", "unmute"],
+                &["volume", "40"],
+                &["brightness", "25"],
+            ] {
+                session.error(words, "approval");
             }
+            assert_eq!(
+                session.query(&["volume"]),
+                serde_json::json!({"volume":25,"muted":false})
+            );
+            assert_eq!(session.query(&["brightness"])["brightness"], 55);
+            assert_eq!(session.query(&["record", "status"])["recording"], false);
+            assert_eq!(session.query(&["context", "list"]), serde_json::json!([]));
+            assert!(!session.desktop.settings().open);
             assert_eq!(session.desktop.choice().unwrap().outcome(), Outcome::Pending);
             assert_eq!(session.events(), before);
             assert!(!session.root.join("Videos").exists());
+        });
+    }
+
+    #[test]
+    fn an_open_approval_leaves_window_commands_working() {
+        use tehuti_core::choice::{Choice, Entry};
+        isolated(|session| {
+            session
+                .desktop
+                .open_choice(Choice::yes_no("Approve?", Entry::new("Yes"), Entry::new("No")));
+            let _shown = session.query(&["notice", "hello"]);
         });
     }
 }

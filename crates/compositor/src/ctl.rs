@@ -1,8 +1,5 @@
 //! Versioned session control, separate from synthetic input.
-use core::{
-    sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
-};
+use core::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -13,7 +10,7 @@ use std::{
         net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
-    sync::{Arc, mpsc},
+    sync::mpsc,
     time::Instant,
 };
 
@@ -80,6 +77,22 @@ pub(crate) type Responder = mpsc::Sender<Result<Reply, String>>;
 pub enum Response {
     Ready(Value),
     Pending(mpsc::Receiver<Result<Reply, String>>),
+}
+
+impl Command {
+    /// Whether this changes a device, a recording or Settings.
+    pub(crate) const fn changes_controls(&self) -> bool {
+        matches!(
+            self,
+            Self::Volume {
+                action: Volume::Set(_) | Volume::Mute | Volume::Unmute
+            } | Self::Brightness { percent: Some(_) }
+                | Self::Record {
+                    action: Record::Start | Record::Stop
+                }
+                | Self::Settings { .. }
+        )
+    }
 }
 
 impl Response {
@@ -285,8 +298,6 @@ pub struct Server {
     listener: UnixListener,
     path: PathBuf,
     peers: Vec<Peer>,
-    session_locked: bool,
-    locked_hint: Arc<AtomicBool>,
 }
 
 impl Server {
@@ -327,32 +338,7 @@ impl Server {
             listener,
             path,
             peers: vec![],
-            session_locked: false,
-            locked_hint: Arc::default(),
         })
-    }
-
-    pub fn watch_session_lock(&self) {
-        let Ok(session) = std::env::var("XDG_SESSION_ID") else {
-            return;
-        };
-        let locked = Arc::clone(&self.locked_hint);
-        locked.store(true, Ordering::Release);
-        if let Err(error) = std::thread::Builder::new()
-            .name("session-lock".into())
-            .spawn(move || {
-                if let Err(error) = watch_locked_hint(&session, &locked) {
-                    tracing::warn!(%error, "session lock unavailable");
-                }
-                locked.store(true, Ordering::Release);
-            })
-        {
-            tracing::warn!(%error, "session lock worker unavailable");
-        }
-    }
-
-    pub const fn set_session_locked(&mut self, locked: bool) {
-        self.session_locked = locked;
     }
 
     /// Services bounded requests; slow subscribers are disconnected.
@@ -382,36 +368,8 @@ impl Server {
                 sequence: 0,
             });
         }
-        self.peers.retain_mut(|peer| {
-            service(peer, &mut |command| {
-                if self.session_locked || self.locked_hint.load(Ordering::Acquire) {
-                    Err("session locked".into())
-                } else {
-                    execute(command)
-                }
-            })
-        });
+        self.peers.retain_mut(|peer| service(peer, &mut execute));
     }
-}
-
-fn watch_locked_hint(session: &str, locked: &AtomicBool) -> zbus::Result<()> {
-    use zbus::blocking::{Connection, Proxy};
-    const LOGIN: &str = "org.freedesktop.login1";
-    let bus = Connection::system()?;
-    let manager = Proxy::new(
-        &bus,
-        LOGIN,
-        "/org/freedesktop/login1",
-        "org.freedesktop.login1.Manager",
-    )?;
-    let path: zbus::zvariant::OwnedObjectPath = manager.call("GetSession", &(session,))?;
-    let proxy = Proxy::new(&bus, LOGIN, path.as_str(), "org.freedesktop.login1.Session")?;
-    let changes = proxy.receive_property_changed::<bool>("LockedHint");
-    locked.store(proxy.get_property("LockedHint")?, Ordering::Release);
-    for changed in changes {
-        locked.store(changed.get()?, Ordering::Release);
-    }
-    Ok(())
 }
 
 fn same_user(stream: &UnixStream) -> bool {

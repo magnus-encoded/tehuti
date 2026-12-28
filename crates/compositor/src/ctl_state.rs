@@ -11,21 +11,8 @@ impl Compositor {
     #[expect(clippy::too_many_lines, reason = "exhaustive typed control dispatch")]
     pub fn control(&mut self, command: Command, directory: &Path) -> Result<Response, String> {
         let ready = |value| Ok(Response::Ready(value));
-        if self.control_blocked()
-            && !matches!(
-                command,
-                Command::Status
-                    | Command::Events
-                    | Command::EventsSnapshot
-                    | Command::Windows
-                    | Command::Workspaces
-                    | Command::Outputs
-                    | Command::ContextActive
-                    | Command::ContextList
-                    | Command::PluginList
-            )
-        {
-            return Err("session locked or approval pending".into());
+        if command.changes_controls() && self.prompt_open() {
+            return Err("a menu or approval is open".into());
         }
         match command {
             Command::Volume { action } => {
@@ -240,11 +227,8 @@ impl Compositor {
         ready(json!({}))
     }
 
-    #[must_use]
-    pub fn control_blocked(&self) -> bool {
-        self.dispatch.approval_pending()
-            || self.on_screen_keyboard().password_field_active()
-            || self.secret_confirmation_text().is_some()
+    fn prompt_open(&self) -> bool {
+        self.dispatch.approval_pending() || self.secret_confirmation_text().is_some()
     }
 
     fn control_device(&mut self, effect: Effect) -> Response {

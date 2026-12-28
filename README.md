@@ -298,8 +298,8 @@ failure. `session restart` requests the existing supervisor restart exit status.
 
 Use a whole number from 0 to 100 for `PCT`. Omit it to read the current
 percentage. Unavailable devices return an error with the reason and a nonzero
-exit status. These commands refuse requests while the session is locked or
-an approval prompt is open.
+exit status. While a menu or an approval prompt is open, these commands still
+report values but refuse changes.
 
 ### Local activity log
 

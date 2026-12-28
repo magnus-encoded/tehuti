@@ -620,12 +620,7 @@ fn start_session(
             report: tehuti::pacing::Interval::new(tehuti::pacing::STATISTICS_PERIOD),
         },
         control: match tehuti::ctl::socket_path().and_then(tehuti::ctl::Server::bind) {
-            Ok(server) => {
-                if backend == tehuti::backend::Backend::Tty {
-                    server.watch_session_lock();
-                }
-                Some(server)
-            }
+            Ok(server) => Some(server),
             Err(error) => {
                 warn!(%error, "session control unavailable");
                 None
@@ -1487,9 +1482,6 @@ fn poll_nested_control(data: &mut LoopData) {
     if let Some(mut control) = data.control.take() {
         control.poll(|command| {
             if let tehuti::ctl::Command::DisplayMode { mode: value } = command {
-                if data.compositor.control_blocked() {
-                    return Err("session locked or approval pending".into());
-                }
                 let request = tehuti::output_mode::Request::parse(&value).ok_or("invalid output mode")?;
                 let output = data.compositor.output.clone().ok_or("no active output")?;
                 let current = output.current_mode().ok_or("no output mode")?;

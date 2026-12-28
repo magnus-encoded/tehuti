@@ -624,11 +624,10 @@ impl tehuti::frame_recovery::Frames<LoopData> for Tty {
         tick: bool,
     ) -> Result<Option<std::time::Instant>, Box<dyn Error>> {
         if let Some(mut control) = data.control.take() {
-            control.set_session_locked(!data.seat_active || !self.device.is_active());
             control.poll(|command| {
                 if let tehuti::ctl::Command::DisplayMode { mode } = command {
-                    if data.compositor.control_blocked() {
-                        return Err("session locked or approval pending".into());
+                    if !data.seat_active || !self.device.is_active() {
+                        return Err("seat is inactive".into());
                     }
                     let request = tehuti::output_mode::Request::parse(&mode).ok_or("invalid output mode")?;
                     self.scanout
