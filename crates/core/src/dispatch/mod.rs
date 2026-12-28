@@ -158,6 +158,10 @@ pub enum Input {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
+    GuideChord {
+        button: ButtonName,
+        ran: bool,
+    },
     ChooseLauncher(usize),
     /// A launcher use ended; the compositor logs it.
     LauncherUsed(crate::launcher::Usage),
@@ -361,6 +365,7 @@ enum Await {
 struct Frame {
     tasks: VecDeque<Task>,
     awaiting: Option<Await>,
+    guide_chord: Option<(ButtonName, bool)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1385,6 +1390,7 @@ fn run_tasks(mut state: State, tasks: Vec<Task>, effects: Vec<Effect>) -> (State
     state.frames.push(Frame {
         tasks: tasks.into(),
         awaiting: None,
+        guide_chord: None,
     });
     run(state, effects)
 }
@@ -1951,16 +1957,26 @@ fn run(mut state: State, mut effects: Vec<Effect>) -> (State, Vec<Effect>) {
         let Some(frame) = state.frames.last_mut() else {
             return (state, effects);
         };
-        if frame.awaiting.is_some() {
-            return (state, effects);
+        if let Some((_, ran)) = &mut frame.guide_chord {
+            *ran |= effects.iter().any(|effect| {
+                matches!(
+                    effect,
+                    Effect::Apply(_)
+                        | Effect::ShowInfo(_)
+                        | Effect::RunMenuCommand(_)
+                        | Effect::Chord(_)
+                        | Effect::Click { .. }
+                        | Effect::SpeechCommand(SpeechEffect::Start { .. })
+                )
+            });
         }
-        if !effects.is_empty() {
-            if frame.tasks.is_empty() {
-                let _done = state.frames.pop();
-            }
+        if frame.awaiting.is_some() || (!effects.is_empty() && !frame.tasks.is_empty()) {
             return (state, effects);
         }
         let Some(task) = frame.tasks.pop_front() else {
+            if let Some((button, ran)) = frame.guide_chord {
+                effects.push(Effect::GuideChord { button, ran });
+            }
             let _done = state.frames.pop();
             return (state, effects);
         };
@@ -3053,6 +3069,16 @@ fn passthrough_talk_held(state: &State) -> bool {
 }
 
 fn controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
+    if let Event::Button {
+        name,
+        state: ButtonState::Pressed,
+    } = event
+        && name != ButtonName::Guide
+        && state.core.guide_held()
+        && let Some(frame) = state.frames.last_mut()
+    {
+        frame.guide_chord = Some((name, false));
+    }
     state.core.record.suspended = state.overlay_owns_pad()
         || state.keyboard.is_open()
         || state.mouse.active()

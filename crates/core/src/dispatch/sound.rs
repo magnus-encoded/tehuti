@@ -80,6 +80,11 @@ pub(super) fn sound_chord(state: &mut State, event: &Event, effects: &mut Vec<Ef
                 Effect::ListAudioOutputs
             }
         });
+    } else {
+        return true;
+    }
+    if let Some(frame) = state.frames.last_mut() {
+        frame.guide_chord = Some((*name, true));
     }
     true
 }

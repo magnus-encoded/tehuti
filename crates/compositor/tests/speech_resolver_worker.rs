@@ -318,6 +318,8 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
                 | Record::SessionEnd
                 | Record::Input { .. }
                 | Record::Fallback { .. }
+                | Record::GuideChord { .. }
+                | Record::LevelChanged { .. }
                 | Record::SurfaceOpened { .. } => None,
             })
             .collect()

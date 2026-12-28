@@ -87,6 +87,7 @@ mod quick_info {
             | Effect::RestartIntoUpdate
             | Effect::UpdateNotice(_)
             | Effect::Desktop(_)
+            | Effect::GuideChord { .. }
             | Effect::SpeechRouted { .. } => None,
         }
     }
