@@ -272,8 +272,8 @@ impl Manager {
         let completed = self.check.take()?;
         if completed.channel != self.config.channel {
             self.start_check();
-            if let Some(check) = &mut self.check {
-                check.responders = completed.responders;
+            if let Some(restarted) = &mut self.check {
+                restarted.responders = completed.responders;
             }
             return None;
         }
