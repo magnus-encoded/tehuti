@@ -435,10 +435,10 @@ impl Plugins {
     fn supervise_entries(&mut self, now: Instant, mut changes: files::Changes) -> Vec<usize> {
         let mut exited = Vec::new();
         for entry in &mut self.entries {
-            let changed = changes
+            let edited = changes
                 .remove(&entry.plugin)
                 .is_some_and(|change| entry.apply_change(change));
-            let reload = core::mem::take(&mut entry.restart_requested) || changed;
+            let reload = core::mem::take(&mut entry.restart_requested) || edited;
             let failed = entry.session.as_ref().is_some_and(|session| {
                 let mut session = session.borrow_mut();
                 let exit = entry.process.as_mut().and_then(Process::exit_reason);
