@@ -19,6 +19,7 @@ impl core::fmt::Debug for CaptureSource {
 impl Compositor {
     /// Uses software capture when the output backend has no GPU renderer.
     pub fn clear_capture_source(&mut self) {
+        self.clear_gpu_capture_source();
         self.capture_source.0 = None;
     }
 

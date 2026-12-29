@@ -34,8 +34,6 @@ pub fn publish_output(
     smithay::output::Output,
     smithay::reexports::wayland_server::backend::GlobalId,
 ) {
-    use smithay::output::{Output, PhysicalProperties, Subpixel};
-    use smithay::utils::Transform;
     if let Some((output, global)) = previous {
         for stale in output.modes().into_iter().filter(|old| *old != mode) {
             output.delete_mode(stale);
@@ -45,13 +43,28 @@ pub fn publish_output(
         output.set_preferred(mode);
         return (output, global);
     }
+    create_output(display, ("tehuti-drm", "DRM"), mode, scale)
+}
+
+#[must_use]
+pub fn create_output(
+    display: &smithay::reexports::wayland_server::DisplayHandle,
+    (name, model): (&str, &str),
+    mode: smithay::output::Mode,
+    scale: i32,
+) -> (
+    smithay::output::Output,
+    smithay::reexports::wayland_server::backend::GlobalId,
+) {
+    use smithay::output::{Output, PhysicalProperties, Subpixel};
+    use smithay::utils::Transform;
     let output = Output::new(
-        "tehuti-drm".into(),
+        name.into(),
         PhysicalProperties {
             size: (0, 0).into(),
             subpixel: Subpixel::Unknown,
             make: "Tehuti".into(),
-            model: "DRM".into(),
+            model: model.into(),
         },
     );
     let global = crate::registry::create_output_global(&output, display);

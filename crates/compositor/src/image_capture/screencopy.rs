@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
 use smithay::{
+    backend::allocator::{Buffer, Fourcc},
     output::Output,
     reexports::{
         wayland_protocols_wlr::screencopy::v1::server::{
@@ -9,10 +10,11 @@ use smithay::{
         },
         wayland_server::{
             Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
-            protocol::wl_shm::Format,
+            protocol::{wl_buffer::WlBuffer, wl_shm::Format},
         },
     },
     utils::Transform,
+    wayland::dmabuf::get_dmabuf,
 };
 
 use super::{CaptureTarget, capture, presentation_time};
@@ -22,9 +24,23 @@ const FORMAT: Format = Format::Argb8888;
 
 #[derive(Debug)]
 enum Frame {
-    Pending { target: CaptureTarget, stride: u32 },
+    Pending {
+        target: CaptureTarget,
+        stride: u32,
+        gpu: Option<Fourcc>,
+    },
+    Waiting(CopyRequest),
+    Writing(CopyRequest),
     Unavailable,
     Used,
+}
+
+#[derive(Debug)]
+struct CopyRequest {
+    target: CaptureTarget,
+    stride: u32,
+    buffer: WlBuffer,
+    damage: bool,
 }
 
 impl GlobalDispatch<ZwlrScreencopyManagerV1, ()> for Compositor {
@@ -71,9 +87,18 @@ impl Dispatch<ZwlrScreencopyManagerV1, ()> for Compositor {
             && let Some(stride) = target.size.0.checked_mul(4)
         {
             let (width, height) = target.size;
-            let frame = data_init.init(frame, Mutex::new(Frame::Pending { target, stride }));
+            let gpu = state
+                .capture_sessions
+                .gpu
+                .format()
+                .filter(|_| manager.version() >= 3);
+            let frame = data_init.init(frame, Mutex::new(Frame::Pending { target, stride, gpu }));
             frame.buffer(FORMAT, width, height, stride);
             if frame.version() >= 3 {
+                if let Some(format) = gpu {
+                    #[expect(clippy::as_conversions, reason = "DRM fourcc is a repr(u32) protocol code")]
+                    frame.linux_dmabuf(format as u32, width, height);
+                }
                 frame.buffer_done();
             }
             frame
@@ -89,7 +114,9 @@ impl Dispatch<ZwlrScreencopyManagerV1, ()> for Compositor {
 pub(super) fn fail_if_stale(frame: &ZwlrScreencopyFrameV1, output: Option<&Output>) {
     if let Some(data) = frame.data::<Mutex<Frame>>()
         && let Ok(mut pending) = data.lock()
-        && let Frame::Pending { target, .. } = &*pending
+        && let Frame::Pending { target, .. }
+        | Frame::Waiting(CopyRequest { target, .. })
+        | Frame::Writing(CopyRequest { target, .. }) = &*pending
         && !target.current(output)
     {
         *pending = Frame::Unavailable;
@@ -102,12 +129,12 @@ impl Dispatch<ZwlrScreencopyFrameV1, Mutex<Frame>> for Compositor {
         state: &mut Self,
         _: &Client,
         frame: &ZwlrScreencopyFrameV1,
-        request: frame::Request,
+        message: frame::Request,
         data: &Mutex<Frame>,
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        let (buffer, damage) = match request {
+        let (buffer, damage) = match message {
             frame::Request::Copy { buffer } => (buffer, false),
             frame::Request::CopyWithDamage { buffer } => (buffer, true),
             frame::Request::Destroy => return,
@@ -120,27 +147,119 @@ impl Dispatch<ZwlrScreencopyFrameV1, Mutex<Frame>> for Compositor {
             frame.failed();
             return;
         };
-        let (target, stride) = match core::mem::replace(&mut *pending, Frame::Used) {
-            Frame::Pending { target, stride } => (target, stride),
+        let (target, stride, gpu) = match core::mem::replace(&mut *pending, Frame::Used) {
+            Frame::Pending { target, stride, gpu } => (target, stride, gpu),
             Frame::Unavailable => return,
-            Frame::Used => {
+            Frame::Waiting(_) | Frame::Writing(_) | Frame::Used => {
                 frame.post_error(frame::Error::AlreadyUsed, "frame was already used");
                 return;
             }
         };
-        drop(pending);
-        if capture(state, &target, &buffer, Some((FORMAT, stride))).is_err() {
+        let request = CopyRequest {
+            target,
+            stride,
+            buffer,
+            damage,
+        };
+        if !request.allowed(state) || !request.matches_offer(gpu) {
+            frame.failed();
+        } else if damage {
+            *pending = Frame::Waiting(request);
+        } else {
+            request.copy(state, frame, &mut pending);
+        }
+    }
+}
+
+pub(super) fn changed(state: &Compositor, frame: &ZwlrScreencopyFrameV1) {
+    if frame.is_alive()
+        && let Some(data) = frame.data::<Mutex<Frame>>()
+        && let Ok(mut pending) = data.lock()
+        && matches!(*pending, Frame::Waiting(_))
+        && let Frame::Waiting(request) = core::mem::replace(&mut *pending, Frame::Used)
+    {
+        request.copy(state, frame, &mut pending);
+    }
+}
+
+fn finish_write(state: &Compositor, frame: &ZwlrScreencopyFrameV1) {
+    if let Some(data) = frame.data::<Mutex<Frame>>()
+        && let Ok(mut pending) = data.lock()
+        && matches!(*pending, Frame::Writing(_))
+        && let Frame::Writing(request) = core::mem::replace(&mut *pending, Frame::Used)
+    {
+        request.ready(state, frame);
+    }
+}
+
+impl CopyRequest {
+    fn allowed(&self, state: &Compositor) -> bool {
+        self.target.current(state.output.as_ref()) && self.buffer.is_alive() && !state.capture_refused()
+    }
+
+    fn matches_offer(&self, gpu: Option<Fourcc>) -> bool {
+        if let Ok(buffer) = get_dmabuf(&self.buffer) {
+            return Some(buffer.format().code) == gpu
+                && (buffer.width(), buffer.height()) == self.target.size;
+        }
+        smithay::wayland::shm::with_buffer_contents(&self.buffer, |_, _, data| {
+            data.format == FORMAT
+                && u32::try_from(data.stride) == Ok(self.stride)
+                && u32::try_from(data.width) == Ok(self.target.size.0)
+                && u32::try_from(data.height) == Ok(self.target.size.1)
+        })
+        .unwrap_or(false)
+    }
+
+    fn copy(self, state: &Compositor, frame: &ZwlrScreencopyFrameV1, pending: &mut Frame) {
+        if !self.allowed(state) {
             frame.failed();
             return;
         }
-        let flags = if target.output.current_transform() == Transform::Flipped180 {
+        if let Ok(buffer) = get_dmabuf(&self.buffer) {
+            let gpu = &state.capture_sessions.gpu;
+            let Ok(sync) = gpu.copy(buffer) else {
+                frame.failed();
+                return;
+            };
+            let weak = frame.downgrade();
+            if !sync.is_reached()
+                && gpu.watch(
+                    &sync,
+                    Box::new(move |current| {
+                        if let Ok(live) = weak.upgrade() {
+                            finish_write(current, &live);
+                        }
+                    }),
+                )
+            {
+                *pending = Frame::Writing(self);
+                return;
+            }
+            if sync.wait().is_err() {
+                frame.failed();
+                return;
+            }
+        } else if capture(state, &self.target, &self.buffer, Some((FORMAT, self.stride))).is_err() {
+            frame.failed();
+            return;
+        }
+        self.ready(state, frame);
+    }
+
+    fn ready(&self, state: &Compositor, frame: &ZwlrScreencopyFrameV1) {
+        if !self.allowed(state) {
+            frame.failed();
+            return;
+        }
+        let flags = if self.target.output.current_transform() == Transform::Flipped180 {
             frame::Flags::YInvert
         } else {
             frame::Flags::empty()
         };
         frame.flags(flags);
-        if damage {
-            frame.damage(0, 0, target.size.0, target.size.1);
+        if self.damage {
+            frame.damage(0, 0, self.target.size.0, self.target.size.1);
         }
         let (seconds_high, seconds_low, nanos) = presentation_time();
         frame.ready(seconds_high, seconds_low, nanos);

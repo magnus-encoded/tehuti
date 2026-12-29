@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use smithay::{
     backend::{
-        renderer::{ImportDma, damage::OutputDamageTracker, gles::GlesRenderer},
+        renderer::{ImportDma, gles::GlesRenderer},
         winit::{self, WinitEvent, WinitGraphicsBackend},
     },
     output::{Mode, Output, PhysicalProperties, Subpixel},
@@ -18,7 +18,7 @@ use smithay::{
 };
 use tracing::warn;
 
-use tehuti::state::Compositor;
+use tehuti::{frame::Damage, state::Compositor};
 
 use crate::LoopData;
 
@@ -27,7 +27,7 @@ const REFRESH_MILLIHERTZ: i32 = 60_000;
 struct Nested {
     backend: Rc<RefCell<WinitGraphicsBackend<GlesRenderer>>>,
     output: Output,
-    damage_tracker: OutputDamageTracker,
+    damage_tracker: Damage,
     stop: LoopSignal,
     overlays: tehuti::overlays::Overlays,
 }
@@ -91,7 +91,7 @@ pub(crate) fn insert(
 
     let mut nested = Nested {
         backend,
-        damage_tracker: OutputDamageTracker::from_output(&output),
+        damage_tracker: Damage::from_output(&output),
         output,
         stop: event_loop.get_signal(),
         overlays: tehuti::overlays::Overlays::default(),
@@ -156,10 +156,10 @@ impl Nested {
     /// Whether the submitted frame drew a notice.
     fn render_frame(
         &mut self,
-        data: &LoopData,
+        data: &mut LoopData,
         size: smithay::utils::Size<i32, smithay::utils::Physical>,
     ) -> bool {
-        let notice_drawn = match self.backend.borrow_mut().bind() {
+        let rendered = match self.backend.borrow_mut().bind() {
             Ok((renderer, mut framebuffer)) => {
                 let mut surface = tehuti::frame::Surface {
                     output: &self.output,
@@ -168,25 +168,30 @@ impl Nested {
                     age: 0,
                 };
                 match data.compositor.frame(renderer, &mut framebuffer, &mut surface) {
-                    Ok(frame) => frame.drew && frame.notice_included,
+                    Ok(frame) if frame.drew => frame,
+                    Ok(_) => return false,
                     Err(error) => {
                         warn!(?error, "render failed");
-                        false
+                        return false;
                     }
                 }
             }
             Err(error) => {
                 warn!(?error, "bind failed");
-                false
+                return false;
             }
         };
-        match self
+        let submitted = self
             .backend
             .borrow_mut()
-            .submit(Some(&[Rectangle::from_size(size)]))
-        {
-            Ok(()) => notice_drawn,
+            .submit(Some(&[Rectangle::from_size(size)]));
+        match submitted {
+            Ok(()) => {
+                data.compositor.complete_capture_frame(rendered.capture);
+                rendered.notice_included
+            }
             Err(error) => {
+                self.damage_tracker = Damage::from_output(&self.output);
                 warn!(?error, "submit failed");
                 false
             }

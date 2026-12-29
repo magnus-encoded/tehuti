@@ -1,10 +1,14 @@
 use crate::LoopData;
 use core::{cell::RefCell, error::Error, time::Duration};
 use smithay::{
-    backend::session::{Event, Session, libseat::{LibSeatSession, LibSeatSessionNotifier}},
+    backend::session::{
+        Event, Session,
+        libseat::{LibSeatSession, LibSeatSessionNotifier},
+    },
     reexports::calloop::{EventLoop, RegistrationToken},
 };
 use std::rc::Rc;
+use tehuti::state::Compositor;
 use tracing::{info, warn};
 
 struct Input {
@@ -14,11 +18,15 @@ struct Input {
     session: LibSeatSession,
 }
 
-pub(super) fn insert(
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "conflicts with the workspace unreachable_pub lint"
+)]
+pub(crate) fn insert(
     event_loop: &EventLoop<LoopData>,
     session: LibSeatSession,
     notifier: LibSeatSessionNotifier,
-    mut display_event: impl FnMut(Event) -> Result<(), Box<dyn Error>> + 'static,
+    mut display_event: impl FnMut(Event, &mut Compositor) -> Result<(), Box<dyn Error>> + 'static,
 ) -> Result<(RegistrationToken, RegistrationToken), Box<dyn Error>> {
     let input = Rc::new(RefCell::new(Input {
         keyboard: tehuti::backend::EscapeKeyboard::default(),
@@ -29,50 +37,60 @@ pub(super) fn insert(
     let seat_input = Rc::downgrade(&input);
     let weak_handle = event_loop.handle().downgrade();
     let stop = event_loop.get_signal();
-    let seat_token = event_loop.handle().insert_source(notifier, move |event, (), data| {
-        let Some(seat_input) = seat_input.upgrade() else { return; };
-        let mut input = seat_input.borrow_mut();
-        match event {
-            Event::PauseSession => {
-                data.seat_active = false;
-                data.compositor.set_hardware_input(false);
-                data.compositor.release_host_keys();
-                data.controllers.clear();
-                data.compositor.controller_input(tehuti_core::controller::Input::Disconnected);
-                for (_, token) in core::mem::take(&mut data.controller_tokens) {
-                    if let Some(handle) = weak_handle.upgrade() {
-                        handle.remove(token);
+    let seat_token = event_loop
+        .handle()
+        .insert_source(notifier, move |event, (), data| {
+            let Some(seat_input) = seat_input.upgrade() else {
+                return;
+            };
+            let mut input = seat_input.borrow_mut();
+            match event {
+                Event::PauseSession => {
+                    data.compositor.set_hardware_input(false);
+                    data.compositor.release_host_keys();
+                    input.keyboard = tehuti::backend::EscapeKeyboard::default();
+                    input.libinput.suspend();
+                    if data.compositor.headless_output().is_some() {
+                        return;
                     }
-                }
-                data.discovery = tehuti::controller::Discovery::Searching {retry_at: Duration::ZERO};
-                input.keyboard = tehuti::backend::EscapeKeyboard::default();
-                input.libinput.suspend();
-                if let Err(error) = display_event(Event::PauseSession) {
-                    warn!(%error, "display pause failed");
-                }
-            }
-            Event::ActivateSession => match display_event(Event::ActivateSession) {
-                Ok(()) => {
-                    if let Err(error) = input.libinput.resume() {
-                        warn!(?error, "keyboard resume failed");
-                        data.compositor.set_hardware_input(false);
-                        if data.compositor.headless_output().is_none() {
-                            stop.stop();
+                    data.seat_active = false;
+                    data.controllers.clear();
+                    data.compositor
+                        .controller_input(tehuti_core::controller::Input::Disconnected);
+                    for (_, token) in core::mem::take(&mut data.controller_tokens) {
+                        if let Some(handle) = weak_handle.upgrade() {
+                            handle.remove(token);
                         }
-                    } else {
-                        data.compositor.set_hardware_input(true);
                     }
-                    data.seat_active = true;
-                    data.pacing.input_arrived = true;
-                    data.rescan_controller = true;
+                    data.discovery = tehuti::controller::Discovery::Searching {
+                        retry_at: Duration::ZERO,
+                    };
+                    if let Err(error) = display_event(Event::PauseSession, &mut data.compositor) {
+                        warn!(%error, "display pause failed");
+                    }
                 }
-                Err(error) => {
-                    warn!(%error, "DRM resume failed");
-                    stop.stop();
-                }
-            },
-        }
-    })?;
+                Event::ActivateSession => match display_event(Event::ActivateSession, &mut data.compositor) {
+                    Ok(()) => {
+                        if let Err(error) = input.libinput.resume() {
+                            warn!(?error, "keyboard resume failed");
+                            data.compositor.set_hardware_input(false);
+                            if data.compositor.headless_output().is_none() {
+                                stop.stop();
+                            }
+                        } else {
+                            data.compositor.set_hardware_input(true);
+                        }
+                        data.seat_active = true;
+                        data.pacing.input_arrived = true;
+                        data.rescan_controller = true;
+                    }
+                    Err(error) => {
+                        warn!(%error, "DRM resume failed");
+                        stop.stop();
+                    }
+                },
+            }
+        })?;
     match insert_keyboard(event_loop, &input) {
         Ok(keyboard_token) => Ok((seat_token, keyboard_token)),
         Err(error) => {
@@ -146,7 +164,8 @@ fn insert_keyboard(
 ) -> Result<RegistrationToken, Box<dyn Error>> {
     let keyboard_input = input.clone();
     let keyboard_stop = event_loop.get_signal();
-    let input_backend = smithay::backend::libinput::LibinputInputBackend::new(input.borrow().libinput.clone());
+    let input_backend =
+        smithay::backend::libinput::LibinputInputBackend::new(input.borrow().libinput.clone());
     let input_token = event_loop
         .handle()
         .insert_source(input_backend, move |event, (), data| {

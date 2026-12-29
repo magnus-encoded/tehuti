@@ -4,7 +4,6 @@
     reason = "Smithay and winit pull in duplicate transitive versions outside our control"
 )]
 
-mod headless;
 mod nested;
 mod seat;
 mod segv_backtrace;
@@ -343,7 +342,7 @@ fn insert_backend(
             Ok(None)
         }
         Backend::Tty => tty::insert(event_loop, display, compositor).map(Some),
-        Backend::Headless => headless::insert(event_loop, display, compositor).map(Some),
+        Backend::Headless => tty::insert_headless(event_loop, display, compositor).map(Some),
     }
 }
 
@@ -446,7 +445,10 @@ fn start_session(
 
     let mut event_loop: EventLoop<LoopData> = EventLoop::try_new()?;
     let mut driver = tehuti::driver::Driver::for_backend(
-        backend, std::env::var_os("XDG_RUNTIME_DIR").as_deref().map(std::path::Path::new),
+        backend,
+        std::env::var_os("XDG_RUNTIME_DIR")
+            .as_deref()
+            .map(std::path::Path::new),
     )?;
     if std::env::var_os("TEHUTI_SAY").is_some_and(|value| value == "1") {
         let fifo = std::env::var_os("XDG_RUNTIME_DIR")
@@ -486,6 +488,7 @@ fn start_session(
     }
     let mut display: Display<Compositor> = Display::new()?;
     let mut compositor = Compositor::new(&display.handle())?;
+    compositor.watch_capture_fences(&event_loop.handle(), loop_compositor);
     if test_driver && let Some(root) = std::env::var_os("TEHUTI_TEST_BACKLIGHT_ROOT") {
         compositor.set_brightness_backend(tehuti::brightness::Backend::with_sysfs_and_ddc(
             root.into(),

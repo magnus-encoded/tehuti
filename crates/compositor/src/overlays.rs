@@ -34,6 +34,7 @@ pub struct Overlays {
 pub struct OverlayElements<R: Renderer> {
     pub elements: Vec<MemoryRenderBufferRenderElement<R>>,
     pub notice_included: bool,
+    pub secret_included: bool,
 }
 
 impl Overlays {
@@ -70,6 +71,7 @@ impl Overlays {
         Ok(OverlayElements {
             elements,
             notice_included,
+            secret_included: matches!(self.notice, Some((Overlay::Secret, ..))),
         })
     }
 

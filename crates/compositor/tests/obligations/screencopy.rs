@@ -1,3 +1,6 @@
+#[path = "gpu_capture.rs"]
+pub mod gpu;
+
 use std::{
     fs::File,
     io::{Read, Seek, Write},
@@ -107,7 +110,13 @@ impl Client {
         assert_eq!((width, height, stride), (1280, 720, 5120));
         assert_eq!(format, Format::Argb8888);
         if version >= 3 {
-            assert!(matches!(rest, [Event::BufferDone]), "{rest:?}");
+            assert!(
+                matches!(
+                    rest,
+                    [Event::BufferDone] | [Event::LinuxDmabuf { .. }, Event::BufferDone]
+                ),
+                "{rest:?}"
+            );
         } else {
             assert!(rest.is_empty(), "{rest:?}");
         }
@@ -157,11 +166,14 @@ pub(super) fn copy(
                 client.manager.destroy();
             }
             let (mut file, buffer) = client.buffer(version, request);
-            signal.send(()).unwrap();
-            resume.recv().unwrap();
             if request == Request::Damage {
                 frame.copy_with_damage(&buffer);
-            } else {
+                client.roundtrip();
+                assert!(client.app.events.is_empty(), "answered before the next change");
+            }
+            signal.send(()).unwrap();
+            resume.recv().unwrap();
+            if request != Request::Damage {
                 frame.copy(&buffer);
             }
             client.roundtrip();
@@ -276,7 +288,12 @@ fn obligation_zwlr_screencopy_frame_v1_copy() {
 
 #[test]
 fn obligation_zwlr_screencopy_frame_v1_copy_with_damage() {
-    let (events, _) = copy(2, Request::Damage, |_| {});
+    let (events, _) = copy(2, Request::Damage, |state| {
+        state.complete_capture_frame(tehuti::image_capture::CompletedFrame {
+            changed: true,
+            ..Default::default()
+        });
+    });
     assert!(
         matches!(
             events.as_slice(),

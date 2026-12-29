@@ -1,5 +1,6 @@
 //! A libseat-owned DRM output with GLES rendering and a pixman fallback.
 
+mod headless;
 mod mode;
 mod render;
 
@@ -9,7 +10,6 @@ use core::error::Error;
 use smithay::{
     backend::{
         drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmSurface, PlaneConfig, PlaneState},
-        renderer::damage::OutputDamageTracker,
         session::{Event, Session, libseat::LibSeatSession},
         udev::{UdevBackend, primary_gpu},
     },
@@ -22,7 +22,7 @@ use smithay::{
     utils::{DeviceFd, Rectangle, Transform},
 };
 use std::rc::Rc;
-use tehuti::state::Compositor;
+use tehuti::{frame::Damage, image_capture::CompletedFrame, state::Compositor};
 use tracing::{info, trace, warn};
 
 struct Tty {
@@ -46,9 +46,9 @@ struct Scanout {
     listed_modes: Vec<Mode>,
     output: Output,
     global: GlobalId,
-    damage: OutputDamageTracker,
+    damage: Damage,
     next: bool,
-    pending: bool,
+    pending: Option<CompletedFrame>,
     modeset: bool,
     recovery: tehuti::frame_recovery::Recovery,
     /// Frames drawn since start, which dates each scanout buffer's contents.
@@ -65,6 +65,14 @@ struct FrameStatistics {
 }
 
 impl FrameStatistics {
+    const fn new() -> Self {
+        Self {
+            drawn: 0,
+            unchanged: 0,
+            report: tehuti::pacing::Interval::new(tehuti::pacing::STATISTICS_PERIOD),
+        }
+    }
+
     fn count(&mut self, drawn: bool) {
         if drawn {
             self.drawn = self.drawn.saturating_add(1);
@@ -114,7 +122,9 @@ pub(crate) fn insert(
     display: &DisplayHandle,
     compositor: &mut Compositor,
 ) -> Result<crate::Redraw, Box<dyn Error>> {
-    let (session, notifier) = tehuti::backend::Backend::Tty.join_seat(LibSeatSession::new())?.ok_or("no seat")?;
+    let (session, notifier) = tehuti::backend::Backend::Tty
+        .join_seat(LibSeatSession::new())?
+        .ok_or("no seat")?;
     let udev = UdevBackend::new(session.seat())?;
     let path = primary_gpu(session.seat())?
         .or_else(|| udev.device_list().next().map(|(_, path)| path.to_owned()))
@@ -122,47 +132,42 @@ pub(crate) fn insert(
     let (initialized_tty, drm_notifier) = create_output_reporting_busy(session, path, display, compositor)?;
     let tty = Rc::new(RefCell::new(initialized_tty));
     let seat_tty = Rc::downgrade(&tty);
-    let (seat_token, keyboard_token) = crate::seat::insert(event_loop, tty.borrow().session.clone(), notifier, move |event| {
-        let Some(seat_tty) = seat_tty.upgrade() else { return Ok(()); };
-        let mut tty = seat_tty.borrow_mut();
-        match event {
-            Event::PauseSession => {
-                tty.device.pause();
-                if let Some(scanout) = &mut tty.scanout {
-                    scanout.pending = false;
-                    // Time away from the seat must not count as failed frames.
-                    scanout.recovery.reset();
+    let (seat_token, keyboard_token) = crate::seat::insert(
+        event_loop,
+        tty.borrow().session.clone(),
+        notifier,
+        move |event, input_compositor| {
+            let Some(seat_tty) = seat_tty.upgrade() else {
+                return Ok(());
+            };
+            let mut tty = seat_tty.borrow_mut();
+            match event {
+                Event::PauseSession => {
+                    tty.device.pause();
+                    if let Some(scanout) = &mut tty.scanout {
+                        scanout.pending = None;
+                        input_compositor.discard_capture_buffer();
+                        // Time away from the seat must not count as failed frames.
+                        scanout.recovery.reset();
+                    }
+                }
+                Event::ActivateSession => {
+                    tty.device.activate(true)?;
+                    tty.rescan_pending = true;
                 }
             }
-            Event::ActivateSession => {
-                tty.device.activate(true)?;
-                tty.rescan_pending = true;
-            }
-        }
-        Ok(())
-    })?;
+            Ok(())
+        },
+    )?;
     let frames_handle = Rc::new(event_loop.handle());
     let frames = tehuti::frame_recovery::Driver::new(&frames_handle, &tty, event_loop.get_signal());
     let flip_tty = tty.clone();
     let flip_frames = frames.clone();
     let drm_token = event_loop
         .handle()
-        .insert_source(drm_notifier, move |event, _, data| match event {
-            DrmEvent::VBlank(metadata) => {
-                trace!(?metadata, "DRM vblank");
-                if let Some(scanout) = &mut flip_tty.borrow_mut().scanout {
-                    scanout.pending = false;
-                }
-                flip_frames.render(data, true);
-            }
-            DrmEvent::Error(error) => {
-                // A lost flip event must not wedge scanout; the next frame retries it.
-                warn!(%error, "DRM event failed; continuing");
-                if let Some(scanout) = &mut flip_tty.borrow_mut().scanout {
-                    scanout.pending = false;
-                }
-                flip_frames.render(data, true);
-            }
+        .insert_source(drm_notifier, move |event, _, data| {
+            flip_tty.borrow_mut().finish_flip(event, &mut data.compositor);
+            flip_frames.render(data, true);
         })?;
     let udev_token = insert_device_watch(event_loop, udev, &tty)?;
     let wallpaper_token = insert_wallpaper_redraw(event_loop, frames.clone())?;
@@ -193,11 +198,21 @@ pub(crate) fn insert(
     })
 }
 
-type Frames = tehuti::frame_recovery::Driver<'static, LoopData, Tty>;
-
-fn insert_wallpaper_redraw(
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "conflicts with the workspace unreachable_pub lint"
+)]
+pub(crate) fn insert_headless(
     event_loop: &EventLoop<'static, LoopData>,
-    frames: Frames,
+    display: &DisplayHandle,
+    compositor: &mut Compositor,
+) -> Result<crate::Redraw, Box<dyn Error>> {
+    headless::insert(event_loop, display, compositor)
+}
+
+fn insert_wallpaper_redraw<Output: tehuti::frame_recovery::Frames<LoopData> + 'static>(
+    event_loop: &EventLoop<'static, LoopData>,
+    frames: tehuti::frame_recovery::Driver<'static, LoopData, Output>,
 ) -> Result<RegistrationToken, Box<dyn Error>> {
     let (ping, source) = smithay::reexports::calloop::ping::make_ping()?;
     let wallpaper_token = event_loop
@@ -402,8 +417,27 @@ fn mode_label(mode: &Mode) -> String {
 }
 
 impl Tty {
+    fn finish_flip(&mut self, event: DrmEvent, compositor: &mut Compositor) {
+        let Some(scanout) = &mut self.scanout else { return };
+        let frame = scanout.pending.take();
+        match event {
+            DrmEvent::VBlank(metadata) => {
+                trace!(?metadata, "DRM vblank");
+                if let Some(frame) = frame {
+                    compositor.complete_capture_frame(frame);
+                }
+            }
+            DrmEvent::Error(error) => {
+                warn!(%error, "DRM event failed; continuing");
+                compositor.discard_capture_buffer();
+                scanout.damage = Damage::from_output(&scanout.output);
+            }
+        }
+    }
+
     fn rescan(&mut self, data: &mut LoopData) {
         self.rescan_pending = false;
+        data.compositor.clear_capture_source();
         if let Err(error) = self.device.reset_state() {
             warn!(%error, "DRM state reset failed during connector rescan");
         }
@@ -510,27 +544,23 @@ impl Scanout {
             rollback: None,
             listed_modes,
             preview: None,
-            damage: OutputDamageTracker::from_output(&output),
+            damage: Damage::from_output(&output),
             output,
             global,
             next: false,
-            pending: false,
+            pending: None,
             modeset: true,
             recovery: tehuti::frame_recovery::Recovery::default(),
             drawn: 0,
             idle_frame_callbacks: tehuti::pacing::Interval::new(tehuti::pacing::IDLE_FRAME_CALLBACK),
-            statistics: FrameStatistics {
-                drawn: 0,
-                unchanged: 0,
-                report: tehuti::pacing::Interval::new(tehuti::pacing::STATISTICS_PERIOD),
-            },
+            statistics: FrameStatistics::new(),
         }
     }
 
     fn settings_request(&mut self, device: &DrmDevice, data: &mut LoopData) {
-        while let Some((index, persist)) =
-            tehuti::frame_recovery::when_idle(self.pending, || data.compositor.take_settings_request())
-        {
+        while let Some((index, persist)) = tehuti::frame_recovery::when_idle(self.pending.is_some(), || {
+            data.compositor.take_settings_request()
+        }) {
             let Some(mode) = self.listed_modes.get(index).copied() else {
                 data.compositor.display_mode_applied(None);
                 continue;
@@ -567,7 +597,7 @@ impl Scanout {
         request: tehuti::output_mode::Request,
         data: &mut LoopData,
     ) -> Result<(), String> {
-        if self.pending {
+        if self.pending.is_some() {
             return Err("output frame pending; retry the command".to_owned());
         }
         if self.preview.is_some() {
@@ -665,7 +695,7 @@ impl Scanout {
             self.output.current_scale().integer_scale(),
         );
         self.output.set_preferred(mode.into());
-        self.damage = OutputDamageTracker::from_output(&self.output);
+        self.damage = Damage::from_output(&self.output);
         data.compositor.fill_output();
     }
 
@@ -771,19 +801,19 @@ impl Scanout {
             crate::advance_time(data);
         }
         self.settings_request(device, data);
-        if self.pending {
+        if self.pending.is_some() {
             return Ok(None);
         }
         if self.recovery.retrying() {
             // The failed frame consumed its damage; redraw it whole.
-            self.damage = OutputDamageTracker::from_output(&self.output);
+            self.damage = Damage::from_output(&self.output);
         }
         let mut mode_error = None;
         let result = mode::retry(
             &mut (&mut *self, &mut *data),
             |(tty, data)| tty.render_frame(data, device),
             |(tty, data), error| {
-                tty.damage = OutputDamageTracker::from_output(&tty.output);
+                tty.damage = Damage::from_output(&tty.output);
                 if tty.recovery.fallback_attempted() || tty.reject_preview(data)? || !tty.modeset {
                     return Err(error);
                 }
@@ -850,7 +880,7 @@ impl Scanout {
             );
         }
         trace!(elapsed = ?started.elapsed(), "DRM frame committed");
-        self.pending = true;
+        self.pending = Some(drawn.capture);
         self.next = !self.next;
         self.idle_frame_callbacks.restart(started);
         data.compositor
@@ -890,4 +920,3 @@ fn plane(surface: &DrmSurface, framebuffer: framebuffer::Handle) -> PlaneState<'
         }),
     }
 }
-

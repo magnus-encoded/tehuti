@@ -630,7 +630,7 @@ pub fn initialize(
         .is_ok()
 }
 
-fn wallpaper() -> &'static Mutex<WallpaperCache> {
+pub(crate) fn wallpaper() -> &'static Mutex<WallpaperCache> {
     WALLPAPER.get_or_init(|| Mutex::new(WallpaperCache::from_collection(Collection::from_env())))
 }
 
@@ -805,6 +805,22 @@ where
     R::TextureId: Clone + Send + 'static,
     R::Error: 'static,
 {
+    let elements = output_elements(output, renderer, compositor, overlays, cache)?;
+    Ok(damage.render_output(renderer, framebuffer, age, &elements, [0.0, 0.0, 0.0, 1.0])?)
+}
+
+pub(crate) fn output_elements<'a, R>(
+    output: &Output,
+    renderer: &mut R,
+    compositor: &Compositor,
+    overlays: &'a [MemoryRenderBufferRenderElement<R>],
+    cache: &Mutex<WallpaperCache>,
+) -> Result<Vec<impl RenderElement<R> + use<'a, R>>, Box<dyn Error>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+    R::Error: 'static,
+{
     let background = background(output, renderer, cache).unwrap_or_else(|error| {
         tracing::warn!(%error, "wallpaper render failed; using black");
         None
@@ -829,7 +845,7 @@ where
     if let Some(background) = background {
         elements.push(OutputRenderElements::Wallpaper(WallpaperElement(background)));
     }
-    Ok(damage.render_output(renderer, framebuffer, age, &elements, [0.0, 0.0, 0.0, 1.0])?)
+    Ok(elements)
 }
 
 fn background<R>(

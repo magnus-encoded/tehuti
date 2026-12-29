@@ -62,6 +62,42 @@ impl Mode {
     }
 }
 
+#[derive(Debug)]
+pub struct Pace {
+    mode: Mode,
+    epoch: Instant,
+    next: Instant,
+}
+
+impl Pace {
+    #[must_use]
+    pub const fn new(mode: Mode, epoch: Instant) -> Self {
+        Self {
+            mode,
+            epoch,
+            next: epoch,
+        }
+    }
+
+    #[must_use]
+    pub fn ready(&self, now: Instant) -> bool {
+        now >= self.next
+    }
+
+    pub fn drew(&mut self, now: Instant) -> Instant {
+        self.next = self.mode.next_deadline(self.epoch, now);
+        self.next
+    }
+}
+
+#[must_use]
+pub fn software_renderer(name: &str) -> bool {
+    let lowercase = name.to_ascii_lowercase();
+    ["llvmpipe", "softpipe", "swrast", "software rasterizer"]
+        .iter()
+        .any(|software| lowercase.contains(software))
+}
+
 /// # Errors
 /// Lists the available render nodes when the selection is missing or ambiguous.
 pub fn render_node(directory: &Path, requested: Option<&Path>) -> Result<PathBuf, String> {
