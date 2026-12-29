@@ -1,5 +1,9 @@
+#[path = "support/phrases.rs"]
+pub mod phrases;
+
 #[cfg(test)]
 mod undo_dictation {
+    use super::phrases::unmapped_phrase;
     use proptest::prelude::*;
     use tehuti_core::{State, step};
     use tehuti_protocol::{Action, ButtonName, ButtonState, Event, KeyName, Text, parse_context};
@@ -59,7 +63,7 @@ mod undo_dictation {
     proptest! {
         #[test]
         fn the_first_press_deletes_exactly_the_last_phrase_and_later_presses_one_character(
-            phrase in "[a-zé]{1,8}( [a-z]{1,8}){0,4}",
+            phrase in unmapped_phrase("[a-zé]{1,8}( [a-z]{1,8}){0,4}"),
             later in 1usize..4,
         ) {
             let (state, typed) = say(terminal(), &phrase);
@@ -74,7 +78,7 @@ mod undo_dictation {
         }
 
         #[test]
-        fn anything_typed_since_the_phrase_makes_the_press_one_backspace(phrase in "[a-z]{1,8}") {
+        fn anything_typed_since_the_phrase_makes_the_press_one_backspace(phrase in unmapped_phrase("[a-z]{1,8}")) {
             let (state, _) = say(terminal(), &phrase);
             let (state, _) = say(state, "confirm");
             let (_, actions) = press_x(state);
@@ -82,7 +86,7 @@ mod undo_dictation {
         }
 
         #[test]
-        fn only_the_latest_phrase_is_undone(first in "[a-z]{1,8}", second in "[a-z]{1,8}") {
+        fn only_the_latest_phrase_is_undone(first in unmapped_phrase("[a-z]{1,8}"), second in unmapped_phrase("[a-z]{1,8}")) {
             let (state, _) = say(terminal(), &first);
             let (state, typed) = say(state, &second);
             let (_, actions) = press_x(state);
