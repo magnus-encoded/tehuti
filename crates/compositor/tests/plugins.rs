@@ -1925,6 +1925,11 @@ fn ctl_plugin_restart_refuses_a_shared_id() {
         restart(&mut harness, "org.example.plugin"),
         Err("several plugins have this id".into())
     );
+    harness.send([focus("test")]);
+    for plugin in ["plugin", "peer"] {
+        harness.pump_until(|test| !test.messages(plugin, "focus").is_empty());
+        assert_eq!(harness.messages(plugin, "initialize").len(), 1);
+    }
 }
 
 #[test]
@@ -1940,6 +1945,9 @@ fn ctl_plugin_restart_refuses_a_plugin_that_never_started() {
         restart(&mut harness, "org.example.plugin"),
         Err("the plugin has not started".into())
     );
+    let refused = Instant::now();
+    harness.pump_until(|_| refused.elapsed() > Duration::from_millis(500));
+    assert!(!harness.directory.path().join("plugin.log").exists());
 }
 
 #[test]

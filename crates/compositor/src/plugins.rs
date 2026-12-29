@@ -214,7 +214,7 @@ impl Plugins {
         if !entry.started {
             return Err("the plugin has not started");
         }
-        entry.restart_requested = true;
+        entry.restart_requested = entry.session.is_some();
         entry.restart = Backoff::new();
         Ok(())
     }
@@ -425,10 +425,18 @@ impl Plugins {
     }
 
     pub(crate) fn supervise_and_reload(&mut self) -> Vec<usize> {
-        let changes = self
+        let mut changes = self
             .watch
             .as_ref()
             .map_or_else(files::Changes::new, files::Watch::changes);
+        for entry in &mut self.entries {
+            if core::mem::take(&mut entry.restart_requested) {
+                entry.restart = Backoff::new();
+                if !matches!(changes.get(&entry.plugin), Some(Ok(_))) {
+                    drop(changes.insert(entry.plugin, Ok(entry.manifest.clone())));
+                }
+            }
+        }
         self.supervise_entries((self.clock)(), changes)
     }
 
@@ -439,10 +447,9 @@ impl Plugins {
     fn supervise_entries(&mut self, now: Instant, mut changes: files::Changes) -> Vec<usize> {
         let mut exited = Vec::new();
         for entry in &mut self.entries {
-            let manifest_applied = changes
+            let reload = changes
                 .remove(&entry.plugin)
                 .is_some_and(|change| entry.apply_change(change));
-            let reload = core::mem::take(&mut entry.restart_requested) || manifest_applied;
             let failed = entry.session.as_ref().is_some_and(|session| {
                 let mut session = session.borrow_mut();
                 let exit = entry.process.as_mut().and_then(Process::exit_reason);
@@ -454,14 +461,10 @@ impl Plugins {
                 exited.push(entry.plugin);
                 self.logged_clashes.retain(|(plugin, _)| *plugin != entry.plugin);
                 self.pad.clear(entry.plugin);
+                entry.clear_session();
                 if reload {
-                    if let Some(session) = &entry.session {
-                        session.borrow_mut().status = Status::Replaced;
-                    }
-                    entry.clear_session();
                     entry.stop_for_reload();
                 } else {
-                    entry.clear_session();
                     entry.process = None;
                     Self::schedule_restart(entry, now);
                 }
@@ -943,9 +946,6 @@ fn read_ready<Data: 'static>(
                     .borrow_mut()
                     .receive(bytes.get(..count).unwrap_or_default(), now);
                 compositor.advance_time();
-                if reader.borrow().status == Status::Replaced {
-                    return PostAction::Remove;
-                }
                 deliver(reader, compositor, deliveries, now, &mut || {
                     schedule_rest(upgrade_loop, reader, compositor_of);
                 });
