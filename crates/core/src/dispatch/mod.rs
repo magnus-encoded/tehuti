@@ -1091,7 +1091,7 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
             ..
         } | Input::ControllerDisconnected
     ) {
-        state.core.pad_taken_back = false;
+        state.core.set_pad_taken_back(false);
         state.takeback = Takeback::Idle;
         state.passthrough_buttons.clear();
         state.passthrough_ptt = false;
@@ -2344,7 +2344,7 @@ fn route_event(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
         *held = held.saturating_add(*elapsed);
         if *held >= Duration::from_millis(500) {
             state.takeback = Takeback::Fired;
-            state.core.pad_taken_back = !state.core.pad_taken_back;
+            state.core.set_pad_taken_back(!state.core.pad_taken_back);
             release_pad(state, Handoff::Takeback, effects);
         }
     }

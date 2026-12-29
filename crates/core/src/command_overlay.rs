@@ -310,16 +310,17 @@ pub(crate) fn build_groups(
     pad: PadFamily,
     level: crate::Level,
     modifier: Option<ButtonName>,
+    passthrough_app: bool,
 ) -> Vec<Group> {
     let context_title = active
         .map(|context| context.label().unwrap_or_else(|| context.app_id()).to_owned())
         .or_else(|| focused_app_id.map(str::to_owned))
         .unwrap_or_else(|| "Focused context".into());
-    let (context_entries, global_entries) = command_entries_for(active, global, pad, level, modifier);
+    let (context_entries, global_entries) =
+        command_entries_for(active, global, pad, level, modifier, passthrough_app);
     let context_items: Vec<Item> = context_entries.into_iter().map(from_ticker).collect();
     let mut global_items: Vec<Item> = global_entries.into_iter().map(from_ticker).collect();
 
-    let passthrough_app = level == crate::Level::App && active.is_some_and(Context::passthrough);
     append_builtin_global(&mut global_items, &context_items, pad, level, passthrough_app);
 
     vec![
