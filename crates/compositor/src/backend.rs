@@ -1,11 +1,42 @@
 //! Select the host window or the login session's seat without opening a device.
 
+pub mod headless;
+
 use std::ffi::OsStr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Backend {
     Nested,
     Tty,
+    Headless,
+}
+
+impl Backend {
+    /// # Errors
+    /// Rejects an unknown TEHUTI_OUTPUT.
+    pub fn choose(
+        output: Option<&OsStr>,
+        wayland: Option<&OsStr>,
+        display: Option<&OsStr>,
+    ) -> Result<Self, String> {
+        match output {
+            None => Ok(select(wayland, display)),
+            Some(value) if value == "headless" => Ok(Self::Headless),
+            Some(value) => Err(format!("invalid TEHUTI_OUTPUT={value:?}, expected headless")),
+        }
+    }
+
+    /// # Errors
+    /// A display session needs its seat to open the card.
+    pub fn join_seat<T, E: core::fmt::Display>(self, result: Result<T, E>) -> Result<Option<T>, E> {
+        match result {
+            Err(error) if self == Self::Headless => {
+                tracing::warn!(%error, "headless output has no seat, hardware keyboard and mouse unavailable");
+                Ok(None)
+            }
+            other => other.map(Some),
+        }
+    }
 }
 
 #[must_use]

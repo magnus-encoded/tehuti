@@ -61,7 +61,7 @@ pub fn acquire_for(
 ) -> Result<Option<InstanceLock>, InstanceError> {
     match backend {
         Backend::Nested => Ok(None),
-        Backend::Tty => acquire(runtime_directory).map(Some),
+        Backend::Tty | Backend::Headless => acquire(runtime_directory).map(Some),
     }
 }
 

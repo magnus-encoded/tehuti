@@ -4,7 +4,9 @@
     reason = "Smithay and winit pull in duplicate transitive versions outside our control"
 )]
 
+mod headless;
 mod nested;
+mod seat;
 mod segv_backtrace;
 mod tty;
 
@@ -62,7 +64,7 @@ pub(crate) struct LoopData {
 #[derive(Debug)]
 enum Frames {
     Backend,
-    Headless,
+    Test,
     /// Every DRM frame failed for a minute; the session exits with an error.
     Failed,
 }
@@ -228,8 +230,8 @@ fn config_command(arguments: &[std::ffi::OsString]) -> Result<ExitCode, Box<dyn 
     Ok(ExitCode::SUCCESS)
 }
 
-fn check_setup(headless: bool) -> Result<ExitCode, Box<dyn Error>> {
-    let root = if headless && let Some(path) = std::env::var_os("TEHUTI_TEST_SETUP_ROOT") {
+fn check_setup(test_driver: bool) -> Result<ExitCode, Box<dyn Error>> {
+    let root = if test_driver && let Some(path) = std::env::var_os("TEHUTI_TEST_SETUP_ROOT") {
         PathBuf::from(path)
     } else {
         PathBuf::from("/")
@@ -329,22 +331,20 @@ fn start_modality_log(compositor: &mut Compositor) {
 }
 
 fn insert_backend(
+    backend: tehuti::backend::Backend,
     event_loop: &EventLoop<'static, LoopData>,
     display: &smithay::reexports::wayland_server::DisplayHandle,
     compositor: &mut Compositor,
 ) -> Result<Option<Redraw>, Box<dyn Error>> {
-    Ok(
-        match tehuti::backend::select(
-            std::env::var_os("WAYLAND_DISPLAY").as_deref(),
-            std::env::var_os("DISPLAY").as_deref(),
-        ) {
-            tehuti::backend::Backend::Nested => {
-                nested::insert(event_loop, display, compositor)?;
-                None
-            }
-            tehuti::backend::Backend::Tty => Some(tty::insert(event_loop, display, compositor)?),
-        },
-    )
+    use tehuti::backend::Backend;
+    match backend {
+        Backend::Nested => {
+            nested::insert(event_loop, display, compositor)?;
+            Ok(None)
+        }
+        Backend::Tty => tty::insert(event_loop, display, compositor).map(Some),
+        Backend::Headless => headless::insert(event_loop, display, compositor).map(Some),
+    }
 }
 
 /// Exit codes for a start refused before any session setup.
@@ -375,17 +375,17 @@ fn run_control(arguments: Vec<std::ffi::OsString>) -> Result<ExitCode, Box<dyn E
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
     let mut arguments = std::env::args_os().skip(1).peekable();
-    let headless = arguments
+    let test_driver = arguments
         .peek()
         .is_some_and(|argument| argument == "--test-driver");
-    if headless {
+    if test_driver {
         let _flag = arguments.next();
     }
     let (context_directory, program, application) = match tehuti::cli::parse(arguments) {
         Ok(tehuti::cli::Invocation::Ctl(arguments)) => return run_control(arguments),
         Ok(tehuti::cli::Invocation::Help) => return print_usage(),
         Ok(tehuti::cli::Invocation::Version) => return print_version(),
-        Ok(tehuti::cli::Invocation::CheckSetup) => return check_setup(headless),
+        Ok(tehuti::cli::Invocation::CheckSetup) => return check_setup(test_driver),
         Ok(tehuti::cli::Invocation::CheckConfig(rest)) => return check_config(rest.into_iter()),
         Ok(tehuti::cli::Invocation::Config(rest)) => return config_command(&rest),
         Ok(tehuti::cli::Invocation::InstallSkill(path)) => return install_skill(path),
@@ -403,13 +403,14 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
             );
         }
     };
-    let backend = if headless {
+    let backend = if test_driver {
         tehuti::backend::Backend::Nested
     } else {
-        tehuti::backend::select(
+        tehuti::backend::Backend::choose(
+            std::env::var_os("TEHUTI_OUTPUT").as_deref(),
             std::env::var_os("WAYLAND_DISPLAY").as_deref(),
             std::env::var_os("DISPLAY").as_deref(),
-        )
+        )?
     };
     let _instance = match tehuti::instance::acquire_from_env(backend) {
         Ok(lock) => lock,
@@ -422,7 +423,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
             return refuse(&error, code);
         }
     };
-    match start_session(&context_directory, program, application, headless, backend) {
+    match start_session(&context_directory, program, application, test_driver, backend) {
         Err(error) if error.is::<tehuti::drm_holders::DeviceBusy>() => {
             error!("{error}");
             refuse(&error, EXIT_DEVICE_BUSY)
@@ -436,7 +437,7 @@ fn start_session(
     context_directory: &std::ffi::OsStr,
     program: Option<std::ffi::OsString>,
     application: Vec<std::ffi::OsString>,
-    headless: bool,
+    test_driver: bool,
     backend: tehuti::backend::Backend,
 ) -> Result<ExitCode, Box<dyn Error>> {
     initialize_tracing();
@@ -444,15 +445,9 @@ fn start_session(
     warn_if_niced();
 
     let mut event_loop: EventLoop<LoopData> = EventLoop::try_new()?;
-    let mut driver = if backend == tehuti::backend::Backend::Nested {
-        let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or("test driver requires XDG_RUNTIME_DIR")?;
-        Some(tehuti::driver::Driver::bind(
-            std::path::Path::new(&runtime),
-            backend,
-        )?)
-    } else {
-        None
-    };
+    let mut driver = tehuti::driver::Driver::for_backend(
+        backend, std::env::var_os("XDG_RUNTIME_DIR").as_deref().map(std::path::Path::new),
+    )?;
     if std::env::var_os("TEHUTI_SAY").is_some_and(|value| value == "1") {
         let fifo = std::env::var_os("XDG_RUNTIME_DIR")
             .ok_or_else(|| {
@@ -491,7 +486,7 @@ fn start_session(
     }
     let mut display: Display<Compositor> = Display::new()?;
     let mut compositor = Compositor::new(&display.handle())?;
-    if headless && let Some(root) = std::env::var_os("TEHUTI_TEST_BACKLIGHT_ROOT") {
+    if test_driver && let Some(root) = std::env::var_os("TEHUTI_TEST_BACKLIGHT_ROOT") {
         compositor.set_brightness_backend(tehuti::brightness::Backend::with_sysfs_and_ddc(
             root.into(),
             |_| Err(tehuti::brightness::Error::NoDevice),
@@ -548,11 +543,11 @@ fn start_session(
     {
         warn!(%error, "controller watch unavailable; periodic discovery continues");
     }
-    let redraw = if headless {
+    let redraw = if test_driver {
         tehuti::driver::headless_output(&display.handle(), &mut compositor)?;
         None
     } else {
-        insert_backend(&event_loop, &display.handle(), &mut compositor)?
+        insert_backend(backend, &event_loop, &display.handle(), &mut compositor)?
     };
     if let Some(driver) = driver.as_mut() {
         let _scene = driver.execute(&mut compositor, tehuti::driver::Request::Scene)?;
@@ -576,7 +571,7 @@ fn start_session(
     };
 
     // Only the real session registers; nested runs must not touch the host's session target.
-    let _registration = (backend == tehuti::backend::Backend::Tty && !headless).then(|| {
+    let _registration = driver.is_none().then(|| {
         tehuti::session_registration::Registration::start(
             &socket_name,
             tehuti::child_process::display(),
@@ -629,9 +624,9 @@ fn start_session(
         control_directory: PathBuf::from(context_directory),
         control_mode: tehuti::output_mode::Temporary::default(),
         driver,
-        key_release: tehuti::key_release::KeyRelease::for_session(headless),
-        frames: if headless {
-            Frames::Headless
+        key_release: tehuti::key_release::KeyRelease::for_session(test_driver),
+        frames: if test_driver {
+            Frames::Test
         } else {
             Frames::Backend
         },
@@ -813,8 +808,8 @@ fn start_watchdog(data: &LoopData) -> Option<tehuti::watchdog::Heartbeat> {
 }
 
 fn poll_test_session(data: &mut LoopData, signal: &calloop::LoopSignal) {
-    if data.driver.is_some() || matches!(data.frames, Frames::Headless) {
-        poll_nested_control(data);
+    if data.driver.is_some() || matches!(data.frames, Frames::Test) {
+        poll_fixed_output_control(data);
     }
     if let Some(driver) = data.driver.as_mut() {
         driver.poll(&mut data.compositor);
@@ -838,7 +833,7 @@ fn run(
         heartbeat.iter().for_each(tehuti::watchdog::Heartbeat::beat);
         termination.stop_if_requested(&signal);
         poll_test_session(data, &signal);
-        if matches!(data.frames, Frames::Headless) {
+        if matches!(data.frames, Frames::Test) {
             if let Some(output) = data.compositor.output.as_ref() {
                 for window in data.compositor.space.elements() {
                     window.send_frame(
@@ -1480,7 +1475,7 @@ fn pump_virtual_pads(data: &mut LoopData) {
     }
 }
 
-fn poll_nested_control(data: &mut LoopData) {
+fn poll_fixed_output_control(data: &mut LoopData) {
     if let Some(mut control) = data.control.take() {
         control.poll(|command| {
             if let tehuti::ctl::Command::DisplayMode { mode: value } = command {

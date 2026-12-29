@@ -196,6 +196,7 @@ pub struct Compositor {
     mouse_mode: bool,
     pub space: Space<LayoutWindow>,
     pub output: Option<Output>,
+    headless: Option<(std::path::PathBuf, bool)>,
     dispatch: tehuti_core::dispatch::State,
     menu_config: crate::system_menu::Config,
     display_holders: Option<(std::path::PathBuf, std::path::PathBuf)>,
@@ -481,6 +482,7 @@ impl Compositor {
         let mut compositor = Self {
             menu_config: crate::system_menu::Config::default(),
             display_holders: None,
+            headless: None,
             holders_cache: Vec::new(),
             exit_hold: None,
             menu_failures: std::sync::mpsc::channel(),

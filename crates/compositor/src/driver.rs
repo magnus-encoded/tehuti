@@ -137,6 +137,16 @@ pub struct Driver {
 }
 
 impl Driver {
+    /// # Errors
+    /// Returns an error if a test session cannot bind its driver socket.
+    pub fn for_backend(backend: Backend, runtime: Option<&Path>) -> io::Result<Option<Self>> {
+        if backend != Backend::Nested {
+            return Ok(None);
+        }
+        let path = runtime.ok_or_else(|| io::Error::other("test driver requires XDG_RUNTIME_DIR"))?;
+        Self::bind(path, backend).map(Some)
+    }
+
     /// Creates a private socket, refusing every seat backend.
     /// # Errors
     /// Returns an error for a live backend or an unavailable socket path.
