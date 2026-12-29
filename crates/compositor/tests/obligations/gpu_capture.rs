@@ -121,7 +121,7 @@ fn marker(buffer: &Dmabuf) -> u8 {
     bytes[0]
 }
 
-pub fn check_offer(version: u32, gpu: bool) {
+pub(crate) fn check_offer(version: u32, gpu: bool) {
     let (events, _) = run_configured(
         false,
         move |stream, _, _, _| {
@@ -184,7 +184,7 @@ impl Fence for PipeFence {
     }
 }
 
-pub fn check_fenced_copy(exportable: bool) {
+pub(crate) fn check_fenced_copy(exportable: bool) {
     let (read, write) = rustix::pipe::pipe().unwrap();
     let device = Rc::new(core::cell::RefCell::new(()));
     let (events, _) = run_configured(
@@ -268,7 +268,7 @@ fn present_secret(state: &mut Compositor) {
     assert!(state.secret_confirmation_text().is_none(), "prompt still open");
 }
 
-pub fn check_secret() {
+pub(crate) fn check_secret() {
     let (events, _) = run_configured(
         false,
         |stream, signal, resume, _| {
@@ -288,7 +288,7 @@ pub fn check_secret() {
     );
 }
 
-pub fn check_damage(resize: bool) {
+pub(crate) fn check_damage(resize: bool) {
     let mut changed = false;
     let (events, _) = run_configured(
         false,
@@ -348,7 +348,7 @@ pub fn check_damage(resize: bool) {
     }
 }
 
-pub fn check_recovery() {
+pub(crate) fn check_recovery() {
     let _results = run_configured(
         false,
         |stream, _, _, _| {
@@ -375,7 +375,7 @@ pub fn check_recovery() {
                 3 => Err("cannot bind client buffer".into()),
                 4 => Ok(SyncPoint::signaled()),
                 _ => panic!("invalid buffer reached renderer"),
-            })
+            });
         },
         |_| {},
     );
