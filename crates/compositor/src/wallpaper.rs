@@ -168,6 +168,20 @@ impl Collection {
                 index
             });
         let locked = entry_locks(&entries, release, all || unlocked);
+        let default = legacy.or_else(|| {
+            CODENAMES
+                .get(release)
+                .and_then(|default| entries.iter().position(|(name, _)| name == default))
+        });
+        Self::from_entries(store, entries, locked, default)
+    }
+
+    fn from_entries(
+        store: crate::display_mode_store::Store,
+        entries: Vec<(String, image::DynamicImage)>,
+        locked: Vec<bool>,
+        default: Option<usize>,
+    ) -> Self {
         let thumbnails = entries
             .iter()
             .map(|(_, image)| {
@@ -187,12 +201,7 @@ impl Collection {
                 .filter(|index| !locked.get(*index).copied().unwrap_or(true))
         });
         let current = saved_current
-            .or(legacy)
-            .or_else(|| {
-                CODENAMES
-                    .get(release)
-                    .and_then(|default| entries.iter().position(|(name, _)| name == default))
-            })
+            .or(default)
             .or_else(|| locked.iter().position(|locked| !locked));
         let image = current.and_then(|index| entries.get(index).map(|(_, image)| image.clone()));
         Self {
@@ -604,8 +613,24 @@ pub fn thumbnail(index: usize) -> Option<image::RgbaImage> {
     Some(cache.collection.as_ref()?.thumbnails().get(index)?.clone())
 }
 
+static WALLPAPER: std::sync::OnceLock<Mutex<WallpaperCache>> = std::sync::OnceLock::new();
+
+#[must_use]
+pub fn initialize(
+    store: crate::display_mode_store::Store,
+    images: Vec<(String, image::DynamicImage, bool)>,
+) -> bool {
+    let (entries, locked) = images
+        .into_iter()
+        .map(|(name, image, locked)| ((name, image), locked))
+        .unzip();
+    let collection = Collection::from_entries(store, entries, locked, None);
+    WALLPAPER
+        .set(Mutex::new(WallpaperCache::from_collection(collection)))
+        .is_ok()
+}
+
 fn wallpaper() -> &'static Mutex<WallpaperCache> {
-    static WALLPAPER: std::sync::OnceLock<Mutex<WallpaperCache>> = std::sync::OnceLock::new();
     WALLPAPER.get_or_init(|| Mutex::new(WallpaperCache::from_collection(Collection::from_env())))
 }
 

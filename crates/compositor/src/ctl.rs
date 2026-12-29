@@ -49,6 +49,22 @@ pub enum Volume {
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum Audio {
+    Outputs,
+    SetOutput(u32),
+    NextOutput,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Wallpaper {
+    List,
+    Set(String),
+    Next,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Record {
     Start,
     Stop,
@@ -65,10 +81,27 @@ pub enum Settings {
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum Reply {
-    Volume { volume: Percentage, muted: bool },
-    Brightness { brightness: Percentage },
-    Recording { recording: bool },
-    Settings { open: bool },
+    Volume {
+        volume: Percentage,
+        muted: bool,
+    },
+    Outputs {
+        outputs: Vec<Value>,
+    },
+    Output {
+        #[serde(rename = "id")]
+        node_id: u32,
+        changed: bool,
+    },
+    Brightness {
+        brightness: Percentage,
+    },
+    Recording {
+        recording: bool,
+    },
+    Settings {
+        open: bool,
+    },
 }
 
 pub(crate) type Responder = mpsc::Sender<Result<Reply, String>>;
@@ -85,6 +118,10 @@ impl Command {
             self,
             Self::Volume {
                 action: Volume::Set(_) | Volume::Mute | Volume::Unmute
+            } | Self::Audio {
+                action: Audio::SetOutput(_) | Audio::NextOutput
+            } | Self::Wallpaper {
+                action: Wallpaper::Set(_) | Wallpaper::Next
             } | Self::Brightness { percent: Some(_) }
                 | Self::Record {
                     action: Record::Start | Record::Stop
@@ -118,6 +155,12 @@ pub enum Command {
     Status,
     Volume {
         action: Volume,
+    },
+    Audio {
+        action: Audio,
+    },
+    Wallpaper {
+        action: Wallpaper,
     },
     Brightness {
         percent: Option<Percentage>,

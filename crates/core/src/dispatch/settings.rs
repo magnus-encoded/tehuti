@@ -550,9 +550,23 @@ impl Settings {
         self.wallpaper_selected = self.wallpaper_current;
     }
 
+    #[must_use]
+    pub fn wallpaper_name(&self, index: usize) -> Option<&str> {
+        if *self.wallpaper_locked.get(index)? {
+            return None;
+        }
+        self.wallpapers.get(index).map(String::as_str)
+    }
+
+    #[must_use]
+    pub fn next_wallpaper(&self, start: usize) -> Option<usize> {
+        (start..self.wallpapers.len()).find(|index| self.wallpaper_name(*index).is_some())
+    }
+
     pub(super) fn wallpaper_saved(&mut self, index: usize) {
-        if index < self.wallpapers.len() && !self.wallpaper_locked.get(index).copied().unwrap_or(true) {
+        if self.wallpaper_name(index).is_some() {
             self.wallpaper_current = index;
+            self.wallpaper_selected = index;
         }
     }
 
@@ -565,16 +579,14 @@ impl Settings {
             ButtonName::DpadUp | ButtonName::DpadLeft => {
                 if let Some(index) = (0..self.wallpaper_selected)
                     .rev()
-                    .find(|index| !self.wallpaper_locked.get(*index).copied().unwrap_or(true))
+                    .find(|index| self.wallpaper_name(*index).is_some())
                 {
                     self.wallpaper_selected = index;
                     effects.push(Effect::WallpaperPreview(index));
                 }
             }
             ButtonName::DpadDown | ButtonName::DpadRight if !self.wallpapers.is_empty() => {
-                if let Some(index) = (self.wallpaper_selected.saturating_add(1)..self.wallpapers.len())
-                    .find(|index| !self.wallpaper_locked.get(*index).copied().unwrap_or(true))
-                {
+                if let Some(index) = self.next_wallpaper(self.wallpaper_selected.saturating_add(1)) {
                     self.wallpaper_selected = index;
                     effects.push(Effect::WallpaperPreview(index));
                 }

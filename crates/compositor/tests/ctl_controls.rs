@@ -103,6 +103,8 @@ fn ctl_new_commands_print_help_and_json() {
             (&["brightness"], "brightness [PCT]"),
             (&["record", "status"], "record start|stop|status"),
             (&["settings", "close"], "settings open|close"),
+            (&["audio", "outputs"], "audio outputs|set-output ID|next-output"),
+            (&["wallpaper", "list"], "wallpaper list|set NAME|next"),
         ] {
             let help = session.run(&[words[0], "--help"]);
             assert!(help.status.success());
@@ -112,9 +114,147 @@ fn ctl_new_commands_print_help_and_json() {
     });
 }
 
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
+fn ctl_audio_lists_and_sets_outputs() {
+    isolated(|session| {
+        let list = &["audio", "outputs"];
+        let initial = session.query(list);
+        assert_eq!(
+            initial,
+            json!({"outputs":[
+                {"id":42,"name":"Desk","current":true},
+                {"id":7,"name":"Headphones","current":false},
+                {"id":23,"name":"Monitor","current":false}
+            ]})
+        );
+        let node_id = initial["outputs"][1]["id"].to_string();
+        assert_eq!(
+            session.query(&["audio", "set-output", &node_id]),
+            json!({"id":7,"changed":true})
+        );
+        let selected = session.query(list);
+        assert_eq!(selected["outputs"][0]["current"], false);
+        assert_eq!(selected["outputs"][1]["current"], true);
+        assert_eq!(selected["outputs"][2]["current"], false);
+        session.error(&["audio", "set-output", "99"], "disconnected");
+        assert_eq!(session.query(list), selected);
+    });
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
+fn ctl_next_output_follows_the_chord() {
+    isolated(|session| {
+        let next = &["audio", "next-output"];
+        for node_id in [7, 23, 42] {
+            assert_eq!(session.query(next), json!({"id":node_id,"changed":true}));
+            let listed = session.query(&["audio", "outputs"]);
+            let current: Vec<_> = listed["outputs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|entry| entry["current"].as_bool().unwrap())
+                .map(|entry| entry["id"].as_u64().unwrap())
+                .collect();
+            assert_eq!(current, [node_id]);
+        }
+        session.desktop.set_volume_backend(
+            tehuti::volume::Backend::with_command(|args| {
+                if args == ["status"] {
+                    Ok("Audio\n  Sinks:\n  * 42. Desk".into())
+                } else {
+                    Err("unexpected audio change".into())
+                }
+            })
+            .unwrap(),
+        );
+        assert_eq!(session.query(next), json!({"id":42,"changed":false}));
+    });
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
+fn ctl_wallpaper_sets_and_saves() {
+    isolated(|session| {
+        session.map_output();
+        let list = &["wallpaper", "list"];
+        let initial = session.query(list);
+        assert_eq!(initial["wallpapers"][0]["current"], true);
+        let name = initial["wallpapers"][2]["name"].as_str().unwrap();
+        assert_eq!(name, "Paper Kite");
+        assert_eq!(session.query(&["wallpaper", "set", name]), json!({"name":name}));
+        session.check_wallpaper(name, 2, 120);
+        assert_eq!(session.query(&["wallpaper", "next"])["name"], "Glass Pond");
+        session.check_wallpaper("Glass Pond", 3, 200);
+        let before = session.query(list);
+        session.error(&["wallpaper", "set", "missing"], "unknown wallpaper");
+        assert_eq!(session.query(list), before);
+        session.check_wallpaper("Glass Pond", 3, 200);
+        assert_eq!(session.query(&["wallpaper", "next"])["name"], "Clay Moon");
+        session.check_wallpaper("Clay Moon", 0, 40);
+    });
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
+fn ctl_wallpaper_never_names_or_picks_a_locked_one() {
+    isolated(|session| {
+        let list = &["wallpaper", "list"];
+        let initial = session.query(list);
+        assert_eq!(
+            initial,
+            json!({"wallpapers":[
+                {"name":"Clay Moon","current":true,"locked":false},
+                {"locked":true},
+                {"name":"Paper Kite","current":false,"locked":false},
+                {"name":"Glass Pond","current":false,"locked":false}
+            ]})
+        );
+        let denied = session.run(&["wallpaper", "set", "Tin Cloud", "--json"]);
+        let absent = session.run(&["wallpaper", "set", "missing", "--json"]);
+        assert!(!denied.status.success());
+        assert_eq!(denied.status, absent.status);
+        assert_eq!(denied.stdout, absent.stdout);
+        assert_eq!(denied.stderr, absent.stderr);
+        assert_eq!(session.query(list), initial);
+        assert!(!session.root.join("tehuti/wallpaper").exists());
+        assert_eq!(session.query(&["wallpaper", "next"])["name"], "Paper Kite");
+        assert_eq!(session.query(list)["wallpapers"][2]["current"], true);
+    });
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
+fn ctl_audio_and_wallpaper_wait_for_an_open_prompt() {
+    use tehuti_core::choice::{Choice, Entry, Outcome};
+    isolated(|session| {
+        session
+            .desktop
+            .open_choice(Choice::yes_no("Approve?", Entry::new("Yes"), Entry::new("No")));
+        session.check_read_only();
+        assert_eq!(session.desktop.choice().unwrap().outcome(), Outcome::Pending);
+    });
+}
+
 #[cfg(test)]
 mod tests {
-    use core::time::Duration;
+    use core::{fmt::Write as _, time::Duration};
     use serde_json::Value;
     use smithay::reexports::wayland_server::Display;
     use std::{
@@ -166,8 +306,21 @@ mod tests {
     fn audio() -> volume::Backend {
         let mut level = 25u8;
         let mut muted = false;
+        let mut selected = String::from("42");
         volume::Backend::with_command(move |args| {
             match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+                ["status"] => {
+                    let mut status = String::from("Audio\n  Sinks:\n");
+                    for (node_id, name) in [("42", "Desk"), ("7", "Headphones"), ("23", "Monitor")] {
+                        let mark = if node_id == selected { "*" } else { " " };
+                        writeln!(status, "    {mark} {node_id}. {name}").unwrap();
+                    }
+                    Ok(status)
+                }
+                ["set-default", node_id] => {
+                    (*node_id).clone_into(&mut selected);
+                    Ok(String::new())
+                }
                 ["get-volume", "@DEFAULT_AUDIO_SINK@"] => Ok(format!(
                     "Volume: {}.{:02}{}",
                     level / 100,
@@ -186,6 +339,25 @@ mod tests {
             }
         })
         .unwrap()
+    }
+
+    fn wallpapers(root: &std::path::Path) {
+        let images = [
+            ("Clay Moon", 40, false),
+            ("Tin Cloud", 80, true),
+            ("Paper Kite", 120, false),
+            ("Glass Pond", 200, false),
+        ]
+        .into_iter()
+        .map(|(name, shade, locked)| {
+            let image = image::RgbaImage::from_pixel(16, 9, image::Rgba([shade, shade, shade, 255]));
+            (name.to_owned(), image.into(), locked)
+        })
+        .collect();
+        assert!(tehuti::wallpaper::initialize(
+            tehuti::display_mode_store::Store::new(root.join("tehuti/wallpaper")),
+            images
+        ));
     }
 
     #[expect(
@@ -221,6 +393,7 @@ mod tests {
         }
         let path = PathBuf::from(std::env::var_os("TEHUTI_CTL_CONTROLS_TEST").unwrap());
         assert_eq!(path, PathBuf::from(std::env::var_os("HOME").unwrap()));
+        wallpapers(&path);
         let display = Display::<Compositor>::new().unwrap();
         let mut desktop = Compositor::new(&display.handle()).unwrap();
         let capture = Rc::new(core::cell::RefCell::new(()));
@@ -248,6 +421,63 @@ mod tests {
     }
 
     impl Session {
+        pub(super) fn map_output(&mut self) {
+            use smithay::output::{Mode, Output as Screen, PhysicalProperties, Subpixel};
+            self.desktop.clear_capture_source();
+            let screen = Screen::new(
+                "test".into(),
+                PhysicalProperties {
+                    size: (0, 0).into(),
+                    subpixel: Subpixel::Unknown,
+                    make: "Example".into(),
+                    model: "Test".into(),
+                },
+            );
+            tehuti::scale::apply(
+                &screen,
+                Mode {
+                    size: (640, 360).into(),
+                    refresh: 60_000,
+                },
+                1,
+            );
+            self.desktop.space.map_output(&screen, (0, 0));
+            self.desktop.output = Some(screen);
+            self.desktop.fill_output();
+        }
+
+        pub(super) fn check_wallpaper(&mut self, name: &str, index: usize, shade: u8) {
+            assert_eq!(
+                fs::read_to_string(self.root.join("tehuti/wallpaper")).unwrap(),
+                name
+            );
+            assert_eq!(
+                self.query(&["wallpaper", "list"])["wallpapers"][index]["current"],
+                true
+            );
+            let path = self.root.join("frame.png");
+            let _shot = self.query(&["shot", "output", path.to_str().unwrap()]);
+            let frame = image::open(path).unwrap().to_rgba8();
+            assert_eq!(frame.get_pixel(160, 180).0, [shade, shade, shade, 255]);
+        }
+
+        pub(super) fn check_read_only(&mut self) {
+            for words in [
+                &["audio", "set-output", "7"][..],
+                &["audio", "next-output"],
+                &["wallpaper", "set", "Paper Kite"],
+                &["wallpaper", "next"],
+            ] {
+                self.error(words, "approval");
+            }
+            assert_eq!(self.query(&["audio", "outputs"])["outputs"][0]["current"], true);
+            assert_eq!(
+                self.query(&["wallpaper", "list"])["wallpapers"][0]["current"],
+                true
+            );
+            assert!(!self.root.join("tehuti/wallpaper").exists());
+        }
+
         pub(super) fn run(&mut self, words: &[&str]) -> Output {
             let mut child = Command::new(env!("CARGO_BIN_EXE_tehuti"))
                 .args(["ctl", "--socket"])
@@ -292,6 +522,27 @@ mod tests {
         pub(super) fn scene(&mut self) -> Value {
             self.driver.execute(&mut self.desktop, Request::Scene).unwrap()
         }
+    }
+
+    #[test]
+    fn an_open_menu_keeps_audio_and_wallpaper_read_only() {
+        use tehuti_protocol::{ButtonName, ButtonState, Event};
+        isolated(|session| {
+            let name = ButtonName::Guide;
+            session.desktop.handle(&Event::Button {
+                name,
+                state: ButtonState::Pressed,
+            });
+            session.desktop.handle(&Event::Tick {
+                elapsed: Duration::from_millis(500),
+            });
+            session.desktop.handle(&Event::Button {
+                name,
+                state: ButtonState::Released,
+            });
+            assert!(session.desktop.system_menu().is_some());
+            session.check_read_only();
+        });
     }
 
     #[test]
