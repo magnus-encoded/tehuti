@@ -29,7 +29,10 @@ pub fn marked_notice_buffer(text: &str, marked_line: Option<usize>) -> MemoryRen
     let visible_lines = wrapped_notice_lines(text);
     let widths: Vec<_> = visible_lines
         .iter()
-        .map(|(_, line)| Canvas::line_width(line, FONT_SIZE))
+        .map(|(_, line)| {
+            let (indent, label) = indented(line);
+            indent.saturating_add(Canvas::line_width(label, FONT_SIZE))
+        })
         .collect();
     let marker =
         marked_line.and_then(|marked| visible_lines.iter().rposition(|(source, _)| *source == marked));
@@ -53,9 +56,15 @@ pub fn marked_notice_buffer(text: &str, marked_line: Option<usize>) -> MemoryRen
     canvas.rectangle(0, 0, width, height, [32, 32, 32, 255]);
     for (row, ((_, line), line_width)) in visible_lines.iter().zip(widths).enumerate() {
         let top = row.saturating_mul(30);
+        let (indent, label) = indented(line);
         canvas.line(
-            (PADDING, top.saturating_add(2), width.saturating_sub(PADDING), 30),
-            &[(line, [255; 4])],
+            (
+                PADDING.saturating_add(indent),
+                top.saturating_add(2),
+                width.saturating_sub(PADDING),
+                30,
+            ),
+            &[(label, [255; 4])],
             FONT_SIZE,
         );
         if marker == Some(row) {
@@ -64,6 +73,11 @@ pub fn marked_notice_buffer(text: &str, marked_line: Option<usize>) -> MemoryRen
         }
     }
     MemoryRenderBuffer::from_slice(&canvas.pixels, Fourcc::Argb8888, size, 1, Transform::Normal, None)
+}
+
+fn indented(line: &str) -> (usize, &str) {
+    line.strip_prefix("  ")
+        .map_or((0, line), |label| (Canvas::line_width("> ", FONT_SIZE), label))
 }
 
 fn draw_dot(pixels: &mut [u8], width: usize, centre: (usize, usize)) {

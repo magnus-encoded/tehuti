@@ -133,12 +133,30 @@ mod tests {
     }
 
     #[test]
+    fn a_menu_label_stays_in_place_when_its_row_is_selected() {
+        let last_ink_column = |text: &str| {
+            let pixels = notice_pixels(text);
+            let width = pixels.len() / 4 / 32;
+            let cells = pixels.as_chunks::<4>().0;
+            cells
+                .iter()
+                .enumerate()
+                .filter(|(_, pixel)| **pixel != BACKGROUND)
+                .map(|(index, _)| index % width)
+                .max()
+        };
+        assert_eq!(last_ink_column("> SETTINGS"), last_ink_column("  SETTINGS"));
+    }
+
+    #[test]
     fn capitals_stand_fourteen_pixels_tall() {
         let pixels = notice_pixels("H");
         let ink_rows = pixels
             .as_chunks::<4>()
             .0
-            .chunks_exact(64)
+            .as_chunks::<64>()
+            .0
+            .iter()
             .filter(|row| row.iter().any(|pixel| *pixel != BACKGROUND))
             .count();
         assert_eq!(ink_rows, 14);
