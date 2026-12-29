@@ -379,7 +379,7 @@ impl Plugins {
     }
 
     fn start_entry(start: &Start, entry: &mut Entry, now: Instant) {
-        if entry.session.is_none() && entry.restart.due(now) {
+        if entry.session.is_none() && !entry.restart_requested && entry.restart.due(now) {
             if let Some(process) = &mut entry.process {
                 if process.exit_reason().is_none() {
                     return;
@@ -387,7 +387,6 @@ impl Plugins {
                 entry.process = None;
             }
             entry.started = true;
-            entry.restart_requested = false;
             entry.restart.started();
             match start(&entry.manifest) {
                 Ok(Running {

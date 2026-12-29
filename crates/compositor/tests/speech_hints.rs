@@ -14,7 +14,7 @@ root = os.path.dirname(os.path.abspath(__file__))
 json.loads(sys.stdin.readline())
 print(json.dumps({'jsonrpc': '2.0', 'id': 0, 'result': {'protocol_version': 0, 'encoding': 'json', 'events': ['focus']}}), flush=True)
 last = None
-while True:
+while not os.path.exists(os.path.join(root, 'quit')):
     if select.select([sys.stdin], [], [], 0.02)[0] and not sys.stdin.readline():
         break
     path = os.path.join(root, 'hints.json')
@@ -121,6 +121,26 @@ for line in sys.stdin:
         harness.await_words("hint chat with guild");
         harness.focus("elsewhere");
         harness.await_words("");
+    }
+
+    #[test]
+    fn hints_end_when_a_clock_tick_is_first_to_notice_the_exit() {
+        let mut harness = Harness::new();
+        harness.hints(&["hint alpha"]);
+        harness.focus("chatty");
+        harness.await_words("hint alpha");
+        let root = harness.directory.path().to_owned();
+        std::fs::remove_file(root.join("plugin.py")).unwrap();
+        std::fs::write(root.join("quit"), "").unwrap();
+        let started = Instant::now();
+        while !read(&root.join("words")).is_empty() {
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "the sidecar still has the hints of an exited plugin"
+            );
+            harness.compositor.advance_time();
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     #[test]

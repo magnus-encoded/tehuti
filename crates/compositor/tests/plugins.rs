@@ -94,6 +94,11 @@ pub mod plugins {
             }
         }
 
+        pub(super) fn tick_without_events(&mut self, elapsed: Duration) {
+            self.now.set(self.now.get().checked_add(elapsed).unwrap());
+            self.compositor.advance_time();
+        }
+
         pub(super) fn dispatch_once(&mut self) {
             self.event_loop
                 .dispatch(Duration::from_millis(5), &mut self.compositor)
@@ -1839,6 +1844,27 @@ fn ctl_plugin_restart_skips_the_failure_wait() {
         harness.pump_until(|test| launches(test).len() == 2 && waits() == 2);
         let _reply = restart(&mut harness, "org.example.plugin").unwrap();
         harness.pump(Duration::ZERO, |test| launches(test).len() == 3 && waits() == 3);
+    });
+}
+
+#[test]
+fn ctl_plugin_restart_is_not_spent_by_an_automatic_retry() {
+    let _output = supervision_logs_with(|logs| {
+        let mut harness = Harness::with_script(&named_plugin(), include_str!("fixtures/plugins/crash.py"));
+        let waits = || logs().matches("plugin restart backoff").count();
+        harness.pump_until(|_| waits() == 1);
+        fs::remove_file(harness.directory.path().join("plugin.py")).unwrap();
+        let _reply = restart(&mut harness, "org.example.plugin").unwrap();
+        harness.tick_without_events(Duration::from_secs(60));
+        assert_eq!(waits(), 1, "only the restart itself starts the plugin");
+        harness.pump(Duration::ZERO, |_| waits() == 2);
+        assert!(
+            logs()
+                .lines()
+                .rfind(|line| line.contains("plugin restart backoff"))
+                .is_some_and(|line| line.contains("delay_ms=100")),
+            "the restart begins with the shortest wait"
+        );
     });
 }
 
