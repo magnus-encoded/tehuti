@@ -1803,6 +1803,12 @@ fn restart(harness: &mut Harness, plugin: &str) -> Result<Value, String> {
     Ok(response.ready().unwrap())
 }
 
+fn assert_restart_refused(harness: &mut Harness, plugin: &str, reason: &str) {
+    assert_eq!(restart(harness, plugin), Err(reason.into()));
+    let refused = Instant::now();
+    harness.pump_until(|_| refused.elapsed() > Duration::from_millis(100));
+}
+
 #[test]
 fn ctl_plugin_restart_starts_a_new_process() {
     let mut harness = Harness::running(&named_plugin(), true);
@@ -1840,10 +1846,7 @@ fn ctl_plugin_restart_skips_the_failure_wait() {
 fn ctl_plugin_restart_refuses_an_unknown_name() {
     let mut harness = Harness::running(&named_plugin(), true);
     let original = harness.pid("plugin");
-    assert_eq!(
-        restart(&mut harness, "org.example.absent"),
-        Err("unknown plugin".into())
-    );
+    assert_restart_refused(&mut harness, "org.example.absent", "unknown plugin");
     harness.send([focus("test")]);
     for plugin in ["plugin", "peer"] {
         harness.pump_until(|test| !test.messages(plugin, "focus").is_empty());
@@ -1911,6 +1914,57 @@ fn ctl_plugin_restart_drops_unread_messages_of_the_old_process() {
 }
 
 #[test]
+fn ctl_plugin_restart_ignores_overrides_an_exited_process_left_unread() {
+    let directory = tempfile::tempdir().unwrap();
+    let executable = directory.path().join("plugin.py");
+    write_executable(&executable, "original");
+    let script = fs::read_to_string(&executable).unwrap();
+    fs::write(&executable, script + "        sys.exit()\n").unwrap();
+    write_manifest(directory.path(), "plugin.json", &named_plugin());
+    let mut harness = Harness::from_directory(directory);
+    harness.pump_until(|test| test.compositor.initialized_plugins() == 1);
+    let stat = format!("/proc/{}/stat", harness.pid("plugin"));
+    harness.send([
+        focus("test"),
+        Event::Button {
+            name: ButtonName::East,
+            state: ButtonState::Pressed,
+        },
+    ]);
+    harness.dispatch_once();
+    let started = Instant::now();
+    while !fs::read_to_string(&stat).unwrap().contains(") Z ") {
+        assert!(started.elapsed() < Duration::from_secs(5), "plugin did not exit");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.dispatch_once();
+    let _reply = restart(&mut harness, "org.example.plugin").unwrap();
+    harness.pump_until(|test| {
+        test.compositor.initialized_plugins() == 1 && test.messages("plugin", "initialize").len() == 2
+    });
+    assert!(!harness.south_consumed());
+}
+
+#[test]
+fn ctl_plugin_restart_keeps_the_renewed_approval_warning() {
+    let _output = supervision_logs_with(|logs| {
+        let mut config = named_plugin();
+        let mut harness = Harness::running(&config, false);
+        config.permissions.push(Permission::Text);
+        write_manifest(harness.directory.path(), "plugin.json", &config);
+        let started = Instant::now();
+        while !logs().contains("renewed approval") {
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "the refused change was not reported"
+            );
+            let _reply = restart(&mut harness, "org.example.plugin").unwrap();
+            harness.dispatch_once();
+        }
+    });
+}
+
+#[test]
 fn ctl_plugin_restart_refuses_a_shared_id() {
     let directory = tempfile::tempdir().unwrap();
     for name in ["plugin", "peer"] {
@@ -1921,10 +1975,7 @@ fn ctl_plugin_restart_refuses_a_shared_id() {
     }
     let mut harness = Harness::from_directory(directory);
     harness.pump_until(|test| test.compositor.initialized_plugins() == 2);
-    assert_eq!(
-        restart(&mut harness, "org.example.plugin"),
-        Err("several plugins have this id".into())
-    );
+    assert_restart_refused(&mut harness, "org.example.plugin", "several plugins have this id");
     harness.send([focus("test")]);
     for plugin in ["plugin", "peer"] {
         harness.pump_until(|test| !test.messages(plugin, "focus").is_empty());
@@ -1957,10 +2008,7 @@ fn ctl_plugin_restart_waits_for_an_open_prompt() {
     harness
         .compositor
         .open_choice(Choice::yes_no("Approve?", Entry::new("Yes"), Entry::new("No")));
-    assert_eq!(
-        restart(&mut harness, "org.example.plugin"),
-        Err("a menu or approval is open".into())
-    );
+    assert_restart_refused(&mut harness, "org.example.plugin", "a menu or approval is open");
     assert_eq!(harness.compositor.choice().unwrap().outcome(), Outcome::Pending);
     harness.send([focus("test")]);
     harness.pump_until(|test| !test.messages("plugin", "focus").is_empty());

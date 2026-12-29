@@ -214,8 +214,7 @@ impl Plugins {
         if !entry.started {
             return Err("the plugin has not started");
         }
-        entry.restart_requested = entry.session.is_some();
-        entry.restart = Backoff::new();
+        entry.restart_requested = true;
         Ok(())
     }
 
@@ -388,6 +387,7 @@ impl Plugins {
                 entry.process = None;
             }
             entry.started = true;
+            entry.restart_requested = false;
             entry.restart.started();
             match start(&entry.manifest) {
                 Ok(Running {
@@ -432,9 +432,10 @@ impl Plugins {
         for entry in &mut self.entries {
             if core::mem::take(&mut entry.restart_requested) {
                 entry.restart = Backoff::new();
-                if !matches!(changes.get(&entry.plugin), Some(Ok(_))) {
-                    drop(changes.insert(entry.plugin, Ok(entry.manifest.clone())));
+                if let Some(change) = changes.remove(&entry.plugin) {
+                    let _reload = entry.apply_change(change);
                 }
+                drop(changes.insert(entry.plugin, Ok(entry.manifest.clone())));
             }
         }
         self.supervise_entries((self.clock)(), changes)
@@ -1086,8 +1087,10 @@ fn deliver(
             }
             Delivery::Handled(key) => compositor.plugin_handled(key),
             Delivery::PadOverrides(overrides) => {
-                let plugin = reader.borrow().plugin;
-                compositor.set_pad_overrides(plugin, overrides);
+                if reader.borrow().status == Status::Ready {
+                    let plugin = reader.borrow().plugin;
+                    compositor.set_pad_overrides(plugin, overrides);
+                }
             }
             Delivery::SpeechHints => compositor.refresh_speech_vocabulary(),
             Delivery::Notice(actions) => enqueue_notice(reader, compositor, actions, schedule),
