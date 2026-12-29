@@ -224,6 +224,13 @@ impl Compositor {
                         .map_or_else(|| json!([]), crate::plugins::Plugins::control_list),
                 );
             }
+            Command::PluginRestart { plugin } => {
+                self.plugins
+                    .as_mut()
+                    .ok_or("unknown plugin")?
+                    .request_restart(&plugin)?;
+                return ready(json!({"id": plugin}));
+            }
             Command::SessionRestart => self.apply(&tehuti_protocol::Action::Restart),
         }
         ready(json!({}))

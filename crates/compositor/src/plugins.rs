@@ -66,6 +66,7 @@ struct Entry {
     plugin: usize,
     latest_focus: Option<(Option<String>, String)>,
     started: bool,
+    restart_requested: bool,
     restart: Backoff,
     next_id: u64,
     cleanup: Option<Box<dyn Fn()>>,
@@ -82,6 +83,7 @@ impl Entry {
             plugin,
             latest_focus: None,
             started: false,
+            restart_requested: false,
             restart: Backoff::new(),
             next_id: 1,
             cleanup: None,
@@ -198,6 +200,22 @@ impl core::fmt::Debug for Plugins {
 impl Plugins {
     pub(crate) fn control_list(&self) -> serde_json::Value {
         serde_json::json!(self.entries.iter().map(|entry| serde_json::json!({"id": entry.manifest.plugin_id, "kind": entry.manifest.kind, "initialized": entry.session.as_ref().is_some_and(|session| session.borrow().status == Status::Ready)})).collect::<Vec<_>>())
+    }
+
+    pub(crate) fn request_restart(&mut self, plugin_id: &str) -> Result<(), &'static str> {
+        let mut named = self
+            .entries
+            .iter_mut()
+            .filter(|entry| entry.manifest.plugin_id.as_deref() == Some(plugin_id));
+        let entry = named.next().ok_or("unknown plugin")?;
+        if named.next().is_some() {
+            return Err("several plugins have this id");
+        }
+        if !entry.started {
+            return Err("the plugin has not started");
+        }
+        entry.restart_requested = true;
+        Ok(())
     }
 
     /// Initialized plugins that match the focused application, in manifest order.
@@ -361,7 +379,7 @@ impl Plugins {
     }
 
     fn start_entry(start: &Start, entry: &mut Entry, now: Instant) {
-        if entry.session.is_none() && entry.restart.due(now) {
+        if entry.session.is_none() && !entry.restart_requested && entry.restart.due(now) {
             if let Some(process) = &mut entry.process {
                 if process.exit_reason().is_none() {
                     return;
@@ -406,10 +424,19 @@ impl Plugins {
     }
 
     pub(crate) fn supervise_and_reload(&mut self) -> Vec<usize> {
-        let changes = self
+        let mut changes = self
             .watch
             .as_ref()
             .map_or_else(files::Changes::new, files::Watch::changes);
+        for entry in &mut self.entries {
+            if core::mem::take(&mut entry.restart_requested) {
+                entry.restart = Backoff::new();
+                if let Some(change) = changes.remove(&entry.plugin) {
+                    let _reload = entry.apply_change(change);
+                }
+                drop(changes.insert(entry.plugin, Ok(entry.manifest.clone())));
+            }
+        }
         self.supervise_entries((self.clock)(), changes)
     }
 
@@ -1059,8 +1086,10 @@ fn deliver(
             }
             Delivery::Handled(key) => compositor.plugin_handled(key),
             Delivery::PadOverrides(overrides) => {
-                let plugin = reader.borrow().plugin;
-                compositor.set_pad_overrides(plugin, overrides);
+                if reader.borrow().status == Status::Ready {
+                    let plugin = reader.borrow().plugin;
+                    compositor.set_pad_overrides(plugin, overrides);
+                }
             }
             Delivery::SpeechHints => compositor.refresh_speech_vocabulary(),
             Delivery::Notice(actions) => enqueue_notice(reader, compositor, actions, schedule),

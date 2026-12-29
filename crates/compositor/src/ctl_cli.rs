@@ -16,7 +16,7 @@ pub const USAGE: &str = "usage: tehuti ctl [--json] [--socket PATH] COMMAND
 status | windows | workspaces | outputs | events [--snapshot]
 layout ACTION | focus ID | close [ID] | launch APP | launch --command PROGRAM [ARGS...]
 notice TEXT | display mode WIDTHxHEIGHT[@HZ] | display mode --restore | display scale N
-shot [output|window] [PATH] | context list|active|reload|check [PATH] | plugin list | session restart
+shot [output|window] [PATH] | context list|active|reload|check [PATH] | plugin list|restart ID | session restart
 volume [PCT|mute|unmute] | brightness [PCT] | record start|stop|status | settings open|close
 audio outputs|set-output ID|next-output | wallpaper list|set NAME|next
 update status|check|apply|rollback
@@ -120,6 +120,9 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
             path: Some(caller_path(path)?),
         }),
         ["plugin", "list"] => Ok(Command::PluginList),
+        ["plugin", "restart", plugin] => Ok(Command::PluginRestart {
+            plugin: (*plugin).into(),
+        }),
         ["session", "restart"] => Ok(Command::SessionRestart),
         [group, ..] => Err(not_yet(group)),
         [] => Err(USAGE.into()),

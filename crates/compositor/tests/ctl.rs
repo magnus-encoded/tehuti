@@ -227,6 +227,7 @@ mod tests {
                 &["close", "999"],
                 &["close"],
                 &["shot", "window"],
+                &["plugin", "restart", "org.example.absent"],
             ] {
                 assert!(!ctl(&socket, words).status.success());
             }
@@ -514,6 +515,7 @@ mod tests {
             "context reload",
             "context check",
             "plugin list",
+            "plugin restart",
             "session restart",
             "volume",
             "record",

@@ -159,6 +159,7 @@ impl Command {
                     action: Record::Start | Record::Stop
                 }
                 | Self::Settings { .. }
+                | Self::PluginRestart { .. }
                 | Self::Update {
                     action: Update::Apply | Update::Rollback
                 }
@@ -254,6 +255,9 @@ pub enum Command {
         path: Option<PathBuf>,
     },
     PluginList,
+    PluginRestart {
+        plugin: String,
+    },
     SessionRestart,
 }
 

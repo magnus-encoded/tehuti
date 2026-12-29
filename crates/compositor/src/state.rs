@@ -3403,11 +3403,16 @@ impl Compositor {
                 }
                 Some(DispatchInput::PluginRequest(request))
             }
-            DispatchEffect::Supervise => Some(DispatchInput::Supervised(
-                self.plugins
+            DispatchEffect::Supervise => {
+                let exited = self
+                    .plugins
                     .as_mut()
-                    .map_or_else(Vec::new, crate::plugins::Plugins::supervise),
-            )),
+                    .map_or_else(Vec::new, crate::plugins::Plugins::supervise);
+                if !exited.is_empty() {
+                    self.refresh_speech_vocabulary();
+                }
+                Some(DispatchInput::Supervised(exited))
+            }
             DispatchEffect::ConfirmSecret(state) => Some(DispatchInput::SecretConfirmation(
                 if matches!(self.driver_clock, crate::driver::Clock::Synthetic) {
                     false
