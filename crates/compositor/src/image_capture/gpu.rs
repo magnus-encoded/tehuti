@@ -1,4 +1,6 @@
-use core::{error::Error, time::Duration};
+use core::{cell::Cell, error::Error, time::Duration};
+use std::{rc::Rc, time::Instant};
+
 use smithay::{
     backend::{
         allocator::{Buffer, Format, Fourcc, dmabuf::Dmabuf},
@@ -14,6 +16,9 @@ use smithay::{
 
 use crate::state::Compositor;
 
+const FENCE_POLL: Duration = Duration::from_millis(1);
+const FENCE_DEADLINE: Duration = Duration::from_secs(1);
+
 #[derive(Debug, Default)]
 pub struct CompletedFrame {
     pub buffer: Option<Dmabuf>,
@@ -22,7 +27,7 @@ pub struct CompletedFrame {
 }
 
 type CopyFrame = dyn Fn(&Dmabuf, &Dmabuf) -> Result<SyncPoint, Box<dyn Error>>;
-type Completion = Box<dyn FnOnce(&Compositor)>;
+type Completion = Box<dyn FnOnce(&Compositor, bool)>;
 type Watch = dyn Fn(&SyncPoint, Completion) -> bool;
 
 struct Source {
@@ -104,32 +109,47 @@ impl Compositor {
             let Some(handle) = weak.upgrade() else {
                 return false;
             };
-            let mut finish = Some(finish);
             let Some(descriptor) = sync.export() else {
                 let fence = sync.clone();
-                let interval = Duration::from_millis(1);
+                let mut finish = Some(finish);
+                let deadline = Instant::now().checked_add(FENCE_DEADLINE);
                 return handle
-                    .insert_source(Timer::from_duration(interval), move |_, (), data| {
-                        if !fence.is_reached() {
-                            return TimeoutAction::ToDuration(interval);
+                    .insert_source(Timer::from_duration(FENCE_POLL), move |now, (), data| {
+                        let written = fence.is_reached();
+                        if !written && deadline.is_some_and(|end| now < end) {
+                            return TimeoutAction::ToDuration(FENCE_POLL);
                         }
                         if let Some(complete) = finish.take() {
-                            complete(compositor(data));
+                            complete(compositor(data), written);
                         }
                         TimeoutAction::Drop
                     })
                     .is_ok();
             };
+            let finish = Rc::new(Cell::new(Some(finish)));
+            let late = Rc::clone(&finish);
+            let Ok(fence) = handle.insert_source(
+                Generic::new(descriptor, Interest::READ, Mode::Level),
+                move |_, _, data| {
+                    if let Some(complete) = finish.take() {
+                        complete(compositor(data), true);
+                    }
+                    Ok(PostAction::Remove)
+                },
+            ) else {
+                return false;
+            };
+            let late_handle = weak.clone();
             handle
-                .insert_source(
-                    Generic::new(descriptor, Interest::READ, Mode::Level),
-                    move |_, _, data| {
-                        if let Some(complete) = finish.take() {
-                            complete(compositor(data));
+                .insert_source(Timer::from_duration(FENCE_DEADLINE), move |_, (), data| {
+                    if let Some(complete) = late.take() {
+                        if let Some(current) = late_handle.upgrade() {
+                            current.remove(fence);
                         }
-                        Ok(PostAction::Remove)
-                    },
-                )
+                        complete(compositor(data), false);
+                    }
+                    TimeoutAction::Drop
+                })
                 .is_ok()
         }));
     }
