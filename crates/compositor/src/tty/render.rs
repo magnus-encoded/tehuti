@@ -1,7 +1,7 @@
 //! GPU and software buffers share the same DRM page-flip path.
 
 use core::{cell::RefCell, error::Error};
-use std::rc::Rc;
+use std::{os::fd::AsFd, rc::Rc};
 
 use smithay::{
     backend::{
@@ -39,14 +39,16 @@ use tehuti::{
 
 pub(super) struct Scanout<Buffer, Framebuffer> {
     framebuffer: Framebuffer,
-    dmabuf: Dmabuf,
+    pub(super) dmabuf: Dmabuf,
     _buffer: Buffer,
     /// The drawn-frame count when this buffer was last drawn.
     drawn_at: Option<u64>,
 }
 
+pub(super) type Device = GbmGlesDevice<GlesRenderer>;
+
 pub(super) struct Gpu {
-    device: Rc<RefCell<GbmGlesDevice<GlesRenderer>>>,
+    device: Rc<RefCell<Device>>,
     buffers: [Scanout<GbmBuffer, GbmFramebuffer>; 2],
     overlays: Overlays,
 }
@@ -79,13 +81,60 @@ pub(super) fn create(device_fd: &DrmDeviceFd, surface: &DrmSurface) -> Result<Dr
     )
 }
 
-fn create_gpu(device_fd: &DrmDeviceFd, surface: &DrmSurface) -> Result<Gpu, Box<dyn Error>> {
-    let gbm = GbmDevice::new(device_fd.clone())?;
-    let mut api: GbmGlesBackend<GlesRenderer, DrmDeviceFd> = GbmGlesBackend::default();
-    api.add_node(DrmNode::from_file(device_fd)?, gbm.clone())?;
+pub(super) fn open_device<File: AsFd + Clone + Send + 'static>(
+    gbm: GbmDevice<File>,
+    node: DrmNode,
+) -> Result<Device, Box<dyn Error>> {
+    let mut api: GbmGlesBackend<GlesRenderer, File> = GbmGlesBackend::default();
+    api.add_node(node, gbm)?;
     let mut devices = Vec::new();
     api.enumerate(&mut devices)?;
-    let mut device = devices.pop().ok_or("EGL/GLES renderer initialization failed")?;
+    devices
+        .pop()
+        .ok_or_else(|| "EGL/GLES renderer initialization failed".into())
+}
+
+pub(super) fn offscreen_buffers<File: AsFd + 'static>(
+    device: &mut Device,
+    gbm: GbmDevice<File>,
+    (width, height): (u32, u32),
+) -> Result<[Scanout<GbmBuffer, ()>; 2], Box<dyn Error>> {
+    let mut allocator = GbmAllocator::new(gbm, GbmBufferFlags::RENDERING);
+    for code in [Fourcc::Xrgb8888, Fourcc::Argb8888] {
+        let modifiers: Vec<_> = device
+            .renderer()
+            .egl_context()
+            .dmabuf_render_formats()
+            .iter()
+            .filter(|format| format.code == code)
+            .map(|format| format.modifier)
+            .collect();
+        if modifiers.is_empty() {
+            continue;
+        }
+        let mut allocate = || -> Result<_, Box<dyn Error>> {
+            let buffer = allocator.create_buffer(width, height, code, &modifiers)?;
+            let mut dmabuf = buffer.export()?;
+            let target = device.renderer_mut().bind(&mut dmabuf)?;
+            drop(target);
+            Ok(Scanout {
+                framebuffer: (),
+                dmabuf,
+                _buffer: buffer,
+                drawn_at: None,
+            })
+        };
+        match allocate().and_then(|first| allocate().map(|second| [first, second])) {
+            Ok(buffers) => return Ok(buffers),
+            Err(error) => tracing::debug!(?code, %error, "GPU buffer format unavailable"),
+        }
+    }
+    Err("no usable GBM/EGL render format".into())
+}
+
+fn create_gpu(device_fd: &DrmDeviceFd, surface: &DrmSurface) -> Result<Gpu, Box<dyn Error>> {
+    let gbm = GbmDevice::new(device_fd.clone())?;
+    let mut device = open_device(gbm.clone(), DrmNode::from_file(device_fd)?)?;
     let formats = scanout_formats(
         device.renderer().egl_context().dmabuf_render_formats(),
         &surface.plane_info().formats,
@@ -161,42 +210,53 @@ pub(super) fn advertise(
     display: &DisplayHandle,
     compositor: &mut Compositor,
 ) -> Result<(), Box<dyn Error>> {
-    compositor.clear_capture_source();
-    if matches!(rendering, Rendering::Pixman(_)) {
-        compositor.disable_dmabuf(display);
-    }
-    if let Rendering::Gles(gpu) = rendering {
-        compositor.set_capture_source(&gpu.device, |device, compositor, clock| {
-            tehuti::rendering::capture_frame(device.renderer_mut(), compositor, clock)
-        });
-        let (formats, render_device) =
-            tehuti::rendering::client_formats(gpu.device.borrow_mut().renderer_mut(), display);
-        compositor.enable_dmabuf_on(
-            display,
-            formats.iter().copied(),
-            render_device,
-            &gpu.device,
-            |device, dmabuf| {
-                device
-                    .renderer_mut()
-                    .import_dmabuf(dmabuf, None)
-                    .inspect_err(|error| tracing::warn!(%error, "DRM client dmabuf import failed"))
-                    .is_ok()
-            },
-        )?;
-        let current = gpu.device.borrow();
-        let renderer = current.renderer();
-        if !renderer.capabilities().contains(&Capability::Blit) {
-            return Ok(());
+    match rendering {
+        Rendering::Gles(gpu) => advertise_gpu(&gpu.device, None, display, compositor),
+        Rendering::Pixman(_) => {
+            compositor.clear_capture_source();
+            compositor.disable_dmabuf(display);
+            Ok(())
         }
-        let render_formats = renderer.egl_context().dmabuf_render_formats();
-        let weak = Rc::downgrade(&gpu.device);
-        compositor.set_gpu_capture_source(render_formats.iter().copied(), move |source, destination| {
-            let device = weak.upgrade().ok_or("capture renderer unavailable")?;
-            let mut device = device.try_borrow_mut()?;
-            tehuti::image_capture::blit_frame(device.renderer_mut(), source, destination)
-        });
     }
+}
+
+pub(super) fn advertise_gpu(
+    gpu: &Rc<RefCell<Device>>,
+    node: Option<libc::dev_t>,
+    display: &DisplayHandle,
+    compositor: &mut Compositor,
+) -> Result<(), Box<dyn Error>> {
+    compositor.clear_capture_source();
+    compositor.set_capture_source(gpu, |device, compositor, clock| {
+        tehuti::rendering::capture_frame(device.renderer_mut(), compositor, clock)
+    });
+    let (formats, render_device) =
+        tehuti::rendering::client_formats(gpu.borrow_mut().renderer_mut(), display);
+    compositor.enable_dmabuf_on(
+        display,
+        formats.iter().copied(),
+        render_device.or(node),
+        gpu,
+        |device, dmabuf| {
+            device
+                .renderer_mut()
+                .import_dmabuf(dmabuf, None)
+                .inspect_err(|error| tracing::warn!(%error, "DRM client dmabuf import failed"))
+                .is_ok()
+        },
+    )?;
+    let current = gpu.borrow();
+    let renderer = current.renderer();
+    if !renderer.capabilities().contains(&Capability::Blit) {
+        return Ok(());
+    }
+    let render_formats = renderer.egl_context().dmabuf_render_formats();
+    let weak = Rc::downgrade(gpu);
+    compositor.set_gpu_capture_source(render_formats.iter().copied(), move |source, destination| {
+        let device = weak.upgrade().ok_or("capture renderer unavailable")?;
+        let mut device = device.try_borrow_mut()?;
+        tehuti::image_capture::blit_frame(device.renderer_mut(), source, destination)
+    });
     Ok(())
 }
 
@@ -285,7 +345,7 @@ fn draw_once(
 }
 
 /// Whether the drawn frame shows a notice, or `None` when the damage tracker found no change.
-fn draw_buffer<R, B, F>(
+pub(super) fn draw_buffer<R, B, F>(
     renderer: &mut R,
     buffer: &mut Scanout<B, F>,
     overlays: &mut Overlays,

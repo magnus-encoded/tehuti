@@ -6,6 +6,23 @@ use std::path::Path;
 use tehuti_core::dispatch::Effect;
 
 impl Compositor {
+    pub fn set_headless_output(&mut self, node: std::path::PathBuf, hardware_input: bool) {
+        self.headless = Some((node, hardware_input));
+    }
+
+    pub const fn set_hardware_input(&mut self, active: bool) {
+        if let Some((_, hardware_input)) = &mut self.headless {
+            *hardware_input = active;
+        }
+    }
+
+    #[must_use]
+    pub fn headless_output(&self) -> Option<(&Path, bool)> {
+        self.headless
+            .as_ref()
+            .map(|(node, active)| (node.as_path(), *active))
+    }
+
     /// # Errors
     /// Validates destinations and reports failures without changing approval state.
     #[expect(clippy::too_many_lines, reason = "exhaustive typed control dispatch")]
@@ -44,9 +61,16 @@ impl Compositor {
             }
             Command::Status => {
                 let focused = self.focused_identity();
-                return ready(
-                    json!({"pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "id": focused, "focused": focused.is_some(), "app_id": self.focused_window_label().0, "restart_requested": self.restart_requested()}),
-                );
+                let mut status = json!({"pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "id": focused, "focused": focused.is_some(), "app_id": self.focused_window_label().0, "restart_requested": self.restart_requested()});
+                if let (Some((node, active)), Some(fields)) = (self.headless_output(), status.as_object_mut())
+                {
+                    fields.extend([
+                        ("output".to_owned(), json!("headless")),
+                        ("render_node".to_owned(), json!(node)),
+                        ("hardware_input".to_owned(), json!(active)),
+                    ]);
+                }
+                return ready(status);
             }
             Command::Windows => return ready(self.control_windows()),
             Command::Workspaces => return ready(self.control_workspaces()),

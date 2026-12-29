@@ -25,7 +25,7 @@ pub fn check(root: &Path, mut output: impl Write) -> io::Result<ExitCode> {
             microphone::check(&directories).map_err(str::to_owned),
         ),
         ("speech", speech(&directories).map_err(str::to_owned)),
-        ("display", display(root).map_err(str::to_owned)),
+        ("display", display(root)),
         ("X11 applications", x11(&directories).map_err(str::to_owned)),
     ] {
         match result {
@@ -118,10 +118,22 @@ fn pad(root: &Path) -> Result<(), String> {
     }
 }
 
-fn display(root: &Path) -> Result<(), &'static str> {
+fn display(root: &Path) -> Result<(), String> {
     let wayland = env::var_os("WAYLAND_DISPLAY").filter(|value| !value.is_empty());
     let x11 = env::var_os("DISPLAY").filter(|value| !value.is_empty());
-    match backend::select(wayland.as_deref(), x11.as_deref()) {
+    match backend::Backend::choose(
+        env::var_os("TEHUTI_OUTPUT").as_deref(),
+        wayland.as_deref(),
+        x11.as_deref(),
+    )? {
+        backend::Backend::Headless => {
+            let _mode = backend::headless::Mode::parse(env::var_os("TEHUTI_MODE").as_deref())?;
+            let _node = backend::headless::render_node(
+                &root.join("dev/dri"),
+                env::var_os("TEHUTI_RENDER_NODE").as_deref().map(Path::new),
+            )?;
+            Ok(())
+        }
         backend::Backend::Nested => {
             if wayland
                 .as_deref()
@@ -133,14 +145,17 @@ fn display(root: &Path) -> Result<(), &'static str> {
             {
                 Ok(())
             } else {
-                Err("no display socket. Run from a desktop and check WAYLAND_DISPLAY or DISPLAY.")
+                Err("no display socket. Run from a desktop and check WAYLAND_DISPLAY or DISPLAY.".into())
             }
         }
         backend::Backend::Tty => {
             if connected_output(root) {
                 Ok(())
             } else {
-                Err("no connected DRM display. Connect a monitor or run from a Wayland or X11 desktop.")
+                Err(
+                    "no connected DRM display. Connect a monitor or run from a Wayland or X11 desktop."
+                        .into(),
+                )
             }
         }
     }

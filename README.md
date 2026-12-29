@@ -188,6 +188,21 @@ Without it, modes wider than 2560 pixels use 2 and others use 1. Invalid values
 (0, negative or not a whole number) log a warning and use that default. The
 nested window honours it too.
 
+## Run without a display
+
+`TEHUTI_OUTPUT=headless` starts a full session on an output that a GPU draws
+without a monitor, for streaming from a machine with no screen attached. It needs
+a render node under `/dev/dri` and never opens a display device.
+
+- `TEHUTI_RENDER_NODE=/dev/dri/renderD128` picks the GPU. Leave it out when the
+  machine has one render node; with several, Tehuti lists them and stops.
+- `TEHUTI_MODE=1920x1080@60` sets the size and refresh rate, and is the default.
+
+A missing GPU or a software renderer stops Tehuti with an error that names the
+node. The log and `tehuti ctl status` show which GPU draws. Without a login seat
+the session still runs, with controllers and virtual input but no hardware
+keyboard or mouse, and `hardware_input` is `false` in the status.
+
 ## Contexts
 
 A context is one `context.toml` per application. Tehuti reads contexts from the

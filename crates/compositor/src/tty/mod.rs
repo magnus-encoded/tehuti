@@ -1,11 +1,12 @@
 //! A libseat-owned DRM output with GLES rendering and a pixman fallback.
 
+mod headless;
 mod mode;
 mod render;
 
 use crate::LoopData;
 use core::cell::RefCell;
-use core::{error::Error, time::Duration};
+use core::error::Error;
 use smithay::{
     backend::{
         drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmSurface, PlaneConfig, PlaneState},
@@ -25,10 +26,6 @@ use tehuti::{frame::Damage, image_capture::CompletedFrame, state::Compositor};
 use tracing::{info, trace, warn};
 
 struct Tty {
-    keyboard: tehuti::backend::EscapeKeyboard,
-    /// Whether a key arrived since the last device removal, so the first one after a re-attach is logged.
-    keyboard_seen: bool,
-    libinput: smithay::reexports::input::Libinput,
     scanout: Option<Scanout>,
     device: DrmDevice,
     rescan_pending: bool,
@@ -68,6 +65,14 @@ struct FrameStatistics {
 }
 
 impl FrameStatistics {
+    const fn new() -> Self {
+        Self {
+            drawn: 0,
+            unchanged: 0,
+            report: tehuti::pacing::Interval::new(tehuti::pacing::STATISTICS_PERIOD),
+        }
+    }
+
     fn count(&mut self, drawn: bool) {
         if drawn {
             self.drawn = self.drawn.saturating_add(1);
@@ -117,15 +122,26 @@ pub(crate) fn insert(
     display: &DisplayHandle,
     compositor: &mut Compositor,
 ) -> Result<crate::Redraw, Box<dyn Error>> {
-    let (session, notifier) = LibSeatSession::new()?;
+    let (session, notifier) = tehuti::backend::Backend::Tty
+        .join_seat(LibSeatSession::new())?
+        .ok_or("no seat")?;
     let udev = UdevBackend::new(session.seat())?;
     let path = primary_gpu(session.seat())?
         .or_else(|| udev.device_list().next().map(|(_, path)| path.to_owned()))
         .ok_or("no DRM device on seat")?;
     let (initialized_tty, drm_notifier) = create_output_reporting_busy(session, path, display, compositor)?;
     let tty = Rc::new(RefCell::new(initialized_tty));
-    let seat_token = insert_seat(event_loop, notifier, &tty)?;
-    let keyboard_token = insert_keyboard(event_loop, &tty)?;
+    let seat_tty = Rc::downgrade(&tty);
+    let (seat_token, keyboard_token) = crate::seat::insert(
+        event_loop,
+        tty.borrow().session.clone(),
+        notifier,
+        move |event, input_compositor| {
+            seat_tty.upgrade().map_or(Ok(()), |paused| {
+                paused.borrow_mut().follow_seat(event, input_compositor)
+            })
+        },
+    )?;
     let frames_handle = Rc::new(event_loop.handle());
     let frames = tehuti::frame_recovery::Driver::new(&frames_handle, &tty, event_loop.get_signal());
     let flip_tty = tty.clone();
@@ -165,11 +181,21 @@ pub(crate) fn insert(
     })
 }
 
-type Frames = tehuti::frame_recovery::Driver<'static, LoopData, Tty>;
-
-fn insert_wallpaper_redraw(
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "conflicts with the workspace unreachable_pub lint"
+)]
+pub(crate) fn insert_headless(
     event_loop: &EventLoop<'static, LoopData>,
-    frames: Frames,
+    display: &DisplayHandle,
+    compositor: &mut Compositor,
+) -> Result<crate::Redraw, Box<dyn Error>> {
+    headless::insert(event_loop, display, compositor)
+}
+
+fn insert_wallpaper_redraw<Output: tehuti::frame_recovery::Frames<LoopData> + 'static>(
+    event_loop: &EventLoop<'static, LoopData>,
+    frames: tehuti::frame_recovery::Driver<'static, LoopData, Output>,
 ) -> Result<RegistrationToken, Box<dyn Error>> {
     let (ping, source) = smithay::reexports::calloop::ping::make_ping()?;
     let wallpaper_token = event_loop
@@ -177,169 +203,6 @@ fn insert_wallpaper_redraw(
         .insert_source(source, move |(), (), data| frames.render(data, true))?;
     tehuti::wallpaper::set_redraw_ping(ping)?;
     Ok(wallpaper_token)
-}
-
-/// Scroll distance in pixels: touchpads report pixels, wheels report 120ths of a notch (15 px).
-fn axis_pixels<B: smithay::backend::input::InputBackend>(
-    event: &impl smithay::backend::input::PointerAxisEvent<B>,
-    axis: smithay::backend::input::Axis,
-) -> f64 {
-    scroll_pixels(event.amount(axis), event.amount_v120(axis))
-}
-
-/// Prefers the continuous amount; otherwise 120ths of a notch at 15 px per notch.
-#[expect(clippy::float_arithmetic, reason = "wheel notches convert to pixels")]
-fn scroll_pixels(amount: Option<f64>, v120: Option<f64>) -> f64 {
-    amount
-        .or_else(|| v120.map(|notches| notches / 8.0))
-        .unwrap_or(0.0)
-}
-
-/// Routes a physical mouse event to the focused application's pointer.
-fn host_pointer_event(
-    data: &mut LoopData,
-    event: smithay::backend::input::InputEvent<smithay::backend::libinput::LibinputInputBackend>,
-) {
-    use smithay::backend::input::{
-        AbsolutePositionEvent, Axis, ButtonState, InputEvent, PointerButtonEvent, PointerMotionEvent,
-    };
-    if let InputEvent::PointerMotion { event } = event {
-        data.compositor
-            .host_pointer_motion(event.delta_x(), event.delta_y());
-    } else if let InputEvent::PointerMotionAbsolute { event } = event {
-        data.compositor
-            .host_pointer_absolute(event.x_transformed(1), event.y_transformed(1));
-    } else if let InputEvent::PointerButton { event } = event {
-        let Some(button) = tehuti::input::pointer_button(event.button_code()) else {
-            return;
-        };
-        data.compositor
-            .host_pointer_button(button, event.state() == ButtonState::Pressed);
-    } else if let InputEvent::PointerAxis { event } = event {
-        data.compositor.host_pointer_scroll(
-            axis_pixels(&event, Axis::Horizontal),
-            axis_pixels(&event, Axis::Vertical),
-        );
-    } else {
-        return;
-    }
-    data.pacing.input_arrived = true;
-}
-
-fn insert_keyboard(
-    event_loop: &EventLoop<LoopData>,
-    tty: &Rc<RefCell<Tty>>,
-) -> Result<RegistrationToken, Box<dyn Error>> {
-    let keyboard_tty = tty.clone();
-    let keyboard_stop = event_loop.get_signal();
-    let input_backend = smithay::backend::libinput::LibinputInputBackend::new(tty.borrow().libinput.clone());
-    let input_token = event_loop
-        .handle()
-        .insert_source(input_backend, move |event, (), data| {
-            use smithay::backend::input::{InputEvent, KeyState, KeyboardKeyEvent};
-            if !data.seat_active {
-                return;
-            }
-            if let InputEvent::DeviceAdded { device } = &event {
-                info!(name = %smithay::backend::input::Device::name(device), "input device added");
-            }
-            if let InputEvent::Keyboard { event } = event {
-                if !keyboard_tty.borrow().keyboard_seen {
-                    info!("keyboard input resumed");
-                    keyboard_tty.borrow_mut().keyboard_seen = true;
-                }
-                let key = u32::from(event.key_code()).saturating_sub(8);
-                let escape = keyboard_tty
-                    .borrow_mut()
-                    .keyboard
-                    .key(key, event.state() == KeyState::Pressed);
-                match escape {
-                    Some(tehuti::backend::Escape::Stop) => {
-                        data.log_out = true;
-                        keyboard_stop.stop();
-                    }
-                    Some(tehuti::backend::Escape::ChangeVt(number)) => {
-                        if let Err(error) = keyboard_tty.borrow_mut().session.change_vt(number) {
-                            warn!(%error, "VT switch failed");
-                        }
-                    }
-                    None => {
-                        data.compositor
-                            .host_key(event.key_code(), event.state() == KeyState::Pressed);
-                        data.pacing.input_arrived = true;
-                    }
-                }
-            } else if let InputEvent::DeviceRemoved { device } = &event {
-                info!(name = %smithay::backend::input::Device::name(device), "input device removed");
-                keyboard_tty.borrow_mut().keyboard_seen = false;
-                keyboard_tty.borrow_mut().keyboard = tehuti::backend::EscapeKeyboard::default();
-                data.compositor.release_host_keys();
-            } else {
-                host_pointer_event(data, event);
-            }
-        })?;
-    Ok(input_token)
-}
-
-fn insert_seat(
-    event_loop: &EventLoop<LoopData>,
-    notifier: smithay::backend::session::libseat::LibSeatSessionNotifier,
-    seat_tty: &Rc<RefCell<Tty>>,
-) -> Result<RegistrationToken, Box<dyn Error>> {
-    let seat_tty = Rc::downgrade(seat_tty);
-    let weak_handle = event_loop.handle().downgrade();
-    let stop = event_loop.get_signal();
-    let seat_token = event_loop
-        .handle()
-        .insert_source(notifier, move |event, (), data| {
-            let Some(seat_tty) = seat_tty.upgrade() else {
-                return;
-            };
-            let mut tty = seat_tty.borrow_mut();
-            match event {
-                Event::PauseSession => {
-                    data.seat_active = false;
-                    data.compositor.release_host_keys();
-                    data.controllers.clear();
-                    data.compositor
-                        .controller_input(tehuti_core::controller::Input::Disconnected);
-                    for (_, token) in core::mem::take(&mut data.controller_tokens) {
-                        if let Some(handle) = weak_handle.upgrade() {
-                            handle.remove(token);
-                        }
-                    }
-                    data.discovery = tehuti::controller::Discovery::Searching {
-                        retry_at: Duration::ZERO,
-                    };
-                    tty.keyboard = tehuti::backend::EscapeKeyboard::default();
-                    tty.libinput.suspend();
-                    tty.device.pause();
-                    if let Some(scanout) = &mut tty.scanout {
-                        scanout.pending = None;
-                        data.compositor.discard_capture_buffer();
-                        // Time away from the seat must not count as failed frames.
-                        scanout.recovery.reset();
-                    }
-                }
-                Event::ActivateSession => match tty.device.activate(true) {
-                    Ok(()) => {
-                        if let Err(error) = tty.libinput.resume() {
-                            warn!(?error, "keyboard resume failed");
-                            stop.stop();
-                        }
-                        data.seat_active = true;
-                        data.pacing.input_arrived = true;
-                        tty.rescan_pending = true;
-                        data.rescan_controller = true;
-                    }
-                    Err(error) => {
-                        warn!(%error, "DRM resume failed");
-                        stop.stop();
-                    }
-                },
-            }
-        })?;
-    Ok(seat_token)
 }
 
 /// The DRM output at its mode and `TEHUTI_SCALE`, advertised to clients.
@@ -409,28 +272,14 @@ fn create_output(
             .unwrap_or_default(),
     );
     compositor.fill_output();
-    let libinput = create_libinput(&session)?;
     let scanout = Scanout::new(surface, renderer, remaining_modes, listed_modes, output, global);
     let tty = Tty {
-        keyboard: tehuti::backend::EscapeKeyboard::default(),
-        keyboard_seen: false,
-        libinput,
         scanout: Some(scanout),
         device,
         rescan_pending: false,
         session,
     };
     Ok((tty, drm_notifier))
-}
-
-fn create_libinput(session: &LibSeatSession) -> Result<smithay::reexports::input::Libinput, Box<dyn Error>> {
-    let mut libinput = smithay::reexports::input::Libinput::new_with_udev(
-        smithay::backend::libinput::LibinputSessionInterface::from(session.clone()),
-    );
-    libinput
-        .udev_assign_seat(&session.seat())
-        .map_err(|()| "libinput seat assignment failed")?;
-    Ok(libinput)
 }
 
 struct ConnectedSurface {
@@ -551,6 +400,25 @@ fn mode_label(mode: &Mode) -> String {
 }
 
 impl Tty {
+    fn follow_seat(&mut self, event: Event, compositor: &mut Compositor) -> Result<(), Box<dyn Error>> {
+        match event {
+            Event::PauseSession => {
+                self.device.pause();
+                if let Some(scanout) = &mut self.scanout {
+                    scanout.pending = None;
+                    compositor.discard_capture_buffer();
+                    // Time away from the seat must not count as failed frames.
+                    scanout.recovery.reset();
+                }
+            }
+            Event::ActivateSession => {
+                self.device.activate(true)?;
+                self.rescan_pending = true;
+            }
+        }
+        Ok(())
+    }
+
     fn finish_flip(&mut self, event: DrmEvent, compositor: &mut Compositor) {
         let Some(scanout) = &mut self.scanout else { return };
         let frame = scanout.pending.take();
@@ -687,11 +555,7 @@ impl Scanout {
             recovery: tehuti::frame_recovery::Recovery::default(),
             drawn: 0,
             idle_frame_callbacks: tehuti::pacing::Interval::new(tehuti::pacing::IDLE_FRAME_CALLBACK),
-            statistics: FrameStatistics {
-                drawn: 0,
-                unchanged: 0,
-                report: tehuti::pacing::Interval::new(tehuti::pacing::STATISTICS_PERIOD),
-            },
+            statistics: FrameStatistics::new(),
         }
     }
 
@@ -1056,18 +920,5 @@ fn plane(surface: &DrmSurface, framebuffer: framebuffer::Handle) -> PlaneState<'
             fb: framebuffer,
             fence: None,
         }),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::scroll_pixels;
-
-    #[test]
-    fn scroll_prefers_pixels_then_wheel_notches() {
-        assert_eq!(scroll_pixels(Some(4.5), Some(120.0)).to_bits(), 4.5_f64.to_bits());
-        assert_eq!(scroll_pixels(None, Some(120.0)).to_bits(), 15.0_f64.to_bits());
-        assert_eq!(scroll_pixels(None, Some(-60.0)).to_bits(), (-7.5_f64).to_bits());
-        assert_eq!(scroll_pixels(None, None).to_bits(), 0.0_f64.to_bits());
     }
 }
