@@ -245,12 +245,15 @@ fn the_marked_menu_line_keeps_its_dot() -> Result<(), Box<dyn core::error::Error
     let text = compositor.visible_notice_text().ok_or("menu missing")?;
     let marker = compositor.visible_notice_marker().ok_or("menu marker missing")?;
     let plain = menu_pixels(&text, None);
-    let marked = menu_pixels(&text, Some(marker));
+    let with_dot = menu_pixels(&text, Some(marker));
     let plain_rows = plain.as_chunks::<4>().0.chunks_exact(menu_width(&text, &plain));
-    let marked_rows = marked.as_chunks::<4>().0.chunks_exact(menu_width(&text, &marked));
+    let dotted_rows = with_dot
+        .as_chunks::<4>()
+        .0
+        .chunks_exact(menu_width(&text, &with_dot));
     let mut last_ink = None;
     let mut first_dot = None;
-    for (y, (before, after)) in plain_rows.zip(marked_rows).enumerate() {
+    for (y, (before, after)) in plain_rows.zip(dotted_rows).enumerate() {
         let on_line = y / 30 == marker;
         for (x, pixel) in before.iter().enumerate() {
             if *pixel != [32, 32, 32, 255] {
@@ -261,7 +264,7 @@ fn the_marked_menu_line_keeps_its_dot() -> Result<(), Box<dyn core::error::Error
             }
         }
         if let Some(x) = after.iter().position(|pixel| *pixel == [56, 184, 255, 255]) {
-            assert!(on_line, "the dot belongs to the marked line");
+            assert!(on_line, "the dot belongs to the with_dot line");
             first_dot = Some(first_dot.map_or(x, |left: usize| left.min(x)));
         }
     }
