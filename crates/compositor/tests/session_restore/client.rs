@@ -66,11 +66,15 @@ impl Dispatch<WlKeyboard, ()> for App {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        match event {
-            wl_keyboard::Event::Enter { .. } => app.focused = true,
-            wl_keyboard::Event::Leave { .. } => app.focused = false,
-            wl_keyboard::Event::Key { key, .. } => record("input", &format!("key {key}")),
-            _ => {}
+        if let wl_keyboard::Event::Enter { keys, .. } = event {
+            app.focused = true;
+            if !keys.is_empty() {
+                record("input", &format!("held keys {keys:?}"));
+            }
+        } else if let wl_keyboard::Event::Leave { .. } = event {
+            app.focused = false;
+        } else if let wl_keyboard::Event::Key { key, .. } = event {
+            record("input", &format!("key {key}"));
         }
     }
 }
