@@ -227,6 +227,7 @@ mod tests {
                 &["close", "999"],
                 &["close"],
                 &["shot", "window"],
+                &["plugin", "restart", "org.example.absent"],
             ] {
                 assert!(!ctl(&socket, words).status.success());
             }

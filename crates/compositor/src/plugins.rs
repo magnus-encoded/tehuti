@@ -202,6 +202,23 @@ impl Plugins {
         serde_json::json!(self.entries.iter().map(|entry| serde_json::json!({"id": entry.manifest.plugin_id, "kind": entry.manifest.kind, "initialized": entry.session.as_ref().is_some_and(|session| session.borrow().status == Status::Ready)})).collect::<Vec<_>>())
     }
 
+    pub(crate) fn request_restart(&mut self, plugin_id: &str) -> Result<(), &'static str> {
+        let mut named = self
+            .entries
+            .iter_mut()
+            .filter(|entry| entry.manifest.plugin_id.as_deref() == Some(plugin_id));
+        let entry = named.next().ok_or("unknown plugin")?;
+        if named.next().is_some() {
+            return Err("several plugins have this id");
+        }
+        if !entry.started {
+            return Err("the plugin has not started");
+        }
+        entry.restart_requested = true;
+        entry.restart = Backoff::new();
+        Ok(())
+    }
+
     /// Initialized plugins that match the focused application, in manifest order.
     fn focused_ready(&self) -> impl Iterator<Item = &Entry> {
         self.entries.iter().filter(|entry| {
@@ -214,19 +231,6 @@ impl Plugins {
     }
 
     /// The first initialized verb or focused application plugin's powerline status.
-    pub(crate) fn request_restart(&mut self, plugin_id: &str) -> bool {
-        let mut found = false;
-        for entry in &mut self.entries {
-            if entry.manifest.plugin_id.as_deref() == Some(plugin_id) {
-                entry.started = true;
-                entry.restart_requested = true;
-                entry.restart = Backoff::new();
-                found = true;
-            }
-        }
-        found
-    }
-
     pub(crate) fn status(&self) -> Option<String> {
         self.entries
             .iter()
@@ -450,10 +454,14 @@ impl Plugins {
                 exited.push(entry.plugin);
                 self.logged_clashes.retain(|(plugin, _)| *plugin != entry.plugin);
                 self.pad.clear(entry.plugin);
-                entry.clear_session();
                 if reload {
+                    if let Some(session) = &entry.session {
+                        session.borrow_mut().status = Status::Replaced;
+                    }
+                    entry.clear_session();
                     entry.stop_for_reload();
                 } else {
+                    entry.clear_session();
                     entry.process = None;
                     Self::schedule_restart(entry, now);
                 }
@@ -935,6 +943,9 @@ fn read_ready<Data: 'static>(
                     .borrow_mut()
                     .receive(bytes.get(..count).unwrap_or_default(), now);
                 compositor.advance_time();
+                if reader.borrow().status == Status::Replaced {
+                    return PostAction::Remove;
+                }
                 deliver(reader, compositor, deliveries, now, &mut || {
                     schedule_rest(upgrade_loop, reader, compositor_of);
                 });

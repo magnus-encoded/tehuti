@@ -94,6 +94,12 @@ pub mod plugins {
             }
         }
 
+        pub(super) fn dispatch_once(&mut self) {
+            self.event_loop
+                .dispatch(Duration::from_millis(5), &mut self.compositor)
+                .unwrap();
+        }
+
         fn ready(&mut self) {
             self.compositor
                 .controller_input(tehuti_core::controller::Input::Event(Event::Focus {
@@ -1863,6 +1869,77 @@ fn ctl_plugin_restart_clears_pad_overrides() {
     harness.send([east(ButtonState::Released)]);
     harness.pump_until(|test| test.status_is("original"));
     assert!(harness.south_consumed());
+}
+
+#[test]
+fn ctl_plugin_restart_drops_unread_messages_of_the_old_process() {
+    let directory = tempfile::tempdir().unwrap();
+    let executable = directory.path().join("plugin.py");
+    write_executable(&executable, "original");
+    let script = fs::read_to_string(&executable).unwrap();
+    fs::write(
+        &executable,
+        script + "        log.with_suffix(\".sent\").touch()\n",
+    )
+    .unwrap();
+    write_manifest(directory.path(), "plugin.json", &named_plugin());
+    let mut harness = Harness::from_directory(directory);
+    harness.pump_until(|test| test.compositor.initialized_plugins() == 1);
+    harness.send([
+        focus("test"),
+        Event::Button {
+            name: ButtonName::East,
+            state: ButtonState::Pressed,
+        },
+    ]);
+    harness.dispatch_once();
+    let sent = harness.directory.path().join("plugin.sent");
+    let started = Instant::now();
+    while !sent.exists() {
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "plugin did not answer"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let _reply = restart(&mut harness, "org.example.plugin").unwrap();
+    harness.dispatch_once();
+    harness.pump_until(|test| {
+        test.compositor.initialized_plugins() == 1 && test.messages("plugin", "initialize").len() == 2
+    });
+    assert!(!harness.south_consumed());
+}
+
+#[test]
+fn ctl_plugin_restart_refuses_a_shared_id() {
+    let directory = tempfile::tempdir().unwrap();
+    for name in ["plugin", "peer"] {
+        let mut config = named_plugin();
+        config.executable = format!("{name}.py");
+        write_executable(&directory.path().join(&config.executable), name);
+        write_manifest(directory.path(), &format!("{name}.json"), &config);
+    }
+    let mut harness = Harness::from_directory(directory);
+    harness.pump_until(|test| test.compositor.initialized_plugins() == 2);
+    assert_eq!(
+        restart(&mut harness, "org.example.plugin"),
+        Err("several plugins have this id".into())
+    );
+}
+
+#[test]
+fn ctl_plugin_restart_refuses_a_plugin_that_never_started() {
+    let mut config = named_plugin();
+    config.app_ids.clear();
+    config.start = tehuti_protocol::StartPolicy::OnFocus;
+    let directory = tempfile::tempdir().unwrap();
+    write_executable(&directory.path().join(&config.executable), "original");
+    write_manifest(directory.path(), "plugin.json", &config);
+    let mut harness = Harness::from_directory(directory);
+    assert_eq!(
+        restart(&mut harness, "org.example.plugin"),
+        Err("the plugin has not started".into())
+    );
 }
 
 #[test]

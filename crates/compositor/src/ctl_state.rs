@@ -224,13 +224,10 @@ impl Compositor {
                 );
             }
             Command::PluginRestart { plugin } => {
-                let found = self
-                    .plugins
+                self.plugins
                     .as_mut()
-                    .is_some_and(|plugins| plugins.request_restart(&plugin));
-                if !found {
-                    return Err("unknown plugin".into());
-                }
+                    .ok_or("unknown plugin")?
+                    .request_restart(&plugin)?;
                 return ready(json!({"id": plugin}));
             }
             Command::SessionRestart => self.apply(&tehuti_protocol::Action::Restart),

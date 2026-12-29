@@ -91,6 +91,7 @@ pub(crate) enum Status {
     Ready,
     Refused,
     Failed,
+    Replaced,
 }
 
 #[derive(Debug)]
