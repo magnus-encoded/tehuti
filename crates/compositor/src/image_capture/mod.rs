@@ -1,6 +1,9 @@
 //! Whole-output capture shares the trust rule and limits in docs/protocol/screen-capture.md.
 
+mod gpu;
 mod screencopy;
+
+pub use gpu::{CompletedFrame, blit_frame};
 
 use core::sync::atomic::{AtomicBool, Ordering};
 use smithay::{
@@ -107,17 +110,22 @@ struct SessionState {
 #[derive(Debug)]
 struct CaptureTarget {
     output: Output,
+    mode: smithay::output::Mode,
     size: (u32, u32),
 }
 
 impl CaptureTarget {
     fn new(output: Output) -> Option<Self> {
         let size = mode_size(&output)?;
-        Some(Self { output, size })
+        Some(Self {
+            mode: output.current_mode()?,
+            output,
+            size,
+        })
     }
 
     fn current(&self, output: Option<&Output>) -> bool {
-        output == Some(&self.output) && mode_size(&self.output) == Some(self.size)
+        output == Some(&self.output) && self.output.current_mode() == Some(self.mode)
     }
 }
 
@@ -162,6 +170,7 @@ pub(crate) struct Sessions {
     outputs: Vec<ExtImageCopyCaptureSessionV1>,
     sources: Vec<ExtImageCaptureSourceV1>,
     cursors: Vec<ExtImageCopyCaptureCursorSessionV1>,
+    gpu: gpu::Capture,
     screencopies: Vec<ZwlrScreencopyFrameV1>,
 }
 
@@ -188,6 +197,10 @@ impl Sessions {
 }
 
 impl Compositor {
+    fn capture_refused(&self) -> bool {
+        self.capture_sessions.gpu.last.secret || self.secret_confirmation_text().is_some()
+    }
+
     pub(crate) fn stop_stale_captures(&mut self) {
         self.capture_sessions.sources.retain(Resource::is_alive);
         self.capture_sessions.cursors.retain(Resource::is_alive);
@@ -452,7 +465,7 @@ fn capture(
         return Err(FailureReason::Stopped);
     }
     // The refusal reads as `unknown` on purpose: the client must not learn a secret prompt is open.
-    if compositor.secret_confirmation_text().is_some() {
+    if compositor.capture_refused() {
         tracing::info!("screen capture refused while a secret confirmation is on screen");
         return Err(FailureReason::Unknown);
     }

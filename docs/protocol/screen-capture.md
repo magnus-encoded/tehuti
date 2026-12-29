@@ -5,19 +5,36 @@ the user's Wayland socket may capture into shm buffers through either protocol.
 
 - `ext-output-image-capture-source-v1` provides the output source for
   `ext-image-copy-capture-v1`. Cursor sessions return stopped capture sessions.
-- `wlr-screencopy-unstable-v1` offers one ARGB8888 buffer layout per
-  `capture_output` frame. `copy_with_damage` copies the whole output and reports
-  full damage. A `capture_output_region` frame receives `failed`.
+- `wlr-screencopy-unstable-v1` offers ARGB8888 shm for `capture_output`.
+  Version 3 on a GLES output with a GPU capture source also offers a
+  `linux_dmabuf` before `buffer_done`. Tehuti prefers XRGB8888, then ARGB8888,
+  among formats the renderer can draw into and `zwp_linux_dmabuf_v1` advertises.
+  Pixman, nested outputs, versions 1 and 2, and `ext-image-copy-capture-v1`
+  offer shm only. A `capture_output_region` frame receives `failed`.
+
+`copy` needs no change to the output. For a DMA-BUF, GLES blits the last
+completed output buffer straight into the client buffer on the GPU. Tehuti
+waits for the GPU write to finish before sending `ready`. It watches an
+exported fence in the event loop when the driver provides one. A missing
+completed buffer, an import failure or a size or format mismatch yields
+`failed` for that frame. The client can request another frame.
+
+For both buffer kinds, `copy_with_damage` waits for the next completed frame
+with a change to the output. Repairing an older back buffer alone does not
+count. Tehuti copies the whole output and reports full damage. Both kinds
+use `y_invert` for the vertically flipped output transform.
 
 Each client may hold four capture sessions and sixteen sources across all
 manager bindings. Cursor sessions, stopped sessions and screencopy frames share
 the four-session limit. Destroying an object releases its capacity. Exceeding
 either limit disconnects that client.
 
-When an output disappears or changes size, its sessions stop and pending
-screencopy frames fail. Both protocols fail without writing pixels while a
-secret confirmation is on screen. Client windows containing delivered secrets
-are outside this guard.
+When an output disappears or changes mode, its sessions stop and pending
+screencopy frames fail, including frames waiting for damage. Both protocols
+refuse to copy if a secret confirmation is open or the last completed frame
+shows one. Closing the confirmation leaves the guard in place until a clean
+frame completes. The client sees an ordinary failure. Client windows containing
+delivered secrets are outside this guard.
 
 The owner accepted the single unsafe shm access in principle and records its ADR.
 

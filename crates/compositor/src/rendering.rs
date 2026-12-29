@@ -123,7 +123,14 @@ type ImportDmabuf = Box<dyn FnMut(&Dmabuf) -> bool>;
 pub(crate) struct DmabufSupport {
     state: DmabufState,
     global: Option<DmabufGlobal>,
+    formats: Vec<Format>,
     import: Option<ImportDmabuf>,
+}
+
+impl DmabufSupport {
+    pub(crate) fn offers(&self, format: &Format) -> bool {
+        self.formats.contains(format)
+    }
 }
 
 impl Default for DmabufSupport {
@@ -131,6 +138,7 @@ impl Default for DmabufSupport {
         Self {
             state: crate::registry::dmabuf_state(),
             global: None,
+            formats: Vec::new(),
             import: None,
         }
     }
@@ -177,9 +185,10 @@ impl Compositor {
         let global = crate::registry::create_dmabuf_global(
             &mut self.dmabuf.state,
             display,
-            formats,
+            formats.clone(),
             feedback.as_ref(),
         );
+        self.dmabuf.formats = formats;
         self.dmabuf.global = Some(global);
         self.dmabuf.import = Some(Box::new(import));
         Ok(())
@@ -218,6 +227,8 @@ impl Compositor {
         if let Some(global) = self.dmabuf.global.take() {
             self.dmabuf.state.destroy_global::<Self>(display, global);
         }
+        self.clear_gpu_capture_source();
+        self.dmabuf.formats.clear();
         self.dmabuf.import = None;
     }
 

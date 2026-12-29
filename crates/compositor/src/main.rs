@@ -491,6 +491,7 @@ fn start_session(
     }
     let mut display: Display<Compositor> = Display::new()?;
     let mut compositor = Compositor::new(&display.handle())?;
+    compositor.watch_capture_fences(&event_loop.handle(), loop_compositor);
     if headless && let Some(root) = std::env::var_os("TEHUTI_TEST_BACKLIGHT_ROOT") {
         compositor.set_brightness_backend(tehuti::brightness::Backend::with_sysfs_and_ddc(
             root.into(),

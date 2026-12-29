@@ -18,7 +18,6 @@ use smithay::{
         },
         renderer::{
             Bind, ImportAll, ImportDma, ImportMem, Renderer,
-            damage::OutputDamageTracker,
             gles::GlesRenderer,
             multigpu::{
                 ApiDevice, GraphicsApi,
@@ -31,6 +30,8 @@ use smithay::{
     reexports::{drm::control::framebuffer, wayland_server::DisplayHandle},
 };
 use tehuti::{
+    frame::Damage,
+    image_capture::CompletedFrame,
     overlays::Overlays,
     rendering::{Rendering, scanout_formats},
     state::Compositor,
@@ -60,6 +61,7 @@ pub(super) struct Software {
 pub(super) struct Drawn {
     pub(super) framebuffer: framebuffer::Handle,
     pub(super) notice_included: bool,
+    pub(super) capture: CompletedFrame,
 }
 
 /// How a frame is drawn: the drawn-frame count, and whether to redraw everything.
@@ -182,6 +184,19 @@ pub(super) fn advertise(
                     .is_ok()
             },
         )?;
+        let render_formats = gpu
+            .device
+            .borrow()
+            .renderer()
+            .egl_context()
+            .dmabuf_render_formats()
+            .clone();
+        let weak = Rc::downgrade(&gpu.device);
+        compositor.set_gpu_capture_source(render_formats.iter().copied(), move |source, destination| {
+            let device = weak.upgrade().ok_or("capture renderer unavailable")?;
+            let mut device = device.try_borrow_mut()?;
+            tehuti::image_capture::blit_frame(device.renderer_mut(), source, destination)
+        });
     }
     Ok(())
 }
@@ -193,7 +208,7 @@ pub(super) fn draw(
     next: bool,
     pass: &mut Pass<'_>,
     output: &Output,
-    damage: &mut OutputDamageTracker,
+    damage: &mut Damage,
     compositor: &Compositor,
     fallback: (&DrmDeviceFd, &DrmSurface),
 ) -> Result<(Option<Drawn>, bool), Box<dyn Error>> {
@@ -204,7 +219,7 @@ pub(super) fn draw(
             if switched.get() {
                 // The failed frame may have been counted; start the pixman buffers fresh.
                 pass.full = true;
-                *damage = OutputDamageTracker::from_output(output);
+                *damage = Damage::from_output(output);
             }
             draw_once(rendering, next, pass, output, damage, compositor)
         },
@@ -220,7 +235,7 @@ fn draw_once(
     next: bool,
     pass: &mut Pass<'_>,
     output: &Output,
-    damage: &mut OutputDamageTracker,
+    damage: &mut Damage,
     compositor: &Compositor,
 ) -> Result<Option<Drawn>, Box<dyn Error>> {
     match rendering {
@@ -238,9 +253,13 @@ fn draw_once(
                 damage,
                 compositor,
             )?;
-            Ok(notice.map(|notice_included| Drawn {
-                framebuffer: *buffer.framebuffer.as_ref(),
-                notice_included,
+            Ok(notice.map(|(notice_included, mut capture)| {
+                capture.buffer = Some(buffer.dmabuf.clone());
+                Drawn {
+                    capture,
+                    framebuffer: *buffer.framebuffer.as_ref(),
+                    notice_included,
+                }
             }))
         }
         Rendering::Pixman(software) => {
@@ -257,7 +276,8 @@ fn draw_once(
                 damage,
                 compositor,
             )?;
-            Ok(notice.map(|notice_included| Drawn {
+            Ok(notice.map(|(notice_included, capture)| Drawn {
+                capture,
                 framebuffer: *buffer.framebuffer.as_ref(),
                 notice_included,
             }))
@@ -272,9 +292,9 @@ fn draw_buffer<R, B, F>(
     overlays: &mut Overlays,
     pass: &mut Pass<'_>,
     output: &Output,
-    damage: &mut OutputDamageTracker,
+    damage: &mut Damage,
     compositor: &Compositor,
-) -> Result<Option<bool>, Box<dyn Error>>
+) -> Result<Option<(bool, CompletedFrame)>, Box<dyn Error>>
 where
     R: Renderer + ImportAll + ImportMem + Bind<Dmabuf>,
     R::TextureId: Send + Clone + 'static,
@@ -302,11 +322,11 @@ where
         Ok(frame) => frame,
         Err(error) => {
             // The tracker may have counted this frame, so its history and the buffers disagree.
-            *damage = OutputDamageTracker::from_output(output);
+            *damage = Damage::from_output(output);
             return Err(error);
         }
     };
     buffer.drawn_at = Some(*pass.drawn);
     *pass.drawn = pass.drawn.saturating_add(1);
-    Ok(Some(overlay.notice_included))
+    Ok(Some((overlay.notice_included, overlay.capture)))
 }
