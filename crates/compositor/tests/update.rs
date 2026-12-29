@@ -264,7 +264,7 @@ fn the_marked_menu_line_keeps_its_dot() -> Result<(), Box<dyn core::error::Error
             }
         }
         if let Some(x) = after.iter().position(|pixel| *pixel == [56, 184, 255, 255]) {
-            assert!(on_line, "the dot belongs to the with_dot line");
+            assert!(on_line, "the dot belongs to the marked line");
             first_dot = Some(first_dot.map_or(x, |left: usize| left.min(x)));
         }
     }
