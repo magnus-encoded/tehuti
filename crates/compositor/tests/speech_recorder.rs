@@ -163,3 +163,53 @@ fn the_recorder_failed_reply_has_its_own_failure() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance check uses the exact top-level name"
+)]
+fn no_microphone_is_not_shown_as_a_silent_one() -> TestResult {
+    let display: Display<Compositor> = Display::new()?;
+    let mut compositor = Compositor::new(&display.handle())?;
+    compositor.set_speech(fake_sidecar(
+        r"import sys,json
+print(json.dumps({'ready':True}),flush=True)
+errors=iter(['no microphone','silent'])
+for line in sys.stdin:
+ c=json.loads(line)
+ if 'stop' in c and c['transcribe']:
+  print(json.dumps({'session':c['stop'],'error':next(errors)}),flush=True)
+",
+    ));
+    wait_until(
+        &mut compositor,
+        Compositor::speech_ready,
+        "speech sidecar did not become ready",
+    )?;
+
+    let mut pad = SyntheticPad::default();
+    for (label, notice) in [("No microphone", "NO MICROPHONE"), ("Mic silent", "MIC SILENT")] {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            pad.push(Event::Button {
+                name: ButtonName::Record,
+                state,
+            });
+            pad.push(Event::Tick {
+                elapsed: Duration::from_millis(300),
+            });
+        }
+        route(&mut compositor, &mut pad)?;
+        let expected = Segment {
+            text: label.into(),
+            tone: Tone::Error,
+        };
+        wait_until(
+            &mut compositor,
+            |state| state.voice_bar().segments().contains(&expected),
+            label,
+        )?;
+        assert_eq!(compositor.visible_notice_text().as_deref(), Some(notice));
+    }
+    Ok(())
+}

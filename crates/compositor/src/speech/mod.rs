@@ -508,6 +508,7 @@ fn parse_reply(bytes: &[u8]) -> Option<SpeechInput> {
         let reason = match error {
             "silent" => SpeechFailure::Silent,
             "recorder failed" => SpeechFailure::Recorder,
+            "no microphone" => SpeechFailure::NoMicrophone,
             _ => SpeechFailure::Transcription,
         };
         return Some(SpeechInput::Failed { session, reason });

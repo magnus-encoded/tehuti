@@ -40,6 +40,7 @@ pub enum SpeechFailure {
     Silent,
     TooShort,
     Recorder,
+    NoMicrophone,
     /// Transcription itself failed.
     Transcription,
 }

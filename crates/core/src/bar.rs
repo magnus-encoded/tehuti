@@ -562,6 +562,7 @@ impl Bar {
                         SpeechFailure::Silent => "Mic silent",
                         SpeechFailure::TooShort => "Hold to talk",
                         SpeechFailure::Recorder => "Recorder failed",
+                        SpeechFailure::NoMicrophone => "No microphone",
                         SpeechFailure::Transcription => "Speech failed",
                     },
                     Tone::Error,

@@ -215,43 +215,46 @@ def disabled_sources():
     return {name for name in names if isinstance(name, str)} if isinstance(names, list) else set()
 
 
-def list_sources(missing=None):
-    """The pinned source, else the settings choice, else every capture device, else the default.
-
-    `missing` is called with the saved source name when it is not among the capture devices."""
-    pinned = os.environ.get("TEHUTI_SPEECH_SOURCE")
-    if pinned:
-        return [pinned]
-    choice = chosen_source()
-    off = disabled_sources()
-    if choice == "auto" and not off:
-        return [None]
-    listed = True
-    default = None
+def source_listing():
     try:
         listing = subprocess.run(
             ["pw-dump"],
             capture_output=True, check=True, timeout=2,
         ).stdout
         dump = json.loads(listing)
-        names = capture_sources(dump)
-        default = default_source(dump)
+        if not isinstance(dump, list):
+            raise ValueError("expected a PipeWire node list")
+        return capture_sources(dump), default_source(dump)
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"speech source listing failed: {error}", file=sys.stderr, flush=True)
-        names = []
-        listed = False
-    if choice == "auto":
-        # The default source cannot be recorded by name here: record it only when it is known to be on.
-        return [None] if default is not None and default not in off else []
+        return None
+
+
+def source_settings():
+    pinned = os.environ.get("TEHUTI_SPEECH_SOURCE")
+    if pinned:
+        return pinned, None, set()
+    return None, chosen_source(), disabled_sources()
+
+
+def list_sources(missing=None, settings=None):
+    pinned, choice, off = settings or source_settings()
+    if pinned:
+        return [pinned]
+    if choice == "auto" and not off:
+        return [None]
+    listing = source_listing()
+    if listing is None:
+        return [] if off else [None]
+    names, default = listing
     enabled = [name for name in names if name not in off]
+    if choice == "auto":
+        return [None] if default in enabled else []
     if choice in enabled:
         return [choice]
-    if missing is not None and choice not in (None, "all", "auto") and choice not in off and listed:
+    if enabled and missing is not None and choice not in (None, "all") and choice not in off:
         missing(choice)
-    if names:
-        return enabled
-    # Discovery found nothing: the default source stands in only when no microphone is off.
-    return [] if off else [None]
+    return enabled
 
 
 REMOTE_FINAL_SECONDS = 30
@@ -494,6 +497,10 @@ class Take:
         self.prompt = prompt
         self.language = language
         self.recordings = []
+        self.check_empty_default = False
+        self.default_check = None
+        self.start_lock = threading.Lock()
+        self.released_before_capture = False
         self.recorder_failed = False
         self.start_failures = []
         self.completed = threading.Event()
@@ -531,7 +538,7 @@ class Speech:
         self.remotes = remote_sockets if remotes is None else remotes
         self.hotwords = ""
         self.warned_missing = False
-        self.sources = sources or (lambda: list_sources(self.warn_missing_source))
+        self.sources = sources
         self.tails = speech_tails(os.environ.get("TEHUTI_SPEECH_TAIL_MS"))
         if recorder is _UNSET:
             self.recorder, self._recorder_notes = _choose_recorder()
@@ -601,7 +608,8 @@ class Speech:
     def cancel_tail(self):
         if self.releasing is not None:
             self.releasing.cancelled.set()
-            self.releasing.worker.join()
+            if self.releasing.recordings:
+                self.releasing.worker.join()
             self.releasing = None
 
     def start(self, session, prompt="", language=DEFAULT_LANGUAGE, verbs=()):
@@ -609,12 +617,35 @@ class Speech:
         if self.capture is not None:
             return
         take = Take(session, prompt, language, self.remotes().get(language), verbs)
+        self.capture = take
+        self.session = session
         if self.recorder is None:
             take.recorder_failed = True
-            self.capture = take
-            self.session = session
             return
-        for source in self.sources():
+        if self.sources is not None:
+            self.record(take, self.sources())
+            return
+        settings = source_settings()
+        _, choice, off = settings
+        if choice == "auto" and off:
+            take.default_check = threading.Thread(
+                target=self.check_default, args=(take, settings), daemon=True,
+            )
+            take.default_check.start()
+            return
+        take.check_empty_default = choice == "auto"
+        self.record(take, list_sources(self.warn_missing_source, settings))
+
+    def check_default(self, take, settings):
+        sources = list_sources(settings=settings)
+        with take.start_lock:
+            if take.interim_abort.is_set():
+                take.released_before_capture = bool(sources)
+            else:
+                self.record(take, sources)
+
+    def record(self, take, sources):
+        for source in sources:
             try:
                 process = subprocess.Popen(
                     self.recorder.command(source),
@@ -624,11 +655,9 @@ class Speech:
                 take.start_failures.append((self.recorder.program, error))
                 continue
             take.recordings.append(Recording(source or "default", process, self.recorder.program))
-        self.capture = take
-        self.session = session
         for recording in take.recordings:
             recording.reader = threading.Thread(
-                target=self.drain, args=(session, take, recording), daemon=True,
+                target=self.drain, args=(take.session, take, recording), daemon=True,
             )
             recording.stderr_reader = threading.Thread(
                 target=self.drain_stderr, args=(recording,), daemon=True,
@@ -870,8 +899,9 @@ class Speech:
         if self.capture is None or session != self.session:
             return
         take = self.capture
-        self.capture = self.session = None
-        take.interim_abort.set()
+        with take.start_lock:
+            take.interim_abort.set()
+            self.capture = self.session = None
         take.stopped = self.clock()
         if transcribe:
             self.cancel_tail()
@@ -885,6 +915,8 @@ class Speech:
 
     def finish_take(self, session, take, transcribe):
         released = self.clock()
+        if transcribe and take.default_check is not None:
+            take.default_check.join()
         recordings = sorted(take.recordings,
                             key=lambda r: self.tails.get(r.source, self.tails["default"]))
         for recording in recordings:
@@ -951,14 +983,17 @@ class Speech:
             log_failures()
             if take.recorder_failed or take.start_failures:
                 answer({"error": "recorder failed"})
+            elif take.released_before_capture:
+                answer({"error": "silent"})
             else:
-                answer({"error": "no capture source"})
+                answer({"error": "no microphone"})
             return
         if not finished:
             log_failures()
             answer({"error": "capture did not finish"})
             return
-        if not working:
+        check_default = take.check_empty_default and not any(r.audio for r in finished)
+        if not working and not check_default:
             log_failures()
             answer({"error": "recorder failed"})
             return
@@ -969,6 +1004,16 @@ class Speech:
 
         def finish():
             try:
+                if check_default:
+                    listing = source_listing()
+                    log_failures()
+                    if take.cancelled.is_set():
+                        return
+                    if listing is not None and not listing[0]:
+                        answer({"error": "no microphone"})
+                    else:
+                        answer({"error": "silent" if working else "recorder failed"})
+                    return
                 winner = choose(working)
                 log(f"session {session}: source {winner.source}, "
                     f"{len(winner.audio)} bytes, peak {winner.peak}", private=True)
