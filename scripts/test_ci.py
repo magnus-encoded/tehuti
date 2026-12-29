@@ -74,6 +74,22 @@ class ContinuousIntegration(unittest.TestCase):
         named = re.search(r"scripts/ci-result (.*)", jobs()["check"])[1]
         self.assertEqual({word.split(":")[0] for word in named.split()}, code_jobs)
 
+    def test_only_a_new_push_shares_a_group_with_an_older_run(self):
+        head = WORKFLOW.split("\njobs:\n", 1)[0]
+        condition = re.search(r"^concurrency:\n  group: check-\$\{\{ (.*) \}\}\n  cancel-in-progress: true$", head, flags=re.MULTILINE)[1]
+        for github, python in (("&&", "and"), ("||", "or"), ("github.event_name", "name"), ("github.event.action", "action"), ("github.event.number", "number"), ("github.run_id", "run")):
+            condition = condition.replace(github, python)
+        functions = {"__builtins__": {}, "contains": lambda items, item: item in items, "fromJSON": json.loads, "format": lambda text, *words: text.format(*words)}
+
+        def group(name, action="", number=None, run=0):
+            return eval(condition, functions, {"name": name, "action": action, "number": number, "run": run})
+
+        pushes = [group("pull_request", action, 7, run) for run, action in enumerate(("opened", "synchronize", "synchronize"), 1)]
+        self.assertEqual(len(set(pushes)), 1)
+        others = [group("pull_request", action, 7, run) for run, action in enumerate(("edited", "labeled", "unlabeled", "reopened"), 10)]
+        others += [group("push", run=20), group("push", run=21), group("workflow_dispatch", run=22), group("pull_request", "opened", 8, 23)]
+        self.assertEqual(len({pushes[0], *others}), len(others) + 1)
+
 
 if __name__ == "__main__":
     unittest.main()
