@@ -37,6 +37,10 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
+    outputs:
+      shard-1: ${{ steps.report.outputs.shard-1 }}
+      shard-2: ${{ steps.report.outputs.shard-2 }}
+      shard-3: ${{ steps.report.outputs.shard-3 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,6 +50,8 @@ jobs:
           cache: tests
           save: ${{ matrix.shard == 1 }}
       - run: XDG_RUNTIME_DIR=/tmp scripts/test-shard ${{ matrix.shard }} 3
+      - id: report
+        run: echo "shard-${{ matrix.shard }}=passed" >> "$GITHUB_OUTPUT"
   rules:
     if: github.event_name != 'pull_request' || !contains(fromJSON('["edited","labeled","unlabeled"]'), github.event.action)
     runs-on: ubuntu-latest
@@ -119,7 +125,7 @@ jobs:
       - uses: actions/checkout@v4
       - env:
           RESULTS: ${{ toJSON(needs) }}
-        run: scripts/ci-result
+        run: scripts/ci-result recording-arch lint tests:3 rules screens i686
   red-test:
     if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'no-red-test') && (github.event.action != 'labeled' && github.event.action != 'unlabeled' || github.event.label.name == 'no-red-test' || github.event.label.name == 'red-test-build-ok') && github.event.action != 'edited'
     runs-on: ubuntu-latest

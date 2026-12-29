@@ -21,16 +21,20 @@ def test_names():
     return sorted({target["name"] for package in packages for target in package["targets"] if target["kind"] == ["test"]})
 
 
+def cargo_test(selection):
+    return ["test", "--workspace", "--locked", *selection, "--", "--test-threads=1"]
+
+
 def shards(names, count):
-    selections = [("--lib", "--bins", "--examples"), *(("--test", name) for name in names)]
+    selections = [("--lib", "--bins"), *(("--test", name) for name in names)]
     shares = [[] for _ in range(count)]
     loads = [0.0] * count
     for selection in sorted(selections, key=lambda words: -seconds(words)):
         lightest = loads.index(min(loads))
         shares[lightest] += selection
         loads[lightest] += seconds(selection)
-    commands = [[share] if share else [] for share in shares]
-    commands[loads.index(min(loads))].append(["--doc"])
+    commands = [[cargo_test(share)] if share else [] for share in shares]
+    commands[loads.index(min(loads))] += [cargo_test(["--doc"]), ["build", "--workspace", "--locked", "--examples"]]
     return commands
 
 
@@ -40,9 +44,8 @@ def main():
         sys.exit("test-shard: NUMBER must be from 1 to COUNT")
     # The keymap fallback tests need a stable advertised map across hosts.
     environment = {**os.environ, "XKB_DEFAULT_LAYOUT": "us"}
-    for selection in shards(test_names(), count)[number - 1]:
-        command = ["cargo", "test", "--workspace", "--locked", *selection, "--", "--test-threads=1"]
-        subprocess.run(command, cwd=ROOT, env=environment, check=True)
+    for arguments in shards(test_names(), count)[number - 1]:
+        subprocess.run(["cargo", *arguments], cwd=ROOT, env=environment, check=True)
 
 
 if __name__ == "__main__":
