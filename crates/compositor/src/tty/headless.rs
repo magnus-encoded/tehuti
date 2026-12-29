@@ -84,6 +84,29 @@ fn open(path: &Path) -> Result<(Opened, bool), Box<dyn Error>> {
     Ok((opened, software))
 }
 
+fn create_output(
+    mode: Mode,
+    display: &DisplayHandle,
+    compositor: &mut Compositor,
+) -> Result<Output, Box<dyn Error>> {
+    let (width, height) = mode.size();
+    let output_mode = OutputMode {
+        size: (i32::try_from(width)?, i32::try_from(height)?).into(),
+        refresh: i32::try_from(mode.refresh().saturating_mul(1000))?,
+    };
+    let (output, _global) = tehuti::drm_hotplug::create_output(
+        display,
+        ("tehuti-headless", "Headless"),
+        output_mode,
+        tehuti::scale::from_env(output_mode.size.w),
+    );
+    compositor.space.map_output(&output, (0, 0));
+    compositor.output = Some(output.clone());
+    compositor.configure_display_modes(vec![format!("{width}x{height}@{}", mode.refresh())], 0);
+    compositor.fill_output();
+    Ok(output)
+}
+
 pub(super) fn insert(
     event_loop: &EventLoop<'static, LoopData>,
     display: &DisplayHandle,
@@ -105,21 +128,7 @@ pub(super) fn insert(
     let gpu = Rc::new(RefCell::new(device));
     render::advertise_gpu(&gpu, Some(node.dev_id()), display, compositor)?;
 
-    let (width, height) = mode.size();
-    let output_mode = OutputMode {
-        size: (i32::try_from(width)?, i32::try_from(height)?).into(),
-        refresh: i32::try_from(mode.refresh().saturating_mul(1000))?,
-    };
-    let (output, _global) = tehuti::drm_hotplug::create_output(
-        display,
-        ("tehuti-headless", "Headless"),
-        output_mode,
-        tehuti::scale::from_env(output_mode.size.w),
-    );
-    compositor.space.map_output(&output, (0, 0));
-    compositor.output = Some(output.clone());
-    compositor.configure_display_modes(vec![format!("{width}x{height}@{}", mode.refresh())], 0);
-    compositor.fill_output();
+    let output = create_output(mode, display, compositor)?;
 
     let seat = match Backend::Headless.join_seat(LibSeatSession::new())? {
         Some((session, notifier)) => {
@@ -130,27 +139,15 @@ pub(super) fn insert(
     info!(
         node = %path.display(),
         renderer,
-        width,
-        height,
+        width = mode.size().0,
+        height = mode.size().1,
         refresh_hz = mode.refresh(),
         hardware_input = seat.is_some(),
         "headless output drawn by GPU"
     );
     compositor.set_headless_output(path, seat.is_some());
 
-    let headless = Rc::new(RefCell::new(Headless {
-        gpu,
-        buffers,
-        next: false,
-        drawn: 0,
-        overlays: Overlays::default(),
-        damage: Damage::from_output(&output),
-        output,
-        pace: Pace::new(mode, Instant::now()),
-        recovery: tehuti::frame_recovery::Recovery::default(),
-        idle_frame_callbacks: Interval::new(tehuti::pacing::IDLE_FRAME_CALLBACK),
-        statistics: super::FrameStatistics::new(),
-    }));
+    let headless = Rc::new(RefCell::new(Headless::new(gpu, buffers, output, mode)));
     let frames_handle = Rc::new(event_loop.handle());
     let frames = tehuti::frame_recovery::Driver::new(&frames_handle, &headless, event_loop.get_signal());
     let wallpaper_token = super::insert_wallpaper_redraw(event_loop, frames.clone())?;
@@ -172,6 +169,27 @@ pub(super) fn insert(
 }
 
 impl Headless {
+    fn new(
+        gpu: Rc<RefCell<render::Device>>,
+        buffers: [Scanout<GbmBuffer, ()>; 2],
+        output: Output,
+        mode: Mode,
+    ) -> Self {
+        Self {
+            gpu,
+            buffers,
+            next: false,
+            drawn: 0,
+            overlays: Overlays::default(),
+            damage: Damage::from_output(&output),
+            output,
+            pace: Pace::new(mode, Instant::now()),
+            recovery: tehuti::frame_recovery::Recovery::default(),
+            idle_frame_callbacks: Interval::new(tehuti::pacing::IDLE_FRAME_CALLBACK),
+            statistics: super::FrameStatistics::new(),
+        }
+    }
+
     fn frame(&mut self, now: Instant, data: &mut LoopData) -> Result<bool, Box<dyn Error>> {
         let buffer = self
             .buffers

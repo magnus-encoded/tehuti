@@ -18,6 +18,37 @@ struct Input {
     session: LibSeatSession,
 }
 
+fn leave(seat: &mut Input, data: &mut LoopData) -> bool {
+    data.compositor.set_hardware_input(false);
+    data.compositor.release_host_keys();
+    seat.keyboard = tehuti::backend::EscapeKeyboard::default();
+    seat.libinput.suspend();
+    if data.compositor.headless_output().is_some() {
+        return false;
+    }
+    data.seat_active = false;
+    data.controllers.clear();
+    data.compositor
+        .controller_input(tehuti_core::controller::Input::Disconnected);
+    data.discovery = tehuti::controller::Discovery::Searching {
+        retry_at: Duration::ZERO,
+    };
+    true
+}
+
+fn enter(seat: &mut Input, data: &mut LoopData) -> bool {
+    let resumed = seat
+        .libinput
+        .resume()
+        .inspect_err(|error| warn!(?error, "keyboard resume failed"))
+        .is_ok();
+    data.compositor.set_hardware_input(resumed);
+    data.seat_active = true;
+    data.pacing.input_arrived = true;
+    data.rescan_controller = true;
+    resumed || data.compositor.headless_output().is_some()
+}
+
 #[expect(
     clippy::redundant_pub_crate,
     reason = "conflicts with the workspace unreachable_pub lint"
@@ -43,46 +74,26 @@ pub(crate) fn insert(
             let Some(seat_input) = seat_input.upgrade() else {
                 return;
             };
-            let mut input = seat_input.borrow_mut();
+            let mut seat = seat_input.borrow_mut();
             match event {
                 Event::PauseSession => {
-                    data.compositor.set_hardware_input(false);
-                    data.compositor.release_host_keys();
-                    input.keyboard = tehuti::backend::EscapeKeyboard::default();
-                    input.libinput.suspend();
-                    if data.compositor.headless_output().is_some() {
+                    if !leave(&mut seat, data) {
                         return;
                     }
-                    data.seat_active = false;
-                    data.controllers.clear();
-                    data.compositor
-                        .controller_input(tehuti_core::controller::Input::Disconnected);
                     for (_, token) in core::mem::take(&mut data.controller_tokens) {
                         if let Some(handle) = weak_handle.upgrade() {
                             handle.remove(token);
                         }
                     }
-                    data.discovery = tehuti::controller::Discovery::Searching {
-                        retry_at: Duration::ZERO,
-                    };
                     if let Err(error) = display_event(Event::PauseSession, &mut data.compositor) {
                         warn!(%error, "display pause failed");
                     }
                 }
                 Event::ActivateSession => match display_event(Event::ActivateSession, &mut data.compositor) {
                     Ok(()) => {
-                        if let Err(error) = input.libinput.resume() {
-                            warn!(?error, "keyboard resume failed");
-                            data.compositor.set_hardware_input(false);
-                            if data.compositor.headless_output().is_none() {
-                                stop.stop();
-                            }
-                        } else {
-                            data.compositor.set_hardware_input(true);
+                        if !enter(&mut seat, data) {
+                            stop.stop();
                         }
-                        data.seat_active = true;
-                        data.pacing.input_arrived = true;
-                        data.rescan_controller = true;
                     }
                     Err(error) => {
                         warn!(%error, "DRM resume failed");
