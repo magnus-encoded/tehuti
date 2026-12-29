@@ -182,6 +182,13 @@ enum Restart {
 }
 
 #[derive(Debug)]
+enum SessionRestore {
+    Ready,
+    Running(Box<crate::session_restore::Placements<WlSurface>>),
+    Finished,
+}
+
+#[derive(Debug)]
 pub struct Compositor {
     pub start_time: Instant,
     pointer: smithay::input::pointer::PointerHandle<Self>,
@@ -229,7 +236,7 @@ pub struct Compositor {
     new_role_surface: Option<WlSurface>,
     plugins: Option<crate::plugins::Plugins>,
     quit_requested: bool,
-    placements: Option<crate::session_restore::Placements<WlSurface>>,
+    session_restore: SessionRestore,
     session_exit_status: Option<u8>,
     restart: Restart,
     speech_process: Option<crate::speech::SpeechProcess>,
@@ -517,7 +524,7 @@ impl Compositor {
             new_role_surface: None,
             plugins: None,
             quit_requested: false,
-            placements: None,
+            session_restore: SessionRestore::Ready,
             session_exit_status: None,
             restart: Restart::None,
             speech_process: None,
@@ -2082,12 +2089,7 @@ impl Compositor {
         let _rejection = self.dispatch(DispatchInput::Tick { elapsed });
         self.release_due_keys();
         self.keep_invitation();
-        if let Some(placements) = self.placements.as_mut() {
-            self.placement.guard_restored_focus(placements);
-            if self.restore_prior_focus() {
-                self.place_layout();
-            }
-        }
+        self.settle_restored_focus();
         self.poll_recording();
         self.stop_stale_captures();
         self.release_ready_buffers();
@@ -2641,7 +2643,7 @@ impl Compositor {
     }
 
     fn settle_restored_focus(&mut self) {
-        if let Some(placements) = self.placements.as_mut() {
+        if let SessionRestore::Running(placements) = &mut self.session_restore {
             self.placement.guard_restored_focus(placements);
             if self.restore_prior_focus() {
                 self.place_layout();
@@ -5767,7 +5769,7 @@ impl Compositor {
     /// are placed as they open, whatever their order; the window that had focus gets it back
     /// once the last launch has opened.
     pub fn begin_session_restore(&mut self, saved: &crate::session_restore::Saved) {
-        if self.placements.is_some() {
+        if !matches!(self.session_restore, SessionRestore::Ready) {
             return;
         }
         let installed = self.launcher.installed();
@@ -5787,7 +5789,7 @@ impl Compositor {
                 }
                 started
             });
-        self.placements = Some(placements);
+        self.session_restore = SessionRestore::Running(Box::new(placements));
     }
 
     /// The restorable windows now open, for the clean-exit save.
@@ -6290,7 +6292,7 @@ impl Compositor {
         let context = context.as_ref();
         let mut rules = Self::window_rules(&surface, context, width);
         let key = surface.wl_surface().clone();
-        if let Some(placements) = self.placements.as_mut() {
+        if let SessionRestore::Running(placements) = &mut self.session_restore {
             self.placement.guard_restored_focus(placements);
         }
         let claim = self.claim_restored_place(&surface);
@@ -6316,7 +6318,7 @@ impl Compositor {
     fn restore_prior_focus(&mut self) -> bool {
         let before = self.placement.focused().cloned();
         let now = self.clock_now();
-        if let Some(placements) = self.placements.as_mut() {
+        if let SessionRestore::Running(placements) = &mut self.session_restore {
             if let Some(report) = self.placement.finish_restored_focus(placements, now) {
                 if report.failed.is_empty() {
                     tracing::info!(restored = report.restored, "session restored");
@@ -6329,7 +6331,7 @@ impl Compositor {
                 }
             }
             if placements.is_empty() {
-                self.placements = None;
+                self.session_restore = SessionRestore::Finished;
             }
         }
         self.placement.focused() != before.as_ref()
@@ -6378,13 +6380,11 @@ impl Compositor {
         surface: &ToplevelSurface,
     ) -> Option<crate::session_restore::Claim<WlSurface>> {
         let now = self.clock_now();
-        let placements = self.placements.as_mut()?;
+        let SessionRestore::Running(placements) = &mut self.session_restore else {
+            return None;
+        };
         let token = crate::window_context::restore_token(surface.wl_surface(), &self.display);
-        let place = placements.claim(token, now, surface.wl_surface());
-        if placements.is_empty() {
-            self.placements = None;
-        }
-        place
+        placements.claim(token, now, surface.wl_surface())
     }
 
     fn window_rules(

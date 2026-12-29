@@ -1,5 +1,363 @@
 //! Session restore: capture, store and paced relaunch.
-#[cfg(test)]
+#![cfg(test)]
+
+#[path = "session_restore/client.rs"]
+mod client;
+pub mod harness;
+
+use smithay::reexports::wayland_server::Display;
+use std::{
+    env, fs,
+    os::unix::{fs::PermissionsExt as _, net::UnixListener},
+    path::Path,
+    process::{Command, Stdio},
+    sync::{Arc, Mutex},
+};
+use tehuti::{
+    session_restore::{PLACEMENT_LIFETIME, Saved, Store, take_for_start},
+    state::{ClientState, Compositor},
+};
+use tehuti_core::layout::Command as LayoutCommand;
+
+fn restore_probe(entries: &[&str]) -> (tempfile::TempDir, Command) {
+    let root = tempfile::tempdir().unwrap();
+    let applications = root.path().join("applications");
+    fs::create_dir(&applications).unwrap();
+    for entry in entries {
+        fs::write(
+            applications.join(entry),
+            "[Desktop Entry]\nType=Application\nName=Restore stub\nExec=foot\n",
+        )
+        .unwrap();
+    }
+    let mut probe = Command::new(env::current_exe().unwrap());
+    let _configured = probe
+        .env_clear()
+        .current_dir(root.path())
+        .args(["--exact", std::thread::current().name().unwrap()])
+        .env("HOME", root.path())
+        .env("XDG_CONFIG_HOME", root.path().join("config"))
+        .env("XDG_STATE_HOME", root.path().join("state"))
+        .env("XDG_RUNTIME_DIR", root.path())
+        .env("XDG_DATA_HOME", root.path())
+        .env("XDG_DATA_DIRS", root.path())
+        .env("TEHUTI_TEST_DATA_ROOT", root.path())
+        .env("PATH", root.path());
+    (root, probe)
+}
+
+fn executable(root: &Path, name: &str, script: &str) {
+    let path = root.join(name);
+    fs::write(&path, script).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+const TERMINAL: &str = "org.example.Terminal.desktop";
+const EDITOR: &str = "org.example.Editor.desktop";
+const FAILED: &str = "org.example.Failed.desktop";
+const WINDOWS: [&str; 6] = ["=work", EDITOR, FAILED, "=build", EDITOR, "=notes"];
+const RETURNING: [usize; 5] = [1, 0, 3, 5, 4];
+
+fn arguments(window: &str) -> Vec<&str> {
+    if window.starts_with('=') {
+        vec![
+            "--app-id",
+            TERMINAL,
+            "tmux",
+            "-L",
+            "restore-tests",
+            "attach-session",
+            "-t",
+            window,
+        ]
+    } else {
+        vec![window]
+    }
+}
+
+fn isolated_restart() -> bool {
+    if env::var_os("RESTART_CLIENT").is_some() {
+        return false;
+    }
+    let (root, mut probe) = restore_probe(&[TERMINAL, EDITOR, FAILED]);
+    for program in ["foot", "gtk-launch"] {
+        executable(
+            root.path(),
+            program,
+            &format!(
+                r#"#!/bin/bash
+exec -a {program} "$RESTART_CLIENT" --ignored --exact client::stub -- "$@"
+"#
+            ),
+        );
+    }
+    executable(
+        root.path(),
+        "systemd-run",
+        r#"#!/bin/sh
+while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
+    case "$1" in --setenv=*) export "${1#--setenv=}" ;; esac
+    shift
+done
+shift
+echo "$TEHUTI_RESTORE_TOKEN" >> launches
+"$@" &
+"#,
+    );
+    executable(root.path(), "tmux", "#!/bin/sh\necho \"$@\" >> input\nexit 1\n");
+    let output = probe
+        .env("RESTART_CLIENT", env::current_exe().unwrap())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}\n{stderr}"
+    );
+    true
+}
+
+struct Desktop {
+    name: &'static str,
+    display: Display<Compositor>,
+    compositor: Compositor,
+    sockets: Vec<UnixListener>,
+    harness: harness::Harness,
+}
+
+impl Desktop {
+    fn new(name: &'static str) -> Self {
+        let display = Display::new().unwrap();
+        let mut compositor = Compositor::new(&display.handle()).unwrap();
+        tehuti::driver::headless_output(&display.handle(), &mut compositor).unwrap();
+        compositor.set_launch_socket(name.into());
+        let sockets = (0..WINDOWS.len())
+            .map(|token| {
+                let socket = UnixListener::bind(format!("{name}-{token}")).unwrap();
+                socket.set_nonblocking(true).unwrap();
+                socket
+            })
+            .collect();
+        Self {
+            name,
+            display,
+            compositor,
+            sockets,
+            harness: harness::Harness::new(),
+        }
+    }
+
+    fn map(&mut self, token: usize) {
+        let mut handle = self.display.handle();
+        let socket = &self.sockets[token];
+        let mapped = format!("{}-{token}-mapped", self.name);
+        self.harness
+            .serve_polled(&mut self.display, &mut self.compositor, |_| {
+                match socket.accept() {
+                    Ok((stream, _)) => {
+                        let _client = handle
+                            .insert_client(stream, Arc::new(ClientState::default()))
+                            .unwrap();
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Err(error) => panic!("window {token}: {error}"),
+                }
+                Path::new(&mapped).exists()
+            });
+    }
+}
+
+fn save_desktop() -> Saved {
+    let mut desktop = Desktop::new("before");
+    let mut clients = Vec::new();
+    for (token, window) in WINDOWS.iter().copied().enumerate() {
+        if token == 3 {
+            desktop
+                .compositor
+                .apply_layout_command(LayoutCommand::FocusWorkspaceDown);
+        }
+        let program = if window.starts_with('=') {
+            "foot"
+        } else {
+            "gtk-launch"
+        };
+        clients.push(
+            Command::new(program)
+                .args(arguments(window))
+                .env("WAYLAND_DISPLAY", "before")
+                .env("STUB_WINDOW", token.to_string())
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        desktop.map(token);
+    }
+    desktop
+        .compositor
+        .apply_layout_command(LayoutCommand::FocusColumnFirst);
+    let saved = desktop.compositor.session_to_save();
+    assert_eq!(saved.windows().len(), WINDOWS.len());
+    assert_eq!(saved.focused(), Some(&saved.windows()[3]));
+    Store::for_restart_from_env().unwrap().save(&saved).unwrap();
+    drop(desktop);
+    let started = std::time::Instant::now();
+    for mut child in clients {
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                assert!(status.success(), "original client failed");
+                break;
+            }
+            assert!(
+                started.elapsed() < harness::SUBPROCESS_LIMIT,
+                "client did not disconnect"
+            );
+            std::thread::yield_now();
+        }
+    }
+    saved
+}
+
+fn restart(repeat: bool, check: impl FnOnce(&Saved, &Saved, &str)) {
+    if isolated_restart() {
+        return;
+    }
+    let before = save_desktop();
+    let mut desktop = Desktop::new("after");
+    let saved = take_for_start(Store::for_restart_from_env(), Store::from_env(), false)
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved, before);
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(Mutex::new(fs::File::create("report").unwrap()))
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let mut clock = harness::FakeClock::install(&mut desktop.compositor);
+    desktop.compositor.begin_session_restore(&saved);
+    if repeat {
+        desktop.compositor.begin_session_restore(&saved);
+    }
+    for token in RETURNING {
+        desktop.map(token);
+    }
+    desktop
+        .harness
+        .serve_polled(&mut desktop.display, &mut desktop.compositor, |_| {
+            fs::read_to_string("failed").is_ok_and(|line| line.trim() == FAILED)
+        });
+    clock.advance(&mut desktop.compositor, PLACEMENT_LIFETIME);
+    desktop.compositor.advance_time();
+    let report = fs::read_to_string("report").unwrap();
+    assert!(report.contains("session partially restored"), "{report}");
+    if repeat {
+        desktop.compositor.begin_session_restore(&saved);
+    }
+    fs::write("settled", []).unwrap();
+    desktop
+        .harness
+        .serve_polled(&mut desktop.display, &mut desktop.compositor, |_| {
+            fs::read_to_string("alive").is_ok_and(|lines| lines.lines().count() >= RETURNING.len())
+        });
+    check(&before, &desktop.compositor.session_to_save(), &report);
+}
+
+fn records(path: &str) -> Vec<String> {
+    let mut lines: Vec<_> = fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    lines.sort();
+    lines
+}
+
+#[test]
+fn a_restarted_desktop_returns_with_its_terminals() {
+    restart(false, |before, after, _| {
+        let places: Vec<_> = before
+            .windows()
+            .iter()
+            .map(|window| (window.workspace, window.column))
+            .collect();
+        assert_eq!(places, [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)]);
+        for (token, target) in [(0, "work"), (3, "build"), (5, "notes")] {
+            let terminal = serde_json::to_value(&before.windows()[token]).unwrap();
+            assert_eq!(terminal["terminal"]["target"], target);
+            assert_eq!(terminal["terminal"]["socket"], "restore-tests");
+        }
+        let returning: Vec<_> = before
+            .windows()
+            .iter()
+            .filter(|window| window.app_id != FAILED)
+            .cloned()
+            .collect();
+        assert_eq!(after.windows(), returning);
+        assert_eq!(after.focused(), before.focused());
+        assert!(
+            records("alive").iter().any(|line| line == "after-3 true"),
+            "keyboard focus did not return"
+        );
+    });
+}
+
+#[test]
+fn restoring_twice_opens_nothing_twice() {
+    restart(true, |_, _, _| {
+        assert_eq!(records("launches"), ["0", "1", "2", "3", "4", "5"]);
+        assert_eq!(records("after-starts"), records("before-starts"));
+    });
+}
+
+#[test]
+fn one_failed_application_does_not_stop_the_restore() {
+    restart(false, |_, after, report| {
+        assert!(
+            report
+                .lines()
+                .any(|line| line.contains("session partially restored")
+                    && line.contains("restored=5")
+                    && line.contains(&format!("failed=[\"{FAILED}\"]"))),
+            "{report}"
+        );
+        let apps: Vec<_> = after
+            .windows()
+            .iter()
+            .map(|window| window.app_id.as_str())
+            .collect();
+        assert_eq!(apps, [TERMINAL, EDITOR, TERMINAL, EDITOR, TERMINAL]);
+    });
+}
+
+#[test]
+fn restored_applications_outlive_the_restore() {
+    restart(false, |_, _, _| {
+        let clients: Vec<_> = records("alive")
+            .into_iter()
+            .map(|line| line.split_once(' ').unwrap().0.to_owned())
+            .collect();
+        assert_eq!(clients, ["after-0", "after-1", "after-3", "after-4", "after-5"]);
+    });
+}
+
+#[test]
+fn a_restored_terminal_receives_no_input() {
+    restart(false, |_, _, _| {
+        let expected: Vec<_> = WINDOWS
+            .iter()
+            .enumerate()
+            .map(|(token, window)| format!("{token} {}", arguments(window).join(" ")))
+            .collect();
+        assert_eq!(records("after-starts"), expected);
+        assert!(
+            !Path::new("input").exists(),
+            "unexpected input: {:?}",
+            records("input")
+        );
+    });
+}
+
 mod tests {
     use core::time::Duration;
     use proptest::prelude::*;
@@ -712,46 +1070,31 @@ mod tests {
     ];
 
     fn terminal_restore_probe() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let root = tempfile::tempdir().unwrap();
-        let applications = root.path().join("applications");
-        std::fs::create_dir(&applications).unwrap();
-        for entry in [
+        let (root, mut probe) = super::restore_probe(&[
             "org.example.Terminal.desktop",
             "foot.desktop",
             "org.example.kitty.desktop",
-        ] {
-            std::fs::write(
-                applications.join(entry),
-                "[Desktop Entry]\nType=Application\nName=Terminal stub\nExec=foot\n",
-            )
-            .unwrap();
-        }
-        let launcher = root.path().join("gtk-launch");
-        std::fs::write(
-            &launcher,
+        ]);
+        super::executable(
+            root.path(),
+            "gtk-launch",
             "#!/bin/sh\necho relaunch >>\"$TEHUTI_APPLICATION_TRACE\"\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let executable = root.path().join("foot");
-        std::fs::write(&executable,
-        "#!/bin/sh\nprintf '%s\\n' \"$@\" >>\"$TEHUTI_TERMINAL_TRACE\"\nif read -r input; then echo input >>\"$TEHUTI_TERMINAL_TRACE\"; else echo eof >>\"$TEHUTI_TERMINAL_TRACE\"; fi\n").unwrap();
-        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let scope = root.path().join("systemd-run");
-        std::fs::write(&scope, "#!/bin/sh\nprintf '%s\\n' \"$@\" >\"$TEHUTI_SCOPE_TRACE\"\nwhile [ \"$1\" != -- ]; do shift; done\nshift\n\"$@\" &\n").unwrap();
-        std::fs::set_permissions(&scope, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
+        super::executable(
+            root.path(),
+            "foot",
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" >>\"$TEHUTI_TERMINAL_TRACE\"\nif read -r input; then echo input >>\"$TEHUTI_TERMINAL_TRACE\"; else echo eof >>\"$TEHUTI_TERMINAL_TRACE\"; fi\n",
+        );
+        super::executable(
+            root.path(),
+            "systemd-run",
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" >\"$TEHUTI_SCOPE_TRACE\"\nwhile [ \"$1\" != -- ]; do shift; done\nshift\n\"$@\" &\n",
+        );
         let scope_trace = root.path().join("scope-trace");
         let trace = root.path().join("trace");
         let application_trace = root.path().join("application-trace");
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .arg("--exact")
-            .arg("tests::terminal_restore_only_attaches_and_receives_no_input")
+        let status = probe
             .env("TEHUTI_TERMINAL_RESTORE_PROBE", "1")
-            .env("XDG_DATA_HOME", root.path())
-            .env("XDG_DATA_DIRS", root.path())
-            .env("TEHUTI_TEST_DATA_ROOT", root.path())
-            .env("PATH", root.path())
             .env("TEHUTI_TERMINAL_TRACE", &trace)
             .env("TEHUTI_APPLICATION_TRACE", &application_trace)
             .env("TEHUTI_SCOPE_TRACE", &scope_trace)
