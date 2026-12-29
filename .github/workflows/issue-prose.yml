@@ -1,0 +1,25 @@
+name: issue-prose
+on:
+  issues:
+    types: [opened, edited, labeled]
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: issue-prose-${{ github.event.issue.number }}
+jobs:
+  prose:
+    if: >-
+      github.event.issue.state == 'open'
+      && contains(github.event.issue.labels.*.name, 'ready-for-agent')
+      && (github.event.action != 'labeled' || github.event.label.name == 'ready-for-agent')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the issue text
+        env:
+          BODY: ${{ github.event.issue.body }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: scripts/check-issue-prose "$NUMBER"
