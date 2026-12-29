@@ -132,25 +132,9 @@ pub(crate) fn insert(
     let flip_frames = frames.clone();
     let drm_token = event_loop
         .handle()
-        .insert_source(drm_notifier, move |event, _, data| match event {
-            DrmEvent::VBlank(metadata) => {
-                trace!(?metadata, "DRM vblank");
-                if let Some(scanout) = &mut flip_tty.borrow_mut().scanout
-                    && let Some(frame) = scanout.pending.take()
-                {
-                    data.compositor.complete_capture_frame(frame);
-                }
-                flip_frames.render(data, true);
-            }
-            DrmEvent::Error(error) => {
-                // A lost flip event must not wedge scanout; the next frame retries it.
-                warn!(%error, "DRM event failed; continuing");
-                if let Some(scanout) = &mut flip_tty.borrow_mut().scanout {
-                    scanout.pending = None;
-                    data.compositor.discard_capture_buffer();
-                }
-                flip_frames.render(data, true);
-            }
+        .insert_source(drm_notifier, move |event, _, data| {
+            flip_tty.borrow_mut().finish_flip(event, &mut data.compositor);
+            flip_frames.render(data, true);
         })?;
     let udev_token = insert_device_watch(event_loop, udev, &tty)?;
     let wallpaper_token = insert_wallpaper_redraw(event_loop, frames.clone())?;
@@ -567,6 +551,24 @@ fn mode_label(mode: &Mode) -> String {
 }
 
 impl Tty {
+    fn finish_flip(&mut self, event: DrmEvent, compositor: &mut Compositor) {
+        let Some(scanout) = &mut self.scanout else { return };
+        let frame = scanout.pending.take();
+        match event {
+            DrmEvent::VBlank(metadata) => {
+                trace!(?metadata, "DRM vblank");
+                if let Some(frame) = frame {
+                    compositor.complete_capture_frame(frame);
+                }
+            }
+            DrmEvent::Error(error) => {
+                warn!(%error, "DRM event failed; continuing");
+                compositor.discard_capture_buffer();
+                scanout.damage = Damage::from_output(&scanout.output);
+            }
+        }
+    }
+
     fn rescan(&mut self, data: &mut LoopData) {
         self.rescan_pending = false;
         data.compositor.clear_capture_source();

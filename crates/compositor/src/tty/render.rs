@@ -18,7 +18,7 @@ use smithay::{
         },
         renderer::{
             Bind, ImportAll, ImportDma, ImportMem, Renderer,
-            gles::GlesRenderer,
+            gles::{Capability, GlesRenderer},
             multigpu::{
                 ApiDevice, GraphicsApi,
                 gbm::{GbmGlesBackend, GbmGlesDevice},
@@ -169,12 +169,12 @@ pub(super) fn advertise(
         compositor.set_capture_source(&gpu.device, |device, compositor, clock| {
             tehuti::rendering::capture_frame(device.renderer_mut(), compositor, clock)
         });
-        let (formats, device) =
+        let (formats, render_device) =
             tehuti::rendering::client_formats(gpu.device.borrow_mut().renderer_mut(), display);
         compositor.enable_dmabuf_on(
             display,
             formats.iter().copied(),
-            device,
+            render_device,
             &gpu.device,
             |device, dmabuf| {
                 device
@@ -184,13 +184,12 @@ pub(super) fn advertise(
                     .is_ok()
             },
         )?;
-        let render_formats = gpu
-            .device
-            .borrow()
-            .renderer()
-            .egl_context()
-            .dmabuf_render_formats()
-            .clone();
+        let current = gpu.device.borrow();
+        let renderer = current.renderer();
+        if !renderer.capabilities().contains(&Capability::Blit) {
+            return Ok(());
+        }
+        let render_formats = renderer.egl_context().dmabuf_render_formats();
         let weak = Rc::downgrade(&gpu.device);
         compositor.set_gpu_capture_source(render_formats.iter().copied(), move |source, destination| {
             let device = weak.upgrade().ok_or("capture renderer unavailable")?;

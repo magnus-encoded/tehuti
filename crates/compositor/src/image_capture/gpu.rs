@@ -1,13 +1,16 @@
-use core::error::Error;
+use core::{error::Error, time::Duration};
 use smithay::{
     backend::{
         allocator::{Buffer, Format, Fourcc, dmabuf::Dmabuf},
         renderer::{Bind, Blit, Frame as _, Renderer, TextureFilter, gles::GlesRenderer, sync::SyncPoint},
     },
-    reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic},
+    reexports::calloop::{
+        Interest, LoopHandle, Mode, PostAction,
+        generic::Generic,
+        timer::{TimeoutAction, Timer},
+    },
     utils::{Rectangle, Transform},
 };
-use std::os::fd::OwnedFd;
 
 use crate::state::Compositor;
 
@@ -20,7 +23,7 @@ pub struct CompletedFrame {
 
 type CopyFrame = dyn Fn(&Dmabuf, &Dmabuf) -> Result<SyncPoint, Box<dyn Error>>;
 type Completion = Box<dyn FnOnce(&Compositor)>;
-type Watch = dyn Fn(OwnedFd, Completion) -> bool;
+type Watch = dyn Fn(&SyncPoint, Completion) -> bool;
 
 struct Source {
     format: Fourcc,
@@ -58,12 +61,7 @@ impl Capture {
     }
 
     pub(super) fn watch(&self, sync: &SyncPoint, finish: Completion) -> bool {
-        if let Some(watch) = &self.watch
-            && let Some(fd) = sync.export()
-        {
-            return watch(fd, finish);
-        }
-        false
+        self.watch.as_ref().is_some_and(|watch| watch(sync, finish))
     }
 }
 
@@ -98,18 +96,33 @@ impl Compositor {
 
     pub fn watch_capture_fences<Data: 'static>(
         &mut self,
-        handle: &LoopHandle<'static, Data>,
+        loop_handle: &LoopHandle<'static, Data>,
         compositor: fn(&mut Data) -> &mut Self,
     ) {
-        let weak = handle.downgrade();
-        self.capture_sessions.gpu.watch = Some(Box::new(move |fd, finish| {
+        let weak = loop_handle.downgrade();
+        self.capture_sessions.gpu.watch = Some(Box::new(move |sync, finish| {
             let Some(handle) = weak.upgrade() else {
                 return false;
             };
             let mut finish = Some(finish);
+            let Some(descriptor) = sync.export() else {
+                let fence = sync.clone();
+                let interval = Duration::from_millis(1);
+                return handle
+                    .insert_source(Timer::from_duration(interval), move |_, (), data| {
+                        if !fence.is_reached() {
+                            return TimeoutAction::ToDuration(interval);
+                        }
+                        if let Some(complete) = finish.take() {
+                            complete(compositor(data));
+                        }
+                        TimeoutAction::Drop
+                    })
+                    .is_ok();
+            };
             handle
                 .insert_source(
-                    Generic::new(fd, Interest::READ, Mode::Level),
+                    Generic::new(descriptor, Interest::READ, Mode::Level),
                     move |_, _, data| {
                         if let Some(complete) = finish.take() {
                             complete(compositor(data));

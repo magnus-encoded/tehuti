@@ -161,27 +161,30 @@ pub fn check_offer(version: u32, gpu: bool) {
 }
 
 #[derive(Debug)]
-struct PipeFence(OwnedFd);
+struct PipeFence {
+    read: OwnedFd,
+    exportable: bool,
+}
 
 impl Fence for PipeFence {
     fn is_signaled(&self) -> bool {
-        false
+        rustix::io::ioctl_fionread(&self.read).unwrap() > 0
     }
 
     fn wait(&self) -> Result<(), Interrupted> {
-        panic!("blocked the compositor on an exportable fence")
+        panic!("blocked the compositor on a fence")
     }
 
     fn is_exportable(&self) -> bool {
-        true
+        self.exportable
     }
 
     fn export(&self) -> Option<OwnedFd> {
-        Some(self.0.try_clone().unwrap())
+        self.exportable.then(|| self.read.try_clone().unwrap())
     }
 }
 
-pub fn check_fenced_copy() {
+pub fn check_fenced_copy(exportable: bool) {
     let (read, write) = rustix::pipe::pipe().unwrap();
     let device = Rc::new(core::cell::RefCell::new(()));
     let (events, _) = run_configured(
@@ -195,7 +198,13 @@ pub fn check_fenced_copy() {
             assert!(client.events().is_empty(), "ready before fence");
             signal.send(()).unwrap();
             resume.recv().unwrap();
-            client.events()
+            for _ in 0..10 {
+                let events = client.events();
+                if !events.is_empty() {
+                    return events;
+                }
+            }
+            panic!("no response after fence")
         },
         |state, display| {
             let source = completed(true);
@@ -203,7 +212,11 @@ pub fn check_fenced_copy() {
             enable(state, display, move |src, dst| {
                 assert_eq!(src, &expected);
                 assert_eq!(marker(dst), 42);
-                Ok(PipeFence(read.try_clone().unwrap()).into())
+                Ok(PipeFence {
+                    read: read.try_clone().unwrap(),
+                    exportable,
+                }
+                .into())
             });
             state.complete_capture_frame(source);
             state.output.as_ref().unwrap().change_current_state(

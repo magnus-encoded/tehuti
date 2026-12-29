@@ -114,9 +114,9 @@ impl Dispatch<ZwlrScreencopyManagerV1, ()> for Compositor {
 pub(super) fn fail_if_stale(frame: &ZwlrScreencopyFrameV1, output: Option<&Output>) {
     if let Some(data) = frame.data::<Mutex<Frame>>()
         && let Ok(mut pending) = data.lock()
-        && let (Frame::Pending { target, .. }
+        && let Frame::Pending { target, .. }
         | Frame::Waiting(CopyRequest { target, .. })
-        | Frame::Writing(CopyRequest { target, .. })) = &*pending
+        | Frame::Writing(CopyRequest { target, .. }) = &*pending
         && !target.current(output)
     {
         *pending = Frame::Unavailable;
@@ -129,12 +129,12 @@ impl Dispatch<ZwlrScreencopyFrameV1, Mutex<Frame>> for Compositor {
         state: &mut Self,
         _: &Client,
         frame: &ZwlrScreencopyFrameV1,
-        request: frame::Request,
+        message: frame::Request,
         data: &Mutex<Frame>,
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        let (buffer, damage) = match request {
+        let (buffer, damage) = match message {
             frame::Request::Copy { buffer } => (buffer, false),
             frame::Request::CopyWithDamage { buffer } => (buffer, true),
             frame::Request::Destroy => return,
@@ -226,9 +226,9 @@ impl CopyRequest {
             if !sync.is_reached()
                 && gpu.watch(
                     &sync,
-                    Box::new(move |state| {
+                    Box::new(move |current| {
                         if let Ok(live) = weak.upgrade() {
-                            finish_write(state, &live);
+                            finish_write(current, &live);
                         }
                     }),
                 )

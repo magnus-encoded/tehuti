@@ -92,7 +92,9 @@ fn screencopy_offers_a_gpu_buffer_only_with_the_gpu_renderer() {
 
 #[test]
 fn screencopy_gpu_copy_uses_the_gpu_source() {
-    screencopy::gpu::check_fenced_copy();
+    for exportable in [true, false] {
+        screencopy::gpu::check_fenced_copy(exportable);
+    }
 }
 
 #[test]
