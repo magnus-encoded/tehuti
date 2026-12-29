@@ -137,26 +137,9 @@ pub(crate) fn insert(
         tty.borrow().session.clone(),
         notifier,
         move |event, input_compositor| {
-            let Some(seat_tty) = seat_tty.upgrade() else {
-                return Ok(());
-            };
-            let mut tty = seat_tty.borrow_mut();
-            match event {
-                Event::PauseSession => {
-                    tty.device.pause();
-                    if let Some(scanout) = &mut tty.scanout {
-                        scanout.pending = None;
-                        input_compositor.discard_capture_buffer();
-                        // Time away from the seat must not count as failed frames.
-                        scanout.recovery.reset();
-                    }
-                }
-                Event::ActivateSession => {
-                    tty.device.activate(true)?;
-                    tty.rescan_pending = true;
-                }
-            }
-            Ok(())
+            seat_tty.upgrade().map_or(Ok(()), |paused| {
+                paused.borrow_mut().follow_seat(&event, input_compositor)
+            })
         },
     )?;
     let frames_handle = Rc::new(event_loop.handle());
@@ -417,6 +400,25 @@ fn mode_label(mode: &Mode) -> String {
 }
 
 impl Tty {
+    fn follow_seat(&mut self, event: &Event, compositor: &mut Compositor) -> Result<(), Box<dyn Error>> {
+        match event {
+            Event::PauseSession => {
+                self.device.pause();
+                if let Some(scanout) = &mut self.scanout {
+                    scanout.pending = None;
+                    compositor.discard_capture_buffer();
+                    // Time away from the seat must not count as failed frames.
+                    scanout.recovery.reset();
+                }
+            }
+            Event::ActivateSession => {
+                self.device.activate(true)?;
+                self.rescan_pending = true;
+            }
+        }
+        Ok(())
+    }
+
     fn finish_flip(&mut self, event: DrmEvent, compositor: &mut Compositor) {
         let Some(scanout) = &mut self.scanout else { return };
         let frame = scanout.pending.take();
