@@ -128,8 +128,8 @@ fn parse_controls(words: &[&str]) -> Result<Command, String> {
         ["audio", "outputs"] => Ok(Command::Audio {
             action: Audio::Outputs,
         }),
-        ["audio", "set-output", id] => Ok(Command::Audio {
-            action: Audio::SetOutput(id.parse().map_err(|_| "set-output requires an output id")?),
+        ["audio", "set-output", node_id] => Ok(Command::Audio {
+            action: Audio::SetOutput(node_id.parse().map_err(|_| "set-output requires an output id")?),
         }),
         ["audio", "next-output"] => Ok(Command::Audio {
             action: Audio::NextOutput,

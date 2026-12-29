@@ -253,9 +253,11 @@ impl Compositor {
         let index = match action {
             Wallpaper::List => {
                 let wallpapers: Vec<_> = indices
-                    .map(|index| match settings.wallpaper_name(index) {
-                        Some(name) => json!({"name": name, "current": index == current, "locked": false}),
-                        None => json!({"locked": true}),
+                    .map(|index| {
+                        settings.wallpaper_name(index).map_or_else(
+                            || json!({"locked": true}),
+                            |name| json!({"name": name, "current": index == current, "locked": false}),
+                        )
                     })
                     .collect();
                 return Ok(json!({"wallpapers": wallpapers}));

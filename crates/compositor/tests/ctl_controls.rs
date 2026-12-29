@@ -131,9 +131,9 @@ fn ctl_audio_lists_and_sets_outputs() {
                 {"id":23,"name":"Monitor","current":false}
             ]})
         );
-        let id = initial["outputs"][1]["id"].to_string();
+        let node_id = initial["outputs"][1]["id"].to_string();
         assert_eq!(
-            session.query(&["audio", "set-output", &id]),
+            session.query(&["audio", "set-output", &node_id]),
             json!({"id":7,"changed":true})
         );
         let selected = session.query(list);
@@ -153,8 +153,8 @@ fn ctl_audio_lists_and_sets_outputs() {
 fn ctl_next_output_follows_the_chord() {
     isolated(|session| {
         let next = &["audio", "next-output"];
-        for id in [7, 23, 42] {
-            assert_eq!(session.query(next), json!({"id":id,"changed":true}));
+        for node_id in [7, 23, 42] {
+            assert_eq!(session.query(next), json!({"id":node_id,"changed":true}));
             let listed = session.query(&["audio", "outputs"]);
             let current: Vec<_> = listed["outputs"]
                 .as_array()
@@ -163,7 +163,7 @@ fn ctl_next_output_follows_the_chord() {
                 .filter(|entry| entry["current"].as_bool().unwrap())
                 .map(|entry| entry["id"].as_u64().unwrap())
                 .collect();
-            assert_eq!(current, [id]);
+            assert_eq!(current, [node_id]);
         }
         session.desktop.set_volume_backend(
             tehuti::volume::Backend::with_command(|args| {
@@ -311,14 +311,14 @@ mod tests {
             match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
                 ["status"] => {
                     let mut status = String::from("Audio\n  Sinks:\n");
-                    for (id, name) in [("42", "Desk"), ("7", "Headphones"), ("23", "Monitor")] {
-                        let mark = if id == selected { "*" } else { " " };
-                        writeln!(status, "    {mark} {id}. {name}").unwrap();
+                    for (node_id, name) in [("42", "Desk"), ("7", "Headphones"), ("23", "Monitor")] {
+                        let mark = if node_id == selected { "*" } else { " " };
+                        writeln!(status, "    {mark} {node_id}. {name}").unwrap();
                     }
                     Ok(status)
                 }
-                ["set-default", id] => {
-                    (*id).clone_into(&mut selected);
+                ["set-default", node_id] => {
+                    (*node_id).clone_into(&mut selected);
                     Ok(String::new())
                 }
                 ["get-volume", "@DEFAULT_AUDIO_SINK@"] => Ok(format!(

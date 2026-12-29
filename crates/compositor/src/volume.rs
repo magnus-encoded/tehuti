@@ -179,7 +179,7 @@ fn handle_request(
         }
         Request::ListOutputs => Reply::Outputs(list_outputs(run)),
         Request::SelectOutputId(node_id) => {
-            Reply::OutputSelected(switch_output(run, Target::Id(node_id)).map(|(output, _)| output))
+            Reply::OutputSelected(switch_output(run, Target::Node(node_id)).map(|(output, _)| output))
         }
         Request::SelectOutput(query) => {
             Reply::OutputSelected(switch_output(run, Target::Name(&query)).map(|(output, _)| output))
@@ -224,19 +224,19 @@ fn control_audio(
             }).collect();
             return Ok(ControlReply::Outputs { outputs });
         }
-        Audio::SetOutput(id) => Target::Id(id),
+        Audio::SetOutput(node_id) => Target::Node(node_id),
         Audio::NextOutput => Target::Next,
     };
     let (output, changed) = switch_output(run, target)?;
     Ok(ControlReply::Output {
-        id: output.node_id,
+        node_id: output.node_id,
         changed,
     })
 }
 
 #[derive(Clone, Copy)]
 enum Target<'name> {
-    Id(u32),
+    Node(u32),
     Name(&'name str),
     Next,
 }
@@ -247,9 +247,9 @@ fn switch_output(
 ) -> Result<(AudioOutput, bool), String> {
     let sinks = list_outputs(run)?;
     let chosen = match target {
-        Target::Id(id) => sinks
+        Target::Node(node_id) => sinks
             .iter()
-            .find(|output| output.node_id == id)
+            .find(|output| output.node_id == node_id)
             .ok_or("Audio output disconnected")?,
         Target::Name(name) => match_output(&sinks, name).ok_or("No matching speaker")?,
         Target::Next => next_output(&sinks).ok_or("No audio output")?,

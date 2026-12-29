@@ -81,12 +81,27 @@ pub enum Settings {
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum Reply {
-    Volume { volume: Percentage, muted: bool },
-    Outputs { outputs: Vec<Value> },
-    Output { id: u32, changed: bool },
-    Brightness { brightness: Percentage },
-    Recording { recording: bool },
-    Settings { open: bool },
+    Volume {
+        volume: Percentage,
+        muted: bool,
+    },
+    Outputs {
+        outputs: Vec<Value>,
+    },
+    Output {
+        #[serde(rename = "id")]
+        node_id: u32,
+        changed: bool,
+    },
+    Brightness {
+        brightness: Percentage,
+    },
+    Recording {
+        recording: bool,
+    },
+    Settings {
+        open: bool,
+    },
 }
 
 pub(crate) type Responder = mpsc::Sender<Result<Reply, String>>;
