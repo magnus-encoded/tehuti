@@ -7,6 +7,12 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
+MEASURED_SECONDS = {"synthetic_pad": 99, "--lib": 40, "plugins": 35, "step": 28, "recording": 23}
+TYPICAL_SECONDS = 1.2
+
+
+def seconds(selection):
+    return MEASURED_SECONDS.get(selection[-1], MEASURED_SECONDS.get(selection[0], TYPICAL_SECONDS))
 
 
 def test_names():
@@ -16,12 +22,15 @@ def test_names():
 
 
 def shards(names, count):
+    selections = [("--lib", "--bins", "--examples"), *(("--test", name) for name in names)]
     shares = [[] for _ in range(count)]
-    for index, name in enumerate(names):
-        shares[index % count] += ["--test", name]
-    shares[0] += ["--lib", "--bins", "--examples"]
+    loads = [0.0] * count
+    for selection in sorted(selections, key=lambda words: -seconds(words)):
+        lightest = loads.index(min(loads))
+        shares[lightest] += selection
+        loads[lightest] += seconds(selection)
     commands = [[share] if share else [] for share in shares]
-    commands[-1].append(["--doc"])
+    commands[loads.index(min(loads))].append(["--doc"])
     return commands
 
 

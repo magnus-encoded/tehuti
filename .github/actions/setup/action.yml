@@ -20,8 +20,28 @@ runs:
       with:
         components: clippy, rustfmt
         targets: ${{ inputs.targets }}
+    - id: image
+      shell: bash
+      run: |
+        mkdir -p "$HOME/apt-archives/partial"
+        echo "version=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+    - id: packages
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/apt-archives
+        key: apt-${{ steps.image.outputs.version }}-${{ hashFiles('.github/actions/setup/action.yml') }}
+        restore-keys: apt-
     - shell: bash
-      run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libegl-dev libudev-dev libseat-dev libinput-dev libgbm-dev libdrm-dev libpixman-1-dev python3 python3-pil foot ffmpeg xvfb x11-xkb-utils
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y -o Dir::Cache::archives="$HOME/apt-archives" -o APT::Keep-Downloaded-Packages=true libxkbcommon-dev libwayland-dev libegl-dev libudev-dev libseat-dev libinput-dev libgbm-dev libdrm-dev libpixman-1-dev python3 python3-pil foot ffmpeg xvfb x11-xkb-utils
+        sudo chown -R "$USER" "$HOME/apt-archives"
+        du -sh "$HOME/apt-archives"
+    - if: inputs.cache == 'tests' && inputs.save == 'true' && github.ref == 'refs/heads/main' && steps.packages.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ~/apt-archives
+        key: ${{ steps.packages.outputs.cache-primary-key }}
     - uses: Swatinem/rust-cache@v2
       with:
         shared-key: ${{ inputs.cache }}
