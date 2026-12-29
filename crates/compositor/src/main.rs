@@ -491,6 +491,7 @@ fn start_session(
     }
     let mut display: Display<Compositor> = Display::new()?;
     let mut compositor = Compositor::new(&display.handle())?;
+    compositor.watch_capture_fences(&event_loop.handle(), loop_compositor);
     if headless && let Some(root) = std::env::var_os("TEHUTI_TEST_BACKLIGHT_ROOT") {
         compositor.set_brightness_backend(tehuti::brightness::Backend::with_sysfs_and_ddc(
             root.into(),
@@ -824,6 +825,28 @@ fn poll_test_session(data: &mut LoopData, signal: &calloop::LoopSignal) {
     }
 }
 
+fn finish_test_frame(data: &mut LoopData) {
+    if let Some(output) = data.compositor.output.as_ref() {
+        for window in data.compositor.space.elements() {
+            window.send_frame(
+                output,
+                data.compositor.start_time.elapsed(),
+                Some(Duration::ZERO),
+                |_, _| Some(output.clone()),
+            );
+        }
+    }
+    data.compositor.space.refresh();
+    data.compositor
+        .complete_capture_frame(tehuti::image_capture::CompletedFrame {
+            changed: true,
+            ..Default::default()
+        });
+    if let Err(error) = data.display.flush_clients() {
+        warn!(%error, "test client flush failed");
+    }
+}
+
 fn run(
     event_loop: &mut EventLoop<LoopData>,
     data: &mut LoopData,
@@ -839,20 +862,7 @@ fn run(
         termination.stop_if_requested(&signal);
         poll_test_session(data, &signal);
         if matches!(data.frames, Frames::Headless) {
-            if let Some(output) = data.compositor.output.as_ref() {
-                for window in data.compositor.space.elements() {
-                    window.send_frame(
-                        output,
-                        data.compositor.start_time.elapsed(),
-                        Some(Duration::ZERO),
-                        |_, _| Some(output.clone()),
-                    );
-                }
-            }
-            data.compositor.space.refresh();
-            if let Err(error) = data.display.flush_clients() {
-                warn!(%error, "test client flush failed");
-            }
+            finish_test_frame(data);
         }
         let now = std::time::Instant::now();
         count_wakeup(data, now);

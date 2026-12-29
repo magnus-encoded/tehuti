@@ -13,11 +13,27 @@ use smithay::{
 
 use crate::{overlays::Overlays, state::Compositor};
 
+#[derive(Debug)]
+pub struct Damage {
+    buffers: OutputDamageTracker,
+    scene: OutputDamageTracker,
+}
+
+impl Damage {
+    #[must_use]
+    pub fn from_output(output: &Output) -> Self {
+        Self {
+            buffers: OutputDamageTracker::from_output(output),
+            scene: OutputDamageTracker::from_output(output),
+        }
+    }
+}
+
 /// What one output keeps between frames.
 pub struct Surface<'output> {
     pub output: &'output Output,
     pub overlays: &'output mut Overlays,
-    pub damage: &'output mut OutputDamageTracker,
+    pub damage: &'output mut Damage,
     /// How many frames old the target buffer is; 0 redraws everything.
     pub age: usize,
 }
@@ -26,6 +42,7 @@ pub struct Surface<'output> {
 pub struct Rendered {
     /// Whether the output changed; an unchanged frame is not submitted.
     pub drew: bool,
+    pub capture: crate::image_capture::CompletedFrame,
     /// Whether a notice is among the drawn overlays.
     pub notice_included: bool,
     /// Signals when the GPU has finished drawing.
@@ -52,17 +69,29 @@ impl Compositor {
         let overlays = surface
             .overlays
             .elements(renderer, surface.output, self, &clock)?;
-        let result = crate::wallpaper::render_output_at_age(
+        let elements = crate::wallpaper::output_elements(
             surface.output,
             renderer,
-            target,
             self,
             &overlays.elements,
-            surface.damage,
-            surface.age,
+            crate::wallpaper::wallpaper(),
         )?;
+        let result = surface.damage.buffers.render_output(
+            renderer,
+            target,
+            surface.age,
+            &elements,
+            [0.0, 0.0, 0.0, 1.0],
+        )?;
+        let drew = result.damage.is_some();
+        let changed = drew && surface.damage.scene.damage_output(1, &elements)?.0.is_some();
         Ok(Rendered {
-            drew: result.damage.is_some(),
+            drew,
+            capture: crate::image_capture::CompletedFrame {
+                changed,
+                secret: overlays.secret_included,
+                buffer: None,
+            },
             notice_included: overlays.notice_included,
             sync: result.sync,
         })
@@ -112,6 +141,7 @@ impl fmt::Debug for Rendered {
         formatter
             .debug_struct("Rendered")
             .field("drew", &self.drew)
+            .field("capture", &self.capture)
             .field("notice_included", &self.notice_included)
             .finish_non_exhaustive()
     }

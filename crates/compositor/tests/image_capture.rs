@@ -81,6 +81,46 @@ fn wlr_screencopy_frames_count_toward_the_session_limit() {
     );
 }
 
+#[test]
+fn screencopy_offers_a_gpu_buffer_only_with_the_gpu_renderer() {
+    for version in 1..=3 {
+        for gpu in [false, true] {
+            screencopy::gpu::check_offer(version, gpu);
+        }
+    }
+}
+
+#[test]
+fn screencopy_gpu_copy_uses_the_gpu_source() {
+    for exportable in [true, false] {
+        screencopy::gpu::check_fenced_copy(exportable);
+    }
+}
+
+#[test]
+fn screencopy_gpu_copy_fails_when_its_fence_is_stuck() {
+    for exportable in [true, false] {
+        screencopy::gpu::check_stuck_fence(exportable);
+    }
+}
+
+#[test]
+fn screencopy_refuses_a_frame_drawn_with_a_secret() {
+    screencopy::gpu::check_secret();
+}
+
+#[test]
+fn screencopy_with_damage_waits_for_a_change() {
+    for resize in [false, true] {
+        screencopy::gpu::check_damage(resize);
+    }
+}
+
+#[test]
+fn screencopy_rejects_a_mismatched_gpu_buffer() {
+    screencopy::gpu::check_recovery();
+}
+
 pub mod image_capture {
     use core::{cell::RefCell, time::Duration};
     use std::{
@@ -550,6 +590,28 @@ pub mod image_capture {
         + 'static,
         between: impl FnOnce(&mut Compositor),
     ) -> (T, Option<T>) {
+        let mut between = Some(between);
+        run_configured(
+            pair,
+            connect,
+            |_, _| {},
+            |compositor| {
+                if let Some(action) = between.take() {
+                    action(compositor);
+                }
+            },
+        )
+    }
+
+    pub(super) fn run_configured<T: Send + 'static>(
+        pair: bool,
+        connect: impl Fn(UnixStream, &mpsc::Sender<()>, &mpsc::Receiver<()>, Option<Arc<Barrier>>) -> T
+        + Copy
+        + Send
+        + 'static,
+        configure: impl FnOnce(&mut Compositor, &Display<Compositor>),
+        mut between: impl FnMut(&mut Compositor),
+    ) -> (T, Option<T>) {
         let mut display = Display::<Compositor>::new().unwrap();
         let mut compositor = Compositor::new(&display.handle()).unwrap();
         tehuti::driver::headless_output(&display.handle(), &mut compositor).unwrap();
@@ -558,6 +620,9 @@ pub mod image_capture {
             Ok(image::RgbaImage::from_pixel(1280, 720, *colour))
         });
         compositor.set_secret_provider(Box::new(DenySecretProvider));
+        let mut event_loop = smithay::reexports::calloop::EventLoop::<Compositor>::try_new().unwrap();
+        compositor.watch_capture_fences(&event_loop.handle(), |state| state);
+        configure(&mut compositor, &display);
         let (server, stream) = UnixStream::pair().unwrap();
         let _client = display
             .handle()
@@ -580,18 +645,16 @@ pub mod image_capture {
             })
         });
         let thread = thread::spawn(move || connect(stream, &signal, &resumed, quota_barrier));
-        let mut between = Some(between);
         let started = Instant::now();
         while !thread.is_finished() || companion.as_ref().is_some_and(|peer| !peer.is_finished()) {
             assert!(started.elapsed() < Duration::from_secs(20), "client timed out");
             let _dispatched = display.dispatch_clients(&mut compositor).unwrap();
             compositor.space.refresh();
             if signalled.try_recv().is_ok() {
-                if let Some(between) = between.take() {
-                    between(&mut compositor);
-                }
+                between(&mut compositor);
                 resume.send(()).unwrap();
             }
+            event_loop.dispatch(Duration::ZERO, &mut compositor).unwrap();
             display.flush_clients().unwrap();
             thread::sleep(Duration::from_millis(1));
         }
