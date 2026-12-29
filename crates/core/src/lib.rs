@@ -784,6 +784,13 @@ impl State {
         self.bar.toggle_ticker();
     }
 
+    fn set_pad_taken_back(&mut self, taken_back: bool) {
+        if self.pad_taken_back != taken_back {
+            self.pad_taken_back = taken_back;
+            self.refresh_ticker();
+        }
+    }
+
     /// Rebuilds the ticker from the focused context, or disables it there.
     fn refresh_ticker(&mut self) {
         let focused = focused_context(self);
@@ -795,6 +802,7 @@ impl State {
                 self.pad_family,
                 self.level,
                 self.sticks.active_modifier(),
+                self.passthrough(),
             )
         });
         self.bar.set_ticker(entries);
@@ -811,6 +819,7 @@ impl State {
             self.pad_family,
             self.level,
             self.sticks.active_modifier(),
+            self.passthrough(),
         )
     }
 
