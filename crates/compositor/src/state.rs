@@ -3802,15 +3802,12 @@ impl Compositor {
                     tracing::warn!(%error, "wallpaper preview failed");
                 }
             }
-            DispatchEffect::WallpaperSave(index) => match crate::wallpaper::save(index) {
-                Ok(()) => {
-                    let _rejection = self.dispatch(DispatchInput::WallpaperSaved(index));
-                }
-                Err(error) => {
+            DispatchEffect::WallpaperSave(index) => {
+                if let Err(error) = self.save_wallpaper(index) {
                     tracing::warn!(%error, "wallpaper save failed");
                     self.show_notice("WALLPAPER NOT SAVED");
                 }
-            },
+            }
             DispatchEffect::SettingsModalityLog(enabled) => self.choose_modality_log(enabled),
             DispatchEffect::SetUpdateChannel(channel) => self.switch_update_channel(channel),
             DispatchEffect::SettingsBarCorner(corner) => self.save_corner(corner),
@@ -6920,6 +6917,12 @@ fn send_work<T>(
 }
 
 impl Compositor {
+    fn save_wallpaper(&mut self, index: usize) -> std::io::Result<()> {
+        crate::wallpaper::save(index)?;
+        let _rejection = self.dispatch(DispatchInput::WallpaperSaved(index));
+        Ok(())
+    }
+
     fn volume_failure(request: &crate::volume::Request) -> (DispatchInput, &'static str) {
         match request {
             crate::volume::Request::Read | crate::volume::Request::Set(_) => {

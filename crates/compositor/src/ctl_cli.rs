@@ -1,5 +1,5 @@
 //! Command-line boundary for session control.
-use crate::ctl::{Command, Percentage, Record, Settings, Volume, send, socket_path};
+use crate::ctl::{Audio, Command, Percentage, Record, Settings, Volume, Wallpaper, send, socket_path};
 use std::{
     ffi::OsString,
     io::{self, Write},
@@ -16,6 +16,7 @@ layout ACTION | focus ID | close [ID] | launch APP | launch --command PROGRAM [A
 notice TEXT | display mode WIDTHxHEIGHT[@HZ] | display mode --restore | display scale N
 shot [output|window] [PATH] | context list|active|reload|check [PATH] | plugin list | session restart
 volume [PCT|mute|unmute] | brightness [PCT] | record start|stop|status | settings open|close
+audio outputs|set-output ID|next-output | wallpaper list|set NAME|next
 Omit PCT to read the value. PCT is an integer from 0 to 100. Brightness stays at or above 1%.
 Every command accepts --help and --json. Events always emit NDJSON.
 ";
@@ -68,7 +69,9 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
     let words: Vec<_> = words.iter().map(String::as_str).collect();
     match words.as_slice() {
         ["status"] => Ok(Command::Status),
-        ["volume" | "brightness" | "record" | "settings", ..] => parse_controls(&words),
+        ["volume" | "brightness" | "record" | "settings" | "wallpaper", ..] | ["audio", _, ..] => {
+            parse_controls(&words)
+        }
         ["windows"] => Ok(Command::Windows),
         ["workspaces"] => Ok(Command::Workspaces),
         ["outputs"] => Ok(Command::Outputs),
@@ -122,6 +125,24 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
 
 fn parse_controls(words: &[&str]) -> Result<Command, String> {
     match words {
+        ["audio", "outputs"] => Ok(Command::Audio {
+            action: Audio::Outputs,
+        }),
+        ["audio", "set-output", id] => Ok(Command::Audio {
+            action: Audio::SetOutput(id.parse().map_err(|_| "set-output requires an output id")?),
+        }),
+        ["audio", "next-output"] => Ok(Command::Audio {
+            action: Audio::NextOutput,
+        }),
+        ["wallpaper", "list"] => Ok(Command::Wallpaper {
+            action: Wallpaper::List,
+        }),
+        ["wallpaper", "set", name] => Ok(Command::Wallpaper {
+            action: Wallpaper::Set((*name).into()),
+        }),
+        ["wallpaper", "next"] => Ok(Command::Wallpaper {
+            action: Wallpaper::Next,
+        }),
         ["volume"] => Ok(Command::Volume { action: Volume::Read }),
         ["volume", value] => Ok(Command::Volume {
             action: match *value {

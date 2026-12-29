@@ -1,6 +1,6 @@
 //! Session control uses explicit actions, never input routing.
 use super::Compositor;
-use crate::ctl::{Command, Record, Reply, Response, Settings, Volume};
+use crate::ctl::{Audio, Command, Record, Reply, Response, Settings, Volume, Wallpaper};
 use serde_json::{Value, json};
 use std::path::Path;
 use tehuti_core::dispatch::Effect;
@@ -15,6 +15,8 @@ impl Compositor {
             return Err("a menu or approval is open".into());
         }
         match command {
+            Command::Audio { action } => return self.control_audio(action),
+            Command::Wallpaper { action } => return ready(self.control_wallpaper(&action)?),
             Command::Volume { action } => {
                 let effect = match action {
                     Volume::Read => Effect::ReadVolume,
@@ -234,6 +236,41 @@ impl Compositor {
         let (sender, receiver) = std::sync::mpsc::channel();
         self.carry_out(effect, Some(sender));
         Response::Pending(receiver)
+    }
+
+    fn control_audio(&mut self, action: Audio) -> Result<Response, String> {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        super::send_work(&mut self.volume, crate::volume::Backend::start, |worker| {
+            worker.control_audio(action, sender)
+        })?;
+        Ok(Response::Pending(receiver))
+    }
+
+    fn control_wallpaper(&mut self, action: &Wallpaper) -> Result<Value, String> {
+        let settings = self.settings();
+        let current = settings.wallpaper_current;
+        let mut indices = 0..settings.wallpapers.len();
+        let index = match action {
+            Wallpaper::List => {
+                let wallpapers: Vec<_> = indices
+                    .map(|index| match settings.wallpaper_name(index) {
+                        Some(name) => json!({"name": name, "current": index == current, "locked": false}),
+                        None => json!({"locked": true}),
+                    })
+                    .collect();
+                return Ok(json!({"wallpapers": wallpapers}));
+            }
+            Wallpaper::Set(name) => indices
+                .find(|index| settings.wallpaper_name(*index) == Some(name.as_str()))
+                .ok_or("unknown wallpaper")?,
+            Wallpaper::Next => settings
+                .next_wallpaper(current.saturating_add(1))
+                .or_else(|| settings.next_wallpaper(0))
+                .ok_or("no wallpaper available")?,
+        };
+        self.save_wallpaper(index).map_err(|_| "wallpaper save failed")?;
+        crate::wallpaper::preview(index).map_err(|_| "wallpaper preview failed")?;
+        Ok(json!({"name": self.settings().wallpaper_name(index)}))
     }
 
     fn control_record(&mut self, action: Record) -> Result<Reply, String> {

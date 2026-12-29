@@ -8,6 +8,7 @@ use std::{
     time::Instant,
 };
 
+use crate::ctl::{Audio, Reply as ControlReply};
 use tehuti_core::sound::{AudioOutput, match_output, next_output};
 
 const DEFAULT_SINK: &str = "@DEFAULT_AUDIO_SINK@";
@@ -39,6 +40,7 @@ pub enum Reply {
 #[derive(Debug)]
 enum Work {
     Command(Request, Option<crate::ctl::Responder>),
+    ControlAudio(Audio, crate::ctl::Responder),
     SampleMute(&'static str, mpsc::Sender<Option<bool>>),
 }
 
@@ -66,6 +68,10 @@ impl Backend {
             while let Ok(request) = input.recv() {
                 let reply = match request {
                     Work::Command(command, responder) => handle_request(&mut run, command, responder),
+                    Work::ControlAudio(action, sender) => {
+                        let _sent = sender.send(control_audio(&mut run, action));
+                        continue;
+                    }
                     Work::SampleMute(target, sender) => {
                         let _sent = sender.send(read_level(&mut run, target).ok().map(|(_, muted)| muted));
                         continue;
@@ -92,6 +98,12 @@ impl Backend {
     ) -> Result<(), String> {
         self.requests
             .send(Work::Command(request, responder))
+            .map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn control_audio(&self, action: Audio, sender: crate::ctl::Responder) -> Result<(), String> {
+        self.requests
+            .send(Work::ControlAudio(action, sender))
             .map_err(|error| error.to_string())
     }
 
@@ -165,9 +177,13 @@ fn handle_request(
         Request::ToggleMicrophoneMute => {
             Reply::MicrophoneMute(set_mute(run, DEFAULT_SOURCE, "toggle").map(|(_, muted)| muted))
         }
-        Request::ListOutputs => Reply::Outputs(run(&["status".into()]).map(|status| parse_sinks(&status))),
-        Request::SelectOutputId(node_id) => Reply::OutputSelected(select_output_id(run, node_id)),
-        Request::SelectOutput(query) => Reply::OutputSelected(switch_output(run, Some(&query))),
+        Request::ListOutputs => Reply::Outputs(list_outputs(run)),
+        Request::SelectOutputId(node_id) => {
+            Reply::OutputSelected(switch_output(run, Target::Id(node_id)).map(|(output, _)| output))
+        }
+        Request::SelectOutput(query) => {
+            Reply::OutputSelected(switch_output(run, Target::Name(&query)).map(|(output, _)| output))
+        }
     }
 }
 
@@ -191,37 +207,64 @@ fn read_level(
     ))
 }
 
-fn switch_output(
+fn list_outputs(
     run: &mut impl FnMut(&[String]) -> Result<String, String>,
-    query: Option<&str>,
-) -> Result<AudioOutput, String> {
-    let status = run(&["status".into()])?;
-    let sinks = parse_sinks(&status);
-    let chosen = match query {
-        Some(name) => match_output(&sinks, name).ok_or_else(|| "No matching speaker".to_owned())?,
-        None => next_output(&sinks).ok_or_else(|| "No audio output".to_owned())?,
+) -> Result<Vec<AudioOutput>, String> {
+    run(&["status".into()]).map(|status| parse_sinks(&status))
+}
+
+fn control_audio(
+    run: &mut impl FnMut(&[String]) -> Result<String, String>,
+    action: Audio,
+) -> Result<ControlReply, String> {
+    let target = match action {
+        Audio::Outputs => {
+            let outputs = list_outputs(run)?.into_iter().map(|output| {
+                serde_json::json!({"id": output.node_id, "name": output.name, "current": output.default})
+            }).collect();
+            return Ok(ControlReply::Outputs { outputs });
+        }
+        Audio::SetOutput(id) => Target::Id(id),
+        Audio::NextOutput => Target::Next,
     };
-    let _applied = run(&["set-default".into(), chosen.node_id.to_string()])?;
-    Ok(AudioOutput {
-        default: true,
-        ..chosen.clone()
+    let (output, changed) = switch_output(run, target)?;
+    Ok(ControlReply::Output {
+        id: output.node_id,
+        changed,
     })
 }
 
-fn select_output_id(
+#[derive(Clone, Copy)]
+enum Target<'name> {
+    Id(u32),
+    Name(&'name str),
+    Next,
+}
+
+fn switch_output(
     run: &mut impl FnMut(&[String]) -> Result<String, String>,
-    node_id: u32,
-) -> Result<AudioOutput, String> {
-    let status = run(&["status".into()])?;
-    let chosen = parse_sinks(&status)
-        .into_iter()
-        .find(|output| output.node_id == node_id)
-        .ok_or("Audio output disconnected")?;
-    let _applied = run(&["set-default".into(), node_id.to_string()])?;
-    Ok(AudioOutput {
-        default: true,
-        ..chosen
-    })
+    target: Target<'_>,
+) -> Result<(AudioOutput, bool), String> {
+    let sinks = list_outputs(run)?;
+    let chosen = match target {
+        Target::Id(id) => sinks
+            .iter()
+            .find(|output| output.node_id == id)
+            .ok_or("Audio output disconnected")?,
+        Target::Name(name) => match_output(&sinks, name).ok_or("No matching speaker")?,
+        Target::Next => next_output(&sinks).ok_or("No audio output")?,
+    };
+    if matches!(target, Target::Next) && sinks.len() == 1 {
+        return Ok((chosen.clone(), false));
+    }
+    let _applied = run(&["set-default".into(), chosen.node_id.to_string()])?;
+    Ok((
+        AudioOutput {
+            default: true,
+            ..chosen.clone()
+        },
+        !chosen.default,
+    ))
 }
 
 fn command(args: &[String]) -> Result<String, String> {

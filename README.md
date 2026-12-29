@@ -292,6 +292,12 @@ failure. `session restart` requests the existing supervisor restart exit status.
 | Command | Fields in `ok` | Behaviour |
 | --- | --- | --- |
 | `volume [PCT\|mute\|unmute]` | `volume`, `muted` | Read or set the default output. Muting preserves its level. |
+| `audio outputs` | `outputs` | Each output has an `id`, a `name` and a `current` flag. |
+| `audio set-output ID` | `id`, `changed` | Select a listed output by its numeric id. |
+| `audio next-output` | `id`, `changed` | Cycle in list order. With one output, `changed` is false. |
+| `wallpaper list` | `wallpapers` | Available entries have a `name` and a `current` flag. Locked entries show only `locked: true`. |
+| `wallpaper set NAME` | `name` | Show and save a wallpaper by its exact listed name. |
+| `wallpaper next` | `name` | Show and save the next unlocked wallpaper, wrapping to the first. |
 | `brightness [PCT]` | `brightness` | Read or set the output backlight. A request for 0 sets the minimum of 1%. |
 | `record start\|stop\|status` | `recording` | A second start fails and leaves the recording running. Stopping while idle succeeds. |
 | `settings open\|close` | `open` | Show or hide Settings. Repeating either action leaves it as it is. |
