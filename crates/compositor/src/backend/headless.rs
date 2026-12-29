@@ -9,7 +9,7 @@ use std::{
 pub struct Mode {
     width: u32,
     height: u32,
-    hz: u32,
+    refresh: u32,
 }
 
 impl Mode {
@@ -18,7 +18,7 @@ impl Mode {
     pub fn parse(value: Option<&OsStr>) -> Result<Self, &'static str> {
         const ERROR: &str = "TEHUTI_MODE requires WIDTHxHEIGHT@HZ (1 to 8192 pixels per side, 1 to 1000 Hz)";
         let value = value.unwrap_or_else(|| OsStr::new("1920x1080@60"));
-        let (size, hz) = value
+        let (size, refresh) = value
             .to_str()
             .and_then(|text| text.split_once('@'))
             .ok_or(ERROR)?;
@@ -29,13 +29,13 @@ impl Mode {
             }
             text.parse::<u32>()
                 .ok()
-                .filter(|n| (1..=limit).contains(n))
+                .filter(|count| (1..=limit).contains(count))
                 .ok_or(ERROR)
         };
         Ok(Self {
             width: number(width, 8192)?,
             height: number(height, 8192)?,
-            hz: number(hz, 1000)?,
+            refresh: number(refresh, 1000)?,
         })
     }
 
@@ -45,16 +45,19 @@ impl Mode {
     }
 
     #[must_use]
-    pub const fn hz(self) -> u32 {
-        self.hz
+    pub const fn refresh(self) -> u32 {
+        self.refresh
     }
 
     #[must_use]
     pub fn next_deadline(self, epoch: Instant, now: Instant) -> Instant {
         let elapsed = now.saturating_duration_since(epoch);
-        let hz = u64::from(self.hz);
-        let tick = u64::from(elapsed.subsec_nanos()).saturating_mul(hz) / 1_000_000_000;
-        let nanos = tick.saturating_add(1).saturating_mul(1_000_000_000).div_ceil(hz);
+        let refresh = u64::from(self.refresh);
+        let tick = u64::from(elapsed.subsec_nanos()).saturating_mul(refresh) / 1_000_000_000;
+        let nanos = tick
+            .saturating_add(1)
+            .saturating_mul(1_000_000_000)
+            .div_ceil(refresh);
         epoch
             .checked_add(Duration::from_secs(elapsed.as_secs()))
             .and_then(|start| start.checked_add(Duration::from_nanos(nanos)))

@@ -13,7 +13,7 @@ pub enum Backend {
 
 impl Backend {
     /// # Errors
-    /// Rejects an unknown TEHUTI_OUTPUT.
+    /// Rejects an unknown `TEHUTI_OUTPUT`.
     pub fn choose(
         output: Option<&OsStr>,
         wayland: Option<&OsStr>,
@@ -22,7 +22,10 @@ impl Backend {
         match output {
             None => Ok(select(wayland, display)),
             Some(value) if value == "headless" => Ok(Self::Headless),
-            Some(value) => Err(format!("invalid TEHUTI_OUTPUT={value:?}, expected headless")),
+            Some(value) => Err(format!(
+                "invalid TEHUTI_OUTPUT={}, expected headless",
+                value.display()
+            )),
         }
     }
 

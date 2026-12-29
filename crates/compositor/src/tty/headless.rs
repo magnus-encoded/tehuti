@@ -6,7 +6,10 @@ use smithay::{
         allocator::gbm::{GbmBuffer, GbmDevice},
         drm::DrmNode,
         egl::EGLDevice,
-        renderer::gles::{GlesRenderer, ffi},
+        renderer::{
+            gles::{GlesRenderer, ffi},
+            multigpu::ApiDevice,
+        },
         session::libseat::LibSeatSession,
     },
     output::{Mode as OutputMode, Output},
@@ -51,9 +54,9 @@ struct Opened {
 
 #[expect(unsafe_code, reason = "Smithay exposes the renderer name only through raw GL")]
 fn renderer_name(renderer: &mut GlesRenderer) -> Result<String, Box<dyn Error>> {
-    let name = renderer.with_context(|gl| {
+    let name = renderer.with_context(|functions| {
         // SAFETY: `with_context` made this renderer's GL context current.
-        let name = unsafe { gl.GetString(ffi::RENDERER) };
+        let name = unsafe { functions.GetString(ffi::RENDERER) };
         (!name.is_null()).then(|| {
             // SAFETY: a non-null GetString result is a static NUL-terminated string of the context.
             unsafe { core::ffi::CStr::from_ptr(name.cast()) }
@@ -105,7 +108,7 @@ pub(super) fn insert(
     let (width, height) = mode.size();
     let output_mode = OutputMode {
         size: (i32::try_from(width)?, i32::try_from(height)?).into(),
-        refresh: i32::try_from(mode.hz().saturating_mul(1000))?,
+        refresh: i32::try_from(mode.refresh().saturating_mul(1000))?,
     };
     let (output, _global) = tehuti::drm_hotplug::create_output(
         display,
@@ -115,7 +118,7 @@ pub(super) fn insert(
     );
     compositor.space.map_output(&output, (0, 0));
     compositor.output = Some(output.clone());
-    compositor.configure_display_modes(vec![format!("{width}x{height}@{}", mode.hz())], 0);
+    compositor.configure_display_modes(vec![format!("{width}x{height}@{}", mode.refresh())], 0);
     compositor.fill_output();
 
     let seat = match Backend::Headless.join_seat(LibSeatSession::new())? {
@@ -129,7 +132,7 @@ pub(super) fn insert(
         renderer,
         width,
         height,
-        refresh_hz = mode.hz(),
+        refresh_hz = mode.refresh(),
         hardware_input = seat.is_some(),
         "headless output drawn by GPU"
     );

@@ -94,11 +94,11 @@ fn render_node_choice_is_explicit() {
 #[test]
 fn headless_mode_parses_size_and_refresh() {
     let default = Mode::parse(None).unwrap();
-    assert_eq!((default.size(), default.hz()), ((1920, 1080), 60));
+    assert_eq!((default.size(), default.refresh()), ((1920, 1080), 60));
     let chosen = mode("2560x1440@120").unwrap();
-    assert_eq!((chosen.size(), chosen.hz()), ((2560, 1440), 120));
+    assert_eq!((chosen.size(), chosen.refresh()), ((2560, 1440), 120));
     let largest = mode("8192x8192@1000").unwrap();
-    assert_eq!((largest.size(), largest.hz()), ((8192, 8192), 1000));
+    assert_eq!((largest.size(), largest.refresh()), ((8192, 8192), 1000));
     for refused in [
         "",
         "1920x1080",
@@ -122,9 +122,9 @@ fn headless_mode_parses_size_and_refresh() {
 
 #[test]
 fn headless_frames_follow_the_refresh_rate() {
-    for hz in [60_u32, 144] {
+    for refresh in [60_u32, 144] {
         let epoch = Instant::now();
-        let mut pace = Pace::new(mode(&format!("1920x1080@{hz}")).unwrap(), epoch);
+        let mut pace = Pace::new(mode(&format!("1920x1080@{refresh}")).unwrap(), epoch);
         let mut now = epoch;
         for frame in 1..=600_u32 {
             assert!(pace.ready(now), "frame {frame} is due");
@@ -134,10 +134,12 @@ fn headless_frames_follow_the_refresh_rate() {
                 !pace.ready(next.checked_sub(Duration::from_nanos(1)).unwrap()),
                 "never early"
             );
-            let ideal = Duration::from_secs(u64::from(frame)).checked_div(hz).unwrap();
+            let ideal = Duration::from_secs(u64::from(frame))
+                .checked_div(refresh)
+                .unwrap();
             assert!(
                 next.duration_since(epoch).abs_diff(ideal) <= Duration::from_nanos(2),
-                "frame {frame} at {hz} Hz drifted"
+                "frame {frame} at {refresh} Hz drifted"
             );
             now = next;
         }

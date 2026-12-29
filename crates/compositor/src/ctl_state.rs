@@ -10,7 +10,7 @@ impl Compositor {
         self.headless = Some((node, hardware_input));
     }
 
-    pub fn set_hardware_input(&mut self, active: bool) {
+    pub const fn set_hardware_input(&mut self, active: bool) {
         if let Some((_, hardware_input)) = &mut self.headless {
             *hardware_input = active;
         }
@@ -62,10 +62,13 @@ impl Compositor {
             Command::Status => {
                 let focused = self.focused_identity();
                 let mut status = json!({"pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "id": focused, "focused": focused.is_some(), "app_id": self.focused_window_label().0, "restart_requested": self.restart_requested()});
-                if let Some((node, active)) = self.headless_output() {
-                    status["output"] = json!("headless");
-                    status["render_node"] = json!(node);
-                    status["hardware_input"] = json!(active);
+                if let (Some((node, active)), Some(fields)) = (self.headless_output(), status.as_object_mut())
+                {
+                    fields.extend([
+                        ("output".to_owned(), json!("headless")),
+                        ("render_node".to_owned(), json!(node)),
+                        ("hardware_input".to_owned(), json!(active)),
+                    ]);
                 }
                 return ready(status);
             }
