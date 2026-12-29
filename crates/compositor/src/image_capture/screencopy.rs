@@ -182,13 +182,17 @@ pub(super) fn changed(state: &Compositor, frame: &ZwlrScreencopyFrameV1) {
     }
 }
 
-fn finish_write(state: &Compositor, frame: &ZwlrScreencopyFrameV1) {
+fn finish_write(state: &Compositor, frame: &ZwlrScreencopyFrameV1, written: bool) {
     if let Some(data) = frame.data::<Mutex<Frame>>()
         && let Ok(mut pending) = data.lock()
         && matches!(*pending, Frame::Writing(_))
         && let Frame::Writing(request) = core::mem::replace(&mut *pending, Frame::Used)
     {
-        request.ready(state, frame);
+        if written {
+            request.ready(state, frame);
+        } else {
+            frame.failed();
+        }
     }
 }
 
@@ -223,21 +227,19 @@ impl CopyRequest {
                 return;
             };
             let weak = frame.downgrade();
-            if !sync.is_reached()
-                && gpu.watch(
+            if !sync.is_reached() {
+                if gpu.watch(
                     &sync,
-                    Box::new(move |current| {
+                    Box::new(move |current, written| {
                         if let Ok(live) = weak.upgrade() {
-                            finish_write(current, &live);
+                            finish_write(current, &live, written);
                         }
                     }),
-                )
-            {
-                *pending = Frame::Writing(self);
-                return;
-            }
-            if sync.wait().is_err() {
-                frame.failed();
+                ) {
+                    *pending = Frame::Writing(self);
+                } else {
+                    frame.failed();
+                }
                 return;
             }
         } else if capture(state, &self.target, &self.buffer, Some((FORMAT, self.stride))).is_err() {

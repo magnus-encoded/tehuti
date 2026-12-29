@@ -98,6 +98,13 @@ fn screencopy_gpu_copy_uses_the_gpu_source() {
 }
 
 #[test]
+fn screencopy_gpu_copy_fails_when_its_fence_is_stuck() {
+    for exportable in [true, false] {
+        screencopy::gpu::check_stuck_fence(exportable);
+    }
+}
+
+#[test]
 fn screencopy_refuses_a_frame_drawn_with_a_secret() {
     screencopy::gpu::check_secret();
 }

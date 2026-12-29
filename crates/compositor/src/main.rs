@@ -851,6 +851,11 @@ fn run(
                 }
             }
             data.compositor.space.refresh();
+            data.compositor
+                .complete_capture_frame(tehuti::image_capture::CompletedFrame {
+                    changed: true,
+                    ..Default::default()
+                });
             if let Err(error) = data.display.flush_clients() {
                 warn!(%error, "test client flush failed");
             }

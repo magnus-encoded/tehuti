@@ -15,13 +15,14 @@ the user's Wayland socket may capture into shm buffers through either protocol.
 `copy` needs no change to the output. For a DMA-BUF, GLES blits the last
 completed output buffer straight into the client buffer on the GPU. Tehuti
 waits for the GPU write to finish before sending `ready`. It watches an
-exported fence in the event loop when the driver provides one. A missing
-completed buffer, an import failure or a size or format mismatch yields
+exported fence in the event loop when the driver provides one. A write that
+takes longer than a second, a missing completed buffer, an import failure or a size or format mismatch yields
 `failed` for that frame. The client can request another frame.
 
 For both buffer kinds, `copy_with_damage` waits for the next completed frame
 with a change to the output. Repairing an older back buffer alone does not
-count. Tehuti copies the whole output and reports full damage. Both kinds
+count. Tehuti copies the whole output and reports full damage. The test session
+of `--test-driver` draws no frames, so there it is answered at once. Both kinds
 use `y_invert` for the vertically flipped output transform.
 
 Each client may hold four capture sessions and sixteen sources across all

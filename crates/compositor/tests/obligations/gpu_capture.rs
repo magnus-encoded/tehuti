@@ -243,6 +243,35 @@ pub(crate) fn check_fenced_copy(exportable: bool) {
     );
 }
 
+pub(crate) fn check_stuck_fence(exportable: bool) {
+    let (read, _write) = rustix::pipe::pipe().unwrap();
+    let (events, _) = run_configured(
+        false,
+        |stream, _, _, _| {
+            let mut client = Client::connect(stream, 3);
+            let frame = client.frame();
+            client.roundtrip();
+            client.app.events.clear();
+            frame.copy(&client.gpu_buffer(1280, XRGB, 42));
+            while client.app.events.is_empty() {
+                let _queued = client.queue.blocking_dispatch(&mut client.app).unwrap();
+            }
+            client.app.events
+        },
+        |state, display| {
+            enable(state, display, move |_, _| {
+                Ok(PipeFence {
+                    read: read.try_clone().unwrap(),
+                    exportable,
+                }
+                .into())
+            });
+        },
+        |_| {},
+    );
+    assert!(matches!(events.as_slice(), [Event::Failed]), "{events:?}");
+}
+
 fn present_secret(state: &mut Compositor) {
     let now = Rc::new(Cell::new(Instant::now()));
     let clock = now.clone();
