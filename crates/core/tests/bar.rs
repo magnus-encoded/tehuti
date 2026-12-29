@@ -1,7 +1,11 @@
 //! Voice segments follow public capture and routing interfaces.
 
+#[path = "support/phrases.rs"]
+mod phrases;
+
 #[cfg(test)]
 mod tests {
+    use super::phrases::unmapped_phrase;
     use core::time::Duration;
     use proptest::prelude::*;
     use tehuti_core::{
@@ -369,7 +373,7 @@ mod tests {
         #[test]
         fn generated_contexts_show_mapping_results_then_clear_at_three_seconds(
             app_id in "[a-zA-Z]{1,30}",
-            phrase in "[a-z]{1,30}",
+            phrase in unmapped_phrase("[a-z]{1,30}"),
             mapping in 0..3u8,
             millis in 0..3000u64,
         ) {

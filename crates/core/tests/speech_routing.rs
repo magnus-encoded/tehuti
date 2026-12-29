@@ -1,5 +1,9 @@
+#[path = "support/phrases.rs"]
+mod phrases;
+
 #[cfg(test)]
 mod speech_routing {
+    use super::phrases::unmapped_phrase;
     use proptest::prelude::*;
     use tehuti_core::{State, step};
     use tehuti_protocol::{Action, Event, KeyName, Text, parse_context};
@@ -157,7 +161,7 @@ mod speech_routing {
         fn dictation_routes_only_in_its_context(
             app_id in "[a-z]{1,20}",
             phrase in "[a-z]{1,20}",
-            utterance in "[A-Z][a-z ]{1,80}",
+            utterance in unmapped_phrase("[A-Z][a-z ]{1,80}"),
             enabled in any::<bool>(),
             focused in any::<bool>(),
         ) {

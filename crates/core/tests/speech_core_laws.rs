@@ -1,7 +1,50 @@
 //! Speech routing properties across generated context configurations.
 
+use phrases::unmapped_phrase;
+use proptest::strategy::{Just, Strategy, ValueTree};
+use proptest::test_runner::TestRunner;
+use tehuti_core::{State, step};
+use tehuti_protocol::{Action, Event, Text};
+
+#[path = "support/phrases.rs"]
+mod phrases;
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance check runs it by its exact top-level name"
+)]
+fn generated_context_phrases_are_never_built_in() {
+    let mut runner = TestRunner::deterministic();
+    for word in ["cut", "copy", "paste", "play", "zoom", "new"] {
+        let generated = unmapped_phrase(Just(word.to_owned())).new_tree(&mut runner);
+        assert!(generated.is_err(), "{word}");
+    }
+    let free = unmapped_phrase(Just("zebra".to_owned())).new_tree(&mut runner);
+    assert_eq!(free.unwrap().current(), "zebra");
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance check runs it by its exact top-level name"
+)]
+fn a_built_in_phrase_acts_without_a_context() {
+    let speech = Event::Speech {
+        text: Text::new("cut".into()).unwrap(),
+    };
+    let (_, actions) = step(State::default(), &speech);
+    assert!(
+        !actions
+            .iter()
+            .any(|action| matches!(action, Action::Notice { .. })),
+        "{actions:?}"
+    );
+}
+
 #[cfg(test)]
 mod speech_core_laws {
+    use super::phrases::unmapped_phrase;
     use proptest::prelude::*;
     use tehuti_core::{State, step, step_with_plugin};
     use tehuti_protocol::{Action, Event, Text, parse_context};
@@ -9,7 +52,7 @@ mod speech_core_laws {
     proptest! {
         #[test]
         fn only_focused_context_can_handle_its_generated_phrase(
-            phrase in "[a-z]{1,30}",
+            phrase in unmapped_phrase("[a-z]{1,30}"),
             output in any::<Text>(),
             app_id in "[a-z]{1,30}",
             matching_focus in any::<bool>(),
