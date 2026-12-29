@@ -116,7 +116,7 @@ impl Canvas {
             let mut rest: &str = text;
             while let Some((index, symbol)) = rest
                 .char_indices()
-                .find(|(_, character)| self.symbol(*character).is_some())
+                .find(|(_, character)| Self::symbol(self.font, *character).is_some())
             {
                 let (before, after) = rest.split_at(index);
                 if !before.is_empty() {
@@ -124,7 +124,7 @@ impl Canvas {
                 }
                 pen = self.font_runs(bounds, &text_runs, pixels, pen);
                 text_runs.clear();
-                if let Some(glyph) = self.symbol(symbol) {
+                if let Some(glyph) = Self::symbol(self.font, symbol) {
                     pen = self.key_symbol(bounds, glyph, *colour, pixels, pen);
                 }
                 rest = after.get(symbol.len_utf8()..).unwrap_or_default();
@@ -136,8 +136,8 @@ impl Canvas {
         let _end = self.font_runs(bounds, &text_runs, pixels, pen);
     }
 
-    fn symbol(&self, character: char) -> Option<[u8; 8]> {
-        (self.font.lookup_glyph_index(character) == 0)
+    fn symbol(font: &Font, character: char) -> Option<[u8; 8]> {
+        (font.lookup_glyph_index(character) == 0)
             .then(|| crate::key_symbols::glyph(character))
             .flatten()
     }
@@ -226,6 +226,31 @@ impl Canvas {
             || crate::key_symbols::glyph(character).is_some()
     }
 
+    fn character_width(font: &Font, character: char, pixels: f32) -> (f32, f32) {
+        if Self::symbol(font, character).is_some() {
+            return (symbol_advance(pixels), symbol_advance(pixels).ceil());
+        }
+        let metrics = font.metrics(character, pixels);
+        (
+            metrics.xmin as f32 + metrics.width as f32,
+            metrics.advance_width.ceil(),
+        )
+    }
+
+    pub(crate) fn line_width(text: &str, size: usize) -> usize {
+        let Some(font) = FONT.as_ref() else {
+            return 0;
+        };
+        let mut advance = 0.0;
+        let mut right = 0.0_f32;
+        for character in text.chars() {
+            let (extent, step) = Self::character_width(font, character, size as f32);
+            right = right.max(advance + extent.max(step));
+            advance += step;
+        }
+        right.ceil() as usize
+    }
+
     pub(crate) fn ellipsized_line(
         &mut self,
         bounds: (usize, usize, usize, usize),
@@ -242,15 +267,7 @@ impl Canvas {
         'runs: for (text, colour) in runs {
             for character in text.chars() {
                 let character = if character.is_control() { ' ' } else { character };
-                let (extent, step) = if self.symbol(character).is_some() {
-                    (symbol_advance(pixels), symbol_advance(pixels).ceil())
-                } else {
-                    let metrics = self.font.metrics(character, pixels);
-                    (
-                        metrics.xmin as f32 + metrics.width as f32,
-                        metrics.advance_width.ceil(),
-                    )
-                };
+                let (extent, step) = Self::character_width(self.font, character, pixels);
                 let right = advance + extent.max(step);
                 if right > width {
                     overflow = true;
