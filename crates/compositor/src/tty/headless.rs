@@ -6,10 +6,7 @@ use smithay::{
         allocator::gbm::{GbmBuffer, GbmDevice},
         drm::DrmNode,
         egl::EGLDevice,
-        renderer::{
-            gles::{GlesRenderer, ffi},
-            multigpu::ApiDevice,
-        },
+        renderer::multigpu::ApiDevice,
         session::libseat::LibSeatSession,
     },
     output::{Mode as OutputMode, Output},
@@ -19,7 +16,7 @@ use smithay::{
 use tehuti::{
     backend::{
         Backend,
-        headless::{Mode, Pace, open_gpu, render_node, software_renderer},
+        headless::{Mode, Pace, open_gpu, render_node},
     },
     frame::Damage,
     overlays::Overlays,
@@ -49,39 +46,15 @@ struct Opened {
     device: render::Device,
     gbm: GbmDevice<DeviceFd>,
     node: DrmNode,
-    renderer: String,
-}
-
-#[expect(unsafe_code, reason = "Smithay exposes the renderer name only through raw GL")]
-fn renderer_name(renderer: &mut GlesRenderer) -> Result<String, Box<dyn Error>> {
-    let name = renderer.with_context(|functions| {
-        // SAFETY: `with_context` made this renderer's GL context current.
-        let name = unsafe { functions.GetString(ffi::RENDERER) };
-        (!name.is_null()).then(|| {
-            // SAFETY: a non-null GetString result is a static NUL-terminated string of the context.
-            unsafe { core::ffi::CStr::from_ptr(name.cast()) }
-                .to_string_lossy()
-                .into_owned()
-        })
-    })?;
-    name.ok_or_else(|| "GL renderer name unavailable".into())
 }
 
 fn open(path: &Path) -> Result<(Opened, bool), Box<dyn Error>> {
     let file = OpenOptions::new().read(true).write(true).open(path)?;
     let node = DrmNode::from_file(&file)?;
     let gbm = GbmDevice::new(DeviceFd::from(OwnedFd::from(file)))?;
-    let mut device = render::open_device(gbm.clone(), node)?;
-    let renderer = renderer_name(device.renderer_mut())?;
-    let software = software_renderer(&renderer)
-        || EGLDevice::device_for_display(device.renderer().egl_context().display())?.is_software();
-    let opened = Opened {
-        device,
-        gbm,
-        node,
-        renderer,
-    };
-    Ok((opened, software))
+    let device = render::open_device(gbm.clone(), node)?;
+    let software = EGLDevice::device_for_display(device.renderer().egl_context().display())?.is_software();
+    Ok((Opened { device, gbm, node }, software))
 }
 
 fn create_output(
@@ -121,7 +94,6 @@ pub(super) fn insert(
         mut device,
         gbm,
         node,
-        renderer,
     } = open_gpu(&path, open)?;
     let buffers = render::offscreen_buffers(&mut device, gbm, mode.size())
         .map_err(|error| format!("{}: {error}", path.display()))?;
@@ -138,7 +110,6 @@ pub(super) fn insert(
     };
     info!(
         node = %path.display(),
-        renderer,
         width = mode.size().0,
         height = mode.size().1,
         refresh_hz = mode.refresh(),
@@ -243,10 +214,11 @@ impl tehuti::frame_recovery::Frames<LoopData> for Headless {
         }
         let result = self.frame(now, data);
         let drew = matches!(result, Ok(true));
+        let next = self.pace.finish(now, drew);
         let retry = self
             .recovery
             .finish(now, result.map(|_| ()), || ())
             .inspect_err(|_| data.frames = crate::Frames::Failed)?;
-        Ok(retry.or_else(|| drew.then(|| self.pace.drew(now))))
+        Ok(retry.or(next))
     }
 }

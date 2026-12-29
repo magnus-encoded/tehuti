@@ -5,13 +5,13 @@
 )]
 
 use core::time::Duration;
-use std::{ffi::OsStr, path::Path, time::Instant};
+use std::{ffi::OsStr, path::Path, process::Command as Process, time::Instant};
 
 use smithay::reexports::wayland_server::Display;
 use tehuti::{
     backend::{
         Backend,
-        headless::{Mode, Pace, open_gpu, render_node, software_renderer},
+        headless::{Mode, Pace, open_gpu, render_node},
     },
     ctl::{Command, Response},
     driver::Driver,
@@ -20,6 +20,28 @@ use tehuti::{
 
 fn mode(value: &str) -> Result<Mode, &'static str> {
     Mode::parse(Some(OsStr::new(value)))
+}
+
+fn refused_start(variables: &[(&str, &str)]) -> String {
+    let root = tempfile::tempdir().unwrap();
+    let output = Process::new("timeout")
+        .arg("20")
+        .arg(env!("CARGO_BIN_EXE_tehuti"))
+        .arg(root.path())
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", root.path())
+        .env("XDG_RUNTIME_DIR", root.path())
+        .env("XDG_CONFIG_HOME", root.path())
+        .env("XDG_DATA_HOME", root.path())
+        .env("XDG_STATE_HOME", root.path())
+        .env("XKB_DEFAULT_LAYOUT", "us")
+        .envs(variables.iter().copied())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.code(), Some(1), "the start is refused: {text}");
+    text
 }
 
 fn status(compositor: &mut Compositor) -> serde_json::Value {
@@ -56,6 +78,8 @@ fn headless_output_is_opt_in() {
         let error = Backend::choose(Some(OsStr::new(unknown)), host, None).unwrap_err();
         assert!(error.contains("TEHUTI_OUTPUT"), "names the variable: {error}");
     }
+    let started = refused_start(&[("TEHUTI_OUTPUT", "drm")]);
+    assert!(started.contains("TEHUTI_OUTPUT"), "{started}");
 }
 
 #[test]
@@ -92,6 +116,12 @@ fn render_node_choice_is_explicit() {
             "names the request: {error}"
         );
     }
+
+    let started = refused_start(&[
+        ("TEHUTI_OUTPUT", "headless"),
+        ("TEHUTI_RENDER_NODE", "/dev/dri/renderD999"),
+    ]);
+    assert!(started.contains("/dev/dri/renderD999"), "{started}");
 }
 
 #[test]
@@ -121,6 +151,8 @@ fn headless_mode_parses_size_and_refresh() {
     ] {
         assert!(mode(refused).is_err(), "{refused:?} must be refused");
     }
+    let started = refused_start(&[("TEHUTI_OUTPUT", "headless"), ("TEHUTI_MODE", "0x0@60")]);
+    assert!(started.contains("TEHUTI_MODE"), "{started}");
 }
 
 #[test]
@@ -131,7 +163,7 @@ fn headless_frames_follow_the_refresh_rate() {
         let mut now = epoch;
         for frame in 1..=600_u32 {
             assert!(pace.ready(now), "frame {frame} is due");
-            let next = pace.drew(now);
+            let next = pace.finish(now, true).unwrap();
             assert!(!pace.ready(now), "one frame in each interval");
             assert!(
                 !pace.ready(next.checked_sub(Duration::from_nanos(1)).unwrap()),
@@ -152,11 +184,16 @@ fn headless_frames_follow_the_refresh_rate() {
     let mut pace = Pace::new(mode("1920x1080@50").unwrap(), epoch);
     let late = epoch.checked_add(Duration::from_millis(47)).unwrap();
     assert_eq!(
-        pace.drew(late),
-        epoch.checked_add(Duration::from_millis(60)).unwrap(),
+        pace.finish(late, true),
+        epoch.checked_add(Duration::from_millis(60)),
         "a late frame rejoins the schedule without a burst"
     );
     let idle = epoch.checked_add(Duration::from_secs(5)).unwrap();
+    assert_eq!(
+        pace.finish(idle, false),
+        None,
+        "an unchanged scene asks for no further frame"
+    );
     assert!(pace.ready(idle), "a change after an idle time is drawn at once");
 }
 
@@ -174,19 +211,6 @@ fn headless_refuses_a_software_renderer() {
         unopenable.contains("renderD128") && unopenable.contains("permission denied"),
         "{unopenable}"
     );
-    for name in [
-        "llvmpipe (LLVM 21.1.0, 256 bits)",
-        "softpipe",
-        "Software Rasterizer",
-    ] {
-        assert!(software_renderer(name), "{name} draws on the CPU");
-    }
-    for name in [
-        "NVIDIA GeForce GTX 1060 6GB/PCIe/SSE2",
-        "AMD Radeon RX 7800 XT (radeonsi)",
-    ] {
-        assert!(!software_renderer(name), "{name} draws on a GPU");
-    }
 }
 
 #[test]

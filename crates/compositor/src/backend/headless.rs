@@ -87,18 +87,12 @@ impl Pace {
         now >= self.next
     }
 
-    pub fn drew(&mut self, now: Instant) -> Instant {
-        self.next = self.mode.next_deadline(self.epoch, now);
-        self.next
+    pub fn finish(&mut self, now: Instant, drew: bool) -> Option<Instant> {
+        drew.then(|| {
+            self.next = self.mode.next_deadline(self.epoch, now);
+            self.next
+        })
     }
-}
-
-#[must_use]
-pub fn software_renderer(name: &str) -> bool {
-    let lowercase = name.to_ascii_lowercase();
-    ["llvmpipe", "softpipe", "swrast", "software rasterizer"]
-        .iter()
-        .any(|software| lowercase.contains(software))
 }
 
 /// # Errors

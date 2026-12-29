@@ -138,7 +138,7 @@ pub(crate) fn insert(
         notifier,
         move |event, input_compositor| {
             seat_tty.upgrade().map_or(Ok(()), |paused| {
-                paused.borrow_mut().follow_seat(&event, input_compositor)
+                paused.borrow_mut().follow_seat(event, input_compositor)
             })
         },
     )?;
@@ -400,7 +400,7 @@ fn mode_label(mode: &Mode) -> String {
 }
 
 impl Tty {
-    fn follow_seat(&mut self, event: &Event, compositor: &mut Compositor) -> Result<(), Box<dyn Error>> {
+    fn follow_seat(&mut self, event: Event, compositor: &mut Compositor) -> Result<(), Box<dyn Error>> {
         match event {
             Event::PauseSession => {
                 self.device.pause();
