@@ -1,5 +1,7 @@
 //! Command-line boundary for session control.
-use crate::ctl::{Audio, Command, Percentage, Record, Settings, Volume, Wallpaper, send, socket_path};
+use crate::ctl::{
+    Audio, Command, Percentage, Record, Settings, Update, Volume, Wallpaper, send, socket_path,
+};
 use std::{
     ffi::OsString,
     io::{self, Write},
@@ -17,6 +19,7 @@ notice TEXT | display mode WIDTHxHEIGHT[@HZ] | display mode --restore | display 
 shot [output|window] [PATH] | context list|active|reload|check [PATH] | plugin list | session restart
 volume [PCT|mute|unmute] | brightness [PCT] | record start|stop|status | settings open|close
 audio outputs|set-output ID|next-output | wallpaper list|set NAME|next
+update status|check|apply|rollback
 Omit PCT to read the value. PCT is an integer from 0 to 100. Brightness stays at or above 1%.
 Every command accepts --help and --json. Events always emit NDJSON.
 ";
@@ -69,7 +72,7 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
     let words: Vec<_> = words.iter().map(String::as_str).collect();
     match words.as_slice() {
         ["status"] => Ok(Command::Status),
-        ["volume" | "brightness" | "record" | "settings" | "wallpaper", ..] | ["audio", _, ..] => {
+        ["volume" | "brightness" | "record" | "settings" | "wallpaper", ..] | ["audio" | "update", _, ..] => {
             parse_controls(&words)
         }
         ["windows"] => Ok(Command::Windows),
@@ -154,6 +157,15 @@ fn parse_controls(words: &[&str]) -> Result<Command, String> {
         ["brightness"] => Ok(Command::Brightness { percent: None }),
         ["brightness", value] => Ok(Command::Brightness {
             percent: Some(percentage(value)?),
+        }),
+        ["update", action] => Ok(Command::Update {
+            action: match *action {
+                "status" => Update::Status,
+                "check" => Update::Check,
+                "apply" => Update::Apply,
+                "rollback" => Update::Rollback,
+                _ => return Err(USAGE.into()),
+            },
         }),
         ["record", action] => Ok(Command::Record {
             action: match *action {

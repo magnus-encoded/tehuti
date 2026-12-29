@@ -96,6 +96,137 @@ fn ctl_settings_opens_and_closes() {
     clippy::tests_outside_test_module,
     reason = "acceptance runs the exact top-level name"
 )]
+fn ctl_update_status_reports_the_releases() {
+    isolated(|session| {
+        session.fake_updates();
+        for action in ["status", "check", "apply", "rollback"] {
+            let help = session.run(&["update", action, "--help"]);
+            assert!(help.status.success());
+            assert!(String::from_utf8_lossy(&help.stdout).contains("update status|check|apply|rollback"));
+        }
+        assert_eq!(
+            session.query(&["update", "status"]),
+            json!({
+                "installed": null, "previous": null, "available": null, "channel": "prerelease", "running": false
+            })
+        );
+        session.known_releases();
+        assert_eq!(
+            session.query(&["update", "status"]),
+            json!({
+                "installed": "v2", "previous": "v1", "available": "v3", "channel": "prerelease", "running": false
+            })
+        );
+        assert!(!session.root.join("calls").exists());
+    });
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
+fn ctl_update_check_waits_for_the_answer() {
+    isolated(|session| {
+        session.fake_updates();
+        let checked = session.query(&["update", "check"]);
+        assert_eq!(
+            checked,
+            json!({
+                "installed": "v2", "previous": null, "available": "v3", "channel": "prerelease", "running": false
+            })
+        );
+        assert_eq!(session.scene()["update"]["available"], "v3");
+        assert!(session.desktop.voice_bar().update_marker());
+        std::fs::write(session.root.join("fail"), "").unwrap();
+        session.error(&["update", "check"], "check failed");
+        assert_eq!(session.query(&["update", "status"]), checked);
+        assert!(session.desktop.voice_bar().update_marker());
+        assert_eq!(
+            std::fs::read_to_string(session.root.join("calls")).unwrap(),
+            "--check\n--check\n"
+        );
+    });
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
+fn ctl_update_apply_only_opens_the_prompt() {
+    use tehuti_protocol::{ButtonName, Event, Text};
+    isolated(|session| {
+        session.fake_updates();
+        session.error(&["update", "apply"], "no update");
+        session.error(&["update", "rollback"], "no previous");
+        assert!(!session.desktop.settings().open);
+        assert!(session.scene()["update_confirmation"].is_null());
+        for (action, phrase, expected) in [
+            ("apply", "update", "apply\n"),
+            ("rollback", "previous version", "apply\n--rollback\n"),
+        ] {
+            session.known_releases();
+            session.desktop.handle(&Event::Speech {
+                text: Text::new(phrase.into()).unwrap(),
+            });
+            session.tap(ButtonName::South);
+            let prompt = session.scene()["update_confirmation"].clone();
+            let updates = session.desktop.settings().updates.clone();
+            assert!(prompt.is_string() || updates.pending.is_some());
+            session.tap(ButtonName::East);
+            assert_eq!(session.query(&["settings", "close"])["open"], false);
+
+            let before = std::fs::read_to_string(session.root.join("calls")).unwrap_or_default();
+            assert_eq!(session.query(&["update", action]), json!({"open":true}));
+            assert!(session.desktop.settings().open);
+            assert_eq!(session.desktop.settings().updates, updates);
+            assert_eq!(session.scene()["update_confirmation"], prompt);
+            session.error(&["update", action], "approval");
+            assert_eq!(session.query(&["update", "status"])["running"], false);
+            assert_eq!(
+                std::fs::read_to_string(session.root.join("calls")).unwrap_or_default(),
+                before
+            );
+            session.tap(ButtonName::South);
+            assert_eq!(session.query(&["update", "status"])["running"], true);
+            session.wait_for_update();
+            assert_eq!(
+                std::fs::read_to_string(session.root.join("calls")).unwrap(),
+                expected
+            );
+            assert_eq!(session.query(&["settings", "close"])["open"], false);
+        }
+    });
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
+fn ctl_update_waits_for_an_open_prompt() {
+    use tehuti_core::choice::{Choice, Entry};
+    isolated(|session| {
+        session.fake_updates();
+        session.known_releases();
+        session
+            .desktop
+            .open_choice(Choice::yes_no("Approve?", Entry::new("Yes"), Entry::new("No")));
+        let approval = session.desktop.choice().unwrap().clone();
+        session.error(&["update", "apply"], "approval");
+        session.error(&["update", "rollback"], "approval");
+        assert_eq!(session.query(&["update", "status"])["available"], "v3");
+        assert_eq!(session.desktop.choice(), Some(&approval));
+        assert!(!session.root.join("calls").exists());
+    });
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
 fn ctl_new_commands_print_help_and_json() {
     isolated(|session| {
         for (words, syntax) in [
@@ -421,6 +552,63 @@ mod tests {
     }
 
     impl Session {
+        pub(super) fn fake_updates(&mut self) {
+            use std::os::unix::fs::PermissionsExt as _;
+            use tehuti::update::{Config, DEFAULT_CHECK_INTERVAL, Manager};
+            let script = self.root.join("fake-update");
+            fs::write(
+                &script,
+                r#"#!/bin/sh
+set -eu
+cd "${TEHUTI_LIB:?}"
+echo "${1:-apply}" >> calls
+if [ "${1:-}" = --check ]; then
+    [ ! -f fail ] || exit 1
+    echo "channel $TEHUTI_CHANNEL: installed v2, fallback unknown, newest v3"
+fi
+"#,
+            )
+            .unwrap();
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+            self.desktop.set_update_manager(Manager::new(Config {
+                script: Some(script),
+                lib_dir: self.root.clone(),
+                state_dir: self.root.join("state"),
+                channel: Some("prerelease".into()),
+                check_interval: DEFAULT_CHECK_INTERVAL,
+            }));
+        }
+
+        pub(super) fn known_releases(&mut self) {
+            self.desktop.set_release_info(tehuti_core::update::ReleaseInfo {
+                installed: Some("v2".into()),
+                previous: Some("v1".into()),
+                available: Some("v3".into()),
+            });
+        }
+
+        pub(super) fn tap(&mut self, name: tehuti_protocol::ButtonName) {
+            use tehuti_protocol::{ButtonState, Event};
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                self.desktop.handle(&Event::Button { name, state });
+            }
+        }
+
+        fn poll_updates(&mut self) {
+            self.desktop.handle(&tehuti_protocol::Event::Tick {
+                elapsed: Duration::from_millis(1),
+            });
+        }
+
+        pub(super) fn wait_for_update(&mut self) {
+            let start = Instant::now();
+            while self.desktop.update_state().running() {
+                assert!(start.elapsed() < Duration::from_secs(5));
+                self.poll_updates();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+
         pub(super) fn map_output(&mut self) {
             use smithay::output::{Mode, Output as Screen, PhysicalProperties, Subpixel};
             self.desktop.clear_capture_source();
@@ -489,6 +677,9 @@ mod tests {
                 .unwrap();
             let start = Instant::now();
             while child.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_secs(8) {
+                if words.starts_with(&["update", "check"]) {
+                    self.poll_updates();
+                }
                 self.server
                     .poll(|command| self.desktop.control(command, &self.root));
                 std::thread::sleep(Duration::from_millis(1));
@@ -542,6 +733,11 @@ mod tests {
             });
             assert!(session.desktop.system_menu().is_some());
             session.check_read_only();
+            session.known_releases();
+            session.error(&["update", "apply"], "menu");
+            session.error(&["update", "rollback"], "menu");
+            assert_eq!(session.query(&["update", "status"])["available"], "v3");
+            assert!(session.desktop.system_menu().is_some());
         });
     }
 

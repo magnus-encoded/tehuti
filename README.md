@@ -301,6 +301,9 @@ failure. `session restart` requests the existing supervisor restart exit status.
 | `brightness [PCT]` | `brightness` | Read or set the output backlight. A request for 0 sets the minimum of 1%. |
 | `record start\|stop\|status` | `recording` | A second start fails and leaves the recording running. Stopping while idle succeeds. |
 | `settings open\|close` | `open` | Show or hide Settings. Repeating either action leaves it as it is. |
+| `update status` | `installed`, `previous`, `available`, `channel`, `running` | Read the releases without checking for updates. Unknown versions are `null`. The `running` flag covers installation and rollback. |
+| `update check` | Same as `update status` | Wait for a release check. A failed check exits nonzero and keeps the last known releases. |
+| `update apply\|rollback` | `open` | Open the confirmation for the available or previous release. Only the controller can confirm. A missing target returns an error. |
 
 Use a whole number from 0 to 100 for `PCT`. Omit it to read the current
 percentage. Unavailable devices return an error with the reason and a nonzero
