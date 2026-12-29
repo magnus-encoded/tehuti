@@ -1821,11 +1821,11 @@ fn ctl_plugin_restart_starts_a_new_process() {
 
 #[test]
 fn ctl_plugin_restart_skips_the_failure_wait() {
-    let _logs = supervision_logs_with(|logs| {
+    let _output = supervision_logs_with(|logs| {
         let mut harness = Harness::with_script(&named_plugin(), include_str!("fixtures/plugins/crash.py"));
         let waits = || logs().matches("plugin restart backoff").count();
         harness.pump_until(|test| launches(test).len() == 2 && waits() == 2);
-        restart(&mut harness, "org.example.plugin").unwrap();
+        let _reply = restart(&mut harness, "org.example.plugin").unwrap();
         harness.pump(Duration::ZERO, |test| launches(test).len() == 3 && waits() == 3);
     });
 }
@@ -1856,7 +1856,7 @@ fn ctl_plugin_restart_clears_pad_overrides() {
     harness.send([focus("test"), east(ButtonState::Pressed)]);
     harness.pump_until(|test| test.status_is("original"));
     assert!(harness.south_consumed());
-    restart(&mut harness, "org.example.plugin").unwrap();
+    let _reply = restart(&mut harness, "org.example.plugin").unwrap();
     harness.wait_for_restart("plugin", 1);
     assert!(!harness.status_is("original"));
     assert!(!harness.south_consumed());
