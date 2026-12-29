@@ -7,7 +7,7 @@ use tehuti_core::{State, step};
 use tehuti_protocol::{Action, Event, Text};
 
 #[path = "support/phrases.rs"]
-mod phrases;
+pub mod phrases;
 
 #[test]
 #[expect(

@@ -1,5 +1,5 @@
 #[path = "support/phrases.rs"]
-mod phrases;
+pub mod phrases;
 
 #[cfg(test)]
 mod undo_dictation {

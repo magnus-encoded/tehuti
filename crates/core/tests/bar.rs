@@ -1,7 +1,7 @@
 //! Voice segments follow public capture and routing interfaces.
 
 #[path = "support/phrases.rs"]
-mod phrases;
+pub mod phrases;
 
 #[cfg(test)]
 mod tests {
