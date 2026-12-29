@@ -13,6 +13,7 @@ from PIL import Image, ImageChops, ImageEnhance
 
 ROOT = Path(__file__).resolve().parent.parent
 GOLDENS = ROOT / "tests/visual/goldens"
+NOTICE = "Åpnet blåbær, hold Guide+Start (3 s): it's done!"
 PENDING = {"launcher-empty", "launcher-window"}  # #379 owns launcher layout.
 REVIEW = {"menu", "settings-display", "settings-display-font", "settings-input", "settings-input-options", "settings-input-options-end", "settings-input-mics", "settings-input-mics-end", "settings-input-relay", "settings-input-remote"}  # Captured for review in the artefact; no golden yet.
 
@@ -64,14 +65,14 @@ def run(args):
         contexts = work / "contexts"
         contexts.mkdir()
         (contexts / "context.toml").write_text('app_id = "*"\nbuttons = {}\n')
-        (contexts / "destinations.toml").write_text('''[[destinations]]
+        (contexts / "destinations.toml").write_text(f'''[[destinations]]
 name = "Library"
 [[destinations.routes]]
-steps = [{ icon = "book", target = { kind = "action", value = { type = "notice", text = "Library" } } }]
+steps = [{{ icon = "book", target = {{ kind = "action", value = {{ type = "notice", text = {json.dumps(NOTICE, ensure_ascii=False)} }} }} }}]
 [[destinations]]
 name = "Library notes"
 [[destinations.routes]]
-steps = [{ icon = "book", target = { kind = "action", value = { type = "notice", text = "Notes" } } }]
+steps = [{{ icon = "book", target = {{ kind = "action", value = {{ type = "notice", text = "Notes" }} }} }}]
 ''')
         socket = None
 
@@ -136,8 +137,8 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
             capture("launcher-window", lambda s: len(s["launcher"]["rows"]) >= 2 and s["focus"] == focused and any(
                 w["id"] == focused and w["mapped"] for w in s["windows"]))
             drive("press", "A")
-            drive("wait-for", "/notice", '"Library"')
-            capture("notice", lambda s: s["notice"] == "Library")
+            drive("wait-for", "/notice", json.dumps(NOTICE))
+            capture("notice", lambda s: s["notice"] == NOTICE)
             drive("clock", "advance", "10000")
             drive("hold", "guide")
             drive("clock", "advance", "500")

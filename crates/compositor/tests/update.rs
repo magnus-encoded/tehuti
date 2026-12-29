@@ -216,6 +216,62 @@ fn bar_pixels(
     Ok(copy)
 }
 
+fn menu_pixels(text: &str, marker: Option<usize>) -> Vec<u8> {
+    let mut notice = tehuti::notice::marked_notice_buffer(text, marker);
+    let mut pixels = Vec::new();
+    let Ok(()) = notice.render().draw::<_, core::convert::Infallible>(|data| {
+        pixels = data.to_vec();
+        Ok(Vec::new())
+    });
+    pixels
+}
+
+fn menu_width(text: &str, pixels: &[u8]) -> usize {
+    (pixels.len() / 4 / 32)
+        .checked_div(text.lines().take(10).count())
+        .unwrap_or_default()
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance check uses the exact top-level name"
+)]
+fn the_marked_menu_line_keeps_its_dot() -> Result<(), Box<dyn core::error::Error>> {
+    let display = Display::<Compositor>::new()?;
+    let mut compositor = new_compositor(&display)?;
+    compositor.set_release_info(fixture_release());
+    open_menu(&mut compositor);
+    let text = compositor.visible_notice_text().ok_or("menu missing")?;
+    let marker = compositor.visible_notice_marker().ok_or("menu marker missing")?;
+    let plain = menu_pixels(&text, None);
+    let with_dot = menu_pixels(&text, Some(marker));
+    let plain_rows = plain.as_chunks::<4>().0.chunks_exact(menu_width(&text, &plain));
+    let dotted_rows = with_dot
+        .as_chunks::<4>()
+        .0
+        .chunks_exact(menu_width(&text, &with_dot));
+    let mut last_ink = None;
+    let mut first_dot = None;
+    for (y, (before, after)) in plain_rows.zip(dotted_rows).enumerate() {
+        let on_line = y / 30 == marker;
+        for (x, pixel) in before.iter().enumerate() {
+            if *pixel != [32, 32, 32, 255] {
+                assert_eq!(after[x], *pixel, "the dot leaves all text intact");
+                if on_line {
+                    last_ink = last_ink.max(Some(x));
+                }
+            }
+        }
+        if let Some(x) = after.iter().position(|pixel| *pixel == [56, 184, 255, 255]) {
+            assert!(on_line, "the dot belongs to the marked line");
+            first_dot = Some(first_dot.map_or(x, |left: usize| left.min(x)));
+        }
+    }
+    assert!(first_dot.ok_or("missing dot")? > last_ink.ok_or("missing label")?);
+    Ok(())
+}
+
 fn markers(compositor: &mut Compositor) -> (bool, bool, bool) {
     open_menu(compositor);
     let menu = compositor
@@ -732,14 +788,9 @@ mod review_tests {
                 .nth(marker)
                 .is_some_and(|line| line.contains("SETTINGS"))
         );
-        let mut notice = tehuti::notice::marked_notice_buffer(&text, Some(marker));
-        let mut pixels = Vec::new();
-        notice.render().draw(|data| {
-            pixels = data.to_vec();
-            Ok::<_, std::io::Error>(Vec::new())
-        })?;
+        let pixels = menu_pixels(&text, Some(marker));
         assert!(amber_count(&pixels) > 20);
-        let width = text.lines().map(|line| line.chars().count()).max().unwrap_or(0) * 12 + 32;
+        let width = menu_width(&text, &pixels);
         save_artwork("pr1109-menu.png", u32::try_from(width)?, &pixels)?;
         tap(&mut compositor, ButtonName::East);
         say(&mut compositor, "Pop the hood.")?;

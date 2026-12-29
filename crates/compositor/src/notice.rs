@@ -5,6 +5,12 @@ use smithay::{
     utils::Transform,
 };
 
+use crate::settings::canvas::Canvas;
+
+const FONT_SIZE: usize = 20;
+const PADDING: usize = 8;
+const ROW_HEIGHT: usize = 32;
+
 #[must_use]
 pub fn speech_notice_buffer() -> MemoryRenderBuffer {
     notice_buffer("NO SPEECH MAPPING")
@@ -21,80 +27,57 @@ pub fn marked_notice_buffer(text: &str, marked_line: Option<usize>) -> MemoryRen
         return mouse_notice_buffer();
     }
     let visible_lines = wrapped_notice_lines(text);
-    let columns = visible_lines
+    let widths: Vec<_> = visible_lines
         .iter()
-        .map(|line| line.chars().count())
+        .map(|(_, line)| {
+            let (indent, label) = indented(line);
+            indent.saturating_add(Canvas::line_width(label, FONT_SIZE))
+        })
+        .collect();
+    let marker =
+        marked_line.and_then(|marked| visible_lines.iter().rposition(|(source, _)| *source == marked));
+    let width = widths
+        .iter()
+        .copied()
         .max()
-        .unwrap_or(0);
-    let dot_room = if marked_line.is_some() { 16 } else { 0 };
-    let width = columns
-        .saturating_mul(12)
-        .saturating_add(16)
+        .unwrap_or(0)
+        .saturating_add(2 * PADDING)
         .max(64)
-        .saturating_add(dot_room);
-    let lines = visible_lines.len().max(1);
-    let height = lines.saturating_mul(32);
-    let mut pixels = vec![0u8; width.saturating_mul(height).saturating_mul(4)];
-    for pixel in pixels.as_chunks_mut::<4>().0 {
-        pixel.copy_from_slice(&[32, 32, 32, 255]);
-    }
-    draw_lines(&mut pixels, width, &visible_lines);
-    if let Some(line) = marked_line
-        && let Some(line_text) = visible_lines.get(line)
-    {
-        let centre = (
-            16usize.saturating_add(line_text.chars().count().saturating_mul(12)),
-            14usize.saturating_add(line.saturating_mul(30)),
+        .saturating_add(if marker.is_some() { 16 } else { 0 });
+    let height = visible_lines.len().max(1).saturating_mul(ROW_HEIGHT);
+    let size = (
+        i32::try_from(width).unwrap_or(64),
+        i32::try_from(height).unwrap_or(32),
+    );
+    let Some(mut canvas) = Canvas::new(size) else {
+        return MemoryRenderBuffer::new(Fourcc::Argb8888, size, 1, Transform::Normal, None);
+    };
+    canvas.reference(width, height);
+    canvas.rectangle(0, 0, width, height, [32, 32, 32, 255]);
+    for (row, ((_, line), line_width)) in visible_lines.iter().zip(widths).enumerate() {
+        let top = row.saturating_mul(30);
+        let (indent, label) = indented(line);
+        canvas.line(
+            (
+                PADDING.saturating_add(indent),
+                top.saturating_add(2),
+                width.saturating_sub(PADDING),
+                30,
+            ),
+            &[(label, [255; 4])],
+            FONT_SIZE,
         );
-        draw_dot(&mut pixels, width, centre);
-    }
-    MemoryRenderBuffer::from_slice(
-        &pixels,
-        Fourcc::Argb8888,
-        (
-            i32::try_from(width).unwrap_or(512),
-            i32::try_from(height).unwrap_or(32),
-        ),
-        1,
-        Transform::Normal,
-        None,
-    )
-}
-
-fn draw_lines(pixels: &mut [u8], width: usize, visible_lines: &[String]) {
-    for (line, line_text) in visible_lines.iter().enumerate() {
-        for (letter, character) in line_text.chars().enumerate() {
-            let glyph = glyph(character.to_ascii_uppercase());
-            for (row, bits) in glyph.iter().enumerate() {
-                for column in 0..5usize {
-                    if bits
-                        & (16u8
-                            .checked_shr(u32::try_from(column).unwrap_or_default())
-                            .unwrap_or_default())
-                        == 0
-                    {
-                        continue;
-                    }
-                    for vertical in 0..2usize {
-                        for horizontal in 0..2usize {
-                            let xpos = 8usize
-                                .saturating_add(letter.saturating_mul(12))
-                                .saturating_add(column.saturating_mul(2))
-                                .saturating_add(horizontal);
-                            let ypos = 7usize
-                                .saturating_add(line.saturating_mul(30))
-                                .saturating_add(row.saturating_mul(2))
-                                .saturating_add(vertical);
-                            let offset = ypos.saturating_mul(width).saturating_add(xpos).saturating_mul(4);
-                            if let Some(pixel) = pixels.get_mut(offset..offset.saturating_add(4)) {
-                                pixel.copy_from_slice(&[255, 255, 255, 255]);
-                            }
-                        }
-                    }
-                }
-            }
+        if marker == Some(row) {
+            let centre = (line_width.saturating_add(2 * PADDING), top.saturating_add(14));
+            draw_dot(&mut canvas.pixels, width, centre);
         }
     }
+    MemoryRenderBuffer::from_slice(&canvas.pixels, Fourcc::Argb8888, size, 1, Transform::Normal, None)
+}
+
+fn indented(line: &str) -> (usize, &str) {
+    line.strip_prefix("  ")
+        .map_or((0, line), |label| (Canvas::line_width("> ", FONT_SIZE), label))
 }
 
 fn draw_dot(pixels: &mut [u8], width: usize, centre: (usize, usize)) {
@@ -145,13 +128,13 @@ fn mouse_notice_pixels() -> Option<Vec<u8>> {
     )
 }
 
-fn wrapped_notice_lines(text: &str) -> Vec<String> {
+fn wrapped_notice_lines(text: &str) -> Vec<(usize, &str)> {
     let mut visible_lines = Vec::new();
-    for line in text.lines() {
+    for (source, line) in text.lines().enumerate() {
         let mut remaining = line;
         loop {
             let Some((limit, _)) = remaining.char_indices().nth(40) else {
-                visible_lines.push(remaining.to_owned());
+                visible_lines.push((source, remaining));
                 break;
             };
             let Some((prefix, suffix)) = remaining.split_at_checked(limit) else {
@@ -165,7 +148,7 @@ fn wrapped_notice_lines(text: &str) -> Vec<String> {
             let Some((visible, rest)) = remaining.split_at_checked(split) else {
                 break;
             };
-            visible_lines.push(visible.to_owned());
+            visible_lines.push((source, visible));
             remaining = rest.trim_start_matches(' ');
             if visible_lines.len() == 10 || remaining.is_empty() {
                 break;
@@ -176,57 +159,6 @@ fn wrapped_notice_lines(text: &str) -> Vec<String> {
         }
     }
     visible_lines
-}
-
-const fn glyph(character: char) -> [u8; 7] {
-    match character {
-        'N' => [17, 25, 25, 21, 19, 19, 17],
-        'O' => [14, 17, 17, 17, 17, 17, 14],
-        'S' => [15, 16, 16, 14, 1, 1, 30],
-        'P' => [30, 17, 17, 30, 16, 16, 16],
-        'E' => [31, 16, 16, 30, 16, 16, 31],
-        'C' => [14, 17, 16, 16, 16, 17, 14],
-        'H' => [17, 17, 17, 31, 17, 17, 17],
-        'M' => [17, 27, 21, 21, 17, 17, 17],
-        'A' => [14, 17, 17, 31, 17, 17, 17],
-        'I' => [31, 4, 4, 4, 4, 4, 31],
-        'G' => [14, 17, 16, 23, 17, 17, 15],
-        'T' => [31, 4, 4, 4, 4, 4, 4],
-        'R' => [30, 17, 17, 30, 20, 18, 17],
-        'F' => [31, 16, 16, 30, 16, 16, 16],
-        'D' => [30, 17, 17, 17, 17, 17, 30],
-        'L' => [16, 16, 16, 16, 16, 16, 31],
-        'U' => [17, 17, 17, 17, 17, 17, 14],
-        'W' => [17, 17, 17, 21, 21, 21, 10],
-        'X' => [17, 17, 10, 4, 10, 17, 17],
-        'Y' => [17, 17, 10, 4, 4, 4, 4],
-        'V' => [17, 17, 17, 17, 17, 10, 4],
-        'B' => [30, 17, 17, 30, 17, 17, 30],
-        'K' => [17, 18, 20, 24, 20, 18, 17],
-        'J' => [7, 2, 2, 2, 2, 18, 12],
-        'Q' => [14, 17, 17, 17, 21, 18, 13],
-        'Z' => [31, 1, 2, 4, 8, 16, 31],
-        '0' => [14, 17, 19, 21, 25, 17, 14],
-        '1' => [4, 12, 4, 4, 4, 4, 14],
-        '2' => [14, 17, 1, 2, 4, 8, 31],
-        '3' => [30, 1, 1, 14, 1, 1, 30],
-        '4' => [2, 6, 10, 18, 31, 2, 2],
-        '5' => [31, 16, 16, 30, 1, 1, 30],
-        '6' => [14, 16, 16, 30, 17, 17, 14],
-        '7' => [31, 1, 2, 4, 8, 8, 8],
-        '8' => [14, 17, 17, 14, 17, 17, 14],
-        '9' => [14, 17, 17, 15, 1, 1, 14],
-        ':' => [0, 4, 4, 0, 4, 4, 0],
-        '.' => [0, 0, 0, 0, 0, 12, 12],
-        '-' => [0, 0, 0, 31, 0, 0, 0],
-        '_' => [0, 0, 0, 0, 0, 0, 31],
-        '/' => [1, 2, 2, 4, 8, 8, 16],
-        '%' => [24, 25, 2, 4, 8, 19, 3],
-        '@' => [14, 17, 23, 21, 23, 16, 14],
-        '>' => [16, 8, 4, 2, 4, 8, 16],
-        '?' => [14, 17, 1, 2, 4, 0, 4],
-        _ => [0; 7],
-    }
 }
 
 #[must_use]
