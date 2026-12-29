@@ -34,7 +34,7 @@ pub mod plugins {
             Self::with_script(manifest, &plugin_script(mode, version, encoding))
         }
 
-        fn with_script(manifest: &Manifest, script: &str) -> Self {
+        pub(super) fn with_script(manifest: &Manifest, script: &str) -> Self {
             let directory = tempfile::tempdir().unwrap();
             let executable = directory.path().join("plugin.py");
             std::fs::write(&executable, script).unwrap();
@@ -76,14 +76,17 @@ pub mod plugins {
         }
 
         pub(super) fn pump_until(&mut self, condition: impl Fn(&Self) -> bool) {
+            self.pump(Duration::from_millis(1), condition);
+        }
+
+        pub(super) fn pump(&mut self, step: Duration, condition: impl Fn(&Self) -> bool) {
             let started = Instant::now();
             while !condition(self) {
                 assert!(
                     started.elapsed() < Duration::from_secs(5),
                     "plugin did not progress"
                 );
-                self.now
-                    .set(self.now.get().checked_add(Duration::from_millis(1)).unwrap());
+                self.now.set(self.now.get().checked_add(step).unwrap());
                 self.compositor.advance_time();
                 self.event_loop
                     .dispatch(Duration::from_millis(5), &mut self.compositor)
@@ -892,7 +895,7 @@ for line in sys.stdin:
         });
     }
 
-    fn launches(harness: &Harness) -> Vec<String> {
+    pub(super) fn launches(harness: &Harness) -> Vec<String> {
         std::fs::read_to_string(harness.directory.path().join("launches"))
             .unwrap_or_default()
             .lines()
@@ -1481,7 +1484,7 @@ for line in sys.stdin:
 }
 
 use core::time::Duration;
-use plugins::{Harness, focus, manifest, speech};
+use plugins::{Harness, focus, launches, manifest, speech, supervision_logs_with};
 use serde_json::Value;
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, time::Instant};
 use tehuti_protocol::{ButtonName, ButtonState, Event, Manifest, Permission, PluginKind, Subscription};
@@ -1778,6 +1781,105 @@ fn a_reloaded_plugin_loses_its_pad_overrides_and_status() {
     }]);
     harness.pump_until(|test| test.status_is("replacement"));
     assert!(harness.south_consumed());
+}
+
+fn named_plugin() -> Manifest {
+    let mut config = manifest();
+    config.plugin_id = Some("org.example.plugin".into());
+    config
+}
+
+fn restart(harness: &mut Harness, plugin: &str) -> Result<Value, String> {
+    let words = ["plugin", "restart", plugin].map(str::to_owned);
+    let command = tehuti::ctl_cli::parse(&words)?;
+    let directory = harness.directory.path().to_owned();
+    let response = harness.compositor.control(command, &directory)?;
+    Ok(response.ready().unwrap())
+}
+
+#[test]
+fn ctl_plugin_restart_starts_a_new_process() {
+    let mut harness = Harness::running(&named_plugin(), true);
+    let peer = harness.pid("peer");
+    assert_eq!(
+        restart(&mut harness, "org.example.plugin").unwrap(),
+        serde_json::json!({"id": "org.example.plugin"})
+    );
+    harness.wait_for_restart("plugin", 2);
+    harness.send([focus("test")]);
+    let plugin = harness.pid("plugin");
+    for (name, pid) in [("plugin", plugin), ("peer", peer)] {
+        harness.pump_until(|test| {
+            test.messages(name, "focus")
+                .last()
+                .is_some_and(|message| message["params"]["app_id"] == "test" && message["pid"] == pid)
+        });
+    }
+    assert_eq!(harness.messages("plugin", "initialize").len(), 2);
+    assert_eq!(harness.messages("peer", "initialize").len(), 1);
+}
+
+#[test]
+fn ctl_plugin_restart_skips_the_failure_wait() {
+    let _logs = supervision_logs_with(|logs| {
+        let mut harness = Harness::with_script(&named_plugin(), include_str!("fixtures/plugins/crash.py"));
+        let waits = || logs().matches("plugin restart backoff").count();
+        harness.pump_until(|test| launches(test).len() == 2 && waits() == 2);
+        restart(&mut harness, "org.example.plugin").unwrap();
+        harness.pump(Duration::ZERO, |test| launches(test).len() == 3 && waits() == 3);
+    });
+}
+
+#[test]
+fn ctl_plugin_restart_refuses_an_unknown_name() {
+    let mut harness = Harness::running(&named_plugin(), true);
+    let original = harness.pid("plugin");
+    assert_eq!(
+        restart(&mut harness, "org.example.absent"),
+        Err("unknown plugin".into())
+    );
+    harness.send([focus("test")]);
+    for plugin in ["plugin", "peer"] {
+        harness.pump_until(|test| !test.messages(plugin, "focus").is_empty());
+        assert_eq!(harness.messages(plugin, "initialize").len(), 1);
+    }
+    assert_eq!(harness.pid("plugin"), original);
+}
+
+#[test]
+fn ctl_plugin_restart_clears_pad_overrides() {
+    let mut harness = Harness::running(&named_plugin(), false);
+    let east = |state| Event::Button {
+        name: ButtonName::East,
+        state,
+    };
+    harness.send([focus("test"), east(ButtonState::Pressed)]);
+    harness.pump_until(|test| test.status_is("original"));
+    assert!(harness.south_consumed());
+    restart(&mut harness, "org.example.plugin").unwrap();
+    harness.wait_for_restart("plugin", 1);
+    assert!(!harness.status_is("original"));
+    assert!(!harness.south_consumed());
+    harness.send([east(ButtonState::Released)]);
+    harness.pump_until(|test| test.status_is("original"));
+    assert!(harness.south_consumed());
+}
+
+#[test]
+fn ctl_plugin_restart_waits_for_an_open_prompt() {
+    use tehuti_core::choice::{Choice, Entry, Outcome};
+    let mut harness = Harness::running(&named_plugin(), false);
+    harness
+        .compositor
+        .open_choice(Choice::yes_no("Approve?", Entry::new("Yes"), Entry::new("No")));
+    assert_eq!(
+        restart(&mut harness, "org.example.plugin"),
+        Err("a menu or approval is open".into())
+    );
+    assert_eq!(harness.compositor.choice().unwrap().outcome(), Outcome::Pending);
+    harness.send([focus("test")]);
+    harness.pump_until(|test| !test.messages("plugin", "focus").is_empty());
+    assert_eq!(harness.messages("plugin", "initialize").len(), 1);
 }
 
 #[test]

@@ -66,6 +66,7 @@ struct Entry {
     plugin: usize,
     latest_focus: Option<(Option<String>, String)>,
     started: bool,
+    restart_requested: bool,
     restart: Backoff,
     next_id: u64,
     cleanup: Option<Box<dyn Fn()>>,
@@ -82,6 +83,7 @@ impl Entry {
             plugin,
             latest_focus: None,
             started: false,
+            restart_requested: false,
             restart: Backoff::new(),
             next_id: 1,
             cleanup: None,
@@ -212,6 +214,19 @@ impl Plugins {
     }
 
     /// The first initialized verb or focused application plugin's powerline status.
+    pub(crate) fn request_restart(&mut self, plugin_id: &str) -> bool {
+        let mut found = false;
+        for entry in &mut self.entries {
+            if entry.manifest.plugin_id.as_deref() == Some(plugin_id) {
+                entry.started = true;
+                entry.restart_requested = true;
+                entry.restart = Backoff::new();
+                found = true;
+            }
+        }
+        found
+    }
+
     pub(crate) fn status(&self) -> Option<String> {
         self.entries
             .iter()
@@ -420,9 +435,10 @@ impl Plugins {
     fn supervise_entries(&mut self, now: Instant, mut changes: files::Changes) -> Vec<usize> {
         let mut exited = Vec::new();
         for entry in &mut self.entries {
-            let reload = changes
+            let changed = changes
                 .remove(&entry.plugin)
                 .is_some_and(|change| entry.apply_change(change));
+            let reload = core::mem::take(&mut entry.restart_requested) || changed;
             let failed = entry.session.as_ref().is_some_and(|session| {
                 let mut session = session.borrow_mut();
                 let exit = entry.process.as_mut().and_then(Process::exit_reason);

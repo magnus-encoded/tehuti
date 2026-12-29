@@ -301,6 +301,7 @@ failure. `session restart` requests the existing supervisor restart exit status.
 | `brightness [PCT]` | `brightness` | Read or set the output backlight. A request for 0 sets the minimum of 1%. |
 | `record start\|stop\|status` | `recording` | A second start fails and leaves the recording running. Stopping while idle succeeds. |
 | `settings open\|close` | `open` | Show or hide Settings. Repeating either action leaves it as it is. |
+| `plugin restart ID` | `id` | Stop a plugin and start it again by its `plugin list` id. The reply does not wait for the new process. |
 
 Use a whole number from 0 to 100 for `PCT`. Omit it to read the current
 percentage. Unavailable devices return an error with the reason and a nonzero

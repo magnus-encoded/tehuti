@@ -514,6 +514,7 @@ mod tests {
             "context reload",
             "context check",
             "plugin list",
+            "plugin restart",
             "session restart",
             "volume",
             "record",
