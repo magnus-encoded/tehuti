@@ -923,11 +923,13 @@ impl Compositor {
                 return;
             };
             manager.poll_healthy(elapsed);
-            (manager.poll_check(), manager.poll_action())
+            (manager.poll_check_with_replies(), manager.poll_action())
         };
-        if let Some(info) = checked {
-            let _rejection = self.dispatch(DispatchInput::ReleaseInfo(info));
-            self.refresh_speech_vocabulary();
+        if let Some((info, responders)) = checked {
+            self.set_release_info(info);
+            for sender in responders {
+                let _sent = sender.send(Ok(self.update_status()));
+            }
         }
         if let Some(result) = finished {
             match result {

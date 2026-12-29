@@ -109,11 +109,15 @@ impl UpdatesPage {
                     effects.push(Effect::ApplyRollback);
                     return true;
                 }
-                self.pending = Some(UpdatesRow::PreviousVersion);
+                self.prompt_rollback();
             }
             UpdatesRow::Channel | UpdatesRow::Restart | UpdatesRow::PreviousVersion => {}
         }
         false
+    }
+
+    pub(super) const fn prompt_rollback(&mut self) {
+        self.pending = Some(UpdatesRow::PreviousVersion);
     }
 
     pub(super) const fn cancel_pending(&mut self) -> bool {

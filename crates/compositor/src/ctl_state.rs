@@ -1,6 +1,6 @@
 //! Session control uses explicit actions, never input routing.
 use super::Compositor;
-use crate::ctl::{Audio, Command, Record, Reply, Response, Settings, Volume, Wallpaper};
+use crate::ctl::{Audio, Command, Record, Reply, Response, Settings, Update, Volume, Wallpaper};
 use serde_json::{Value, json};
 use std::path::Path;
 use tehuti_core::dispatch::Effect;
@@ -15,6 +15,7 @@ impl Compositor {
             return Err("a menu or approval is open".into());
         }
         match command {
+            Command::Update { action } => return self.control_update(action),
             Command::Audio { action } => return self.control_audio(action),
             Command::Wallpaper { action } => return ready(self.control_wallpaper(&action)?),
             Command::Volume { action } => {
@@ -230,6 +231,39 @@ impl Compositor {
 
     fn prompt_open(&self) -> bool {
         self.dispatch.approval_pending() || self.secret_confirmation_text().is_some()
+    }
+
+    pub(super) fn update_status(&self) -> Reply {
+        let update = self.update_state();
+        Reply::Update {
+            installed: update.info().installed.clone(),
+            previous: update
+                .previous()
+                .filter(|tag| *tag != "unknown")
+                .map(str::to_owned),
+            available: update.available().map(str::to_owned),
+            channel: self.settings().updates.channel.name(),
+            running: update.running(),
+        }
+    }
+
+    fn control_update(&mut self, action: Update) -> Result<Response, String> {
+        use tehuti_core::update::Phrase;
+        let phrase = match action {
+            Update::Status => return Ok(Response::Ready(json!(self.update_status()))),
+            Update::Check => {
+                let manager = self.update_manager.as_mut().ok_or("update checks unavailable")?;
+                let (sender, receiver) = std::sync::mpsc::channel();
+                manager.control_check(sender)?;
+                return Ok(Response::Pending(receiver));
+            }
+            Update::Apply => Phrase::Update,
+            Update::Rollback => Phrase::PreviousVersion,
+        };
+        for effect in self.dispatch.open_update_confirmation(phrase)? {
+            let _reply = self.run_effect(effect);
+        }
+        Ok(Response::Ready(json!({"open": true})))
     }
 
     fn control_device(&mut self, effect: Effect) -> Response {

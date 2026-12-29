@@ -61,6 +61,7 @@ pub enum ActionResult {
 struct RunningCheck {
     channel: Option<String>,
     receiver: Receiver<ReleaseInfo>,
+    responders: Vec<crate::ctl::Responder>,
 }
 
 /// Manages release checks, update/rollback execution and failed-start markers off the compositor loop.
@@ -181,6 +182,7 @@ impl Manager {
         self.check = Some(RunningCheck {
             channel: channel.clone(),
             receiver,
+            responders: Vec::new(),
         });
         let _worker = std::thread::spawn(move || {
             let mut command = Command::new(&script);
@@ -208,6 +210,16 @@ impl Manager {
                 }
             }
         });
+    }
+
+    pub(crate) fn control_check(&mut self, sender: crate::ctl::Responder) -> Result<(), String> {
+        self.start_check();
+        let check = self.check.as_mut().ok_or("update script unavailable")?;
+        if check.responders.len() >= crate::ctl::MAX_PEERS {
+            return Err("too many pending update checks".into());
+        }
+        check.responders.push(sender);
+        Ok(())
     }
 
     /// Launches `tehuti-update` in the background.
@@ -247,20 +259,31 @@ impl Manager {
 
     /// Returns a completed background release check, if one arrived.
     pub fn poll_check(&mut self) -> Option<ReleaseInfo> {
+        self.poll_check_with_replies().map(|(info, _)| info)
+    }
+
+    pub(crate) fn poll_check_with_replies(&mut self) -> Option<(ReleaseInfo, Vec<crate::ctl::Responder>)> {
         let check = self.check.as_ref()?;
         let received = match check.receiver.try_recv() {
             Ok(info) => Some(info),
             Err(mpsc::TryRecvError::Disconnected) => None,
             Err(mpsc::TryRecvError::Empty) => return None,
         };
-        let for_current_channel = check.channel == self.config.channel;
-        self.check = None;
-        if for_current_channel {
-            received
-        } else {
+        let completed = self.check.take()?;
+        if completed.channel != self.config.channel {
             self.start_check();
-            None
+            if let Some(restarted) = &mut self.check {
+                restarted.responders = completed.responders;
+            }
+            return None;
         }
+        if let Some(info) = received {
+            return Some((info, completed.responders));
+        }
+        for sender in completed.responders {
+            let _sent = sender.send(Err("release check failed".into()));
+        }
+        None
     }
 
     /// Returns a completed background update or rollback outcome, if one arrived.
