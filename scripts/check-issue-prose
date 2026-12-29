@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+number=${1:?usage: BODY=text check-issue-prose NUMBER}
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+printf '%s\n' "$BODY" | tr -d '\r' > "$work/issue"
+"$root/scripts/prose-lint" "$work/issue" > "$work/report" && exit 0
+hits=$(grep -F "$work/issue:" "$work/report" | sed "s|^$work/issue:|    line |") || {
+  echo "prose-lint failed without naming the issue text:" >&2
+  cat "$work/report" >&2
+  exit 1
+}
+gh issue edit "$number" --remove-label ready-for-agent
+{
+  printf 'This issue has phrases that `scripts/prose-lint` rejects, so `ready-for-agent` is off. Reword these lines and add the label again:\n\n'
+  printf '%s\n' "$hits"
+} > "$work/comment"
+gh issue comment "$number" --body-file "$work/comment"

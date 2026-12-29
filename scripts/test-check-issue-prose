@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/bin"
+printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$GH_CALLS"' 'if [ "$2" = comment ]; then cat "$5" > "$GH_COMMENT"; fi' > "$work/bin/gh"
+chmod +x "$work/bin/gh"
+export GH_CALLS="$work/calls" GH_COMMENT="$work/comment"
+run() { : > "$GH_CALLS"; : > "$GH_COMMENT"; BODY=$1 PATH="$work/bin:$PATH" "$root/scripts/check-issue-prose" 7; }
+fail() { echo "test-check-issue-prose: $1" >&2; exit 1; }
+
+banned=$(printf 'no %s' longer)
+run "$(printf 'First line.\r\nThe bar %s shows `$(touch %s/ran)`.\r\nLast line.' "$banned" "$work")"
+grep -qx 'issue edit 7 --remove-label ready-for-agent' "$GH_CALLS" || fail "the label stays on a rejected issue"
+grep -q "^    line 2:The bar $banned" "$GH_COMMENT" || fail "the comment lacks the rejected line"
+! grep -q 'First line' "$GH_COMMENT" || fail "the comment names an accepted line"
+[ ! -e "$work/ran" ] || fail "the issue text was executed"
+
+run 'The bar shows the volume.'
+[ ! -s "$GH_CALLS" ] || fail "an accepted issue was changed"
+run ''
+[ ! -s "$GH_CALLS" ] || fail "an empty issue was changed"

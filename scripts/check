@@ -47,4 +47,5 @@ scripts/test-tehuti-update
 python3 -m unittest discover -s scripts -p 'test_*.py'
 scripts/test-session
 scripts/test-pr-body
+scripts/test-check-issue-prose
 scripts/test-pre-push
