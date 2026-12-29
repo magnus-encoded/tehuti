@@ -279,16 +279,17 @@ fn draw_draft(canvas: &mut Canvas, keyboard: &Keyboard, row_height: usize, unit:
         .chars()
         .count()
         .saturating_mul(unit.saturating_mul(8));
-    let visible = canvas
-        .width
-        .saturating_sub(status_width)
-        .saturating_sub(margin.saturating_mul(2))
+    let status_end = canvas.width.saturating_sub(margin);
+    let status_start = status_end.saturating_sub(status_width);
+    let draft_end = status_start.saturating_sub(margin);
+    let visible = draft_end
+        .saturating_sub(margin)
         .checked_div(advance)
         .unwrap_or_default();
     canvas.text(
-        canvas.width.saturating_sub(status_width),
+        status_start,
         keyboard.rows().len().saturating_mul(row_height),
-        canvas.width,
+        status_end,
         row_height,
         keyboard.mode_label(),
         unit,
@@ -304,14 +305,7 @@ fn draw_draft(canvas: &mut Canvas, keyboard: &Keyboard, row_height: usize, unit:
             PICKED,
         );
     }
-    canvas.text(
-        margin,
-        top,
-        canvas.width.saturating_sub(margin),
-        row_height,
-        &row.text,
-        glyph,
-    );
+    canvas.text(margin, top, draft_end, row_height, &row.text, glyph);
     if let Some(caret) = row.caret {
         canvas.rectangle(
             margin.saturating_add(caret.saturating_mul(advance)),
