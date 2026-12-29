@@ -369,15 +369,20 @@ pub fn command_listing() -> String {
 mod tests {
     #[test]
     fn every_builtin_overlay_phrase_has_an_overlay_surface() {
-        for level in [crate::Level::App, crate::Level::Columns] {
-            let groups = crate::command_overlay::build_groups(
-                None,
-                None,
-                None,
-                crate::pad::PadFamily::default(),
-                level,
-                None,
-            );
+        use tehuti_protocol::{ButtonName, ButtonState, Event};
+
+        let app = crate::State::new();
+        let mut columns = app.clone();
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            let guide = Event::Button {
+                name: ButtonName::Guide,
+                state,
+            };
+            columns = crate::step(columns, &guide).0;
+        }
+        assert_eq!(columns.level(), crate::Level::Columns);
+        for state in [app, columns] {
+            let groups = state.command_overlay_groups();
             for voice in groups
                 .iter()
                 .flat_map(|group| &group.items)

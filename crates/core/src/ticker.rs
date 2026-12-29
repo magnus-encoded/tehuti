@@ -445,8 +445,7 @@ pub fn entries(
     pad: PadFamily,
     level: crate::Level,
 ) -> Vec<Entry> {
-    let (active, global) = active_and_global(contexts, focused);
-    entries_for(active, global, pad, level, None)
+    entries_with_modifier(contexts, focused, pad, level, None)
 }
 
 /// [`entries`] while `modifier` is held: the stick entries are that modifier's layer.
@@ -459,7 +458,8 @@ pub fn entries_with_modifier(
     modifier: Option<ButtonName>,
 ) -> Vec<Entry> {
     let (active, global) = active_and_global(contexts, focused);
-    entries_for(active, global, pad, level, modifier)
+    let passthrough_app = level == crate::Level::App && active.is_some_and(Context::passthrough);
+    entries_for(active, global, pad, level, modifier, passthrough_app)
 }
 
 pub(crate) fn entries_for(
@@ -468,12 +468,13 @@ pub(crate) fn entries_for(
     pad: PadFamily,
     level: crate::Level,
     modifier: Option<ButtonName>,
+    passthrough_app: bool,
 ) -> Vec<Entry> {
-    let mut entries = button_entries(active, global, pad, level);
+    let mut entries = button_entries(active, global, pad, level, passthrough_app);
     if level == crate::Level::Columns {
         entries.extend(guide_chord_entries(pad, level));
     }
-    if !(level == crate::Level::App && active.is_some_and(Context::passthrough)) {
+    if !passthrough_app {
         entries.extend(stick_entries(active, pad, modifier));
     }
     let speech = active
@@ -539,12 +540,12 @@ fn resolve_button_action<'context>(
     global: Option<&'context Context>,
     pad: PadFamily,
     button: ButtonName,
-    passthrough: bool,
+    hide_global: bool,
 ) -> (EntryScope, Option<&'context Context>, Option<Action>) {
     if let Some(action) = active.and_then(|ctx| ctx.action_for(button)) {
         return (EntryScope::Context, active, Some(action));
     }
-    if !passthrough {
+    if !hide_global {
         if let Some(action) = global.and_then(|ctx| ctx.action_for(button)) {
             return (EntryScope::Global, global, Some(action));
         }
@@ -606,7 +607,8 @@ fn resolve_mapped_button(
             },
         });
     }
-    context_button(active, global, pad, button, passthrough, trigger)
+    let hide_global = level == crate::Level::Columns && passthrough;
+    context_button(active, global, pad, button, hide_global, trigger)
 }
 
 fn context_button(
@@ -614,10 +616,10 @@ fn context_button(
     global: Option<&Context>,
     pad: PadFamily,
     button: ButtonName,
-    passthrough: bool,
+    hide_global: bool,
     trigger: Vec<Piece>,
 ) -> Option<ResolvedButton> {
-    let (scope, context, action) = resolve_button_action(active, global, pad, button, passthrough);
+    let (scope, context, action) = resolve_button_action(active, global, pad, button, hide_global);
     let confirmation = context
         .zip(action.as_ref())
         .and_then(|(ctx, action)| crate::button_confirmation(active, ctx, button, action));
@@ -651,11 +653,12 @@ fn resolve_button_entries(
     global: Option<&Context>,
     pad: PadFamily,
     level: crate::Level,
+    passthrough_app: bool,
 ) -> Vec<ResolvedButton> {
     let talk = active
         .and_then(Context::own_push_to_talk)
         .unwrap_or_else(|| global.map_or(&[ButtonName::Record][..], Context::push_to_talk_buttons));
-    if level == crate::Level::App && active.is_some_and(Context::passthrough) {
+    if passthrough_app {
         return passthrough_button_entries(active, talk, pad);
     }
     BUTTONS
@@ -669,14 +672,24 @@ fn button_entries(
     global: Option<&Context>,
     pad: PadFamily,
     level: crate::Level,
+    passthrough_app: bool,
 ) -> Vec<Entry> {
-    resolve_button_entries(active, global, pad, level)
-        .into_iter()
-        .map(|resolved| match resolved {
-            ResolvedButton::TickerOnly(entry) => entry,
-            ResolvedButton::Command { entry, .. } => entry.entry,
-        })
-        .collect()
+    let mut entries = Vec::new();
+    if !passthrough_app && level == crate::Level::App && active.is_some_and(Context::passthrough) {
+        entries.push(Entry {
+            trigger: chord_pieces(&[ButtonName::Select], pad),
+            result: vec![Piece::Text("app".into())],
+        });
+    }
+    entries.extend(
+        resolve_button_entries(active, global, pad, level, passthrough_app)
+            .into_iter()
+            .map(|resolved| match resolved {
+                ResolvedButton::TickerOnly(entry) => entry,
+                ResolvedButton::Command { entry, .. } => entry.entry,
+            }),
+    );
+    entries
 }
 
 /// The focused context's stick mappings for the held modifier, or the unmodified ones.
@@ -809,10 +822,11 @@ pub(crate) fn command_entries_for(
     pad: PadFamily,
     level: crate::Level,
     modifier: Option<ButtonName>,
+    passthrough_app: bool,
 ) -> (Vec<CommandEntry>, Vec<CommandEntry>) {
     let mut context_items = Vec::new();
     let mut global_items = Vec::new();
-    for resolved in resolve_button_entries(active, global, pad, level) {
+    for resolved in resolve_button_entries(active, global, pad, level, passthrough_app) {
         if let ResolvedButton::Command { scope, entry } = resolved {
             match scope {
                 EntryScope::Context => context_items.push(entry),
@@ -823,9 +837,7 @@ pub(crate) fn command_entries_for(
     if level == crate::Level::Columns {
         global_items.extend(guide_chord_command_entries(pad, level));
     }
-    if !(level == crate::Level::App && active.is_some_and(Context::passthrough))
-        && let Some(context) = active
-    {
+    if !passthrough_app && let Some(context) = active {
         context_items.extend(context_stick_command_entries(context, pad, modifier));
     }
     let mut seen_phrases = std::collections::HashSet::new();
