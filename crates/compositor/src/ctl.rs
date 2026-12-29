@@ -14,7 +14,10 @@ use std::{
     time::Instant,
 };
 
+pub(crate) const MAX_PEERS: usize = 32;
 const LIMIT: usize = 65_536;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+const CHECK_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(try_from = "u8")]
@@ -78,6 +81,15 @@ pub enum Settings {
     Close,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Update {
+    Status,
+    Check,
+    Apply,
+    Rollback,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum Reply {
@@ -102,6 +114,13 @@ pub enum Reply {
     Settings {
         open: bool,
     },
+    Update {
+        installed: Option<String>,
+        previous: Option<String>,
+        available: Option<String>,
+        channel: &'static str,
+        running: bool,
+    },
 }
 
 pub(crate) type Responder = mpsc::Sender<Result<Reply, String>>;
@@ -113,6 +132,19 @@ pub enum Response {
 }
 
 impl Command {
+    const fn timeout(&self) -> Duration {
+        if matches!(
+            self,
+            Self::Update {
+                action: Update::Check
+            }
+        ) {
+            CHECK_TIMEOUT
+        } else {
+            REQUEST_TIMEOUT
+        }
+    }
+
     pub(crate) const fn changes_controls(&self) -> bool {
         matches!(
             self,
@@ -128,6 +160,9 @@ impl Command {
                 }
                 | Self::Settings { .. }
                 | Self::PluginRestart { .. }
+                | Self::Update {
+                    action: Update::Apply | Update::Rollback
+                }
         )
     }
 }
@@ -171,6 +206,9 @@ pub enum Command {
     },
     Settings {
         action: Settings,
+    },
+    Update {
+        action: Update,
     },
     Windows,
     Workspaces,
@@ -331,6 +369,7 @@ struct Peer {
     pending: VecDeque<Vec<u8>>,
     written: usize,
     started: Instant,
+    timeout: Duration,
     subscription: Subscription,
     waiting: Option<mpsc::Receiver<Result<Reply, String>>>,
     last: Option<Value>,
@@ -390,7 +429,7 @@ impl Server {
     /// Services bounded requests; slow subscribers are disconnected.
     pub fn poll(&mut self, mut execute: impl FnMut(Command) -> Result<Response, String>) {
         for _ in 0..16 {
-            if self.peers.len() >= 32 {
+            if self.peers.len() >= MAX_PEERS {
                 break;
             }
             let Ok((stream, _)) = self.listener.accept() else {
@@ -406,6 +445,7 @@ impl Server {
                 pending: VecDeque::new(),
                 written: 0,
                 started: Instant::now(),
+                timeout: REQUEST_TIMEOUT,
                 subscription: Subscription::None,
                 waiting: None,
                 last: None,
@@ -425,7 +465,7 @@ fn same_user(stream: &UnixStream) -> bool {
 
 fn service(peer: &mut Peer, execute: &mut impl FnMut(Command) -> Result<Response, String>) -> bool {
     let subscribed = peer.subscription != Subscription::None;
-    if peer.started.elapsed() > Duration::from_secs(5)
+    if peer.started.elapsed() > peer.timeout
         && (!subscribed || !peer.output.is_empty() || !peer.pending.is_empty())
     {
         return false;
@@ -497,6 +537,7 @@ fn read_request(peer: &mut Peer, execute: &mut impl FnMut(Command) -> Result<Res
         } else {
             Subscription::None
         };
+        peer.timeout = request.command.timeout();
         execute(request.command)
     });
     match result {
@@ -685,7 +726,7 @@ pub fn send(path: &Path, command: Command, output: &mut impl Write) -> io::Resul
     let mut stream = UnixStream::connect(path)?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     if !events {
-        stream.set_read_timeout(Some(Duration::from_secs(6)))?;
+        stream.set_read_timeout(Some(command.timeout().saturating_add(Duration::from_secs(1))))?;
     }
     serde_json::to_writer(&mut stream, &Request { version: 1, command })?;
     stream.write_all(b"\n")?;

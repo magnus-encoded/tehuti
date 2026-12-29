@@ -610,6 +610,48 @@ impl State {
         self.update.confirmation_text(self.core.pad_family())
     }
 
+    fn open_updates(&mut self, phrase: crate::update::Phrase, effects: &mut Vec<Effect>) {
+        let row = match phrase {
+            crate::update::Phrase::Update => UpdatesRow::Install,
+            crate::update::Phrase::PreviousVersion => UpdatesRow::PreviousVersion,
+        };
+        self.settings.open_updates(row, effects);
+        self.sync_bar_update();
+    }
+
+    /// # Errors
+    /// Refuses a missing release or an update already in progress.
+    pub fn open_update_confirmation(
+        &mut self,
+        phrase: crate::update::Phrase,
+    ) -> Result<Vec<Effect>, &'static str> {
+        use crate::update::{Phrase, RequestOutcome};
+        if self.update.running() {
+            return Err("update already running");
+        }
+        match phrase {
+            Phrase::Update => {
+                if self.update.request_update(false) != RequestOutcome::Prompted {
+                    return Err("no update available");
+                }
+            }
+            Phrase::PreviousVersion if self.update.previous().is_none() => {
+                return Err("no previous version");
+            }
+            Phrase::PreviousVersion => {}
+        }
+        let mut effects = Vec::new();
+        self.open_updates(phrase, &mut effects);
+        if phrase == Phrase::PreviousVersion {
+            self.settings.updates.prompt_rollback();
+        }
+        if self.core.passthrough() {
+            self.tool_pad = ToolPad::Held;
+        }
+        release_on_open(self, &mut effects);
+        Ok(effects)
+    }
+
     fn sync_bar_update(&mut self) {
         let marked = self.update.available().is_some();
         self.core.set_bar_update_marker(marked);
@@ -2841,12 +2883,7 @@ fn update_phrase(state: &mut State, event: &Event, effects: &mut Vec<Effect>) ->
     if phrase == Phrase::Update && state.core.context_maps_speech(text.as_str()) {
         return false;
     }
-    let row = match phrase {
-        Phrase::Update => UpdatesRow::Install,
-        Phrase::PreviousVersion => UpdatesRow::PreviousVersion,
-    };
-    state.settings.open_updates(row, effects);
-    state.sync_bar_update();
+    state.open_updates(phrase, effects);
     true
 }
 
