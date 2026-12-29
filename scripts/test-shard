@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-MEASURED_SECONDS = {"synthetic_pad": 99, "--lib": 40, "plugins": 35, "step": 28, "recording": 23}
+MEASURED_SECONDS = {"synthetic_pad": 87, "plugins": 40, "recording": 36, "step": 28, "choice_list": 21, "--lib": 12, "settings_scroll": 11, "settings_tile_text": 12, "mirror_switch": 9, "watchdog": 9}
 TYPICAL_SECONDS = 1.2
 
 
