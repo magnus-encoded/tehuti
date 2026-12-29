@@ -136,7 +136,7 @@ fn commands(state: State) -> (State, Vec<Group>) {
 #[test]
 fn command_overlay_follows_a_taken_back_pad() {
     let (state, original) = commands(passthrough(PadFamily::Letters));
-    assert!(original[0].items.is_empty());
+    assert_eq!(original[0].items, Vec::new());
     let (state, taken) = commands(hold_view(state));
     for (group, pad, result) in [
         (0, "X", "[R]"),
