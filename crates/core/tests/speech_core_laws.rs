@@ -4,7 +4,7 @@ use phrases::unmapped_phrase;
 use proptest::strategy::{Just, Strategy, ValueTree};
 use proptest::test_runner::TestRunner;
 use tehuti_core::{State, step};
-use tehuti_protocol::{Action, Event, Text};
+use tehuti_protocol::{Action, Event, KeyName, Modifier, Text};
 
 #[path = "support/phrases.rs"]
 pub mod phrases;
@@ -20,8 +20,13 @@ fn generated_context_phrases_are_never_built_in() {
         let generated = unmapped_phrase(Just(word.to_owned())).new_tree(&mut runner);
         assert!(generated.is_err(), "{word}");
     }
-    let free = unmapped_phrase(Just("zebra".to_owned())).new_tree(&mut runner);
-    assert_eq!(free.unwrap().current(), "zebra");
+    for word in [
+        "cop", "cu", "past", "pla", "zoo", "ne", "cutt", "copyx", "pasted", "plays", "zoomed", "news",
+        "zebra",
+    ] {
+        let generated = unmapped_phrase(Just(word.to_owned())).new_tree(&mut runner);
+        assert_eq!(generated.unwrap().current(), word);
+    }
 }
 
 #[test]
@@ -30,15 +35,21 @@ fn generated_context_phrases_are_never_built_in() {
     reason = "the acceptance check runs it by its exact top-level name"
 )]
 fn a_built_in_phrase_acts_without_a_context() {
+    let focus = Event::Focus {
+        app_id: Some("editor".into()),
+        title: String::new(),
+    };
     let speech = Event::Speech {
         text: Text::new("cut".into()).unwrap(),
     };
-    let (_, actions) = step(State::default(), &speech);
-    assert!(
-        !actions
-            .iter()
-            .any(|action| matches!(action, Action::Notice { .. })),
-        "{actions:?}"
+    let (focused, _) = step(State::default(), &focus);
+    let (_, actions) = step(focused, &speech);
+    assert_eq!(
+        actions,
+        vec![Action::Key {
+            key: KeyName::X,
+            mods: vec![Modifier::Ctrl],
+        }]
     );
 }
 
