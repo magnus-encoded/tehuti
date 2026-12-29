@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""Pass when every job in RESULTS, the workflow's `needs` as JSON, ended in success."""
+import json
+import os
+import sys
+
+
+def unfinished(results):
+    return [f"{job}: {entry.get('result') or 'no result'}" for job, entry in results.items() if entry.get("result") != "success"]
+
+
+if __name__ == "__main__":
+    results = json.loads(os.environ.get("RESULTS") or "{}")
+    failed = unfinished(results)
+    if failed or not results:
+        sys.exit("ci-result: " + (", ".join(failed) or "no job results"))
+    print("ci-result: passed: " + ", ".join(results))

@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Run one share of the workspace tests. Usage: test-shard NUMBER COUNT (NUMBER starts at 1)."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_names():
+    command = ["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"]
+    packages = json.loads(subprocess.check_output(command, cwd=ROOT))["packages"]
+    return sorted({target["name"] for package in packages for target in package["targets"] if target["kind"] == ["test"]})
+
+
+def shards(names, count):
+    shares = [[] for _ in range(count)]
+    for index, name in enumerate(names):
+        shares[index % count] += ["--test", name]
+    shares[0] += ["--lib", "--bins", "--examples"]
+    commands = [[share] if share else [] for share in shares]
+    commands[-1].append(["--doc"])
+    return commands
+
+
+def main():
+    number, count = int(sys.argv[1]), int(sys.argv[2])
+    if not 1 <= number <= count:
+        sys.exit("test-shard: NUMBER must be from 1 to COUNT")
+    # The keymap fallback tests need a stable advertised map across hosts.
+    environment = {**os.environ, "XKB_DEFAULT_LAYOUT": "us"}
+    for selection in shards(test_names(), count)[number - 1]:
+        command = ["cargo", "test", "--workspace", "--locked", *selection, "--", "--test-threads=1"]
+        subprocess.run(command, cwd=ROOT, env=environment, check=True)
+
+
+if __name__ == "__main__":
+    main()

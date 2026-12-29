@@ -31,13 +31,10 @@ scripts/comment-lint
 scripts/test-forbidden-paths
 scripts/test-check-obligation-gaps
 scripts/test-check-red-test
-if [ -n "$(find crates -name Cargo.toml 2>/dev/null)" ]; then
-    if [ -z "${SKIP_FMT_AND_CLIPPY:-}" ]; then
-        cargo fmt --all --check
-        cargo clippy --workspace --all-targets --locked -- -D warnings
-    fi
-    # The keymap fallback tests need a stable advertised map across hosts.
-    XKB_DEFAULT_LAYOUT=us cargo test --workspace --locked -- --test-threads=1
+if [ "${1:-}" != --rules ]; then
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets --locked -- -D warnings
+    scripts/test-shard 1 1
 fi
 cargo check --manifest-path fuzz/Cargo.toml --locked
 python3 -m unittest discover -s sidecars/speech -p 'test_*.py'
