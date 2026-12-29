@@ -19,7 +19,7 @@ with starts.open('a') as output:
     output.write('start\n')
 attempt = len(starts.read_text().splitlines())
 if str(attempt) not in sys.argv[2:]:
-    print('loading\n' + 'x' * 90000, file=sys.stderr)
+    print('loading\n' + ('x' * 99 + '\n') * 900, file=sys.stderr)
     print(f'model missing on try {attempt}', file=sys.stderr, end='')
     sys.exit(1)
 print('{"ready":true}')
