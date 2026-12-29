@@ -51,11 +51,11 @@ pub fn marked_notice_buffer(text: &str, marked_line: Option<usize>) -> MemoryRen
     };
     canvas.reference(width, height);
     canvas.rectangle(0, 0, width, height, [32, 32, 32, 255]);
-    for (row, ((_, text), line_width)) in visible_lines.iter().zip(widths).enumerate() {
+    for (row, ((_, line), line_width)) in visible_lines.iter().zip(widths).enumerate() {
         let top = row.saturating_mul(30);
         canvas.line(
             (PADDING, top.saturating_add(2), width.saturating_sub(PADDING), 30),
-            &[(text, [255; 4])],
+            &[(line, [255; 4])],
             FONT_SIZE,
         );
         if marker == Some(row) {
