@@ -133,11 +133,15 @@ pub enum Response {
 
 impl Command {
     const fn timeout(&self) -> Duration {
-        match self {
+        if matches!(
+            self,
             Self::Update {
-                action: Update::Check,
-            } => CHECK_TIMEOUT,
-            _ => REQUEST_TIMEOUT,
+                action: Update::Check
+            }
+        ) {
+            CHECK_TIMEOUT
+        } else {
+            REQUEST_TIMEOUT
         }
     }
 
