@@ -560,9 +560,10 @@ mod tests {
                 &script,
                 r#"#!/bin/sh
 set -eu
-cd "${TEHUTI_LIB:?}"
-echo "${1:-apply}" >> calls
-if [ "${1:-}" = --check ]; then
+cd "$TEHUTI_LIB"
+[ $# -gt 0 ] || set -- apply
+echo "$1" >> calls
+if [ "$1" = --check ]; then
     [ ! -f fail ] || exit 1
     echo "channel $TEHUTI_CHANNEL: installed v2, fallback unknown, newest v3"
 fi
