@@ -822,6 +822,28 @@ fn poll_test_session(data: &mut LoopData, signal: &calloop::LoopSignal) {
     }
 }
 
+fn finish_test_frame(data: &mut LoopData) {
+    if let Some(output) = data.compositor.output.as_ref() {
+        for window in data.compositor.space.elements() {
+            window.send_frame(
+                output,
+                data.compositor.start_time.elapsed(),
+                Some(Duration::ZERO),
+                |_, _| Some(output.clone()),
+            );
+        }
+    }
+    data.compositor.space.refresh();
+    data.compositor
+        .complete_capture_frame(tehuti::image_capture::CompletedFrame {
+            changed: true,
+            ..Default::default()
+        });
+    if let Err(error) = data.display.flush_clients() {
+        warn!(%error, "test client flush failed");
+    }
+}
+
 fn run(
     event_loop: &mut EventLoop<LoopData>,
     data: &mut LoopData,
@@ -837,25 +859,7 @@ fn run(
         termination.stop_if_requested(&signal);
         poll_test_session(data, &signal);
         if matches!(data.frames, Frames::Test) {
-            if let Some(output) = data.compositor.output.as_ref() {
-                for window in data.compositor.space.elements() {
-                    window.send_frame(
-                        output,
-                        data.compositor.start_time.elapsed(),
-                        Some(Duration::ZERO),
-                        |_, _| Some(output.clone()),
-                    );
-                }
-            }
-            data.compositor.space.refresh();
-            data.compositor
-                .complete_capture_frame(tehuti::image_capture::CompletedFrame {
-                    changed: true,
-                    ..Default::default()
-                });
-            if let Err(error) = data.display.flush_clients() {
-                warn!(%error, "test client flush failed");
-            }
+            finish_test_frame(data);
         }
         let now = std::time::Instant::now();
         count_wakeup(data, now);

@@ -23,9 +23,12 @@ fn mode(value: &str) -> Result<Mode, &'static str> {
 }
 
 fn status(compositor: &mut Compositor) -> serde_json::Value {
-    match compositor.control(Command::Status, Path::new("/")).unwrap() {
-        Response::Ready(value) => value,
-        other => panic!("status must answer at once: {other:?}"),
+    let response = compositor.control(Command::Status, Path::new("/")).unwrap();
+    assert!(matches!(response, Response::Ready(_)), "status answers at once");
+    if let Response::Ready(value) = response {
+        value
+    } else {
+        serde_json::Value::Null
     }
 }
 
