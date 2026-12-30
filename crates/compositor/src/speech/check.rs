@@ -137,14 +137,13 @@ fn load_samples(directory: &Path, selected: &[String]) -> Result<Vec<Sample>, Bo
     Ok(manifest.samples)
 }
 
-fn known_misses(directory: &Path, engine: SpeechEngine) -> Result<Vec<String>, Box<dyn Error>> {
+fn known_misses(directory: &Path) -> Result<BTreeMap<String, Vec<String>>, Box<dyn Error>> {
     let bytes = match fs::read(directory.join("known-misses.json")) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
         Err(error) => return Err(error.into()),
     };
-    let mut lists: BTreeMap<String, Vec<String>> = serde_json::from_slice(&bytes)?;
-    Ok(lists.remove(engine.name()).unwrap_or_default())
+    Ok(serde_json::from_slice(&bytes)?)
 }
 
 fn default_state() -> Result<(State, String), Box<dyn Error>> {
@@ -185,7 +184,7 @@ fn check(options: &Options) -> Result<ExitCode, Box<dyn Error>> {
         directory = PathBuf::from(release).join("sidecars/speech/samples");
     }
     let samples = load_samples(&directory, &options.samples)?;
-    let listed = known_misses(&directory, options.engine)?;
+    let listed = known_misses(&directory)?;
     let (state, prompt) = default_state()?;
     let private = PrivateDirectory::new(options)?;
     let remote = crate::input_choice_store::Store::new(private.0.join("config/tehuti")).remote_languages();
@@ -213,7 +212,10 @@ fn check(options: &Options) -> Result<ExitCode, Box<dyn Error>> {
         if !silence_needed_no_engine(&trial, &reply) {
             check_route(&mut trial, options.engine, location);
         }
-        let known = listed.contains(&sample.name) && !matches!(sample.expect, Expectation::Nothing);
+        let known = !matches!(sample.expect, Expectation::Nothing)
+            && listed
+                .get(expected_engine(options.engine, location))
+                .is_some_and(|names| names.contains(&sample.name));
         summary.record(&trial, &sample.name, known);
         let row = Row {
             sample: &sample.name,
@@ -306,11 +308,15 @@ const fn silence_needed_no_engine(trial: &SpeechTrial, reply: &SpeechReply) -> b
         )
 }
 
-fn check_route(trial: &mut SpeechTrial, engine: SpeechEngine, location: SpeechLocation) {
-    let expected = match location {
+const fn expected_engine(engine: SpeechEngine, location: SpeechLocation) -> &'static str {
+    match location {
         SpeechLocation::Remote => "remote",
         SpeechLocation::Local => engine.name(),
-    };
+    }
+}
+
+fn check_route(trial: &mut SpeechTrial, engine: SpeechEngine, location: SpeechLocation) {
+    let expected = expected_engine(engine, location);
     let location = location.name();
     if let Some(run) = &trial.run {
         if run.engine == expected && run.location == location && !run.fallback {

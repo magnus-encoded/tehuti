@@ -276,11 +276,24 @@ fn speech_check_contract_reports_known_misses_and_recoveries() -> TestResult {
 fn speech_check_contract_remote_reports_only_the_route() -> TestResult {
     let cases = [sample("command", &json!({"kind":"runs","phrase":"settings"}))];
     let remote = json!({"text":"open settings", "run":{"engine":"remote","location":"remote","compute":"remote","decode_ms":45,"fallback":false}});
-    let rows = check(&cases, &json!({"command":remote}), &[], "whisper", "remote", 0)?;
+    let rows = check(
+        &cases,
+        &json!({"command":remote}),
+        &["command"],
+        "whisper",
+        "remote",
+        0,
+    )?;
     assert_eq!(
         rows.first().and_then(|row| row.pointer("/run/engine")),
         Some(&json!("remote")),
         "{rows:?}"
+    );
+    assert_eq!(
+        rows.last()
+            .and_then(|row| row.pointer("/summary/unexpected_passes")),
+        Some(&json!([])),
+        "local misses do not apply to a remote server"
     );
     Ok(())
 }
