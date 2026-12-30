@@ -15,7 +15,7 @@ use std::{
 use tehuti_core::{
     State,
     dispatch::{SpeechEngine, SpeechLocation},
-    speech::{SpeechEffect, SpeechInput},
+    speech::{SpeechEffect, SpeechFailure, SpeechInput},
 };
 
 #[derive(Default)]
@@ -206,7 +206,9 @@ fn check(options: &Options) -> Result<ExitCode, Box<dyn Error>> {
             }
         });
         let mut trial = SpeechTrial::new(&state, Some(sample), &reply);
-        check_route(&mut trial, options.engine, location);
+        if !silence_needed_no_engine(&trial, &reply) {
+            check_route(&mut trial, options.engine, location);
+        }
         let known = listed.contains(&sample.name) && !matches!(sample.expect, Expectation::Nothing);
         summary.record(&trial, &sample.name, known);
         let row = Row {
@@ -286,6 +288,18 @@ fn play(
         std::thread::sleep(interval);
     }
     SpeechReply::unavailable()
+}
+
+const fn silence_needed_no_engine(trial: &SpeechTrial, reply: &SpeechReply) -> bool {
+    matches!(trial.expected, Some(Expectation::Nothing))
+        && trial.run.is_none()
+        && matches!(
+            reply.input,
+            SpeechInput::Failed {
+                reason: SpeechFailure::Silent,
+                ..
+            }
+        )
 }
 
 fn check_route(trial: &mut SpeechTrial, engine: SpeechEngine, location: SpeechLocation) {

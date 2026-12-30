@@ -191,8 +191,18 @@ fn speech_check_contract_rejects_text_from_silence() -> TestResult {
         Some(&Value::Bool(false)),
         "{rows:?}"
     );
-    let silent = json!({"error":"silent","run":{"engine":"whisper","location":"local","compute":"int8","decode_ms":0,"fallback":false}});
+    let silent = json!({"error":"silent"});
     let _passed = check(&cases, &json!({"quiet":silent}), &[], "whisper", "local", 0)?;
+    let _unproven = check(&cases, &json!({"quiet":{"text":""}}), &[], "whisper", "local", 1)?;
+    let spoken = [sample("command", &json!({"kind":"runs","phrase":"settings"}))];
+    let _unheard = check(
+        &spoken,
+        &json!({"command":silent}),
+        &["command"],
+        "whisper",
+        "local",
+        1,
+    )?;
     Ok(())
 }
 
