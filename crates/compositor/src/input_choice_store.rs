@@ -163,7 +163,7 @@ impl Store {
         table
             .get("remote")
             .and_then(toml::Value::as_table)
-            .map(|remote| {
+            .map_or_default(|remote| {
                 remote
                     .iter()
                     .filter(|(language, path)| {
@@ -174,7 +174,6 @@ impl Store {
                     .map(|(language, _)| language.clone())
                     .collect()
             })
-            .unwrap_or_default()
     }
 
     /// # Errors
