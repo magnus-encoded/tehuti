@@ -30,16 +30,23 @@ and builds the C API. The i686 release uses Whisper.
 
 Choosing tinyasr downloads compressed files from the same revision to
 `$XDG_CACHE_HOME/tehuti/tinyasr/` (under `~/.cache` by default). The sidecar
-checks each SHA-256 before unpacking. It loads `en-es-it-pt` and the Silero
-voice activity detector before announcing readiness. It loads
-`nl-sv-no-da-is-af` in the background. The codes in each filename are the
-supported languages. Other local takes fail and the log names the language.
-The decoder receives the vocabulary and prompt as context. It retries empty
-results once with 400 ms of silence on each end.
-
-If the CPU, library or models prevent tinyasr from running, the sidecar logs
-the reason, sends `{"warning":"engine unavailable"}` and starts Whisper.
+checks each SHA-256 before unpacking. The downloads for `en-es-it-pt` and
+the Silero voice activity detector share a 90-second limit. The sidecar
+loads both before announcing readiness. If the downloads time out, the CPU
+is unsupported or the sidecar cannot load the library or either file, it
+logs the reason, sends `{"warning":"engine unavailable"}` and starts Whisper.
 Tehuti shows “tinyasr unavailable, using Whisper”.
+
+After announcing readiness, tinyasr loads `nl-sv-no-da-is-af` in the
+background. Until it loads, a take in one of those languages fails immediately
+and the log names the language and missing model. After a failure, the next
+such take starts one background retry. The first group stays on tinyasr
+throughout. The sidecar sends no warning or second ready reply.
+
+The codes in each filename are the supported languages. Other local takes
+fail and the log names the language. The decoder receives the vocabulary and
+prompt as context. It retries empty results once with 400 ms of silence on
+each end.
 
 ## Run
 
@@ -161,7 +168,8 @@ one per line, to `$XDG_CONFIG_HOME/tehuti/vocabulary.txt` (default
 ignored. Editing this file triggers the context reload watcher. Folder and
 application changes are picked up on the next successful reload.
 
-For Whisper the sidecar deduplicates candidates and admits whole entries while they fit
+For both engines, the sidecar collapses whitespace and drops empty entries
+and duplicates, ignoring case. Whisper admits whole entries while they fit
 within 64 Whisper tokens, in order: personal names, Tehuti, context labels, projects, skills, phrases,
 applications. The candidate message is capped at 30 KiB. Every application is a
 candidate, including applications without a context. Oversized entries are
@@ -171,8 +179,8 @@ distinct action in the focused context, followed by global actions, capped at
 100 words. With no focused context, only global actions contribute. The sidecar
 snapshots this prompt per capture and passes it as `initial_prompt` for live
 preview, final transcription and the VAD retry. Starts without a prompt remain
-valid. Whisper hotwords retain their separate 64-token budget. tinyasr receives
-the full candidate list and the prompt as separate context fields.
+valid. tinyasr receives the cleaned list and the prompt as separate context
+fields. It puts no token limit on the list.
 
 Contexts can map a prefix followed by a free tail:
 

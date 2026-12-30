@@ -157,8 +157,13 @@ tile shows your choice and **Speech runs on** shows what actually runs.
 Whisper downloads the `small` model on first use. Set `TEHUTI_SPEECH_MODEL` to
 choose another model or `TEHUTI_SPEECH_DEVICE=cpu` to skip CUDA. The x86_64
 release includes [tinyasr](https://github.com/dkaraush/tinyasr), which runs on
-the CPU. It downloads two language models and a voice activity detector on
-first use. If tinyasr cannot start, Tehuti tells you and uses Whisper.
+the CPU. On first use, tinyasr has 90 seconds to download the English language
+group and the voice activity detector together. If tinyasr cannot start,
+Tehuti tells you and uses Whisper.
+
+The second language group downloads in the background. English keeps working
+on tinyasr. Until the second model loads, takes in its languages fail immediately.
+If the download fails, the next such take starts another attempt.
 
 `scripts/try` and `scripts/install-release` create the Python environment.
 For a source checkout, run `scripts/build-tinyasr` to add the library. See the

@@ -6,9 +6,11 @@ import json
 import os
 from pathlib import Path
 import platform
+import queue
 import shutil
 import tempfile
 import threading
+import time
 from types import SimpleNamespace
 import urllib.request
 import wave
@@ -19,6 +21,8 @@ MODEL_URL = f"https://raw.githubusercontent.com/dkaraush/tinyasr/{REVISION}/mode
 ENGLISH = "en-es-it-pt"
 NORDIC = "nl-sv-no-da-is-af"
 VAD = "silero_vad.onnx"
+STARTUP_DOWNLOAD_SECONDS = 90
+CHUNK_SIZE = 256 * 1024
 DIGESTS = {
     f"{ENGLISH}.tzf.gz": "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20",
     f"{NORDIC}.tzf.gz": "f3953e13b986071c11fc333ae6d9ca973fc0a67e9364fb5203e4ac7082e8d234",
@@ -54,31 +58,72 @@ def library():
 
 
 def verify(source, name):
-    if hashlib.file_digest(source, "sha256").hexdigest() != DIGESTS[name]:
+    digest = hashlib.sha256()
+    while chunk := source.read(CHUNK_SIZE):
+        digest.update(chunk)
+    if digest.hexdigest() != DIGESTS[name]:
         raise ValueError(f"SHA-256 mismatch for {name}")
     source.seek(0)
 
 
-def download(archive):
+def remaining(deadline):
+    if deadline is None:
+        return 30
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise TimeoutError(f"tinyasr download exceeded {STARTUP_DOWNLOAD_SECONDS} seconds")
+    return seconds
+
+
+def fetch(name, partial, deadline):
+    with urllib.request.urlopen(f"{MODEL_URL}/{name}", timeout=remaining(deadline)) as response:
+        while chunk := response.read(CHUNK_SIZE):
+            remaining(deadline)
+            if partial.tell() + len(chunk) > 64 * 1024 * 1024:
+                raise ValueError(f"oversized model {name}")
+            partial.write(chunk)
+
+
+def fetch_before_deadline(name, partial, deadline):
+    result = queue.Queue()
+
+    def worker():
+        try:
+            fetch(name, partial, deadline)
+        except Exception as error:
+            result.put(error)
+        else:
+            result.put(None)
+
+    threading.Thread(target=worker, daemon=True).start()
+    try:
+        error = result.get(timeout=remaining(deadline))
+    except queue.Empty:
+        raise TimeoutError(f"tinyasr download exceeded {STARTUP_DOWNLOAD_SECONDS} seconds") from None
+    if error:
+        raise error
+
+
+def download(archive, deadline):
     with tempfile.NamedTemporaryFile(dir=archive.parent, delete=False) as partial:
         temporary = Path(partial.name)
         try:
-            with urllib.request.urlopen(f"{MODEL_URL}/{archive.name}", timeout=30) as response:
-                while chunk := response.read(256 * 1024):
-                    if partial.tell() + len(chunk) > 64 * 1024 * 1024:
-                        raise ValueError(f"oversized model {archive.name}")
-                    partial.write(chunk)
+            if deadline is None:
+                fetch(archive.name, partial, deadline)
+            else:
+                fetch_before_deadline(archive.name, partial, deadline)
             partial.seek(0)
             verify(partial, archive.name)
+            remaining(deadline)
             temporary.replace(archive)
         finally:
             temporary.unlink(missing_ok=True)
 
 
-def unpack(cache, directory, name):
+def unpack(cache, directory, name, deadline):
     archive = cache / f"{name}.gz"
     if not archive.exists():
-        download(archive)
+        download(archive, deadline)
     path = directory / name
     with archive.open("rb") as source:
         try:
@@ -97,42 +142,51 @@ class Model:
         self.log = log
         self.cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "tehuti" / "tinyasr"
         self.cache.mkdir(parents=True, exist_ok=True)
-        self.english = self.load(ENGLISH)
+        self.english = self.load(ENGLISH, time.monotonic() + STARTUP_DOWNLOAD_SECONDS)
         self.nordic = None
-        self.background = None
+        self.loading = threading.Lock()
 
-    def load(self, group):
+    def load(self, group, deadline=None):
         error = ctypes.create_string_buffer(512)
         with tempfile.TemporaryDirectory(dir=self.cache) as work:
-            model = unpack(self.cache, Path(work), f"{group}.tzf")
-            vad = unpack(self.cache, Path(work), VAD)
+            model = unpack(self.cache, Path(work), f"{group}.tzf", deadline)
+            vad = unpack(self.cache, Path(work), VAD, deadline)
             handle = self.api.tinyasr_load_file(model, vad, error, len(error))
         if not handle:
             raise RuntimeError(f"{group}: {error.value.decode(errors='replace')}")
         weakref.finalize(self, self.api.tinyasr_free, handle).atexit = False
         return handle
 
-    def preload(self, fallback):
-        def fetch():
-            try:
-                self.nordic = self.load(NORDIC)
-            except Exception as error:
-                fallback(error)
+    def preload(self):
+        if not self.loading.acquire(blocking=False):
+            return
+        if self.nordic:
+            self.loading.release()
+            return
+        try:
+            threading.Thread(target=self.load_nordic, daemon=True).start()
+        except RuntimeError as error:
+            self.loading.release()
+            self.log(f"tinyasr could not start loading {NORDIC}: {error}", level="WARN")
 
-        self.background = threading.Thread(target=fetch, daemon=True)
-        self.background.start()
+    def load_nordic(self):
+        try:
+            self.nordic = self.load(NORDIC)
+        except Exception as error:
+            self.log(f"tinyasr could not load {NORDIC}: {error}", level="WARN")
+        finally:
+            self.loading.release()
 
     def for_language(self, language):
         if language in ENGLISH.split("-"):
             return self.english
         if language in NORDIC.split("-"):
-            if self.background is not None:
-                self.background.join()
-            elif not self.nordic:
-                self.nordic = self.load(NORDIC)
             if self.nordic:
                 return self.nordic
-            raise RuntimeError(f"tinyasr model unavailable for {language}")
+            self.preload()
+            message = f"tinyasr model {NORDIC} not yet loaded for {language}"
+            self.log(message, level="WARN")
+            raise RuntimeError(message)
         message = f"tinyasr does not support language {language}"
         self.log(message, level="WARN")
         raise ValueError(message)

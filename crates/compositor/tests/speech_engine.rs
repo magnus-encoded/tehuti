@@ -43,7 +43,11 @@ fn open_engines(compositor: &mut Compositor, directory: &Path) -> TestResult {
         text: Text::new("configure microphone".into())?,
     });
     press(compositor, ButtonName::DpadDown);
-    assert_eq!(compositor.settings().input.focus.row, SPEECH_ENGINE_ROW);
+    assert_eq!(
+        compositor.settings().input.focus.row,
+        SPEECH_ENGINE_ROW,
+        "moving down from microphones should focus the speech engine row"
+    );
     Ok(())
 }
 

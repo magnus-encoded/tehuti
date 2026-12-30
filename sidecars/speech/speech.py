@@ -542,7 +542,6 @@ class Speech:
         self.clock = clock
         self.model = model
         self.remotes = remote_sockets if remotes is None else remotes
-        self.vocabulary = []
         self.hotwords = ""
         self.warned_missing = False
         self.sources = sources
@@ -593,17 +592,19 @@ class Speech:
                 list(segments)
 
     def set_vocabulary(self, vocabulary):
-        self.vocabulary = vocabulary
-        if isinstance(self.model, tinyasr.Model):
-            self.hotwords = ", ".join(vocabulary)
-            return
+        tiny = isinstance(self.model, tinyasr.Model)
         words, seen = [], set()
         for word in vocabulary:
             word = " ".join(word.split())
-            if (not word or word.casefold() in seen
-                    or word.casefold() in {"type", "invoke", "open", "launch", "new", "switch", "close", "focus"}):
+            folded = word.casefold()
+            if not word or folded in seen:
                 continue
-            seen.add(word.casefold())
+            seen.add(folded)
+            if tiny:
+                words.append(word)
+                continue
+            if folded in {"type", "invoke", "open", "launch", "new", "switch", "close", "focus"}:
+                continue
             candidate = ", ".join([*words, word])
             if len(self.model.hf_tokenizer.encode(" " + candidate, add_special_tokens=False).ids) <= MAX_HOTWORD_TOKENS:
                 words.append(word)
@@ -1141,22 +1142,12 @@ def main(stream):
     speech = Speech(choice.model, cpu_factory=cpu_model if choice.device == "cuda" else None,
                     recorder=select_recorder(log))
 
-    def switch_to_whisper(error):
-        replacement = fallback(error)
-        speech.model = replacement.model
-        speech.cpu_factory = cpu_model if replacement.device == "cuda" else None
-        speech.set_vocabulary(speech.vocabulary)
-        ready_reply((replacement.device, replacement.compute_type))
-
-    def preload():
-        speech.model.preload(switch_to_whisper)
-
-    tiny = isinstance(choice.model, tinyasr.Model)
-    if not tiny:
+    preload = choice.model.preload if isinstance(choice.model, tinyasr.Model) else None
+    if preload is None:
         speech.warm()
     selected = choice.device, choice.compute_type
     del choice
-    run(stream, speech, selected, on_ready=preload if tiny else None)
+    run(stream, speech, selected, on_ready=preload)
 
 
 if __name__ == "__main__":

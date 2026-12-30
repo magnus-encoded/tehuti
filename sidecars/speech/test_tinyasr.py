@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import queue
 import sys
 import tempfile
 import threading
@@ -39,12 +40,19 @@ class TinyAsrTests(unittest.TestCase):
             name: hashlib.sha256(data).hexdigest() for name, data in self.archives.items()
         }))
         self.fetch = self.stack.enter_context(patch("urllib.request.urlopen", side_effect=self.download))
-        self.nordic = threading.Event()
+        self.nordic = queue.Queue()
 
     def download(self, url, timeout):
         self.assertIn(tinyasr.REVISION, url)
         self.assertGreater(timeout, 0)
+        if Path(url).name == "nl-sv-no-da-is-af.tzf.gz":
+            self.nordic.put(threading.current_thread())
         return io.BytesIO(self.archives[Path(url).name])
+
+    def finish_nordic(self):
+        worker = self.nordic.get(timeout=5)
+        worker.join(timeout=5)
+        self.assertFalse(worker.is_alive())
 
     def load(self, model, vad, *_args):
         self.assertEqual(Path(os.fsdecode(vad)).read_bytes(), b"silero_vad.onnx.gz")
@@ -52,7 +60,6 @@ class TinyAsrTests(unittest.TestCase):
         if data == b"en-es-it-pt.tzf.gz":
             return 1
         self.assertEqual(data, b"nl-sv-no-da-is-af.tzf.gz")
-        self.nordic.set()
         return 2
 
     def decoder(self):
@@ -72,7 +79,7 @@ class TinyAsrTests(unittest.TestCase):
         stream = Mock()
 
         def end(_limit):
-            self.assertTrue(self.nordic.wait(5))
+            self.finish_nordic()
             return ""
 
         stream.readline.side_effect = end
@@ -92,6 +99,14 @@ class TinyAsrTests(unittest.TestCase):
         self.api.tinyasr_file_set_context.assert_called_once_with(
             3, b"orchid, daisy", b"flowers", None, 0)
         self.api.tinyasr_file_free.assert_called_once_with(3)
+
+    def test_tinyasr_cleans_vocabulary_without_a_token_limit(self):
+        decoder = self.decoder()
+        names = [f"flower {number}" for number in range(204)]
+        decoder.set_vocabulary(["  white\t orchid ", "", "   ", "White Orchid", *names])
+        self.assertEqual(decoder.transcribe_audio(b"\x00\x40" * 200), "hello")
+        self.api.tinyasr_file_set_context.assert_called_once_with(
+            3, ", ".join(["white orchid", *names]).encode(), b"", None, 0)
 
     def test_empty_clip_is_retried_once_with_silence(self):
         decoder = self.decoder()
@@ -139,8 +154,8 @@ class TinyAsrTests(unittest.TestCase):
 
     def test_norwegian_uses_the_background_model(self):
         decoder = self.decoder()
-        decoder.model.preload(self.fail)
-        self.assertTrue(self.nordic.wait(5))
+        decoder.model.preload()
+        self.finish_nordic()
         self.assertEqual(decoder.transcribe_audio(b"\x00\x40" * 200, language="no"), "hello")
         self.assertEqual(self.api.tinyasr_file_new.call_args.args[:2], (2, b"no"))
 
@@ -155,32 +170,105 @@ class TinyAsrTests(unittest.TestCase):
             self.check_fallback("x86_64")
         self.fetch.assert_not_called()
 
-    def test_background_download_failure_reports_the_running_whisper_device(self):
-        self.archives["nl-sv-no-da-is-af.tzf.gz"] = b"partial"
-        ready = threading.Event()
-        output = io.StringIO()
-        whisper = Mock()
-        whisper.WhisperModel.return_value.transcribe.return_value = ([], None)
-        libraries = {"faster_whisper": whisper, "ctranslate2": Mock(), "numpy": Mock()}
+    def test_failed_second_model_keeps_english_on_tinyasr(self):
+        retry_started = threading.Event()
+        release = threading.Event()
+        replies = queue.Queue()
+        archive = "nl-sv-no-da-is-af.tzf.gz"
+        attempts = []
+
+        def fetch(url, timeout):
+            response = self.download(url, timeout)
+            if Path(url).name == archive:
+                attempts.append(url)
+                if len(attempts) == 1:
+                    return io.BytesIO(b"partial")
+                retry_started.set()
+                if not release.wait(10):
+                    raise TimeoutError("retry was never released")
+            return response
+
+        def commands():
+            self.finish_nordic()
+            self.assertFalse((self.cache / archive).exists())
+            self.assertIn("SHA-256", self.log.read_text())
+            self.assertEqual(replies.get(timeout=5),
+                             {"ready": True, "device": "cpu", "compute_type": "tinyasr_int4"})
+            for session, language in enumerate(("en", "no", "sv"), start=1):
+                yield json.dumps({"start": session, "language": language}) + "\n"
+                yield json.dumps({"stop": session, "transcribe": True}) + "\n"
+                result = replies.get(timeout=5)
+                if language == "en":
+                    self.assertEqual(result, {"session": 1, "text": "hello"})
+                    self.api.tinyasr_file_new.assert_called_once()
+                    self.assertEqual(self.api.tinyasr_file_new.call_args.args[:2], (1, b"en"))
+                    self.assertEqual(len(attempts), 1)
+                else:
+                    self.assertIn(f"for {language}", result["error"])
+                    self.assertIn(f"for {language}", self.log.read_text())
+                    self.assertTrue(retry_started.wait(5))
+            release.set()
+            self.finish_nordic()
+            yield ""
+
         stream = Mock()
+        stream.readline.side_effect = commands()
+        self.fetch.side_effect = fetch
+        captures = [Mock(stdout=io.BytesIO(b"\x00\x40" * 200), stderr=io.BytesIO()) for _ in range(3)]
+        with patch.dict(os.environ, TEHUTI_SPEECH_SOURCE="test"), patch("speech.reply", replies.put), \
+                patch("speech.remote_sockets", dict), patch.dict(sys.modules, faster_whisper=None), \
+                patch("device.reexec_with_cuda_libraries"), patch("speech.select_recorder"), \
+                patch("subprocess.Popen", side_effect=captures), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                speech.main(stream)
+            finally:
+                release.set()
+        self.assertEqual(len(attempts), 2)
+        self.assertTrue(replies.empty())
+        self.assertEqual(self.api.tinyasr_load_file.call_count, 2)
 
-        def end(_limit):
-            self.assertTrue(ready.wait(5))
-            return ""
+    def test_slow_english_download_falls_back_to_whisper(self):
+        clock = Mock(return_value=0)
 
-        def respond(message):
-            print(json.dumps(message), file=output)
-            if message.get("compute_type") == "whisper_int8":
-                ready.set()
+        class Trickle(io.BytesIO):
+            def read(self, size):
+                clock.return_value += 23
+                return super().read(1)
 
-        stream.readline.side_effect = end
-        with patch.dict(sys.modules, libraries), patch("speech.reply", respond), \
-                patch("device.reexec_with_cuda_libraries"), patch("speech.select_recorder"):
-            speech.main(stream)
-        self.assertEqual([json.loads(line) for line in output.getvalue().splitlines()], [
-            {"ready": True, "device": "cpu", "compute_type": "tinyasr_int4"},
-            {"warning": "engine unavailable"},
-            {"ready": True, "device": "cpu", "compute_type": "whisper_int8", "cpu_forced": True},
-        ])
-        self.assertFalse((self.cache / "nl-sv-no-da-is-af.tzf.gz").exists())
-        self.api.tinyasr_load_file.assert_called_once()
+        self.fetch.side_effect = lambda url, timeout: Trickle(self.archives[Path(url).name])
+        with patch("time.monotonic", clock):
+            self.check_fallback("90 seconds")
+        self.assertEqual(list(self.cache.iterdir()), [])
+        self.assertEqual(self.fetch.call_count, 1)
+
+    def test_blocked_read_cannot_keep_the_partial_download(self):
+        release = threading.Event()
+        readers = queue.Queue()
+
+        class Blocked(io.BytesIO):
+            def read(self, size):
+                readers.put(threading.current_thread())
+                release.wait(5)
+                return super().read(size)
+
+        self.fetch.side_effect = lambda url, timeout: Blocked(self.archives[Path(url).name])
+        with patch.object(tinyasr, "STARTUP_DOWNLOAD_SECONDS", 0.5):
+            try:
+                self.check_fallback("0.5 seconds")
+                self.assertEqual(list(self.cache.iterdir()), [])
+            finally:
+                release.set()
+                readers.get(timeout=5).join(timeout=5)
+        self.assertEqual(list(self.cache.iterdir()), [])
+
+    def test_voice_detector_shares_the_english_download_deadline(self):
+        clock = Mock(return_value=0)
+
+        def fetch(url, timeout):
+            clock.return_value += 46
+            return self.download(url, timeout)
+
+        self.fetch.side_effect = fetch
+        with patch("time.monotonic", clock):
+            self.check_fallback("90 seconds")
+        self.assertEqual(list(self.cache.iterdir()), [self.cache / "en-es-it-pt.tzf.gz"])
