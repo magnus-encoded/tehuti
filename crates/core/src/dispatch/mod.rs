@@ -17,7 +17,8 @@ pub use crate::pad::Origin;
 pub use input_settings::{
     CONTROLLER_ROW, CONTROLLER_SETTINGS_ROW, ControllerChoice, ControllerInfo, DEADZONE_STEPS,
     DEFAULT_DEADZONE, InputSettings, MICROPHONE_ROW, MicKind, Microphone, MicrophoneChoice, PadKind,
-    REMOTE_ROW, RelayState, SPEECH_ENGINE_ROW, SPEECH_LOCATION_ROW, SpeechEngine, SpeechLocation, TALK_OPTIONS,
+    REMOTE_ROW, RelayState, SPEECH_ENGINE_ROW, SPEECH_LOCATION_ROW, SpeechEngine, SpeechLocation,
+    TALK_OPTIONS,
 };
 pub use listening::{button_label, can_learn};
 
@@ -1272,6 +1273,7 @@ fn step_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::Controllers(_)
         | Input::Microphones(_)
         | Input::RemoteHosts(_)
+        | Input::SpeechRouting { .. }
         | Input::InputChoices { .. }) => settings_input(state, input),
         input @ (Input::Tick { .. }
         | Input::Event { .. }
@@ -1396,6 +1398,7 @@ fn frame_input(state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::Controllers(_)
         | Input::Microphones(_)
         | Input::RemoteHosts(_)
+        | Input::SpeechRouting { .. }
         | Input::InputChoices { .. }
         | Input::SecretPrompt(_)
         | Input::Sticks(_)
@@ -1481,6 +1484,7 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
         | Input::Controllers(_)
         | Input::Microphones(_)
         | Input::RemoteHosts(_)
+        | Input::SpeechRouting { .. }
         | Input::InputChoices { .. }
         | Input::Tick { .. }
         | Input::Event { .. }
@@ -1598,7 +1602,9 @@ fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         Input::SpeechRouting {
             location,
             remote_languages,
-        } => state.settings.configure_speech_routing(location, remote_languages),
+        } => state
+            .settings
+            .configure_speech_routing(location, remote_languages),
         Input::InputChoices {
             controller,
             microphone,

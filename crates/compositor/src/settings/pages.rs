@@ -8,7 +8,8 @@ use super::{
 use tehuti_core::{
     dispatch::{
         CONTROLLER_ROW, CONTROLLER_SETTINGS_ROW, InputSettings, MICROPHONE_ROW, MicKind, MicrophoneChoice,
-        Origin, PadKind, REMOTE_ROW, SPEECH_ENGINE_ROW, SPEECH_LOCATION_ROW, Settings, SpeechEngine, SpeechLocation, TALK_OPTIONS,
+        Origin, PadKind, REMOTE_ROW, SPEECH_ENGINE_ROW, SPEECH_LOCATION_ROW, Settings, SpeechEngine,
+        SpeechLocation, TALK_OPTIONS,
     },
     tiles::{Focus, clamp},
 };

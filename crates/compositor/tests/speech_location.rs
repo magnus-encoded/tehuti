@@ -81,7 +81,6 @@ fn start(compositor: &mut Compositor, directory: &Path) -> TestResult {
     wait_for(compositor, Compositor::speech_ready)
 }
 
-
 fn with_remote_language(directory: &Path) -> TestResult {
     fs::write(directory.join("speech.toml"), REMOTE_NO)?;
     Ok(())
@@ -109,7 +108,10 @@ fn speech_location_row_needs_a_remote_language() -> TestResult {
         "moving down skips the absent row"
     );
 
-    fs::write(root.path().join("speech.toml"), "[remote]\nBAD = \"/a\"\nno = 3\n")?;
+    fs::write(
+        root.path().join("speech.toml"),
+        "[remote]\nBAD = \"/a\"\nno = 3\n",
+    )?;
     let display = Display::<Compositor>::new()?;
     let mut compositor = Compositor::new(&display.handle())?;
     open_engines(&mut compositor, root.path())?;
@@ -186,7 +188,10 @@ fn speech_location_defaults_to_remote() -> TestResult {
         let display = Display::<Compositor>::new()?;
         let mut compositor = Compositor::new(&display.handle())?;
         open_engines(&mut compositor, root.path())?;
-        assert_eq!(compositor.settings().input.speech_location, SpeechLocation::Remote);
+        assert_eq!(
+            compositor.settings().input.speech_location,
+            SpeechLocation::Remote
+        );
     }
     Ok(())
 }
