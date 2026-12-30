@@ -97,10 +97,10 @@ fn started(log: &str) -> usize {
 )]
 fn speech_location_row_needs_a_remote_language() -> TestResult {
     let root = tempfile::tempdir()?;
-    let (tiles, _, focus) = open_and_move_down(root.path(), 1)?;
-    assert_eq!(tiles, 0);
+    let none = open_and_move_down(root.path(), 1)?;
+    assert_eq!(none.0, 0);
     assert_eq!(
-        focus,
+        none.2,
         InputSettings::MODALITY_LOG_ROW,
         "moving down skips the absent row"
     );
@@ -109,16 +109,16 @@ fn speech_location_row_needs_a_remote_language() -> TestResult {
         root.path().join("speech.toml"),
         "[remote]\nBAD = \"/a\"\nno = 3\n",
     )?;
-    let (tiles, languages, _) = open_and_move_down(root.path(), 0)?;
-    assert_eq!((tiles, languages.len()), (0, 0));
+    let skipped = open_and_move_down(root.path(), 0)?;
+    assert_eq!((skipped.0, skipped.1.len()), (0, 0));
 
     with_remote_language(root.path())?;
-    let (tiles, languages, focus) = open_and_move_down(root.path(), 1)?;
-    assert_eq!((tiles, languages), (2, vec!["no".to_owned()]));
-    assert_eq!(focus, SPEECH_LOCATION_ROW);
-    let (_, _, focus) = open_and_move_down(root.path(), 2)?;
+    let listed = open_and_move_down(root.path(), 1)?;
+    assert_eq!((listed.0, listed.1), (2, vec!["no".to_owned()]));
+    assert_eq!(listed.2, SPEECH_LOCATION_ROW);
+    let past = open_and_move_down(root.path(), 2)?;
     assert_eq!(
-        focus,
+        past.2,
         InputSettings::MODALITY_LOG_ROW,
         "the rows below stay reachable"
     );
