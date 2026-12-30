@@ -54,7 +54,6 @@ fn options(arguments: &[OsString]) -> Result<Options, String> {
     Ok(options)
 }
 
-#[must_use]
 pub fn run(arguments: &[OsString]) -> ExitCode {
     let options = match options(arguments) {
         Ok(options) => options,
@@ -84,7 +83,7 @@ impl PrivateDirectory {
         fs::write(config.join("speech-engine"), options.engine.name())?;
         if location == SpeechLocation::Remote
             && let Some(source) = env::var_os("XDG_CONFIG_HOME")
-                .filter(|root| !root.is_empty())
+                .filter(|path| !path.is_empty())
                 .map(PathBuf::from)
                 .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
         {
@@ -172,17 +171,19 @@ fn default_state() -> Result<(State, String), Box<dyn Error>> {
     Ok((state, prompt))
 }
 
+fn sample_directory(program: &Path) -> Option<PathBuf> {
+    let beside = program.parent()?.join("samples");
+    if beside.is_dir() {
+        return Some(beside);
+    }
+    Some(env::var_os("TEHUTI_RELEASE_DIRECTORY").map_or(beside, |release| {
+        PathBuf::from(release).join("sidecars/speech/samples")
+    }))
+}
+
 fn check(options: &Options) -> Result<ExitCode, Box<dyn Error>> {
     let program = env::var_os("TEHUTI_SPEECH_SIDECAR").ok_or("set TEHUTI_SPEECH_SIDECAR")?;
-    let mut directory = Path::new(&program)
-        .parent()
-        .ok_or("missing speech program")?
-        .join("samples");
-    if !directory.is_dir()
-        && let Some(release) = env::var_os("TEHUTI_RELEASE_DIRECTORY")
-    {
-        directory = PathBuf::from(release).join("sidecars/speech/samples");
-    }
+    let directory = sample_directory(Path::new(&program)).ok_or("missing speech program")?;
     let samples = load_samples(&directory, &options.samples)?;
     let listed = known_misses(&directory)?;
     let (state, prompt) = default_state()?;
@@ -259,7 +260,7 @@ fn play(
         for reply in process.poll_replies(interval) {
             if reply.input == SpeechInput::Unavailable
                 || matches!(reply.input,
-                SpeechInput::Transcript { session: id, .. } | SpeechInput::Failed { session: id, .. } if id == session)
+                SpeechInput::Transcript { session: replied, .. } | SpeechInput::Failed { session: replied, .. } if replied == session)
             {
                 return reply;
             }

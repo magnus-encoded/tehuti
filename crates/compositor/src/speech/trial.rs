@@ -55,18 +55,15 @@ impl SpeechTrial {
         };
         let preview = preview_speech(state, transcript);
         let passed = error.is_none()
-            && sample.map_or_else(
-                || !transcript.is_empty(),
-                |sample| match &sample.expect {
-                    Expectation::Runs { phrase } => {
-                        matches!(preview, SpeechPreview::Runs(_)) && preview == preview_speech(state, phrase)
-                    }
-                    Expectation::Text { max_word_errors } => {
-                        within_word_errors(&sample.text, transcript, *max_word_errors)
-                    }
-                    Expectation::Nothing => transcript.is_empty(),
-                },
-            );
+            && sample.map_or(!transcript.is_empty(), |sample| match &sample.expect {
+                Expectation::Runs { phrase } => {
+                    matches!(preview, SpeechPreview::Runs(_)) && preview == preview_speech(state, phrase)
+                }
+                Expectation::Text { max_word_errors } => {
+                    within_word_errors(&sample.text, transcript, *max_word_errors)
+                }
+                Expectation::Nothing => transcript.is_empty(),
+            });
         Self {
             expected: sample.map(|sample| sample.expect.clone()),
             transcript: transcript.into(),

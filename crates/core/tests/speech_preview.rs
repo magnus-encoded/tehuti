@@ -131,7 +131,7 @@ fn started(mut desktop: Desktop, start: Start) -> Result<Desktop, TestCaseError>
     Ok(desktop)
 }
 
-fn views(state: &dispatch::State) -> [bool; 3] {
+const fn views(state: &dispatch::State) -> [bool; 3] {
     [
         state.core().menu().is_some(),
         state.settings().open,
@@ -164,6 +164,40 @@ fn route(desktop: &Desktop, phrase: &str) -> Result<&'static str, TestCaseError>
     })
 }
 
+fn desktop(
+    [focused, dictate, fuzzy, text, plugin]: [bool; 5],
+    start: Start,
+) -> Result<Desktop, TestCaseError> {
+    let app = if focused { "editor" } else { "*" };
+    let option = if dictate { "unmatched_speech = 'type'" } else { "" };
+    let mapping = if text { "text = 'jump'" } else { "key = 'enter'" };
+    let context = parse_context(&format!(
+        "app_id = '{app}'\n{option}\n[buttons]\n[speech]\n'jump ahead' = {{ {mapping} }}\n\
+            'recordnote today' = {{ key = 'tab' }}\n[speech_matching]\nfuzzy = {fuzzy}"
+    ))
+    .map_err(TestCaseError::fail)?;
+    let (mut state, _) = step(
+        State::with_contexts(vec![context]),
+        &Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        },
+    );
+    state.set_window_focused(true);
+    let verbs = if plugin {
+        vec!["recordnote".into(), "invoke".into(), "type".into()]
+    } else {
+        Vec::new()
+    };
+    started(
+        Desktop {
+            state: dispatch::State::new(state),
+            verbs,
+        },
+        start,
+    )
+}
+
 fn phrases() -> impl Strategy<Value = &'static str> {
     prop::sample::select(vec![
         "jump ahead",
@@ -190,11 +224,7 @@ fn phrases() -> impl Strategy<Value = &'static str> {
 fn preview_matches_what_routing_does() -> Result<(), Box<dyn Error>> {
     let strategy = (
         phrases(),
-        any::<bool>(),
-        any::<bool>(),
-        any::<bool>(),
-        any::<bool>(),
-        any::<bool>(),
+        any::<[bool; 5]>(),
         prop::sample::select(vec![
             Start::Application,
             Start::Menu,
@@ -204,54 +234,24 @@ fn preview_matches_what_routing_does() -> Result<(), Box<dyn Error>> {
         ]),
     );
     TestRunner::deterministic()
-        .run(
-            &strategy,
-            |(phrase, focused, dictate, fuzzy, text, plugin, start)| {
-                let app = if focused { "editor" } else { "*" };
-                let option = if dictate { "unmatched_speech = 'type'" } else { "" };
-                let mapping = if text { "text = 'jump'" } else { "key = 'enter'" };
-                let context = parse_context(&format!(
-                    "app_id = '{app}'\n{option}\n[buttons]\n[speech]\n'jump ahead' = {{ {mapping} }}\n\
-            'recordnote today' = {{ key = 'tab' }}\n[speech_matching]\nfuzzy = {fuzzy}"
-                ))
-                .map_err(TestCaseError::fail)?;
-                let (mut state, _) = step(
-                    State::with_contexts(vec![context]),
-                    &Event::Focus {
-                        app_id: Some("editor".into()),
-                        title: String::new(),
-                    },
-                );
-                state.set_window_focused(true);
-                let verbs = if plugin {
-                    vec!["recordnote".into(), "invoke".into(), "type".into()]
-                } else {
-                    Vec::new()
-                };
-                let desktop = started(
-                    Desktop {
-                        state: dispatch::State::new(state),
-                        verbs,
-                    },
-                    start,
-                )?;
-                let preview = match preview_speech(&desktop, phrase) {
-                    SpeechPreview::Runs(_) => "runs",
-                    SpeechPreview::Types => "types",
-                    SpeechPreview::Plugin(_) => "plugin",
-                    SpeechPreview::Nothing => "nothing",
-                };
-                prop_assert_eq!(
-                    preview,
-                    route(&desktop, phrase)?,
-                    "{:?} {:?} {:?}",
-                    start,
-                    phrase,
-                    settle(&desktop, speech(phrase)?)?.effects
-                );
-                Ok(())
-            },
-        )
+        .run(&strategy, |(phrase, options, start)| {
+            let desktop = desktop(options, start)?;
+            let preview = match preview_speech(&desktop, phrase) {
+                SpeechPreview::Runs(_) => "runs",
+                SpeechPreview::Types => "types",
+                SpeechPreview::Plugin(_) => "plugin",
+                SpeechPreview::Nothing => "nothing",
+            };
+            prop_assert_eq!(
+                preview,
+                route(&desktop, phrase)?,
+                "{:?} {:?} {:?}",
+                start,
+                phrase,
+                settle(&desktop, speech(phrase)?)?.effects
+            );
+            Ok(())
+        })
         .map_err(|error| error.to_string())?;
     Ok(())
 }
