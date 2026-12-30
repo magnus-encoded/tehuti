@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod tests {
-    use tehuti_core::dispatch::{Page, Settings};
+    use tehuti_core::dispatch::{Page, Settings, SpeechEngine};
 
     const CYAN: [u8; 4] = [240, 218, 64, 255];
     const FACE: [u8; 4] = [36, 26, 14, 255];
@@ -66,11 +66,11 @@ mod tests {
         settings.page = Page::Input;
         settings.input.focus = tehuti_core::tiles::Focus { row: 2, col: 0 };
         let pixels = pixels_of(&settings)?;
-        for (x, y) in [(100, 223), (100, 395), (81, 300), (253, 300)] {
+        for (left, top) in [(100, 223), (100, 322), (81, 300), (180, 300)] {
             assert_eq!(
-                pixel_at(&pixels, x, y),
+                pixel_at(&pixels, left, top),
                 CYAN,
-                "the focused tile's edge at {x},{y}"
+                "the focused tile's edge at {left},{top}"
             );
         }
         assert_ne!(
@@ -86,11 +86,36 @@ mod tests {
         Ok(())
     }
 
-    fn speech_pixels(speech: &str, colour: [u8; 4]) -> Result<usize, Box<dyn core::error::Error>> {
+    #[test]
+    fn speech_engine_marker_follows_the_choice_even_when_focus_stays_on_whisper()
+    -> Result<(), Box<dyn core::error::Error>> {
         let mut settings = Settings::default();
         settings.open = true;
         settings.page = Page::Input;
-        let mut buffer = tehuti::settings::buffer(&settings, speech, (1280, 720)).ok_or("missing artwork")?;
+        settings.input.focus.row = tehuti_core::dispatch::SPEECH_ENGINE_ROW;
+        let whisper = pixels_of(&settings)?;
+        assert_eq!(pixel_at(&whisper, 166, 378), CYAN);
+        assert_ne!(pixel_at(&whisper, 282, 378), CYAN);
+        settings.input.speech_engine = SpeechEngine::TinyAsr;
+        let tinyasr = pixels_of(&settings)?;
+        assert_ne!(pixel_at(&tinyasr, 166, 378), CYAN);
+        assert_eq!(pixel_at(&tinyasr, 282, 378), CYAN);
+        Ok(())
+    }
+
+    fn speech_pixels(
+        speech: &str,
+        colour: [u8; 4],
+        engine: SpeechEngine,
+        forced: bool,
+    ) -> Result<usize, Box<dyn core::error::Error>> {
+        let mut settings = Settings::default();
+        settings.open = true;
+        settings.page = Page::Input;
+        settings.input.speech_engine = engine;
+        let mut buffer = tehuti::settings::Artwork::default()
+            .buffer(&settings, speech, forced, (1280, 720))
+            .ok_or("missing artwork")?;
         let mut count = 0;
         buffer.render().draw(|pixels| {
             count = pixels
@@ -115,14 +140,26 @@ mod tests {
         let cyan = [240, 218, 64, 255];
         let amber = [56, 184, 255, 255];
         assert!(
-            speech_pixels("CUDA / INT8", cyan)? > 100,
+            speech_pixels("CUDA / INT8", cyan, SpeechEngine::Whisper, false)? > 100,
             "a GPU device must be drawn"
         );
         assert!(
-            speech_pixels("CPU / INT8", amber)? > 100,
+            speech_pixels("CPU / INT8", amber, SpeechEngine::Whisper, false)? > 100,
             "a CPU fallback must stand out"
         );
-        assert_eq!(speech_pixels("", cyan)?, 0);
+        assert!(
+            speech_pixels("CPU / TINYASR_INT4", cyan, SpeechEngine::TinyAsr, false)? > 100,
+            "tinyasr runs on CPU by choice"
+        );
+        assert!(
+            speech_pixels("CUDA / WHISPER_INT8", amber, SpeechEngine::TinyAsr, false)? > 100,
+            "a fallback to Whisper stands out even on the GPU"
+        );
+        assert!(
+            speech_pixels("CPU / WHISPER_INT8", cyan, SpeechEngine::Whisper, true)? > 100,
+            "an explicit CPU choice uses the normal colour"
+        );
+        assert_eq!(speech_pixels("", cyan, SpeechEngine::Whisper, false)?, 0);
         Ok(())
     }
 

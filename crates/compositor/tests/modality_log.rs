@@ -207,6 +207,7 @@ for line in sys.stdin:
         settings_press(compositor, ButtonName::DpadDown);
         settings_press(compositor, ButtonName::South);
         settings_press(compositor, ButtonName::DpadDown);
+        settings_press(compositor, ButtonName::DpadDown);
         assert_eq!(
             compositor.settings().input.focus.row,
             tehuti_core::dispatch::InputSettings::MODALITY_LOG_ROW
@@ -673,6 +674,7 @@ fn focus_modality_log_row(
     });
     press_settings_button(compositor, ButtonName::DpadDown);
     press_settings_button(compositor, ButtonName::South);
+    press_settings_button(compositor, ButtonName::DpadDown);
     press_settings_button(compositor, ButtonName::DpadDown);
     assert_eq!(
         compositor.settings().input.focus.row,

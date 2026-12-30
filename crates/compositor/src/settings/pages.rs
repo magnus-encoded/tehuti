@@ -8,7 +8,7 @@ use super::{
 use tehuti_core::{
     dispatch::{
         CONTROLLER_ROW, CONTROLLER_SETTINGS_ROW, InputSettings, MICROPHONE_ROW, MicKind, MicrophoneChoice,
-        Origin, PadKind, REMOTE_ROW, Settings, TALK_OPTIONS,
+        Origin, PadKind, REMOTE_ROW, SPEECH_ENGINE_ROW, Settings, SpeechEngine, TALK_OPTIONS,
     },
     tiles::{Focus, clamp},
 };
@@ -304,13 +304,14 @@ impl Canvas {
         );
     }
 
-    pub(super) fn input(&mut self, settings: &Settings, speech: &str) {
+    pub(super) fn input(&mut self, settings: &Settings, speech: &str, cpu_forced: bool) {
         let rows = settings.input.rows();
         let focus = clamp(&rows, settings.input.focus);
         let grid = Grid::input(&rows, focus);
         self.controller_row(settings, &grid, focus);
         self.controller_settings_row(settings, &grid, focus);
         self.microphone_row(settings, &grid, focus);
+        self.speech_engine_row(settings, &grid, focus);
         self.remote_row(settings, &grid, focus);
         if let Some(corner) = self.tile_frame(
             &grid,
@@ -343,14 +344,13 @@ impl Canvas {
         }
         self.scroll_indicators(&grid);
         self.text(760, 58, "SPEECH RUNS ON", 2, WHITE);
-        let speech: String = speech.chars().take(26).collect();
-        self.text(
-            760,
-            88,
-            &speech,
-            3,
-            if speech.starts_with("CPU") { AMBER } else { CYAN },
-        );
+        let fallback = speech.split_once(" / ").is_some_and(|(device, compute)| {
+            let cpu_fallback = device == "CPU" && !cpu_forced;
+            !compute.starts_with("TINYASR_")
+                && (cpu_fallback || settings.input.speech_engine == SpeechEngine::TinyAsr)
+        });
+        let speech: String = speech.chars().take(30).collect();
+        self.text(760, 88, &speech, 3, if fallback { AMBER } else { CYAN });
     }
 
     pub(super) fn vertical_scroll_indicator(&mut self, vertical: VerticalScroll) {
@@ -611,6 +611,24 @@ impl Canvas {
                 self.input_icon((x, y), side, "remote", WHITE);
                 let below = y.saturating_add(side.saturating_mul(7) / 10);
                 self.tile_text((x, below, side, side / 4), &lines, points, WHITE);
+            }
+        }
+    }
+
+    fn speech_engine_row(&mut self, settings: &Settings, grid: &Grid, focus: Focus) {
+        let side = grid.side();
+        if let Some((left, top)) = grid.origin(SPEECH_ENGINE_ROW, 0) {
+            self.text(left, top.saturating_sub(28), "SPEECH ENGINE", 2, AMBER);
+        }
+        for (column, engine) in SpeechEngine::OPTIONS.into_iter().enumerate() {
+            let marked = engine == settings.input.speech_engine;
+            if let Some((left, top)) = self.tile_frame(grid, (SPEECH_ENGINE_ROW, column), focus, marked) {
+                self.tile_text(
+                    (left, top, side, side),
+                    &[engine.name().to_uppercase()],
+                    12,
+                    WHITE,
+                );
             }
         }
     }

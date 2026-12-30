@@ -149,13 +149,26 @@ controller from the pad.
 
 ## Speech
 
-Hold Share to record, release to transcribe. Transcription runs locally with
-Whisper through a Python sidecar in the venv that `scripts/try` or
-`scripts/install-release` creates. The first transcription downloads the model
-(`small` by default, a few hundred megabytes; change it with
-`TEHUTI_SPEECH_MODEL`). The sidecar uses a GPU when CUDA works and the CPU
-otherwise; `TEHUTI_SPEECH_DEVICE=cpu` forces the CPU. Set `TEHUTI_NO_SPEECH=1` to
-skip speech and its dependencies.
+Hold Share to record and release to transcribe. In **Settings → Input → Speech
+engine**, choose Whisper (the default) or tinyasr for all local speech. Changing
+engines cancels the current take and restarts the speech sidecar. The marked
+tile shows your choice and **Speech runs on** shows what actually runs.
+
+Whisper downloads the `small` model on first use. Set `TEHUTI_SPEECH_MODEL` to
+choose another model or `TEHUTI_SPEECH_DEVICE=cpu` to skip CUDA. The x86_64
+release includes [tinyasr](https://github.com/dkaraush/tinyasr), which runs on
+the CPU. On first use, tinyasr has 90 seconds to download the English language
+group and the voice activity detector together. If tinyasr cannot start,
+Tehuti tells you and uses Whisper.
+
+The second language group downloads in the background. English keeps working
+on tinyasr. Until the second model loads, takes in its languages fail immediately.
+If the download fails, the next such take starts another attempt.
+
+`scripts/try` and `scripts/install-release` create the Python environment.
+For a source checkout, run `scripts/build-tinyasr` to add the library. See the
+[speech sidecar guide](sidecars/speech/README.md) for languages and cache
+locations. Set `TEHUTI_NO_SPEECH=1` to skip speech and its dependencies.
 
 The voice bar along the bottom shows what was heard and what Tehuti did with
 it. Matching a phrase is exact after normalising (case, punctuation, number words and

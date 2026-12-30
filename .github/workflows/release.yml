@@ -84,6 +84,9 @@ jobs:
           "target/$ARCH-unknown-linux-gnu/$profile/pack-wallpapers" assets/wallpapers package/wallpapers.pak
           install -m 755 scripts/tehuti-update package/tehuti-update
           cp -r sidecars dist package/
+          if [ "$ARCH" = x86_64 ]; then
+            scripts/build-tinyasr package/sidecars/speech/tinyasr
+          fi
           find package -type d -name __pycache__ -prune -exec rm -rf {} +
           git rev-parse HEAD > package/VERSION
           tar -czf "tehuti-${TAG#v}-$ARCH-linux.tar.gz" -C package .

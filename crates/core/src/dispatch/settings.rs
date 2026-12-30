@@ -4,7 +4,7 @@ use super::{
     Effect,
     input_settings::{
         CONTROLLER_ROW, CONTROLLER_SETTINGS_ROW, ControllerChoice, InputSettings, MICROPHONE_ROW, REMOTE_ROW,
-        TALK_OPTIONS,
+        SPEECH_ENGINE_ROW, SpeechEngine, TALK_OPTIONS,
     },
     listening::{Listening, Outcome},
 };
@@ -217,11 +217,13 @@ impl Settings {
         &mut self,
         controller: ControllerChoice,
         microphone: super::MicrophoneChoice,
+        speech_engine: SpeechEngine,
         disabled_controllers: &[String],
         disabled_microphones: Vec<String>,
     ) {
         self.input.controller = controller;
         self.input.microphone = microphone;
+        self.input.speech_engine = speech_engine;
         self.input.restore_disabled(disabled_controllers);
         self.input.disabled_microphones = disabled_microphones;
     }
@@ -685,6 +687,14 @@ impl Settings {
                 Some(choice) => self.choose_microphone(choice, effects),
                 None => {}
             },
+            SPEECH_ENGINE_ROW => {
+                if let Some(&engine) = SpeechEngine::OPTIONS.get(focus.col)
+                    && engine != self.input.speech_engine
+                {
+                    self.input.speech_engine = engine;
+                    effects.push(Effect::SettingsSpeechEngine(engine));
+                }
+            }
             REMOTE_ROW => self.connect_remote(focus.col, effects),
             InputSettings::MODALITY_LOG_ROW => effects.push(Effect::SettingsModalityLog(!self.modality_log)),
             _ => {}

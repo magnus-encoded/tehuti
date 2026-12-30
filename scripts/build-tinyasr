@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+
+revision=c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+root=$(cd "$(dirname "$0")/.." && pwd)
+destination=${1:-"$root/sidecars/speech/tinyasr"}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+git init -q "$work"
+git -C "$work" remote add origin https://github.com/dkaraush/tinyasr.git
+git -C "$work" config remote.origin.promisor true
+git -C "$work" config remote.origin.partialclonefilter blob:none
+git -C "$work" fetch --no-tags --depth=1 --filter=blob:none origin "$revision"
+git -C "$work" checkout "$revision" -- Cargo.toml LICENSE src
+
+CARGO_TARGET_DIR="$work/target" nice -n 19 cargo rustc --manifest-path "$work/Cargo.toml" \
+    --offline --release --features c-api --crate-type cdylib --lib -j1
+install -d "$destination"
+install -m 755 "$work/target/release/libtinyasr.so" "$destination/"
+install -m 644 "$work/LICENSE" "$destination/"

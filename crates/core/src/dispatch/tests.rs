@@ -125,6 +125,7 @@ impl World {
                     | Effect::RecentreController(_)
                     | Effect::PersistController(_)
                     | Effect::SettingsMicrophone(_)
+                    | Effect::SettingsSpeechEngine(_)
                     | Effect::SettingsControllerEnabled { .. }
                     | Effect::SettingsMicrophoneEnabled { .. }
                     | Effect::ListMicrophones
@@ -3667,6 +3668,7 @@ fn input_effects(world: &World) -> Vec<Effect> {
                     | Effect::RecentreController(_)
                     | Effect::PersistController(_)
                     | Effect::SettingsMicrophone(_)
+                    | Effect::SettingsSpeechEngine(_)
                     | Effect::SettingsControllerEnabled { .. }
                     | Effect::SettingsMicrophoneEnabled { .. }
             )
@@ -3717,7 +3719,7 @@ fn the_input_page_draws_and_navigates_while_the_microphone_listing_never_replies
     let mut world = World::default();
     let mut state = open_input(&mut world);
     assert!(world.trace.contains(&Effect::ListMicrophones));
-    assert_eq!(state.settings().input.rows(), [2, 7, 2, 0, 1]);
+    assert_eq!(state.settings().input.rows(), [2, 7, 2, 2, 0, 1]);
     for button in [
         ButtonName::DpadRight,
         ButtonName::DpadDown,
@@ -7208,6 +7210,7 @@ fn restored_off_microphones_stay_off_until_turned_on() {
     let state = world.run(
         State::default(),
         Input::InputChoices {
+            speech_engine: SpeechEngine::Whisper,
             controller: ControllerChoice::Auto,
             microphone: MicrophoneChoice::All,
             disabled_controllers: Vec::new(),
@@ -7355,6 +7358,7 @@ fn saved_off_pads_and_buttons_land_in_one_settings_entry_per_pad() {
     let state = world.run(
         State::default(),
         Input::InputChoices {
+            speech_engine: SpeechEngine::Whisper,
             controller: ControllerChoice::Auto,
             microphone: MicrophoneChoice::All,
             disabled_controllers: vec!["pad-a".into()],
@@ -7395,6 +7399,7 @@ fn an_old_format_pad_file_loads_and_saves_with_the_same_settings() {
     let state = world.run(
         State::default(),
         Input::InputChoices {
+            speech_engine: SpeechEngine::Whisper,
             controller: ControllerChoice::Auto,
             microphone: MicrophoneChoice::All,
             disabled_controllers: old_disabled.clone(),
@@ -8476,6 +8481,7 @@ fn configure_microphone_opens_input_at_the_control_without_changing_the_device()
         let state = world.run(
             State::default(),
             Input::InputChoices {
+                speech_engine: SpeechEngine::Whisper,
                 controller: ControllerChoice::Auto,
                 microphone: chosen.clone(),
                 disabled_controllers: Vec::new(),

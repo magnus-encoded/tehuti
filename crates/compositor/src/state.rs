@@ -1164,6 +1164,7 @@ impl Compositor {
         if let Err(error) = process.set_vocabulary(&self.destination_vocabulary()) {
             tracing::warn!(%error, "speech vocabulary unavailable");
         }
+        process.set_engine(self.settings().input.speech_engine);
         self.speech_process = Some(process);
     }
 
@@ -2996,6 +2997,10 @@ impl Compositor {
         self.settings_display.artwork.borrow_mut().buffer(
             self.settings(),
             &crate::speech::speech_label(self.speech_process.as_ref()),
+            self.speech_process
+                .as_ref()
+                .and_then(crate::speech::SpeechProcess::device)
+                .is_some_and(|device| device.cpu_forced),
             size,
         )
     }
@@ -3108,6 +3113,23 @@ impl Compositor {
         });
         let _rests_rejection = self.dispatch(DispatchInput::ControllerRecentres(rests));
         let _deadzones_rejection = self.dispatch(DispatchInput::ControllerDeadzones(deadzones));
+        self.restore_update_channel(&store);
+        let speech_engine = store.speech_engine();
+        if speech_engine != self.settings().input.speech_engine {
+            self.switch_speech_engine(speech_engine);
+        }
+        self.input_choices = Some(store);
+        self.reload_corner();
+        let _rejection = self.dispatch(DispatchInput::InputChoices {
+            controller,
+            microphone,
+            speech_engine,
+            disabled_controllers,
+            disabled_microphones,
+        });
+    }
+
+    fn restore_update_channel(&mut self, store: &crate::input_choice_store::Store) {
         match store.update_channel() {
             Ok(Some(channel)) => {
                 self.saved_update_channel = Some(channel);
@@ -3119,14 +3141,6 @@ impl Compositor {
             Ok(None) => {}
             Err(error) => tracing::warn!(%error, "saved update channel unreadable; using the default"),
         }
-        self.input_choices = Some(store);
-        self.reload_corner();
-        let _rejection = self.dispatch(DispatchInput::InputChoices {
-            controller,
-            microphone,
-            disabled_controllers,
-            disabled_microphones,
-        });
     }
 
     /// Records the connected pad names; the settings view lists them.
@@ -3195,6 +3209,20 @@ impl Compositor {
     fn choose_microphone(&mut self, choice: &tehuti_core::dispatch::MicrophoneChoice) {
         tracing::info!(?choice, "microphone choice");
         self.save_input_choice(|store| store.set_microphone(choice));
+    }
+
+    fn choose_speech_engine(&mut self, engine: tehuti_core::dispatch::SpeechEngine) {
+        self.save_input_choice(|store| store.set_speech_engine(engine));
+        self.switch_speech_engine(engine);
+    }
+
+    fn switch_speech_engine(&mut self, engine: tehuti_core::dispatch::SpeechEngine) {
+        if self.speech_process.is_some() {
+            self.speech_input(tehuti_core::speech::SpeechInput::Unavailable);
+            if let Some(process) = &mut self.speech_process {
+                process.set_engine(engine);
+            }
+        }
     }
 
     fn save_input_choice(
@@ -3478,6 +3506,7 @@ impl Compositor {
             | DispatchEffect::RecentreController(_)
             | DispatchEffect::PersistController(_)
             | DispatchEffect::SettingsMicrophone(_)
+            | DispatchEffect::SettingsSpeechEngine(_)
             | DispatchEffect::SettingsControllerEnabled { .. }
             | DispatchEffect::SettingsMicrophoneEnabled { .. }
             | DispatchEffect::ListMicrophones
@@ -3861,6 +3890,7 @@ impl Compositor {
             }
             DispatchEffect::RecentreController(name) => self.recentre_requests.push(name),
             DispatchEffect::PersistController(choice) => self.choose_controller(&choice, true),
+            DispatchEffect::SettingsSpeechEngine(engine) => self.choose_speech_engine(engine),
             DispatchEffect::SettingsMicrophone(choice) => self.choose_microphone(&choice),
             DispatchEffect::SettingsControllerEnabled { name, enabled } => {
                 tracing::info!(%name, enabled, "controller enabled");

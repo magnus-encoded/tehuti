@@ -8,12 +8,45 @@ press after release. Guide held for three seconds still quits Tehuti.
 The sidecar captures 16 kHz mono signed 16-bit raw PCM audio with `pw-record`
 (when `pw-record --help` lists `--raw`) or `parec` (otherwise, using
 `--raw --format=s16le --rate=16000 --channels=1` with a short `--latency-msec`
-and `--device` for a chosen source), and transcribes with faster-whisper
-(small, CUDA int8, English, beam 5). The recorder choice happens once at
+and `--device` for a chosen source). The recorder choice happens once at
 startup without opening any microphone and is written to the log.
 It does not read the controller or send input to applications. No service is
 stopped automatically. The host voice-cmd handoff is an owner-controlled step:
 keep a working recovery path before giving Tehuti controller ownership.
+
+## Speech engine
+
+Settings → Input saves `whisper` or `tinyasr` in
+`$XDG_CONFIG_HOME/tehuti/speech-engine` (under `~/.config` by default).
+A missing file selects Whisper. Tehuti logs any other value and uses Whisper.
+Confirming a different tile cancels the take and replaces the sidecar.
+The compositor passes the choice in `TEHUTI_SPEECH_ENGINE`. The marked tile
+keeps that choice even if the running engine falls back to Whisper.
+
+The x86_64 release ships the Apache-2.0 tinyasr library and its license in
+`sidecars/speech/tinyasr/`. In a source checkout, run `scripts/build-tinyasr`
+from the repository root. The script fetches the [pinned source](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84)
+and builds the C API. The i686 release uses Whisper.
+
+Choosing tinyasr downloads compressed files from the same revision to
+`$XDG_CACHE_HOME/tehuti/tinyasr/` (under `~/.cache` by default). The sidecar
+checks each SHA-256 before unpacking. The downloads for `en-es-it-pt` and
+the Silero voice activity detector share a 90-second limit. The sidecar
+loads both before announcing readiness. If the downloads time out, the CPU
+is unsupported or the sidecar cannot load the library or either file, it
+logs the reason, sends `{"warning":"engine unavailable"}` and starts Whisper.
+Tehuti shows “tinyasr unavailable, using Whisper”.
+
+After announcing readiness, tinyasr loads `nl-sv-no-da-is-af` in the
+background. Until it loads, a take in one of those languages fails immediately
+and the log names the language and missing model. After a failure, the next
+such take starts one background retry. The first group stays on tinyasr
+throughout. The sidecar sends no warning or second ready reply.
+
+The codes in each filename are the supported languages. Other local takes
+fail and the log names the language. The decoder receives the vocabulary and
+prompt as context. It retries empty results once with 400 ms of silence on
+each end.
 
 ## Run
 
@@ -34,14 +67,15 @@ exec /tmp/tehuti-speech-venv/bin/python /absolute/path/sidecars/speech/speech.py
 ```
 
 Set `TEHUTI_SPEECH_SIDECAR` to the wrapper's absolute path when launching
-Tehuti. Without it speech is disabled. `TEHUTI_SPEECH_MODEL` selects the model;
+Tehuti. Without it speech is disabled. For Whisper, `TEHUTI_SPEECH_MODEL` selects the model (default `small`).
 `TEHUTI_SPEECH_DEVICE=cpu` selects CPU inference. Otherwise, on an NVIDIA GPU,
 the sidecar adds any `site-packages/nvidia/{cublas,cudnn,cuda_nvrtc}/lib` in the venv
 to the library path, loads the model with the best compute type the card supports,
 and falls back to CPU `int8`. Tehuti installs nothing: a missing `libcublas.so.12`,
 `libcudnn.so.9` or `libnvrtc.so.12` is logged as a warning with its pip package
 (`nvidia-cublas-cu12`, `nvidia-cudnn-cu12`, `nvidia-cuda-nvrtc-cu12`). The ready
-reply names the device and compute type, and the Input page shows them. Model initialization
+reply names the device and compute type. An explicit CPU choice for Whisper adds
+`"cpu_forced":true`. The Input page shows a CPU or Whisper fallback in amber. Model initialization
 may download model weights. The sidecar emits readiness after initialization.
 
 Each press records from every PipeWire capture source at once (monitors are
@@ -134,7 +168,8 @@ one per line, to `$XDG_CONFIG_HOME/tehuti/vocabulary.txt` (default
 ignored. Editing this file triggers the context reload watcher. Folder and
 application changes are picked up on the next successful reload.
 
-The sidecar deduplicates candidates and admits whole entries while they fit
+For both engines, the sidecar collapses whitespace and drops empty entries
+and duplicates, ignoring case. Whisper admits whole entries while they fit
 within 64 Whisper tokens, in order: personal names, Tehuti, context labels, projects, skills, phrases,
 applications. The candidate message is capped at 30 KiB. Every application is a
 candidate, including applications without a context. Oversized entries are
@@ -144,7 +179,8 @@ distinct action in the focused context, followed by global actions, capped at
 100 words. With no focused context, only global actions contribute. The sidecar
 snapshots this prompt per capture and passes it as `initial_prompt` for live
 preview, final transcription and the VAD retry. Starts without a prompt remain
-valid. Hotwords retain their separate 64-token budget.
+valid. tinyasr receives the cleaned list and the prompt as separate context
+fields. It puts no token limit on the list.
 
 Contexts can map a prefix followed by a free tail:
 

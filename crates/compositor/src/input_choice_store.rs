@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::{io, io::Write as _, path::PathBuf};
 
 use tehuti_core::bar_corner::{Corner, Item};
-use tehuti_core::dispatch::{ControllerChoice, Microphone, MicrophoneChoice, RelayState};
+use tehuti_core::dispatch::{ControllerChoice, Microphone, MicrophoneChoice, RelayState, SpeechEngine};
 use tehuti_protocol::ButtonName;
 
 const PRESSED: &str = "controller-pressed.json";
@@ -103,6 +103,29 @@ impl Store {
                 MicrophoneChoice::Named(name) => name,
             },
         )
+    }
+
+    pub(crate) fn speech_engine(&self) -> SpeechEngine {
+        match std::fs::read_to_string(self.directory.join("speech-engine")) {
+            Ok(value) => match value.trim() {
+                "whisper" => SpeechEngine::Whisper,
+                "tinyasr" => SpeechEngine::TinyAsr,
+                unknown => {
+                    tracing::warn!(unknown, "unknown speech engine, using Whisper");
+                    SpeechEngine::Whisper
+                }
+            },
+            Err(error) => {
+                if error.kind() != io::ErrorKind::NotFound {
+                    tracing::warn!(%error, "speech engine unreadable, using Whisper");
+                }
+                SpeechEngine::Whisper
+            }
+        }
+    }
+
+    pub(crate) fn set_speech_engine(&self, engine: SpeechEngine) -> io::Result<()> {
+        self.replace("speech-engine", engine.name())
     }
 
     /// # Errors
