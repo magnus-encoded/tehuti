@@ -48,11 +48,13 @@ pub enum Volume {
     Set(Percentage),
     Mute,
     Unmute,
+    Toggle,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Audio {
+    Inputs,
     Outputs,
     SetOutput(u32),
     NextOutput,
@@ -71,6 +73,7 @@ pub enum Wallpaper {
 pub enum Record {
     Start,
     Stop,
+    Toggle,
     Status,
 }
 
@@ -96,6 +99,9 @@ pub enum Reply {
     Volume {
         volume: Percentage,
         muted: bool,
+    },
+    Inputs {
+        inputs: Vec<Value>,
     },
     Outputs {
         outputs: Vec<Value>,
@@ -149,14 +155,14 @@ impl Command {
         matches!(
             self,
             Self::Volume {
-                action: Volume::Set(_) | Volume::Mute | Volume::Unmute
+                action: Volume::Set(_) | Volume::Mute | Volume::Unmute | Volume::Toggle
             } | Self::Audio {
                 action: Audio::SetOutput(_) | Audio::NextOutput
             } | Self::Wallpaper {
                 action: Wallpaper::Set(_) | Wallpaper::Next
             } | Self::Brightness { percent: Some(_) }
                 | Self::Record {
-                    action: Record::Start | Record::Stop
+                    action: Record::Start | Record::Stop | Record::Toggle
                 }
                 | Self::Settings { .. }
                 | Self::PluginRestart { .. }

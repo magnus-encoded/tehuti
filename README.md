@@ -307,6 +307,8 @@ failure. `session restart` requests the existing supervisor restart exit status.
 | Command | Fields in `ok` | Behaviour |
 | --- | --- | --- |
 | `volume [PCT\|mute\|unmute]` | `volume`, `muted` | Read or set the default output. Muting preserves its level. |
+| `volume toggle` | `volume`, `muted` | Mute or restore the default output and report its resulting level and mute state. |
+| `audio inputs` | `inputs` | Each microphone has a `name`, a `description` and two Settings flags, `disabled` and `chosen`. All and Auto leave every `chosen` flag false. Speaker monitors are omitted. |
 | `audio outputs` | `outputs` | Each output has an `id`, a `name` and a `current` flag. |
 | `audio set-output ID` | `id`, `changed` | Select a listed output by its numeric id. |
 | `audio next-output` | `id`, `changed` | Cycle in list order. With one output, `changed` is false. |
@@ -315,6 +317,7 @@ failure. `session restart` requests the existing supervisor restart exit status.
 | `wallpaper next` | `name` | Show and save the next unlocked wallpaper, wrapping to the first. |
 | `brightness [PCT]` | `brightness` | Read or set the output backlight. A request for 0 sets the minimum of 1%. |
 | `record start\|stop\|status` | `recording` | A second start fails and leaves the recording running. Stopping while idle succeeds. |
+| `record toggle` | `recording` | Start recording if idle or stop the current recording. The reply gives the new state. |
 | `settings open\|close` | `open` | Show or hide Settings. Repeating either action leaves it as it is. |
 | `plugin restart ID` | `id` | Stop a plugin and start it again by its `plugin list` id. The reply does not wait for the new process. |
 | `update status` | `installed`, `previous`, `available`, `channel`, `running` | Read the releases without checking for updates. Unknown versions are `null`. The `running` flag covers installation and rollback. |

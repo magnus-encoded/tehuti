@@ -41,6 +41,7 @@ impl Compositor {
                     Volume::Set(value) => Effect::SetVolume(value.into()),
                     Volume::Mute => Effect::SetMute(true),
                     Volume::Unmute => Effect::SetMute(false),
+                    Volume::Toggle => Effect::ToggleMute,
                 };
                 return Ok(self.control_device(effect));
             }
@@ -342,11 +343,9 @@ impl Compositor {
 
     fn control_record(&mut self, action: Record) -> Result<Reply, String> {
         use tehuti_core::menu::Command as Menu;
-        match action {
-            Record::Start => {
-                if self.recording_active() {
-                    return Err("already recording".into());
-                }
+        match (action, self.recording_active()) {
+            (Record::Start, true) => return Err("already recording".into()),
+            (Record::Start | Record::Toggle, false) => {
                 if self.recording.is_some() {
                     return Err("recording is still saving".into());
                 }
@@ -358,10 +357,10 @@ impl Compositor {
                         .unwrap_or_else(|| "recording unavailable".into()));
                 }
             }
-            Record::Stop => {
+            (Record::Stop, _) | (Record::Toggle, true) => {
                 let _reply = self.run_effect(Effect::RunMenuCommand(Menu::StopRecording));
             }
-            Record::Status => {}
+            (Record::Status, _) => {}
         }
         Ok(Reply::Recording {
             recording: self.recording_active(),

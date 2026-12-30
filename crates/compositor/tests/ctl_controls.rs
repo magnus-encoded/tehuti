@@ -6,6 +6,92 @@ use tests::isolated;
     clippy::tests_outside_test_module,
     reason = "acceptance runs the exact top-level name"
 )]
+fn ctl_volume_toggle_mutes_and_restores() {
+    isolated(|session| {
+        let audible = json!({"volume":63, "muted":false});
+        let muted = json!({"volume":63, "muted":true});
+        assert_eq!(session.query(&["volume", "63"]), audible);
+        assert_eq!(session.query(&["volume", "toggle"]), muted);
+        assert_eq!(session.query(&["volume"]), muted);
+        assert_eq!(session.query(&["volume", "toggle"]), audible);
+        assert_eq!(session.query(&["volume"]), audible);
+    });
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
+fn ctl_record_toggle_starts_and_stops() {
+    isolated(|session| {
+        let toggle = &["record", "toggle"];
+        assert_eq!(session.query(&["record", "status"])["recording"], false);
+        assert_eq!(session.query(toggle), json!({"recording":true}));
+        assert_eq!(session.scene()["recording"], true);
+        assert_eq!(session.query(toggle), json!({"recording":false}));
+        assert_eq!(session.scene()["recording"], false);
+        assert_eq!(
+            std::fs::read_dir(session.root.join("Videos/Recordings"))
+                .unwrap()
+                .count(),
+            1
+        );
+    });
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
+fn ctl_audio_inputs_lists_microphones() {
+    use tehuti_core::dispatch::MicrophoneChoice;
+    isolated(|session| {
+        let store = tehuti::input_choice_store::Store::new(session.root.join("tehuti"));
+        store.set_disabled_microphones(&["desk".into()]).unwrap();
+        store
+            .set_microphone(&MicrophoneChoice::Named("usb".into()))
+            .unwrap();
+        let list = &["audio", "inputs"];
+        assert_eq!(
+            session.query(list),
+            json!({"inputs":[
+                {"name":"desk","description":"Desk mic","disabled":true,"chosen":false},
+                {"name":"usb","description":"USB mic","disabled":false,"chosen":true}
+            ]})
+        );
+        for choice in [MicrophoneChoice::All, MicrophoneChoice::Auto] {
+            store.set_microphone(&choice).unwrap();
+            let listed = session.query(list);
+            assert_eq!(listed["inputs"][0]["chosen"], false);
+            assert_eq!(listed["inputs"][1]["chosen"], false);
+        }
+    });
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
+fn ctl_toggles_wait_for_an_open_prompt() {
+    use tehuti_core::choice::{Choice, Entry};
+    isolated(|session| {
+        session
+            .desktop
+            .open_choice(Choice::yes_no("Approve?", Entry::new("Yes"), Entry::new("No")));
+        let approval = session.desktop.choice().unwrap().clone();
+        session.check_toggles_blocked();
+        assert_eq!(session.desktop.choice(), Some(&approval));
+    });
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
 fn ctl_volume_reads_sets_and_mutes() {
     isolated(|session| {
         let audible = json!({"volume":40, "muted":false});
@@ -229,6 +315,11 @@ fn ctl_update_waits_for_an_open_prompt() {
 )]
 fn ctl_new_commands_print_help_and_json() {
     isolated(|session| {
+        for (group, action) in [("volume", "toggle"), ("record", "toggle"), ("audio", "inputs")] {
+            let help = session.run(&[group, action, "--help"]);
+            assert!(help.status.success());
+            assert!(String::from_utf8_lossy(&help.stdout).contains(&format!("{group} {action}")));
+        }
         for (words, syntax) in [
             (&["volume"][..], "volume [PCT|mute|unmute]"),
             (&["brightness"], "brightness [PCT]"),
@@ -463,13 +554,35 @@ mod tests {
                     Ok(String::new())
                 }
                 ["set-mute", "@DEFAULT_AUDIO_SINK@", mode] => {
-                    muted = *mode == "1";
+                    muted = if *mode == "toggle" { !muted } else { *mode == "1" };
                     Ok(String::new())
                 }
                 _ => Err("unknown audio command".into()),
             }
         })
         .unwrap()
+    }
+
+    fn fake_microphones(root: &std::path::Path) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let source = |name: &str, description: &str| {
+            serde_json::json!({
+                "type": "PipeWire:Interface:Node",
+                "info": {"props": {
+                    "media.class": "Audio/Source",
+                    "node.name": name,
+                    "node.description": description
+                }}
+            })
+        };
+        let listing = serde_json::json!([
+            source("desk", "Desk mic"),
+            source("speakers.monitor", "Speaker monitor"),
+            source("usb", "USB mic")
+        ]);
+        let script = root.join("pw-dump");
+        fs::write(&script, format!("#!/bin/sh\necho '{listing}'\n")).unwrap();
+        fs::set_permissions(script, fs::Permissions::from_mode(0o700)).unwrap();
     }
 
     fn wallpapers(root: &std::path::Path) {
@@ -509,10 +622,12 @@ mod tests {
     pub(super) fn isolated(check: impl FnOnce(&mut Session)) {
         if std::env::var_os("TEHUTI_CTL_CONTROLS_TEST").is_none() {
             let root = tempfile::tempdir().unwrap();
+            fake_microphones(root.path());
             let status = Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", std::thread::current().name().unwrap()])
                 .env("TEHUTI_CTL_CONTROLS_TEST", root.path())
                 .env("HOME", root.path())
+                .env("PATH", root.path())
                 .env("XDG_RUNTIME_DIR", root.path())
                 .env("XDG_CONFIG_HOME", root.path())
                 .env("XDG_DATA_HOME", root.path())
@@ -650,6 +765,18 @@ fi
             assert_eq!(frame.get_pixel(160, 180).0, [shade, shade, shade, 255]);
         }
 
+        pub(super) fn check_toggles_blocked(&mut self) {
+            self.error(&["volume", "toggle"], "approval");
+            self.error(&["record", "toggle"], "approval");
+            assert_eq!(
+                self.query(&["volume"]),
+                serde_json::json!({"volume":25,"muted":false})
+            );
+            assert_eq!(self.query(&["record", "status"])["recording"], false);
+            assert!(!self.root.join("Videos").exists());
+            assert_eq!(self.query(&["audio", "inputs"])["inputs"][0]["name"], "desk");
+        }
+
         pub(super) fn check_read_only(&mut self) {
             for words in [
                 &["audio", "set-output", "7"][..],
@@ -734,6 +861,7 @@ fi
             });
             assert!(session.desktop.system_menu().is_some());
             session.check_read_only();
+            session.check_toggles_blocked();
             session.known_releases();
             session.error(&["update", "apply"], "menu");
             session.error(&["update", "rollback"], "menu");

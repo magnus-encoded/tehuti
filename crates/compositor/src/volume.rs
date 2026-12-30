@@ -164,13 +164,10 @@ fn handle_request(
             }
         }
         Request::SetMute(muted) => {
-            let result = set_mute(run, DEFAULT_SINK, if muted { "1" } else { "0" });
-            match responder {
-                Some(sender) => report_level(&sender, result),
-                None => Reply::Mute(result.map(|(_, state)| state)),
-            }
+            let mode = if muted { "1" } else { "0" };
+            report_mute(responder.as_ref(), set_mute(run, DEFAULT_SINK, mode))
         }
-        Request::ToggleMute => Reply::Mute(set_mute(run, DEFAULT_SINK, "toggle").map(|(_, muted)| muted)),
+        Request::ToggleMute => report_mute(responder.as_ref(), set_mute(run, DEFAULT_SINK, "toggle")),
         Request::SetMicrophoneMute(muted) => Reply::MicrophoneMute(
             set_mute(run, DEFAULT_SOURCE, if muted { "1" } else { "0" }).map(|(_, muted)| muted),
         ),
@@ -184,6 +181,13 @@ fn handle_request(
         Request::SelectOutput(query) => {
             Reply::OutputSelected(switch_output(run, Target::Name(&query)).map(|(output, _)| output))
         }
+    }
+}
+
+fn report_mute(sender: Option<&crate::ctl::Responder>, result: Result<(u8, bool), String>) -> Reply {
+    match sender {
+        Some(sender) => report_level(sender, result),
+        None => Reply::Mute(result.map(|(_, muted)| muted)),
     }
 }
 
@@ -213,11 +217,36 @@ fn list_outputs(
     run(&["status".into()]).map(|status| parse_sinks(&status))
 }
 
+fn control_inputs() -> io::Result<ControlReply> {
+    use crate::input_choice_store::{Store, list_microphones};
+    use tehuti_core::dispatch::MicrophoneChoice;
+
+    let store = Store::from_env()?;
+    let disabled = store.disabled_microphones()?;
+    let choice = store.microphone()?;
+    let inputs = list_microphones()
+        .recv_timeout(Duration::from_secs(4))
+        .map_err(io::Error::other)?
+        .into_iter()
+        .map(|microphone| {
+            let chosen = matches!(&choice, MicrophoneChoice::Named(name) if name == &microphone.name);
+            serde_json::json!({
+                "name": microphone.name,
+                "description": microphone.description,
+                "disabled": disabled.contains(&microphone.name),
+                "chosen": chosen
+            })
+        })
+        .collect();
+    Ok(ControlReply::Inputs { inputs })
+}
+
 fn control_audio(
     run: &mut impl FnMut(&[String]) -> Result<String, String>,
     action: Audio,
 ) -> Result<ControlReply, String> {
     let target = match action {
+        Audio::Inputs => return control_inputs().map_err(|error| error.to_string()),
         Audio::Outputs => {
             let outputs = list_outputs(run)?.into_iter().map(|output| {
                 serde_json::json!({"id": output.node_id, "name": output.name, "current": output.default})
