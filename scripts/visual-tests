@@ -187,7 +187,7 @@ steps = [{{ icon = "book", target = {{ kind = "action", value = {{ type = "notic
             capture("settings-input-relay", lambda s: s["overlays"]["settings"])
             tap("dpad_down")
             capture("settings-input-remote", lambda s: s["overlays"]["settings"])
-            tap("dpad_up")
+            tap("dpad_down")
             capture("settings-input-location", lambda s: s["overlays"]["settings"])
             tap("B")
             tap("B")
