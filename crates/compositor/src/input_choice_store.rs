@@ -14,6 +14,26 @@ use tehuti_core::dispatch::{
 };
 use tehuti_protocol::ButtonName;
 
+fn is_socket_path(path: &str) -> bool {
+    with_variables(path).is_some_and(|expanded| expanded.starts_with('/'))
+}
+
+fn with_variables(path: &str) -> Option<String> {
+    let Some((before, after)) = path.split_once('$') else {
+        return Some(path.to_owned());
+    };
+    let (name, rest) = match after.strip_prefix('{') {
+        Some(braced) => braced.split_once('}')?,
+        None => after.split_at(
+            after
+                .find(|letter: char| !letter.is_ascii_alphanumeric() && letter != '_')
+                .unwrap_or(after.len()),
+        ),
+    };
+    let value = std::env::var(name).ok().filter(|value| !value.contains('$'))?;
+    Some(format!("{before}{value}{}", with_variables(rest)?))
+}
+
 const PRESSED: &str = "controller-pressed.json";
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -167,7 +187,7 @@ impl Store {
                 remote
                     .iter()
                     .filter(|(language, path)| {
-                        path.is_str()
+                        path.as_str().is_some_and(is_socket_path)
                             && (2..=8).contains(&language.len())
                             && language.bytes().all(|byte| byte.is_ascii_lowercase())
                     })

@@ -651,7 +651,7 @@ impl Canvas {
                     SpeechLocation::Local => vec!["THIS".to_owned(), "MACHINE".to_owned()],
                     SpeechLocation::Remote => vec!["REMOTE".to_owned(), languages.clone()],
                 };
-                self.tile_text((left, top, side, side), &lines, 8, WHITE);
+                self.tile_text((left, top, side, side), &lines, 12, WHITE);
             }
         }
     }

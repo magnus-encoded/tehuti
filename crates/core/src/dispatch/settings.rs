@@ -172,12 +172,13 @@ impl Settings {
         self.keep_input_focus();
     }
 
-    /// Sets the hosts offered for a remote microphone; an empty list hides the row.
     pub(super) fn configure_speech_routing(&mut self, location: SpeechLocation, languages: Vec<String>) {
         self.input.speech_location = location;
         self.input.remote_languages = languages;
+        self.keep_input_focus();
     }
 
+    /// Sets the hosts offered for a remote microphone; an empty list hides the row.
     pub(super) fn configure_remote_hosts(&mut self, hosts: Vec<String>) {
         self.input.remote_hosts = hosts;
         self.keep_input_focus();

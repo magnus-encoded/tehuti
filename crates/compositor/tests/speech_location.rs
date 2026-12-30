@@ -107,10 +107,17 @@ fn speech_location_row_needs_a_remote_language() -> TestResult {
 
     fs::write(
         root.path().join("speech.toml"),
-        "[remote]\nBAD = \"/a\"\nno = 3\n",
+        "[remote]\nBAD = \"/a\"\nno = 3\nda = \"relative.sock\"\nsv = \"$TEHUTI_TEST_UNSET/a\"\n",
     )?;
     let skipped = open_and_move_down(root.path(), 0)?;
     assert_eq!((skipped.0, skipped.1.len()), (0, 0));
+
+    fs::write(
+        root.path().join("speech.toml"),
+        "[remote]\nda = \"$HOME/a.sock\"\nsv = \"${HOME}/b.sock\"\n",
+    )?;
+    let expanded = open_and_move_down(root.path(), 0)?;
+    assert_eq!(expanded.1, ["da", "sv"], "variables in a path are filled in");
 
     with_remote_language(root.path())?;
     let listed = open_and_move_down(root.path(), 1)?;

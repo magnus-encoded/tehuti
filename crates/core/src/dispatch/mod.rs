@@ -91,11 +91,11 @@ pub enum Input {
     Microphones(Vec<Microphone>),
     /// Reply to [`Effect::ListRemoteHosts`]: the online hosts that could send a microphone.
     RemoteHosts(Vec<String>),
-    /// The saved input choices, read at startup.
     SpeechRouting {
         location: SpeechLocation,
         remote_languages: Vec<String>,
     },
+    /// The saved input choices, read at startup.
     InputChoices {
         controller: ControllerChoice,
         microphone: MicrophoneChoice,
