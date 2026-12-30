@@ -393,33 +393,47 @@ pub fn list_microphones() -> std::sync::mpsc::Receiver<Vec<Microphone>> {
     receiver
 }
 
-fn run_pw_dump() -> io::Result<Vec<Microphone>> {
+pub(crate) fn run_pw_dump() -> io::Result<Vec<Microphone>> {
     let mut child = crate::child_process::command("pw-dump")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .spawn()?;
-    let stdout = child.stdout.take();
-    let reader = std::thread::spawn(move || {
-        let mut output = Vec::new();
-        if let Some(mut stdout) = stdout {
-            let _read = io::Read::read_to_end(&mut stdout, &mut output);
-        }
-        output
-    });
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| io::Error::other("missing stdout"))?;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let _reader = std::thread::Builder::new()
+        .spawn(move || {
+            let _sent = sender.send(io::read_to_string(stdout));
+        })
+        .inspect_err(|_error| {
+            let _killed = child.kill();
+            let _reaped = child.wait();
+        })?;
     let started = std::time::Instant::now();
-    while child.try_wait()?.is_none() {
+    loop {
+        if let Some(status) = child.try_wait()? {
+            if !status.success() {
+                return Err(io::Error::other(status.to_string()));
+            }
+            break;
+        }
         if started.elapsed() >= Duration::from_secs(3) {
             let _killed = child.kill();
             let _reaped = child.wait();
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "pw-dump timed out"));
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "timed out"));
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    let output = reader
-        .join()
-        .map_err(|_panic| io::Error::other("pw-dump reader panicked"))?;
-    let listing = serde_json::from_slice(&output).map_err(io::Error::other)?;
+    let output = receiver
+        .recv_timeout(Duration::from_secs(4).saturating_sub(started.elapsed()))
+        .map_err(io::Error::other)??;
+    let listing: serde_json::Value = serde_json::from_str(&output).map_err(io::Error::other)?;
+    if !listing.is_array() {
+        return Err(io::Error::other("expected a list of nodes"));
+    }
     Ok(capture_sources(&listing))
 }
 
