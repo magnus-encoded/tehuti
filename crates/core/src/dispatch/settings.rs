@@ -700,17 +700,19 @@ impl Settings {
                     effects.push(Effect::SettingsSpeechEngine(engine));
                 }
             }
-            SPEECH_LOCATION_ROW => {
-                if let Some(&location) = SpeechLocation::OPTIONS.get(focus.col)
-                    && location != self.input.speech_location
-                {
-                    self.input.speech_location = location;
-                    effects.push(Effect::SettingsSpeechLocation(location));
-                }
-            }
+            SPEECH_LOCATION_ROW => self.choose_speech_location(focus.col, effects),
             REMOTE_ROW => self.connect_remote(focus.col, effects),
             InputSettings::MODALITY_LOG_ROW => effects.push(Effect::SettingsModalityLog(!self.modality_log)),
             _ => {}
+        }
+    }
+
+    fn choose_speech_location(&mut self, col: usize, effects: &mut Vec<Effect>) {
+        if let Some(&location) = SpeechLocation::OPTIONS.get(col)
+            && location != self.input.speech_location
+        {
+            self.input.speech_location = location;
+            effects.push(Effect::SettingsSpeechLocation(location));
         }
     }
 
