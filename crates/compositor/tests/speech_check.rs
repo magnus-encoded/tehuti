@@ -41,6 +41,7 @@ assert config.is_dir() and state.is_dir() and config != state
 assert not (config / "outside").exists() and not (state / "outside").exists()
 assert (config / "speech-location").read_text().strip() == os.getenv("LOCATION")
 assert os.getenv("TEHUTI_SPEECH_ENGINE") == os.getenv("ENGINE")
+assert os.getenv("TEHUTI_SPEECH_RUN_DETAILS") == "1"
 print(json.dumps({"ready": True}), flush=True)
 for line in sys.stdin:
     command = json.loads(line)

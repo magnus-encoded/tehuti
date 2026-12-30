@@ -162,6 +162,7 @@ impl SpeechProcess {
             .sidecar_command(program)
             .args(arguments)
             .env("TEHUTI_SPEECH_ENGINE", self.engine.name())
+            .env("TEHUTI_SPEECH_RUN_DETAILS", "1")
             .process_group(0)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
