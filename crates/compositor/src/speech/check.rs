@@ -197,7 +197,11 @@ fn check(options: &Options) -> Result<ExitCode, Box<dyn Error>> {
     for (index, sample) in samples.iter().enumerate() {
         let session = u64::try_from(index)?;
         let duration = playback_duration(&directory.join(&sample.file));
-        let reply = play(&mut process, session, sample, &prompt, duration);
+        let reply = if process.gave_up() {
+            SpeechReply::unavailable()
+        } else {
+            play(&mut process, session, sample, &prompt, duration)
+        };
         let location = options.location.unwrap_or_else(|| {
             if remote.contains(&sample.language) {
                 SpeechLocation::Remote

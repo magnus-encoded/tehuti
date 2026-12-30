@@ -142,6 +142,10 @@ impl SpeechProcess {
         self.running.as_ref().and_then(|running| running.device.as_ref())
     }
 
+    fn gave_up(&self) -> bool {
+        self.supervision == Supervision::Stopped
+    }
+
     fn sidecar_command(&self, program: &std::ffi::OsStr) -> std::process::Command {
         let mut command = crate::child_process::command(program);
         if let Some(root) = &self.private_root {

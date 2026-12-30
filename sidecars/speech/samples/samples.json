@@ -2,6 +2,94 @@
   "version": 1,
   "samples": [
     {
+      "name": "en-close-tab",
+      "file": "en-close-tab.wav",
+      "language": "en",
+      "text": "close tab",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
+      "expect": {
+        "kind": "runs",
+        "phrase": "close tab"
+      }
+    },
+    {
+      "name": "en-close-tab-noisy",
+      "file": "en-close-tab-noisy.wav",
+      "language": "en",
+      "text": "close tab",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain), white noise added",
+      "expect": {
+        "kind": "runs",
+        "phrase": "close tab"
+      }
+    },
+    {
+      "name": "en-new-tab",
+      "file": "en-new-tab.wav",
+      "language": "en",
+      "text": "new tab",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
+      "expect": {
+        "kind": "runs",
+        "phrase": "new tab"
+      }
+    },
+    {
+      "name": "en-new-tab-noisy",
+      "file": "en-new-tab-noisy.wav",
+      "language": "en",
+      "text": "new tab",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain), white noise added",
+      "expect": {
+        "kind": "runs",
+        "phrase": "new tab"
+      }
+    },
+    {
+      "name": "en-reload",
+      "file": "en-reload.wav",
+      "language": "en",
+      "text": "reload",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
+      "expect": {
+        "kind": "runs",
+        "phrase": "reload"
+      }
+    },
+    {
+      "name": "en-screenshot",
+      "file": "en-screenshot.wav",
+      "language": "en",
+      "text": "screenshot",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
+      "expect": {
+        "kind": "runs",
+        "phrase": "screenshot"
+      }
+    },
+    {
+      "name": "en-full-screen",
+      "file": "en-full-screen.wav",
+      "language": "en",
+      "text": "full screen",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
+      "expect": {
+        "kind": "runs",
+        "phrase": "full screen"
+      }
+    },
+    {
+      "name": "en-microphone-mute",
+      "file": "en-microphone-mute.wav",
+      "language": "en",
+      "text": "microphone mute",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
+      "expect": {
+        "kind": "runs",
+        "phrase": "microphone mute"
+      }
+    },
+    {
       "name": "en-pop-the-hood",
       "file": "en-pop-the-hood.wav",
       "language": "en",
@@ -21,28 +109,6 @@
       "expect": {
         "kind": "runs",
         "phrase": "pop the hood"
-      }
-    },
-    {
-      "name": "en-close-window",
-      "file": "en-close-window.wav",
-      "language": "en",
-      "text": "close window",
-      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
-      "expect": {
-        "kind": "runs",
-        "phrase": "close window"
-      }
-    },
-    {
-      "name": "en-close-window-noisy",
-      "file": "en-close-window-noisy.wav",
-      "language": "en",
-      "text": "close window",
-      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain), white noise added",
-      "expect": {
-        "kind": "runs",
-        "phrase": "close window"
       }
     },
     {
@@ -68,39 +134,6 @@
       }
     },
     {
-      "name": "en-next-song",
-      "file": "en-next-song.wav",
-      "language": "en",
-      "text": "next song",
-      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
-      "expect": {
-        "kind": "runs",
-        "phrase": "next song"
-      }
-    },
-    {
-      "name": "en-next-song-noisy",
-      "file": "en-next-song-noisy.wav",
-      "language": "en",
-      "text": "next song",
-      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain), white noise added",
-      "expect": {
-        "kind": "runs",
-        "phrase": "next song"
-      }
-    },
-    {
-      "name": "en-previous-song",
-      "file": "en-previous-song.wav",
-      "language": "en",
-      "text": "previous song",
-      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
-      "expect": {
-        "kind": "runs",
-        "phrase": "previous song"
-      }
-    },
-    {
       "name": "en-show-desktop",
       "file": "en-show-desktop.wav",
       "language": "en",
@@ -109,17 +142,6 @@
       "expect": {
         "kind": "runs",
         "phrase": "show desktop"
-      }
-    },
-    {
-      "name": "en-take-a-screenshot",
-      "file": "en-take-a-screenshot.wav",
-      "language": "en",
-      "text": "take a screenshot",
-      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
-      "expect": {
-        "kind": "runs",
-        "phrase": "take a screenshot"
       }
     },
     {
@@ -142,28 +164,6 @@
       "expect": {
         "kind": "runs",
         "phrase": "configure microphone"
-      }
-    },
-    {
-      "name": "en-configure-display",
-      "file": "en-configure-display.wav",
-      "language": "en",
-      "text": "configure display",
-      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
-      "expect": {
-        "kind": "runs",
-        "phrase": "configure display"
-      }
-    },
-    {
-      "name": "en-press-escape",
-      "file": "en-press-escape.wav",
-      "language": "en",
-      "text": "press escape",
-      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
-      "expect": {
-        "kind": "runs",
-        "phrase": "press escape"
       }
     },
     {
