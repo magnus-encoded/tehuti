@@ -40,7 +40,8 @@ state = pathlib.Path(os.environ.get("XDG_STATE_HOME")) / "tehuti"
 assert config.is_dir() and state.is_dir() and config != state
 assert not (config / "outside").exists() and not (state / "outside").exists()
 assert (config / "speech-location").read_text().strip() == os.getenv("LOCATION")
-assert os.getenv("TEHUTI_SPEECH_ENGINE") == os.getenv("ENGINE")
+engine = os.getenv("TEHUTI_SPEECH_ENGINE")
+assert engine in os.getenv("ENGINE").split()
 assert os.getenv("TEHUTI_SPEECH_RUN_DETAILS") == "1"
 print(json.dumps({"ready": True}), flush=True)
 for line in sys.stdin:
@@ -52,7 +53,7 @@ for line in sys.stdin:
         print(json.dumps({"session": session, "interim": "wait"}), flush=True)
     elif "stop" in command:
         assert command.get("stop") == session and command.get("transcribe")
-        reply = json.loads(os.getenv("REPLIES")).get(name)
+        reply = json.loads(os.getenv("REPLIES").replace("OWN", engine)).get(name)
         print(json.dumps({"session": session, **reply}), flush=True)
 "#;
 
@@ -115,7 +116,10 @@ fn check(
         .env("REPLIES", replies.to_string())
         .env("ENGINE", engine)
         .env("LOCATION", location)
-        .args(["speech-check", "--engine", engine, "--location", location]);
+        .args(["speech-check", "--location", location]);
+    for name in engine.split(' ') {
+        let _chosen = command.args(["--engine", name]);
+    }
     for case in cases {
         let name = case
             .get("name")
@@ -129,7 +133,8 @@ fn check(
         .lines()
         .map(serde_json::from_str)
         .collect::<Result<_, _>>()?;
-    assert_eq!(rows.len(), cases.len().saturating_add(1), "{output:?}");
+    let takes = cases.len().saturating_mul(engine.split(' ').count());
+    assert_eq!(rows.len(), takes.saturating_add(1), "{output:?}");
     assert!(
         rows.last().is_some_and(|row| row.get("summary").is_some()),
         "{rows:?}"
@@ -295,5 +300,26 @@ fn speech_check_contract_remote_reports_only_the_route() -> TestResult {
         Some(&json!([])),
         "local misses do not apply to a remote server"
     );
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
+fn speech_check_contract_switches_engines_between_takes() -> TestResult {
+    let cases = [sample("command", &json!({"kind":"runs","phrase":"settings"}))];
+    let own = json!({"text":"open settings", "run":{"engine":"OWN","location":"local","compute":"int8","decode_ms":24,"fallback":false}});
+    let rows = check(
+        &cases,
+        &json!({"command":own}),
+        &[],
+        "whisper tinyasr",
+        "local",
+        0,
+    )?;
+    let ran: Vec<_> = rows.iter().filter_map(|row| row.pointer("/run/engine")).collect();
+    assert_eq!(ran, ["whisper", "tinyasr"], "{rows:?}");
     Ok(())
 }

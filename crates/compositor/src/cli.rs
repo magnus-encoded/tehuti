@@ -12,7 +12,7 @@ usage: tehuti <context-directory> [application] [arguments...]
        tehuti --install-skill [path]
        tehuti --keyboard-report [log-file]
        tehuti --speech-report [log-file]
-       tehuti speech-check [--engine whisper|tinyasr] [--location local|remote] [--sample NAME]...
+       tehuti speech-check [--engine whisper|tinyasr]... [--location local|remote] [--sample NAME]...
        tehuti ctl [--json] [--socket PATH] COMMAND
        tehuti config commands
        tehuti config share <context> <section>... [--as <name>]

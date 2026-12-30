@@ -72,7 +72,31 @@ class ContinuousIntegration(unittest.TestCase):
         code_jobs = set(jobs()) - REPORTED_SEPARATELY
         self.assertEqual(set(needs.split(", ")), code_jobs)
         named = re.search(r"scripts/ci-result (.*)", jobs()["check"])[1]
-        self.assertEqual({word.split(":")[0] for word in named.split()}, code_jobs)
+        self.assertEqual({word.split(":")[0].removesuffix("?") for word in named.split()}, code_jobs)
+
+    def test_check_needs_the_speech_job(self):
+        named = re.search(r"scripts/ci-result (.*)", jobs()["check"])[1].split()
+        self.assertIn("speech?", named)
+        self.assertIn("speech-scope", named)
+        self.assertIn("needs.speech-scope.outputs.run == 'true'", jobs()["speech"])
+        passed = {"result": "success"}
+        self.assertEqual(result({"speech-scope": passed, "speech": {"result": "skipped"}}, "speech-scope", "speech?"), 0)
+        for ending in ("failure", "cancelled", ""):
+            self.assertNotEqual(result({"speech-scope": passed, "speech": {"result": ending}}, "speech-scope", "speech?"), 0)
+        self.assertNotEqual(result({"speech-scope": {"result": "failure"}, "speech": {"result": "skipped"}}, "speech-scope", "speech?"), 0)
+        self.assertNotEqual(result({"speech-scope": passed}, "speech-scope", "speech?"), 0)
+
+    def test_speech_job_runs_only_for_speech_changes(self):
+        def scope(*files):
+            return subprocess.run([ROOT / "scripts/speech-scope"], input="\n".join(files), capture_output=True, text=True, check=True).stdout
+
+        for file in ("sidecars/speech/speech.py", "sidecars/speech/samples/noise.wav", "crates/compositor/src/speech/mod.rs", "crates/core/src/phrases.rs",
+                     "crates/core/tests/speech_preview.rs", "crates/protocol/src/speech_templates.rs", "scripts/speech-engines", ".github/workflows/check.yml",
+                     "crates/compositor/src/cli.rs", "crates/compositor/src/input_choice_store.rs", "crates/core/src/dictation.rs", "Cargo.lock"):
+            self.assertTrue((ROOT / file).exists(), file)
+            self.assertEqual(scope("README.md", file), "run=true\n", file)
+        self.assertEqual(scope("README.md", "crates/core/src/menu.rs", "sidecars/other.py", "docs/speech.md"), "run=false\n")
+        self.assertEqual(scope(), "run=false\n")
 
     def test_only_a_new_push_shares_a_group_with_an_older_run(self):
         head = WORKFLOW.split("\njobs:\n", 1)[0]
