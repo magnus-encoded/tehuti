@@ -176,6 +176,47 @@ fn check_setup_needs_no_runtime_directory_or_running_session() {
 }
 
 #[test]
+fn check_setup_names_the_missing_gpu_card_file() {
+    let directory = machine();
+    let root = directory.path();
+    fs::remove_file(root.join("dev/dri/card0")).unwrap();
+    fs::write(root.join("dev/dri/renderD128"), "").unwrap();
+    fs::create_dir_all(root.join("sys/class/drm/renderD128/device/drm/card3")).unwrap();
+
+    let text = report(command(root).env("TEHUTI_OUTPUT", "headless"), 1);
+    assert!(text.contains("display: missing /dev/dri/card3."), "{text}");
+    assert!(
+        text.contains("Applications may not be able to use the GPU"),
+        "{text}"
+    );
+}
+
+#[test]
+fn check_setup_accepts_a_gpu_with_its_card_file() {
+    let directory = machine();
+    let root = directory.path();
+    fs::write(root.join("dev/dri/renderD128"), "").unwrap();
+    fs::create_dir_all(root.join("sys/class/drm/renderD128/device/drm/card0")).unwrap();
+    let selected = root.join("dev/dri/renderD129");
+    fs::write(&selected, "").unwrap();
+    let devices = root.join("sys/class/drm/renderD129/device/drm");
+    let mut check = command(root);
+    let _configured = check
+        .env("TEHUTI_OUTPUT", "headless")
+        .env("TEHUTI_RENDER_NODE", selected);
+
+    assert_eq!(report(&mut check, 0), COMPLETE);
+    fs::create_dir_all(devices.join("renderD129")).unwrap();
+    fs::create_dir(devices.join("card7-HDMI-A-1")).unwrap();
+    assert_eq!(report(&mut check, 0), COMPLETE);
+    fs::create_dir(devices.join("card7")).unwrap();
+    let text = report(&mut check, 1);
+    assert!(text.contains("display: missing /dev/dri/card7."), "{text}");
+    fs::write(root.join("dev/dri/card7"), "").unwrap();
+    assert_eq!(report(&mut check, 0), COMPLETE);
+}
+
+#[test]
 fn check_setup_uses_a_nested_display_and_an_executable_on_path() {
     let directory = machine();
     let root = directory.path();

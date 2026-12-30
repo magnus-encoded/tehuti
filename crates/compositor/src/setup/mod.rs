@@ -128,11 +128,11 @@ fn display(root: &Path) -> Result<(), String> {
     )? {
         backend::Backend::Headless => {
             let _mode = backend::headless::Mode::parse(env::var_os("TEHUTI_MODE").as_deref())?;
-            let _node = backend::headless::render_node(
+            let node = backend::headless::render_node(
                 &root.join("dev/dri"),
                 env::var_os("TEHUTI_RENDER_NODE").as_deref().map(Path::new),
             )?;
-            Ok(())
+            headless_card(root, &node)
         }
         backend::Backend::Nested => {
             if wayland
@@ -159,6 +159,29 @@ fn display(root: &Path) -> Result<(), String> {
             }
         }
     }
+}
+
+fn headless_card(root: &Path, node: &Path) -> Result<(), String> {
+    let Some(name) = node.file_name() else {
+        return Ok(());
+    };
+    let devices = root.join("sys/class/drm").join(name).join("device/drm");
+    for entry in fs::read_dir(devices).into_iter().flatten().flatten() {
+        let filename = entry.file_name();
+        let Some(card) = filename.to_str() else {
+            continue;
+        };
+        if card
+            .strip_prefix("card")
+            .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit()))
+            && !node.with_file_name(card).exists()
+        {
+            return Err(format!(
+                "missing /dev/dri/{card}. Applications may not be able to use the GPU."
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn connected_output(root: &Path) -> bool {
