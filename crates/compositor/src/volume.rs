@@ -218,15 +218,14 @@ fn list_outputs(
 }
 
 fn control_inputs() -> io::Result<ControlReply> {
-    use crate::input_choice_store::{Store, list_microphones};
+    use crate::input_choice_store::{Store, run_pw_dump};
     use tehuti_core::dispatch::MicrophoneChoice;
 
     let store = Store::from_env()?;
     let disabled = store.disabled_microphones()?;
     let choice = store.microphone()?;
-    let inputs = list_microphones()
-        .recv_timeout(Duration::from_secs(4))
-        .map_err(io::Error::other)?
+    let inputs = run_pw_dump()
+        .map_err(|error| io::Error::new(error.kind(), format!("pw-dump: {error}")))?
         .into_iter()
         .map(|microphone| {
             let chosen = matches!(&choice, MicrophoneChoice::Named(name) if name == &microphone.name);

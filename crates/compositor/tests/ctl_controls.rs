@@ -75,6 +75,31 @@ fn ctl_audio_inputs_lists_microphones() {
     clippy::tests_outside_test_module,
     reason = "acceptance runs the exact top-level name"
 )]
+fn ctl_audio_inputs_reports_a_failed_listing() {
+    isolated(|session| {
+        let list = &["audio", "inputs"];
+        let script = session.root.join("pw-dump");
+        std::fs::write(&script, "#!/bin/sh\necho '[]'\nexit 7\n").unwrap();
+        session.error(list, "pw-dump: exit status: 7");
+
+        for invalid in ["invalid", "{}"] {
+            std::fs::write(&script, format!("#!/bin/sh\necho '{invalid}'\n")).unwrap();
+            session.error(list, "pw-dump");
+        }
+
+        std::fs::write(&script, "#!/bin/sh\necho '[]'\n").unwrap();
+        assert_eq!(session.query(list), json!({"inputs":[]}));
+
+        std::fs::remove_file(script).unwrap();
+        session.error(list, "pw-dump");
+    });
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
 fn ctl_toggles_wait_for_an_open_prompt() {
     use tehuti_core::choice::{Choice, Entry};
     isolated(|session| {
