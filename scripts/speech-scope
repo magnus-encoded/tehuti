@@ -6,11 +6,12 @@ import sys
 SPEECH = re.compile(
     r"sidecars/speech/"
     r"|crates/[^/]+/(src|tests)/([^/]+/)*[^/]*(speech|phrases)"
-    r"|crates/core/src/dispatch/preview"
-    r"|crates/compositor/src/child_process"
-    r"|dist/contexts/(firefox|kitty)/"
+    r"|crates/protocol/src/"
+    r"|crates/core/src/(dispatch/|dictation|context|step|lib)"
+    r"|crates/compositor/src/(cli|child_process|input_choice_store|setup/|settings/)"
+    r"|dist/contexts/"
     r"|scripts/(speech-|build-tinyasr|ci-result)"
-    r"|\.github/workflows/check\.yml"
+    r"|\.github/|Cargo\.|rust-toolchain"
 )
 
 

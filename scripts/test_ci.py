@@ -91,7 +91,8 @@ class ContinuousIntegration(unittest.TestCase):
             return subprocess.run([ROOT / "scripts/speech-scope"], input="\n".join(files), capture_output=True, text=True, check=True).stdout
 
         for file in ("sidecars/speech/speech.py", "sidecars/speech/samples/noise.wav", "crates/compositor/src/speech/mod.rs", "crates/core/src/phrases.rs",
-                     "crates/core/tests/speech_preview.rs", "crates/protocol/src/speech_templates.rs", "scripts/speech-engines", ".github/workflows/check.yml"):
+                     "crates/core/tests/speech_preview.rs", "crates/protocol/src/speech_templates.rs", "scripts/speech-engines", ".github/workflows/check.yml",
+                     "crates/compositor/src/cli.rs", "crates/compositor/src/input_choice_store.rs", "crates/core/src/dictation.rs", "Cargo.lock"):
             self.assertTrue((ROOT / file).exists(), file)
             self.assertEqual(scope("README.md", file), "run=true\n", file)
         self.assertEqual(scope("README.md", "crates/core/src/menu.rs", "sidecars/other.py", "docs/speech.md"), "run=false\n")

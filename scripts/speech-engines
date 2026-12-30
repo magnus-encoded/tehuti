@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Play the speech samples through real engines: speech-engines whisper|tinyasr
+"""Play the speech samples through real engines: speech-engines whisper|tinyasr local|remote
 
-It covers the engine here and behind a private socket, a switch between engines, and every fault.
+Local also switches engines between takes and breaks the tinyasr download. Remote plays through a private
+socket and then breaks that server in every way it can fail.
 Set TEHUTI_BINARY to choose the build. A Markdown table goes to GITHUB_STEP_SUMMARY or stdout.
 """
 from contextlib import contextmanager
@@ -16,18 +17,20 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEECH = ROOT / "sidecars/speech"
+NAMES = [sample["name"] for sample in json.loads((SPEECH / "samples/samples.json").read_text())["samples"]]
 MISSES = json.loads((SPEECH / "samples/known-misses.json").read_text())
 FAULTS = ("refuse", "busy", "late", "cut-short", "oversized")
 COMMAND = "en-close-tab"
 OTHER = {"whisper": "tinyasr", "tinyasr": "whisper"}
 
 
-def problems(rows, ran, known=()):
-    """What is wrong in ROWS, when each should have run the (engine, location, fallback) at its place in RAN."""
-    if len(rows) != len(ran):
-        return [f"{len(rows)} results instead of {len(ran)}"]
+def problems(rows, names, ran, known=()):
+    """What is wrong in ROWS, when each (engine, location, fallback) in RAN should have answered every sample in NAMES."""
+    wanted = [(name, route) for route in ran for name in names]
+    if [row["sample"] for row in rows] != [name for name, _ in wanted]:
+        return [f"{len(rows)} results instead of {len(wanted)}, or in another order"]
     found = []
-    for row, expected in zip(rows, ran):
+    for row, (_, expected) in zip(rows, wanted):
         name, heard, run = row["sample"], row["transcript"], row.get("run")
         silent = row["expected"]["kind"] == "nothing"
         if run is None:
@@ -62,7 +65,7 @@ class Check:
         self.lines = []
         self.found = []
 
-    def run(self, title, engines, ran, *, location="local", samples=(), known=(), environment=None):
+    def run(self, title, engines, ran, *, location="local", samples=NAMES, known=(), environment=None):
         command = [os.environ.get("TEHUTI_BINARY", ROOT / "target/debug/tehuti"), "speech-check", "--location", location]
         command += [word for engine in engines for word in ("--engine", engine)]
         command += [word for name in samples for word in ("--sample", name)]
@@ -72,10 +75,12 @@ class Check:
             **(environment or {})}, stdout=subprocess.PIPE, text=True, timeout=1200)
         rows = [json.loads(text) for text in result.stdout.splitlines()]
         rows = [row for row in rows if "sample" in row]
-        found = problems(rows, ran * len(rows) if len(ran) == 1 and rows else ran, known)
+        found = problems(rows, samples, ran, known)
+        if location == "local" and not environment and result.returncode:
+            found.append(f"speech-check ended with {result.returncode}")
         print(f"{title}: {found or 'passed'}", flush=True)
         for row in rows:
-            print("  ", json.dumps({name: row.get(name) for name in ("sample", "transcript", "run", "passed")}))
+            print("  ", json.dumps({name: row.get(name) for name in ("sample", "transcript", "run", "passed")}), flush=True)
         self.lines.append(line(title, rows, found, known))
         self.found += [f"{title}: {problem}" for problem in found]
 
@@ -105,21 +110,23 @@ class Check:
                 server.wait(timeout=10)
 
 
-def main(engine):
+def main(engine, location):
     here = (engine, "local", False)
     known = MISSES[engine]
     with tempfile.TemporaryDirectory(prefix="speech-") as directory:
         check = Check(directory)
-        check.run(f"{engine}, local", [engine], [here], known=known)
-        with check.servers(engine, ["en", "no"]):
-            check.run(f"{engine}, remote", [engine], [("remote", "remote", False)], location="remote", known=known)
-        for fault in FAULTS:
-            with check.servers(engine, ["en"], "--mode", fault):
-                check.run(f"{engine}, remote server: {fault}", [engine], [(engine, "local", True)], location="remote", samples=[COMMAND])
-        check.run(f"{engine}, then {OTHER[engine]}", [engine, OTHER[engine]], [here, (OTHER[engine], "local", False)], samples=[COMMAND])
-        if engine == "tinyasr":
-            nowhere = {"XDG_CACHE_HOME": str(check.directory / "empty"), "https_proxy": "http://127.0.0.1:9"}
-            check.run("tinyasr, model download fails", [engine], [("whisper", "local", False)], samples=[COMMAND], environment=nowhere)
+        if location == "remote":
+            with check.servers(engine, ["en", "no"]):
+                check.run(f"{engine}, remote", [engine], [("remote", "remote", False)], location="remote", known=known)
+            for fault in FAULTS:
+                with check.servers(engine, ["en"], "--mode", fault):
+                    check.run(f"{engine}, remote server: {fault}", [engine], [(engine, "local", True)], location="remote", samples=[COMMAND])
+        else:
+            check.run(f"{engine}, local", [engine], [here], known=known)
+            check.run(f"{engine}, then {OTHER[engine]}", [engine, OTHER[engine]], [here, (OTHER[engine], "local", False)], samples=[COMMAND])
+            if engine == "tinyasr":
+                nowhere = {"XDG_CACHE_HOME": str(check.directory / "empty"), "https_proxy": "http://127.0.0.1:9"}
+                check.run("tinyasr, model download fails", [engine], [("whisper", "local", False)], samples=[COMMAND], environment=nowhere)
     table = "\n".join(["| Route | Result | Right | Known misses | Text from silence | Median | Slowest |", "|---|---|---|---|---|---|---|", *check.lines, ""])
     with open(os.environ.get("GITHUB_STEP_SUMMARY") or "/dev/stdout", "a", encoding="utf-8") as summary:
         summary.write(table)
@@ -128,6 +135,6 @@ def main(engine):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in OTHER:
+    if len(sys.argv) != 3 or sys.argv[1] not in OTHER or sys.argv[2] not in ("local", "remote"):
         sys.exit(__doc__)
-    main(sys.argv[1])
+    main(*sys.argv[1:])
