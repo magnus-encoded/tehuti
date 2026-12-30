@@ -55,6 +55,7 @@ mod quick_info {
             | Effect::PersistControllerDeadzone(_, _)
             | Effect::RecentreController(_)
             | Effect::SettingsMicrophone(_)
+            | Effect::SettingsSpeechEngine(_)
             | Effect::SettingsControllerEnabled { .. }
             | Effect::SettingsMicrophoneEnabled { .. }
             | Effect::ListMicrophones

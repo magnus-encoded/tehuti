@@ -20,6 +20,12 @@ import time
 import wave
 import unicodedata
 
+if __name__ == "__main__":
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import device
+import tinyasr
+
 DEFAULT_LANGUAGE = "en"
 MAX_HOTWORD_TOKENS = 64
 MAX_LINE = 65536
@@ -536,6 +542,7 @@ class Speech:
         self.clock = clock
         self.model = model
         self.remotes = remote_sockets if remotes is None else remotes
+        self.vocabulary = []
         self.hotwords = ""
         self.warned_missing = False
         self.sources = sources
@@ -586,6 +593,10 @@ class Speech:
                 list(segments)
 
     def set_vocabulary(self, vocabulary):
+        self.vocabulary = vocabulary
+        if isinstance(self.model, tinyasr.Model):
+            self.hotwords = ", ".join(vocabulary)
+            return
         words, seen = [], set()
         for word in vocabulary:
             word = " ".join(word.split())
@@ -726,7 +737,8 @@ class Speech:
                 output.setsampwidth(2)
                 output.setframerate(16000)
                 output.writeframes(normalise(audio, raw_peak))
-            segments, _ = self.model.transcribe(
+            model = self.model
+            segments, info = model.transcribe(
                 recording.name, beam_size=beam_size, language=language, vad_filter=True,
                 # One decoder pass: the default fallback re-samples up to six times.
                 **({"temperature": 0, "condition_on_previous_text": False} if single_pass else {}),
@@ -735,6 +747,10 @@ class Speech:
                                 "speech_pad_ms": 300},
             )
             text = transcript(until(segments, abort))
+            if isinstance(model, tinyasr.Model):
+                if info and stats is not None:
+                    stats["retried"] = True
+                return text
             if text or (abort is not None and abort.is_set()):
                 return text
             log(f"VAD returned empty text for clip ({len(audio)} bytes)")
@@ -1037,14 +1053,23 @@ class Speech:
             self.stop(self.session, False)
 
 
-def run(stream, speech, device=None):
-    if isinstance(speech, Speech) and speech._recorder_notes:
-        _log_recorder_notes(speech._recorder_notes)
-        speech._recorder_notes = ()
+def ready_reply(device):
     ready = {"ready": True}
     if device is not None:
         ready["device"], ready["compute_type"] = device
+        if (ready["compute_type"].startswith("whisper_") and ready["device"] == "cpu"
+                and os.environ.get("TEHUTI_SPEECH_DEVICE") == "cpu"):
+            ready["cpu_forced"] = True
     reply(ready)
+
+
+def run(stream, speech, device=None, on_ready=None):
+    if isinstance(speech, Speech) and speech._recorder_notes:
+        _log_recorder_notes(speech._recorder_notes)
+        speech._recorder_notes = ()
+    ready_reply(device)
+    if on_ready:
+        on_ready()
     try:
         while True:
             line = stream.readline(MAX_LINE + 1)
@@ -1081,24 +1106,61 @@ def run(stream, speech, device=None):
         speech.close()
 
 
-if __name__ == "__main__":
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import device
-    device.reexec_with_cuda_libraries()
+def whisper():
     choice = device.select(os.environ.get("TEHUTI_SPEECH_MODEL", "small"), log)
-    def cpu_model():
-        from faster_whisper import WhisperModel
-        return WhisperModel(os.environ.get("TEHUTI_SPEECH_MODEL", "small"),
-                            device="cpu", compute_type="int8")
+    choice.compute_type = "whisper_" + choice.compute_type
+    return choice
 
-    recorder = select_recorder(log)
-    speech = Speech(
-        choice.model,
-        cpu_factory=cpu_model if choice.device == "cuda" else None,
-        recorder=recorder,
-    )
-    speech.warm()
+
+def cpu_model():
+    from faster_whisper import WhisperModel
+    return WhisperModel(os.environ.get("TEHUTI_SPEECH_MODEL", "small"),
+                        device="cpu", compute_type="int8")
+
+
+def fallback(error):
+    log(f"tinyasr unavailable ({error}), using Whisper", level="WARN")
+    reply({"warning": "engine unavailable"})
+    return whisper()
+
+
+def select_engine():
+    if os.environ.get("TEHUTI_SPEECH_ENGINE", "whisper") == "tinyasr":
+        try:
+            model = tinyasr.Model(log)
+        except Exception as error:
+            return fallback(error)
+        log("speech runs on CPU with tinyasr int4")
+        return device.Choice("cpu", "tinyasr_int4", model)
+    return whisper()
+
+
+def main(stream):
+    device.reexec_with_cuda_libraries()
+    choice = select_engine()
+    speech = Speech(choice.model, cpu_factory=cpu_model if choice.device == "cuda" else None,
+                    recorder=select_recorder(log))
+
+    def switch_to_whisper(error):
+        replacement = fallback(error)
+        speech.model = replacement.model
+        speech.cpu_factory = cpu_model if replacement.device == "cuda" else None
+        speech.set_vocabulary(speech.vocabulary)
+        ready_reply((replacement.device, replacement.compute_type))
+
+    def preload():
+        speech.model.preload(switch_to_whisper)
+
+    tiny = isinstance(choice.model, tinyasr.Model)
+    if not tiny:
+        speech.warm()
+    selected = choice.device, choice.compute_type
+    del choice
+    run(stream, speech, selected, on_ready=preload if tiny else None)
+
+
+if __name__ == "__main__":
     def terminate(_signal, _frame):
         raise SystemExit(0)
     signal.signal(signal.SIGTERM, terminate)
-    run(sys.stdin, speech, (choice.device, choice.compute_type))
+    main(sys.stdin)

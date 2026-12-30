@@ -89,6 +89,7 @@ mod tests {
                     | Effect::PersistControllerDeadzone(_, _)
                     | Effect::RecentreController(_)
                     | Effect::SettingsMicrophone(_)
+                    | Effect::SettingsSpeechEngine(_)
                     | Effect::SettingsControllerEnabled { .. }
                     | Effect::SettingsMicrophoneEnabled { .. }
                     | Effect::ListMicrophones

@@ -7,6 +7,7 @@ use std::{
     os::unix::process::CommandExt,
     process::{Child, ChildStderr, ChildStdin, ChildStdout, Stdio},
 };
+use tehuti_core::dispatch::SpeechEngine;
 use tehuti_core::speech::{SpeechEffect, SpeechFailure, SpeechInput};
 use tehuti_protocol::{MAX_MESSAGE_BYTES, Text};
 
@@ -21,6 +22,7 @@ struct Running {
     input: Vec<u8>,
     ready: bool,
     source_missing: bool,
+    engine_unavailable: bool,
     device: Option<SpeechDevice>,
     vocabulary: Option<Vec<u8>>,
     age: core::time::Duration,
@@ -48,6 +50,7 @@ enum Supervision {
 #[derive(Debug)]
 pub struct SpeechProcess {
     command: Vec<OsString>,
+    engine: SpeechEngine,
     running: Option<Running>,
     restart: crate::child_process::Restart,
     supervision: Supervision,
@@ -60,11 +63,22 @@ impl SpeechProcess {
     pub fn new(command: Vec<OsString>) -> Self {
         Self {
             command,
+            engine: SpeechEngine::default(),
             running: None,
             restart: crate::child_process::Restart::default(),
             supervision: Supervision::Starting { tries_left: 3 },
             notices: VecDeque::new(),
             vocabulary: Vec::new(),
+        }
+    }
+
+    pub(crate) fn set_engine(&mut self, engine: SpeechEngine) {
+        if engine != self.engine {
+            self.engine = engine;
+            self.running = None;
+            self.restart = crate::child_process::Restart::default();
+            self.supervision = Supervision::Starting { tries_left: 3 };
+            self.notices.clear();
         }
     }
 
@@ -86,6 +100,7 @@ impl SpeechProcess {
             .ok_or_else(|| io::Error::other("empty speech command"))?;
         let mut child = crate::child_process::command(program)
             .args(arguments)
+            .env("TEHUTI_SPEECH_ENGINE", self.engine.name())
             .process_group(0)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -120,6 +135,7 @@ impl SpeechProcess {
                 input: Vec::new(),
                 ready: false,
                 source_missing: false,
+                engine_unavailable: false,
                 device: None,
                 vocabulary: (!self.vocabulary.is_empty()).then(|| self.vocabulary.clone()),
                 age: core::time::Duration::ZERO,
@@ -296,6 +312,10 @@ impl SpeechProcess {
         }
         match result {
             Ok(inputs) => {
+                if core::mem::take(&mut running.engine_unavailable) {
+                    self.notices
+                        .push_back("tinyasr unavailable, using Whisper".into());
+                }
                 if core::mem::take(&mut running.source_missing) {
                     self.notices.push_back("Saved mic missing, using another".into());
                 }
@@ -353,7 +373,11 @@ impl Running {
 
     /// Interprets one complete reply line from the sidecar.
     fn handle_line(&mut self) -> Option<SpeechInput> {
-        if is_source_missing(&self.input) {
+        if is_warning(&self.input, "engine unavailable") {
+            self.engine_unavailable = true;
+            return None;
+        }
+        if is_warning(&self.input, "source missing") {
             tracing::warn!("saved microphone is missing; speech captures from another source");
             self.source_missing = true;
             return None;
@@ -432,6 +456,7 @@ impl Running {
 pub struct SpeechDevice {
     device: String,
     compute_type: String,
+    pub(crate) cpu_forced: bool,
 }
 
 impl SpeechDevice {
@@ -480,20 +505,27 @@ fn parse_ready_device(bytes: &[u8]) -> Option<SpeechDevice> {
     Some(SpeechDevice {
         device: device_token(value.get("device")?)?,
         compute_type: device_token(value.get("compute_type")?)?,
+        cpu_forced: value.get("cpu_forced").and_then(serde_json::Value::as_bool) == Some(true),
     })
 }
 
-/// The sidecar's warning that the microphone saved in settings is not present.
-fn is_source_missing(bytes: &[u8]) -> bool {
+fn is_warning(bytes: &[u8], warning: &str) -> bool {
     serde_json::from_slice::<serde_json::Value>(bytes)
-        .is_ok_and(|value| value == serde_json::json!({ "warning": "source missing" }))
+        .is_ok_and(|value| value == serde_json::json!({ "warning": warning }))
 }
 
 fn parse_reply(bytes: &[u8]) -> Option<SpeechInput> {
     let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
     let fields = value.as_object()?;
     let ready_fields = if fields.contains_key("device") && fields.contains_key("compute_type") {
-        3
+        if fields
+            .get("cpu_forced")
+            .is_some_and(serde_json::Value::is_boolean)
+        {
+            4
+        } else {
+            3
+        }
     } else {
         1
     };
@@ -539,6 +571,16 @@ mod tests {
     }
 
     #[test]
+    fn whisper_can_report_an_explicit_cpu_choice() {
+        let reply = br#"{"ready":true,"device":"cpu","compute_type":"whisper_int8","cpu_forced":true}"#;
+        assert_eq!(parse_reply(reply), Some(SpeechInput::Available));
+        assert_eq!(
+            parse_ready_device(reply).map(|device| device.cpu_forced),
+            Some(true)
+        );
+    }
+
+    #[test]
     fn ready_reply_with_an_invalid_device_is_ready_without_one() {
         let reply = br#"{"ready":true,"device":"cuda; rm","compute_type":"int8"}"#;
         assert_eq!(parse_reply(reply), Some(SpeechInput::Available));
@@ -579,9 +621,12 @@ mod tests {
 
     #[test]
     fn source_missing_warning_is_recognised_and_is_not_a_speech_input() {
-        assert!(is_source_missing(br#"{"warning":"source missing"}"#));
-        assert!(!is_source_missing(br#"{"warning":"other"}"#));
-        assert!(!is_source_missing(br#"{"session":1,"error":"silent"}"#));
+        assert!(is_warning(br#"{"warning":"source missing"}"#, "source missing"));
+        assert!(!is_warning(br#"{"warning":"other"}"#, "source missing"));
+        assert!(!is_warning(
+            br#"{"session":1,"error":"silent"}"#,
+            "source missing"
+        ));
         assert_eq!(parse_reply(br#"{"warning":"source missing"}"#), None);
     }
 

@@ -477,10 +477,10 @@ fn settings_scroll_bar_matches_the_rows_in_view() -> TestResult {
         .ok_or("missing vertical scroll bar at first row")?;
     let track_len = at_top.track_run.1.saturating_sub(at_top.track_run.0);
     let thumb_len = at_top.thumb_run.1.saturating_sub(at_top.thumb_run.0);
-    let expected_share = track_len.saturating_mul(3) / 5;
+    let expected_share = track_len.saturating_mul(3) / 6;
     assert!(
         thumb_len.abs_diff(expected_share) <= 3,
-        "bright bar length {thumb_len} must match 3/5 of track {track_len}"
+        "bright bar length {thumb_len} must match 3/6 of track {track_len}"
     );
     assert!(
         at_top.thumb_run.0.abs_diff(at_top.track_run.0) <= 2,
@@ -495,13 +495,14 @@ fn settings_scroll_bar_matches_the_rows_in_view() -> TestResult {
     let middle_thumb_len = at_middle.thumb_run.1.saturating_sub(at_middle.thumb_run.0);
     assert!(
         middle_thumb_len.abs_diff(expected_share) <= 3,
-        "bright bar length {middle_thumb_len} must stay 3/5 of track at middle row"
+        "bright bar length {middle_thumb_len} must stay 3/6 of track at middle row"
     );
     assert!(
         at_middle.thumb_run.0 > at_top.thumb_run.0,
         "thumb must move down when row 4 scrolls into view"
     );
 
+    tap(&mut compositor, ButtonName::DpadDown);
     tap(&mut compositor, ButtonName::DpadDown);
     let at_bottom = find_scroll_bar(&Frame::from_compositor(&compositor, (1920, 1080))?)
         .ok_or("missing vertical scroll bar at last row")?;
@@ -551,6 +552,7 @@ fn settings_scroll_arrows_are_dim_at_each_end() -> TestResult {
         "with rows hidden both above and below, both arrows must be bright"
     );
 
+    tap(&mut compositor, ButtonName::DpadDown);
     tap(&mut compositor, ButtonName::DpadDown);
     let at_bottom = find_scroll_bar(&Frame::from_compositor(&compositor, (1920, 1080))?)
         .ok_or("missing scroll bar at bottom")?;

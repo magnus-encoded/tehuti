@@ -29,6 +29,7 @@ struct View {
     category: Category,
     input: tehuti_core::dispatch::InputSettings,
     speech: String,
+    cpu_forced: bool,
     hint: Vec<Piece>,
     display_focus: tehuti_core::tiles::Focus,
     display_resolution: usize,
@@ -47,12 +48,13 @@ struct View {
 }
 
 impl View {
-    fn from_settings(settings: &Settings, speech: &str) -> Self {
+    fn from_settings(settings: &Settings, speech: &str, cpu_forced: bool) -> Self {
         Self {
             page: settings.page,
             category: settings.category,
             input: settings.input.clone(),
             speech: speech.to_owned(),
+            cpu_forced,
             hint: settings.button_hint(),
             display_focus: settings.display_focus,
             display_resolution: settings.display_resolution,
@@ -83,13 +85,14 @@ impl Artwork {
         &mut self,
         settings: &Settings,
         speech: &str,
+        cpu_forced: bool,
         size: (i32, i32),
     ) -> Option<MemoryRenderBuffer> {
         if !settings.open {
             self.cached = None;
             return None;
         }
-        let view = View::from_settings(settings, speech);
+        let view = View::from_settings(settings, speech, cpu_forced);
         if self
             .cached
             .as_ref()
@@ -97,7 +100,8 @@ impl Artwork {
         {
             let mut drawn = settings.clone();
             drawn.remaining = view.remaining;
-            self.cached = draw(&drawn, speech, size, &view.hint).map(|buffer| (view, size, buffer));
+            self.cached =
+                draw(&drawn, speech, cpu_forced, size, &view.hint).map(|buffer| (view, size, buffer));
         }
         self.cached.as_ref().map(|(_, _, buffer)| buffer.clone())
     }
@@ -151,11 +155,11 @@ mod tiles;
 use canvas::Canvas;
 
 impl Canvas {
-    fn contents(&mut self, settings: &Settings, speech: &str) {
+    fn contents(&mut self, settings: &Settings, speech: &str, cpu_forced: bool) {
         match settings.page {
             Page::Categories => self.categories(settings),
             Page::Display => self.display(settings),
-            Page::Input => self.input(settings, speech),
+            Page::Input => self.input(settings, speech, cpu_forced),
             Page::Wallpaper => self.wallpaper(settings),
             Page::Updates => self.updates(&settings.updates),
         }
@@ -381,28 +385,32 @@ pub fn buffer(settings: &Settings, speech: &str, size: (i32, i32)) -> Option<Mem
     if !settings.open {
         return None;
     }
-    draw(settings, speech, size, &settings.button_hint())
+    draw(settings, speech, false, size, &settings.button_hint())
 }
 
-fn draw(settings: &Settings, speech: &str, size: (i32, i32), hint: &[Piece]) -> Option<MemoryRenderBuffer> {
+const fn page_title(settings: &Settings) -> &'static str {
+    match settings.page {
+        Page::Categories => "SETTINGS",
+        Page::Display if settings.display_focus.row == Settings::CORNER_ROW => "DISPLAY / BAR CORNER",
+        Page::Display => "DISPLAY",
+        Page::Input => "INPUT",
+        Page::Wallpaper => "WALLPAPER",
+        Page::Updates => "UPDATES",
+    }
+}
+
+fn draw(
+    settings: &Settings,
+    speech: &str,
+    cpu_forced: bool,
+    size: (i32, i32),
+    hint: &[Piece],
+) -> Option<MemoryRenderBuffer> {
     let mut canvas = Canvas::new(size)?;
     canvas.rectangle(0, 0, WIDTH, HEIGHT, [20, 14, 8, 255]);
     canvas.rectangle(48, 52, 6, 80, CYAN);
     canvas.text(80, 54, "TEHUTI / SYSTEM", 3, CYAN);
-    canvas.text(
-        80,
-        92,
-        match settings.page {
-            Page::Categories => "SETTINGS",
-            Page::Display if settings.display_focus.row == Settings::CORNER_ROW => "DISPLAY / BAR CORNER",
-            Page::Display => "DISPLAY",
-            Page::Input => "INPUT",
-            Page::Wallpaper => "WALLPAPER",
-            Page::Updates => "UPDATES",
-        },
-        6,
-        WHITE,
-    );
+    canvas.text(80, 92, page_title(settings), 6, WHITE);
     canvas.rectangle(80, 166, 1120, 2, CYAN);
     // The Input page names its first row at the left, so the hood label moves right, clear of any row heading.
     let hood_left = if settings.page == Page::Input {
@@ -414,7 +422,7 @@ fn draw(settings: &Settings, speech: &str, size: (i32, i32), hint: &[Piece]) -> 
     if settings.page == Page::Categories {
         canvas.text(1200 - 24 * 15, 186, &build_line(), 3, WHITE);
     }
-    canvas.contents(settings, speech);
+    canvas.contents(settings, speech, cpu_forced);
     if let Some(remaining) = settings.remaining {
         canvas.ring(remaining);
         canvas.footer(hint, 604, AMBER);
@@ -467,34 +475,38 @@ mod tests {
         };
         let display = Display::<Compositor>::new()?;
         let mut compositor = Compositor::new(&display.handle())?;
+        compositor.use_driver_clock();
         compositor.show_fixture("input")?;
         compositor.handle(&Event::Speech {
-            text: Text::new("Pop the hood.".into())?,
+            text: Text::new("configure microphone".into())?,
         });
-        for name in [ButtonName::DpadDown, ButtonName::South] {
+        let press = |target: &mut Compositor, name| {
             for state in [ButtonState::Released, ButtonState::Pressed] {
-                compositor.handle(&Event::Button { name, state });
+                target.handle(&Event::Button { name, state });
             }
-        }
-        for _ in 0..3 {
-            for state in [ButtonState::Released, ButtonState::Pressed] {
-                compositor.handle(&Event::Button {
-                    name: ButtonName::DpadDown,
-                    state,
-                });
-            }
-        }
+        };
+        press(&mut compositor, ButtonName::DpadDown);
+        let output = std::path::Path::new(&directory);
+        save_input_page(&compositor, &output.join("input-page.png"))?;
+        press(&mut compositor, ButtonName::DpadRight);
+        press(&mut compositor, ButtonName::South);
+        save_input_page(&compositor, &output.join("input-tinyasr.png"))
+    }
+
+    fn save_input_page(
+        compositor: &Compositor,
+        path: &std::path::Path,
+    ) -> Result<(), Box<dyn core::error::Error>> {
         let mut buffer = compositor
             .settings_buffer((1280, 720))
             .ok_or("missing Input artwork")?;
         let mut rgba = Vec::new();
         buffer.render().draw(|pixels| {
-            for pixel in pixels.as_chunks::<4>().0 {
-                rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], pixel[3]]);
+            for &[blue, green, red, alpha] in pixels.as_chunks::<4>().0 {
+                rgba.extend_from_slice(&[red, green, blue, alpha]);
             }
             Ok::<_, Box<dyn core::error::Error>>(Vec::new())
         })?;
-        let path = std::path::Path::new(&directory).join("input-page.png");
         image::save_buffer(path, &rgba, 1280, 720, image::ColorType::Rgba8)?;
         Ok(())
     }

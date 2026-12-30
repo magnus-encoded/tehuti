@@ -17,7 +17,7 @@ pub use crate::pad::Origin;
 pub use input_settings::{
     CONTROLLER_ROW, CONTROLLER_SETTINGS_ROW, ControllerChoice, ControllerInfo, DEADZONE_STEPS,
     DEFAULT_DEADZONE, InputSettings, MICROPHONE_ROW, MicKind, Microphone, MicrophoneChoice, PadKind,
-    REMOTE_ROW, RelayState, TALK_OPTIONS,
+    REMOTE_ROW, RelayState, SPEECH_ENGINE_ROW, SpeechEngine, TALK_OPTIONS,
 };
 pub use listening::{button_label, can_learn};
 
@@ -94,6 +94,7 @@ pub enum Input {
     InputChoices {
         controller: ControllerChoice,
         microphone: MicrophoneChoice,
+        speech_engine: SpeechEngine,
         disabled_controllers: Vec<String>,
         disabled_microphones: Vec<String>,
     },
@@ -234,6 +235,7 @@ pub enum Effect {
     RecentreController(String),
     /// Saves the capture sources the speech sidecar records from.
     SettingsMicrophone(MicrophoneChoice),
+    SettingsSpeechEngine(SpeechEngine),
     /// Whether the named pad drives Tehuti; the compositor saves it and gates the pad.
     SettingsControllerEnabled {
         name: String,
@@ -1591,11 +1593,16 @@ fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         Input::InputChoices {
             controller,
             microphone,
+            speech_engine,
             disabled_controllers: off_pads,
             disabled_microphones,
-        } => state
-            .settings
-            .restore_input(controller, microphone, &off_pads, disabled_microphones),
+        } => state.settings.restore_input(
+            controller,
+            microphone,
+            speech_engine,
+            &off_pads,
+            disabled_microphones,
+        ),
         Input::Menu(_)
         | Input::Launcher(_)
         | Input::CloseInvitation
