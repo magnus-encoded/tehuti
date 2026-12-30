@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Play the speech samples through real engines: speech-engines whisper|tinyasr
+
+It covers the engine here and behind a private socket, a switch between engines, and every fault.
+Set TEHUTI_BINARY to choose the build. A Markdown table goes to GITHUB_STEP_SUMMARY or stdout.
+"""
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import signal
+import statistics
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parent.parent
+SPEECH = ROOT / "sidecars/speech"
+MISSES = json.loads((SPEECH / "samples/known-misses.json").read_text())
+FAULTS = ("refuse", "busy", "late", "cut-short", "oversized")
+COMMAND = "en-close-tab"
+OTHER = {"whisper": "tinyasr", "tinyasr": "whisper"}
+
+
+def problems(rows, ran, known=()):
+    """What is wrong in ROWS, when each should have run the (engine, location, fallback) at its place in RAN."""
+    if len(rows) != len(ran):
+        return [f"{len(rows)} results instead of {len(ran)}"]
+    found = []
+    for row, expected in zip(rows, ran):
+        name, heard, run = row["sample"], row["transcript"], row.get("run")
+        silent = row["expected"]["kind"] == "nothing"
+        if run is None:
+            if not (silent and row["passed"]):
+                found.append(f"{name}: no engine answered")
+        elif (run["engine"], run["location"], run["fallback"]) != expected:
+            found.append(f"{name}: ran {run}, expected {expected}")
+        elif silent and heard:
+            found.append(f"{name}: heard {heard!r} in silence")
+        elif not silent and not intended(row) and name not in known:
+            found.append(f"{name}: heard {heard!r}")
+    return found
+
+
+def intended(row):
+    return row["passed"] or row["expected"]["kind"] == row["preview"]["kind"] == "runs" and row["transcript"].lower().strip(" .!") == row["expected"]["phrase"]
+
+
+def line(title, rows, found, known=()):
+    times = [row["run"]["decode_ms"] for row in rows if row.get("run")]
+    heard = [row for row in rows if row["expected"]["kind"] == "nothing" and row["transcript"]]
+    passed = [row for row in rows if intended(row)]
+    missed = [row["sample"] for row in rows if not intended(row) and row["sample"] in known]
+    cells = [title, "failed" if found else "passed", f"{len(passed)}/{len(rows)}", ", ".join(missed) or "none", len(heard),
+             f"{statistics.median(times):.0f} ms" if times else "none", f"{max(times)} ms" if times else "none"]
+    return "| " + " | ".join(map(str, cells)) + " |"
+
+
+class Check:
+    def __init__(self, directory):
+        self.directory = Path(directory)
+        self.lines = []
+        self.found = []
+
+    def run(self, title, engines, ran, *, location="local", samples=(), known=(), environment=None):
+        command = [os.environ.get("TEHUTI_BINARY", ROOT / "target/debug/tehuti"), "speech-check", "--location", location]
+        command += [word for engine in engines for word in ("--engine", engine)]
+        command += [word for name in samples for word in ("--sample", name)]
+        result = subprocess.run(command, env={
+            **os.environ, "XDG_CONFIG_HOME": str(self.directory), "TEHUTI_LOG_FILE": str(self.directory / "speech.log"),
+            "TEHUTI_SPEECH_SIDECAR": os.environ.get("TEHUTI_SPEECH_SIDECAR", str(SPEECH / "speech.py")),
+            **(environment or {})}, stdout=subprocess.PIPE, text=True, timeout=1200)
+        rows = [json.loads(text) for text in result.stdout.splitlines()]
+        rows = [row for row in rows if "sample" in row]
+        found = problems(rows, ran * len(rows) if len(ran) == 1 and rows else ran, known)
+        print(f"{title}: {found or 'passed'}", flush=True)
+        for row in rows:
+            print("  ", json.dumps({name: row.get(name) for name in ("sample", "transcript", "run", "passed")}))
+        self.lines.append(line(title, rows, found, known))
+        self.found += [f"{title}: {problem}" for problem in found]
+
+    @contextmanager
+    def servers(self, engine, languages, *options):
+        started = []
+        routes = ["[remote]"]
+        try:
+            for language in languages:
+                socket = self.directory / f"{language}.sock"
+                socket.unlink(missing_ok=True)
+                routes.append(f'{language} = "{socket}"')
+                started.append(subprocess.Popen(
+                    [sys.executable, SPEECH / "remote_test_server.py", "--socket", socket, "--language", language, *options],
+                    env={**os.environ, "TEHUTI_SPEECH_ENGINE": engine}, stdout=subprocess.PIPE, text=True))
+            for server in started:
+                while "ready" not in (text := server.stdout.readline()):
+                    if not text:
+                        raise RuntimeError(f"{engine} server did not start")
+            settings = self.directory / "tehuti"
+            settings.mkdir(exist_ok=True)
+            (settings / "speech.toml").write_text("\n".join(routes) + "\n")
+            yield
+        finally:
+            for server in started:
+                server.send_signal(signal.SIGTERM)
+                server.wait(timeout=10)
+
+
+def main(engine):
+    here = (engine, "local", False)
+    known = MISSES[engine]
+    with tempfile.TemporaryDirectory(prefix="speech-") as directory:
+        check = Check(directory)
+        check.run(f"{engine}, local", [engine], [here], known=known)
+        with check.servers(engine, ["en", "no"]):
+            check.run(f"{engine}, remote", [engine], [("remote", "remote", False)], location="remote", known=known)
+        for fault in FAULTS:
+            with check.servers(engine, ["en"], "--mode", fault):
+                check.run(f"{engine}, remote server: {fault}", [engine], [(engine, "local", True)], location="remote", samples=[COMMAND])
+        check.run(f"{engine}, then {OTHER[engine]}", [engine, OTHER[engine]], [here, (OTHER[engine], "local", False)], samples=[COMMAND])
+        if engine == "tinyasr":
+            nowhere = {"XDG_CACHE_HOME": str(check.directory / "empty"), "https_proxy": "http://127.0.0.1:9"}
+            check.run("tinyasr, model download fails", [engine], [("whisper", "local", False)], samples=[COMMAND], environment=nowhere)
+    table = "\n".join(["| Route | Result | Right | Known misses | Text from silence | Median | Slowest |", "|---|---|---|---|---|---|---|", *check.lines, ""])
+    with open(os.environ.get("GITHUB_STEP_SUMMARY") or "/dev/stdout", "a", encoding="utf-8") as summary:
+        summary.write(table)
+    if check.found:
+        sys.exit("speech-engines: " + "; ".join(check.found))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or sys.argv[1] not in OTHER:
+        sys.exit(__doc__)
+    main(sys.argv[1])

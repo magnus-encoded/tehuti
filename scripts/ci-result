@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Pass when every named job passed. Usage: ci-result JOB[:SHARDS]...
+"""Pass when every named job passed. Usage: ci-result JOB[:SHARDS|?]...
 
-RESULTS holds the workflow's `needs` as JSON. A job with SHARDS must also report `shard-N` as passed for each shard.
+RESULTS holds the workflow's `needs` as JSON. A job with `?` may be skipped. A job with SHARDS must also report `shard-N` as passed for each shard.
 """
 import json
 import os
 import sys
 
 
-def problems(expected, results):
+def problems(expected, results, optional=()):
     found = [f"{job}: not expected" for job in results if job not in expected]
     for job, shards in expected.items():
         entry = results.get(job, {})
+        if job in optional and entry.get("result") == "skipped":
+            continue
         if entry.get("result") != "success":
             found.append(f"{job}: {entry.get('result') or 'no result'}")
         reports = entry.get("outputs") or {}
@@ -22,8 +24,9 @@ def problems(expected, results):
 
 
 def main():
-    expected = {job: int(shards or 0) for job, _, shards in (word.partition(":") for word in sys.argv[1:])}
-    found = problems(expected, json.loads(os.environ.get("RESULTS") or "{}"))
+    optional = {word.removesuffix("?") for word in sys.argv[1:] if word.endswith("?")}
+    expected = {job: int(shards or 0) for job, _, shards in (word.removesuffix("?").partition(":") for word in sys.argv[1:])}
+    found = problems(expected, json.loads(os.environ.get("RESULTS") or "{}"), optional)
     if found or not expected:
         sys.exit("ci-result: " + (", ".join(found) or "no job is named"))
     print("ci-result: passed: " + ", ".join(expected))
