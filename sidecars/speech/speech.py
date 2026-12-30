@@ -344,6 +344,7 @@ def remote_transcribe(path, audio, prompt, final, abort=None):
             data.extend(chunk)
             if len(data) > MAX_REMOTE_REPLY:
                 raise ValueError("remote reply too large")
+    remaining()
     answer = json.loads(bytes(data))
     if not isinstance(answer, dict):
         raise ValueError("remote reply is not an object")
@@ -397,6 +398,27 @@ def parec_command(source):
 
 PW_RECORD = Recorder("pw-record", pw_record_command)
 PAREC = Recorder("parec", parec_command)
+SAMPLE_DIR = Path(__file__).resolve().with_name("samples")
+
+
+def sample_files():
+    try:
+        manifest = json.loads((SAMPLE_DIR / "samples.json").read_text(encoding="utf-8"))
+        return {entry["name"]: entry["file"] for entry in manifest["samples"]
+                if re.fullmatch(r"[a-z0-9-]+", entry["name"])
+                and re.fullmatch(r"[a-z0-9-]+\.wav", entry["file"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+SAMPLE_FILES = sample_files()
+
+
+def sample_command(name):
+    return [sys.executable, SAMPLE_DIR / "play.py", SAMPLE_DIR / SAMPLE_FILES[name]]
+
+
+SAMPLE_RECORDER = Recorder("play.py", sample_command)
 
 
 def last_error_line(text, limit=MAX_RECORDER_ERROR_CHARS):
@@ -547,13 +569,16 @@ def choose(recordings):
 
 class Speech:
     def __init__(self, model, sources=None, remotes=None, clock=time.monotonic,
-                 cpu_factory=None, gpu_deadline=GPU_DEADLINE_SECONDS, recorder=_UNSET):
+                 cpu_factory=None, gpu_deadline=GPU_DEADLINE_SECONDS, recorder=_UNSET,
+                 compute_type=None):
         self.cpu_factory = cpu_factory
         self.cpu = None
         self.cpu_lock = threading.Lock()
         self.gpu_deadline = gpu_deadline
         self.clock = clock
         self.model = model
+        self.compute_type = compute_type or (
+            "tinyasr_int4" if isinstance(model, tinyasr.Model) else "whisper_int8")
         self.remotes = remote_routes if remotes is None else remotes
         self.hotwords = ""
         self.warned_missing = False
@@ -637,18 +662,24 @@ class Speech:
                 self.releasing.worker.join()
             self.releasing = None
 
-    def start(self, session, prompt="", language=DEFAULT_LANGUAGE, verbs=()):
+    def start(self, session, prompt="", language=DEFAULT_LANGUAGE, verbs=(), sample=_UNSET):
+        if sample is not _UNSET and (not isinstance(sample, str) or sample not in SAMPLE_FILES):
+            reply({"session": session, "error": "unknown sample"})
+            return
         self.cancel_tail()
         if self.capture is not None:
             return
         take = Take(session, prompt, language, self.remotes().get(language), verbs)
         self.capture = take
         self.session = session
+        if sample is not _UNSET:
+            self.record(take, [sample], SAMPLE_RECORDER)
+            return
         if self.recorder is None:
             take.recorder_failed = True
             return
         if self.sources is not None:
-            self.record(take, self.sources())
+            self.record(take, self.sources(), self.recorder)
             return
         settings = source_settings()
         _, choice, off = settings
@@ -659,7 +690,7 @@ class Speech:
             take.default_check.start()
             return
         take.check_empty_default = choice == "auto"
-        self.record(take, list_sources(self.warn_missing_source, settings))
+        self.record(take, list_sources(self.warn_missing_source, settings), self.recorder)
 
     def check_default(self, take, settings):
         sources = list_sources(settings=settings)
@@ -667,19 +698,19 @@ class Speech:
             if take.interim_abort.is_set():
                 take.released_before_capture = bool(sources)
             else:
-                self.record(take, sources)
+                self.record(take, sources, self.recorder)
 
-    def record(self, take, sources):
+    def record(self, take, sources, recorder):
         for source in sources:
             try:
                 process = subprocess.Popen(
-                    self.recorder.command(source),
+                    recorder.command(source),
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 )
             except OSError as error:
-                take.start_failures.append((self.recorder.program, error))
+                take.start_failures.append((recorder.program, error))
                 continue
-            take.recordings.append(Recording(source or "default", process, self.recorder.program))
+            take.recordings.append(Recording(source or "default", process, recorder.program))
         for recording in take.recordings:
             recording.reader = threading.Thread(
                 target=self.drain, args=(take.session, take, recording), daemon=True,
@@ -898,7 +929,8 @@ class Speech:
                 log(f"verb locale decode failed ({error}); using session transcript", level="WARN")
                 return text
         finally:
-            take.decoded, take.retried = self.clock() - began, bool(stats)
+            take.decoded += self.clock() - began
+            take.retried = bool(stats)
             with self.schedule:
                 self.decoding = False
                 self.finals_pending -= 1
@@ -937,13 +969,13 @@ class Speech:
             self.cancel_tail()
             self.releasing = take
             take.worker = threading.Thread(
-                target=self.finish_take, args=(session, take, True), daemon=True,
+                target=self.finish_take, args=(take, True), daemon=True,
             )
             take.worker.start()
         else:
-            self.finish_take(session, take, False)
+            self.finish_take(take, False)
 
-    def finish_take(self, session, take, transcribe):
+    def finish_recordings(self, take, transcribe):
         released = self.clock()
         if transcribe and take.default_check is not None:
             take.default_check.join()
@@ -978,6 +1010,44 @@ class Speech:
                 stderr.close()
             if not recording.reader.is_alive():
                 finished.append(recording)
+        return finished
+
+    def transcript_message(self, take, text):
+        if take.backend == "remote":
+            engine, compute = "remote", "unknown"
+        else:
+            engine, compute = self.compute_type.split("_", 1)
+            if take.decode_path == "cpu":
+                compute = device.CPU_TYPE
+        if os.environ.get("TEHUTI_SPEECH_RUN_DETAILS") != "1":
+            return {"text": text}
+        return {"text": text, "run": {
+            "engine": engine,
+            "location": take.backend,
+            "compute": compute,
+            "decode_ms": round(take.decoded * 1000),
+            "fallback": bool(take.remote) and take.backend == "local",
+        }}
+
+    def answer(self, take, value):
+        session = take.session
+        reply({"session": session, **value})
+        if take.backend is None:
+            detail = "no decode"
+        else:
+            detail = (f"backend {take.backend}, audio {take.audio_seconds:.1f}s, "
+                      f"queue wait {take.queued:.2f}s, decode {take.decoded:.2f}s, "
+                      f"retry {'yes' if take.retried else 'no'}")
+            if take.decode_path:
+                detail += f", decode path {take.decode_path}"
+            if take.verb_locale:
+                detail += f", verb locale {take.verb_locale}, verb backend local"
+        log(f"session {session}: language {take.language}, {detail}, "
+            f"stop to reply {self.clock() - take.stopped:.2f}s")
+        take.completed.set()
+
+    def finish_take(self, take, transcribe):
+        finished = self.finish_recordings(take, transcribe)
         failed = [recording for recording in finished if recording.failed()]
         working = [recording for recording in finished if not recording.failed()]
 
@@ -993,73 +1063,58 @@ class Speech:
             log_failures()
             return
 
-        def answer(value):
-            reply({"session": session, **value})
-            if take.backend is None:
-                detail = "no decode"
-            else:
-                detail = (f"backend {take.backend}, audio {take.audio_seconds:.1f}s, "
-                          f"queue wait {take.queued:.2f}s, decode {take.decoded:.2f}s, "
-                          f"retry {'yes' if take.retried else 'no'}")
-                if take.decode_path:
-                    detail += f", decode path {take.decode_path}"
-                if take.verb_locale:
-                    detail += f", verb locale {take.verb_locale}, verb backend local"
-            log(f"session {session}: language {take.language}, {detail}, "
-                f"stop to reply {self.clock() - take.stopped:.2f}s")
-            take.completed.set()
-
         if not take.recordings:
             log_failures()
             if take.recorder_failed or take.start_failures:
-                answer({"error": "recorder failed"})
+                self.answer(take, {"error": "recorder failed"})
             elif take.released_before_capture:
-                answer({"error": "silent"})
+                self.answer(take, {"error": "silent"})
             else:
-                answer({"error": "no microphone"})
+                self.answer(take, {"error": "no microphone"})
             return
         if not finished:
             log_failures()
-            answer({"error": "capture did not finish"})
+            self.answer(take, {"error": "capture did not finish"})
             return
         check_default = take.check_empty_default and not any(r.audio for r in finished)
         if not working and not check_default:
             log_failures()
-            answer({"error": "recorder failed"})
+            self.answer(take, {"error": "recorder failed"})
             return
         if not self.transcriptions.acquire(blocking=False):
             log_failures()
-            answer({"error": "busy"})
+            self.answer(take, {"error": "busy"})
             return
 
-        def finish():
-            try:
-                if check_default:
-                    listing = source_listing()
-                    log_failures()
-                    if take.cancelled.is_set():
-                        return
-                    if listing is not None and not listing[0]:
-                        answer({"error": "no microphone"})
-                    else:
-                        answer({"error": "silent" if working else "recorder failed"})
-                    return
-                winner = choose(working)
-                log(f"session {session}: source {winner.source}, "
-                    f"{len(winner.audio)} bytes, peak {winner.peak}", private=True)
-                log_failures()
-                if winner.peak <= SILENCE_PEAK:
-                    answer({"error": "silent"})
-                    return
-                text = self.transcribe_take(take, bytes(winner.audio), final=True)
-                answer({"text": text})
-            except Exception as error:
-                print(f"speech transcription failed: {error}", file=sys.stderr)
-                answer({"error": str(error)})
-            finally:
-                self.transcriptions.release()
+        threading.Thread(target=self.transcribe_recordings,
+                         args=(take, working, check_default, log_failures), daemon=True).start()
 
-        threading.Thread(target=finish, daemon=True).start()
+    def transcribe_recordings(self, take, working, check_default, log_failures):
+        try:
+            if check_default:
+                listing = source_listing()
+                log_failures()
+                if take.cancelled.is_set():
+                    return
+                if listing is not None and not listing[0]:
+                    self.answer(take, {"error": "no microphone"})
+                else:
+                    self.answer(take, {"error": "silent" if working else "recorder failed"})
+                return
+            winner = choose(working)
+            log(f"session {take.session}: source {winner.source}, "
+                f"{len(winner.audio)} bytes, peak {winner.peak}", private=True)
+            log_failures()
+            if winner.peak <= SILENCE_PEAK:
+                self.answer(take, {"error": "silent"})
+                return
+            text = self.transcribe_take(take, bytes(winner.audio), final=True)
+            self.answer(take, self.transcript_message(take, text))
+        except Exception as error:
+            print(f"speech transcription failed: {error}", file=sys.stderr)
+            self.answer(take, {"error": str(error)})
+        finally:
+            self.transcriptions.release()
 
     def close(self):
         self.cancel_tail()
@@ -1097,7 +1152,7 @@ def run(stream, speech, device=None, on_ready=None):
                 log("unknown speech command ignored")
                 continue
             if (isinstance(command, dict) and "start" in command
-                    and set(command) <= {"start", "prompt", "language", "verbs"}
+                    and set(command) <= {"start", "prompt", "language", "verbs", "sample"}
                     and type(command["start"]) is int and command["start"] >= 0
                     and isinstance(command.get("prompt", ""), str) and "\0" not in command.get("prompt", "")
                     and isinstance(command.get("language", DEFAULT_LANGUAGE), str)
@@ -1105,7 +1160,7 @@ def run(stream, speech, device=None, on_ready=None):
                     and valid_verbs(command.get("verbs", []))):
                 speech.start(command["start"], " ".join(command.get("prompt", "").split()[:100]),
                              command.get("language", DEFAULT_LANGUAGE),
-                             **({"verbs": command["verbs"]} if "verbs" in command else {}))
+                             **{key: command[key] for key in ("verbs", "sample") if key in command})
             elif (set(command) == {"stop", "transcribe"}
                   and type(command["stop"]) is int and command["stop"] >= 0
                   and type(command["transcribe"]) is bool):
@@ -1153,7 +1208,7 @@ def main(stream):
     device.reexec_with_cuda_libraries()
     choice = select_engine()
     speech = Speech(choice.model, cpu_factory=cpu_model if choice.device == "cuda" else None,
-                    recorder=select_recorder(log))
+                    recorder=select_recorder(log), compute_type=choice.compute_type)
 
     preload = choice.model.preload if isinstance(choice.model, tinyasr.Model) else None
     if preload is None:

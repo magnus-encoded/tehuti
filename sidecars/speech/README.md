@@ -102,13 +102,42 @@ Commands and replies are one JSON object per line, capped at 64 KiB:
 {"start":0}
 {"stop":0,"transcribe":true}
 {"ready":true}
-{"session":0,"text":"confirm"}
+{"session":0,"text":"confirm","run":{"engine":"whisper","location":"local","compute":"int8","decode_ms":240,"fallback":false}}
 {"session":1,"error":"model failed"}
 {"session":2,"error":"silent"}
 {"session":3,"error":"recorder failed"}
 {"session":4,"error":"no microphone"}
 {"warning":"source missing"}
 ```
+
+To play a [listed sample](samples/README.md), send
+`{"start":5,"sample":"en-pop-the-hood","language":"en"}`. The player streams
+the file at normal speed without opening a microphone. Send the usual stop
+after playback to transcribe the whole clip. An earlier stop uses the usual
+recording tail. An unlisted name returns `{"session":5,"error":"unknown sample"}`.
+
+Set `TEHUTI_SPEECH_RUN_DETAILS=1` to add `run` to every final text reply.
+Without it a reply has only `session` and `text`, so a Tehuti that started
+before an update still reads it. `run` reports the primary engine and location.
+`decode_ms` measures the successful decode, including any extra verb pass.
+For a remote result it includes the socket round trip. The remote protocol
+does not report a model or compute type, so `engine` is `remote` and
+`compute` is `unknown`. If the remote request fails, the reply names the
+local engine, reports its decode time and sets `fallback` to `true`.
+
+For a private test socket, run the following from the repository root.
+
+```sh
+directory=$(mktemp -d)
+python3 sidecars/speech/remote_test_server.py --socket "$directory/speech.sock" --language en
+```
+
+The server selects the local engine with the same environment variables as
+the sidecar. It prints `{"ready":true}` when ready. Use one socket per language
+because requests carry only a final (`G`) or preview (`J`) marker, the UTF-8
+prompt, a zero byte and raw PCM. For contract tests, pass `--mode refuse`,
+`busy`, `late`, `cut-short` or `oversized`. These modes skip model loading.
+`--delay` sets the late reply delay in seconds and defaults to 31.
 
 The `source missing` warning is sent at most once per sidecar run, when the
 saved microphone is missing and another source is available. The sidecar

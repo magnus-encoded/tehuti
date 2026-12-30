@@ -157,11 +157,14 @@ class Model:
         weakref.finalize(self, self.api.tinyasr_free, handle).atexit = False
         return handle
 
-    def preload(self):
+    def preload(self, *, background=True):
         if not self.loading.acquire(blocking=False):
             return
         if self.nordic:
             self.loading.release()
+            return
+        if not background:
+            self.load_nordic()
             return
         try:
             threading.Thread(target=self.load_nordic, daemon=True).start()
