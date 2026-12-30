@@ -1019,6 +1019,8 @@ class Speech:
             engine, compute = self.compute_type.split("_", 1)
             if take.decode_path == "cpu":
                 compute = device.CPU_TYPE
+        if os.environ.get("TEHUTI_SPEECH_RUN_DETAILS") != "1":
+            return {"text": text}
         return {"text": text, "run": {
             "engine": engine,
             "location": take.backend,

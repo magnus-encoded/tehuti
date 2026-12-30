@@ -80,6 +80,7 @@ class SpeechContractTests(unittest.TestCase):
             "XDG_CONFIG_HOME": str(self.directory),
             "TEHUTI_LOG_FILE": str(self.directory / "speech.log"),
             "TEHUTI_SPEECH_TAIL_MS": "default=0",
+            "TEHUTI_SPEECH_RUN_DETAILS": "1",
         }))
         self.local = ContractModel("local words")
         self.remote = ContractModel("remote words")
@@ -170,6 +171,13 @@ class SpeechContractTests(unittest.TestCase):
         return speech.Speech(self.local, sources=lambda: [None], recorder=recorder,
                              remotes=lambda: routes, compute_type=compute_type,
                              clock=lambda: self.local.elapsed + self.remote.elapsed)
+
+    def test_reply_keeps_two_fields_until_run_details_are_asked_for(self):
+        with patch.dict(os.environ):
+            del os.environ["TEHUTI_SPEECH_RUN_DETAILS"]
+            client = self.client({})
+            reply, = self.exchange(client, self.take(client))
+        self.assertEqual(reply, {"session": 1, "text": "local words"})
 
     def test_reply_names_engine_location_and_time(self):
         remote = self.server("real", language="no")

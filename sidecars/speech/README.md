@@ -116,7 +116,9 @@ the file at normal speed without opening a microphone. Send the usual stop
 after playback to transcribe the whole clip. An earlier stop uses the usual
 recording tail. An unlisted name returns `{"session":5,"error":"unknown sample"}`.
 
-Every final text reply reports the primary engine and location.
+Set `TEHUTI_SPEECH_RUN_DETAILS=1` to add `run` to every final text reply.
+Without it a reply has only `session` and `text`, so a Tehuti that started
+before an update still reads it. `run` reports the primary engine and location.
 `decode_ms` measures the successful decode, including any extra verb pass.
 For a remote result it includes the socket round trip. The remote protocol
 does not report a model or compute type, so `engine` is `remote` and
