@@ -97,13 +97,10 @@ fn started(log: &str) -> usize {
 )]
 fn speech_location_row_needs_a_remote_language() -> TestResult {
     let root = tempfile::tempdir()?;
-    let display = Display::<Compositor>::new()?;
-    let mut compositor = Compositor::new(&display.handle())?;
-    open_engines(&mut compositor, root.path())?;
-    assert_eq!(compositor.settings().input.rows()[SPEECH_LOCATION_ROW], 0);
-    press(&mut compositor, ButtonName::DpadDown);
+    let (tiles, _, focus) = open_and_move_down(root.path(), 1)?;
+    assert_eq!(tiles, 0);
     assert_eq!(
-        compositor.settings().input.focus.row,
+        focus,
         InputSettings::MODALITY_LOG_ROW,
         "moving down skips the absent row"
     );
@@ -112,26 +109,38 @@ fn speech_location_row_needs_a_remote_language() -> TestResult {
         root.path().join("speech.toml"),
         "[remote]\nBAD = \"/a\"\nno = 3\n",
     )?;
-    let display = Display::<Compositor>::new()?;
-    let mut compositor = Compositor::new(&display.handle())?;
-    open_engines(&mut compositor, root.path())?;
-    assert_eq!(compositor.settings().input.rows()[SPEECH_LOCATION_ROW], 0);
+    let (tiles, languages, _) = open_and_move_down(root.path(), 0)?;
+    assert_eq!((tiles, languages.len()), (0, 0));
 
     with_remote_language(root.path())?;
-    let display = Display::<Compositor>::new()?;
-    let mut compositor = Compositor::new(&display.handle())?;
-    open_engines(&mut compositor, root.path())?;
-    assert_eq!(compositor.settings().input.rows()[SPEECH_LOCATION_ROW], 2);
-    assert_eq!(compositor.settings().input.remote_languages, ["no"]);
-    press(&mut compositor, ButtonName::DpadDown);
-    assert_eq!(compositor.settings().input.focus.row, SPEECH_LOCATION_ROW);
-    press(&mut compositor, ButtonName::DpadDown);
+    let (tiles, languages, focus) = open_and_move_down(root.path(), 1)?;
+    assert_eq!((tiles, languages), (2, vec!["no".to_owned()]));
+    assert_eq!(focus, SPEECH_LOCATION_ROW);
+    let (_, _, focus) = open_and_move_down(root.path(), 2)?;
     assert_eq!(
-        compositor.settings().input.focus.row,
+        focus,
         InputSettings::MODALITY_LOG_ROW,
         "the rows below stay reachable"
     );
     Ok(())
+}
+
+fn open_and_move_down(
+    directory: &Path,
+    downs: usize,
+) -> Result<(usize, Vec<String>, usize), Box<dyn core::error::Error>> {
+    let display = Display::<Compositor>::new()?;
+    let mut compositor = Compositor::new(&display.handle())?;
+    open_engines(&mut compositor, directory)?;
+    for _ in 0..downs {
+        press(&mut compositor, ButtonName::DpadDown);
+    }
+    let input = &compositor.settings().input;
+    Ok((
+        input.rows()[SPEECH_LOCATION_ROW],
+        input.remote_languages.clone(),
+        input.focus.row,
+    ))
 }
 
 #[test]
