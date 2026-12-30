@@ -8,7 +8,7 @@ use super::{
 use tehuti_core::{
     dispatch::{
         CONTROLLER_ROW, CONTROLLER_SETTINGS_ROW, InputSettings, MICROPHONE_ROW, MicKind, MicrophoneChoice,
-        Origin, PadKind, REMOTE_ROW, SPEECH_ENGINE_ROW, Settings, SpeechEngine, TALK_OPTIONS,
+        Origin, PadKind, REMOTE_ROW, SPEECH_ENGINE_ROW, SPEECH_LOCATION_ROW, Settings, SpeechEngine, SpeechLocation, TALK_OPTIONS,
     },
     tiles::{Focus, clamp},
 };
@@ -312,6 +312,7 @@ impl Canvas {
         self.controller_settings_row(settings, &grid, focus);
         self.microphone_row(settings, &grid, focus);
         self.speech_engine_row(settings, &grid, focus);
+        self.speech_location_row(settings, &grid, focus);
         self.remote_row(settings, &grid, focus);
         if let Some(corner) = self.tile_frame(
             &grid,
@@ -629,6 +630,27 @@ impl Canvas {
                     12,
                     WHITE,
                 );
+            }
+        }
+    }
+
+    fn speech_location_row(&mut self, settings: &Settings, grid: &Grid, focus: Focus) {
+        let side = grid.side();
+        if settings.input.remote_languages.is_empty() {
+            return;
+        }
+        if let Some((left, top)) = grid.origin(SPEECH_LOCATION_ROW, 0) {
+            self.text(left, top.saturating_sub(28), "SPEECH LOCATION", 2, AMBER);
+        }
+        let languages = settings.input.remote_languages.join(" ").to_uppercase();
+        for (column, location) in SpeechLocation::OPTIONS.into_iter().enumerate() {
+            let marked = location == settings.input.speech_location;
+            if let Some((left, top)) = self.tile_frame(grid, (SPEECH_LOCATION_ROW, column), focus, marked) {
+                let lines = match location {
+                    SpeechLocation::Local => vec!["THIS".to_owned(), "MACHINE".to_owned()],
+                    SpeechLocation::Remote => vec!["REMOTE".to_owned(), languages.clone()],
+                };
+                self.tile_text((left, top, side, side), &lines, 8, WHITE);
             }
         }
     }

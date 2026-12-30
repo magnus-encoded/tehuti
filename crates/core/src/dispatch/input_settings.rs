@@ -130,6 +130,25 @@ impl SpeechEngine {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SpeechLocation {
+    Local,
+    #[default]
+    Remote,
+}
+
+impl SpeechLocation {
+    pub const OPTIONS: [Self; 2] = [Self::Local, Self::Remote];
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::Remote => "remote",
+        }
+    }
+}
+
 /// Which capture sources push-to-talk records.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum MicrophoneChoice {
@@ -179,8 +198,9 @@ pub const CONTROLLER_ROW: usize = 0;
 pub const CONTROLLER_SETTINGS_ROW: usize = 1;
 pub const MICROPHONE_ROW: usize = 2;
 pub const SPEECH_ENGINE_ROW: usize = 3;
+pub const SPEECH_LOCATION_ROW: usize = 4;
 /// Hosts that may send a remote microphone; confirm connects to one.
-pub const REMOTE_ROW: usize = 4;
+pub const REMOTE_ROW: usize = 5;
 
 /// The push-to-talk tiles of a controller's row, after ENABLED: the context's own button, then the two a pad can lend.
 pub const TALK_OPTIONS: [Option<tehuti_protocol::ButtonName>; 3] = [
@@ -255,6 +275,8 @@ pub struct InputSettings {
     pub microphones: Vec<Microphone>,
     pub microphone: MicrophoneChoice,
     pub speech_engine: SpeechEngine,
+    pub speech_location: SpeechLocation,
+    pub remote_languages: Vec<String>,
     pub active_controller: Option<String>,
     /// What the user chose per pad; a pad with no entry has the defaults.
     pub pads: std::collections::BTreeMap<crate::pad::PadId, crate::pad::PadSettings>,
@@ -274,7 +296,7 @@ impl InputSettings {
     pub const PRESS_BUTTON_COLUMN: usize = TALK_OPTIONS.len() + 1;
     pub const DEADZONE_COLUMN: usize = Self::PRESS_BUTTON_COLUMN + 1;
     pub const RECENTRE_COLUMN: usize = Self::DEADZONE_COLUMN + 1;
-    pub const MODALITY_LOG_ROW: usize = 5;
+    pub const MODALITY_LOG_ROW: usize = 6;
 
     /// The controller whose tile or settings row has focus.
     #[must_use]
@@ -284,7 +306,7 @@ impl InputSettings {
 
     /// The tiles in each row; the controller rows may be empty, the microphone row never is.
     #[must_use]
-    pub fn rows(&self) -> [usize; 6] {
+    pub fn rows(&self) -> [usize; 7] {
         [
             self.controllers.len(),
             if self.controllers.is_empty() {
@@ -294,6 +316,11 @@ impl InputSettings {
             },
             self.microphone_options().len(),
             SpeechEngine::OPTIONS.len(),
+            if self.remote_languages.is_empty() {
+                0
+            } else {
+                SpeechLocation::OPTIONS.len()
+            },
             self.remote_hosts.len(),
             1,
         ]

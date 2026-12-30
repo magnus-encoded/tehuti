@@ -4,7 +4,7 @@ use super::{
     Effect,
     input_settings::{
         CONTROLLER_ROW, CONTROLLER_SETTINGS_ROW, ControllerChoice, InputSettings, MICROPHONE_ROW, REMOTE_ROW,
-        SPEECH_ENGINE_ROW, SpeechEngine, TALK_OPTIONS,
+        SPEECH_ENGINE_ROW, SPEECH_LOCATION_ROW, SpeechEngine, SpeechLocation, TALK_OPTIONS,
     },
     listening::{Listening, Outcome},
 };
@@ -173,6 +173,11 @@ impl Settings {
     }
 
     /// Sets the hosts offered for a remote microphone; an empty list hides the row.
+    pub(super) fn configure_speech_routing(&mut self, location: SpeechLocation, languages: Vec<String>) {
+        self.input.speech_location = location;
+        self.input.remote_languages = languages;
+    }
+
     pub(super) fn configure_remote_hosts(&mut self, hosts: Vec<String>) {
         self.input.remote_hosts = hosts;
         self.keep_input_focus();
@@ -693,6 +698,14 @@ impl Settings {
                 {
                     self.input.speech_engine = engine;
                     effects.push(Effect::SettingsSpeechEngine(engine));
+                }
+            }
+            SPEECH_LOCATION_ROW => {
+                if let Some(&location) = SpeechLocation::OPTIONS.get(focus.col)
+                    && location != self.input.speech_location
+                {
+                    self.input.speech_location = location;
+                    effects.push(Effect::SettingsSpeechLocation(location));
                 }
             }
             REMOTE_ROW => self.connect_remote(focus.col, effects),

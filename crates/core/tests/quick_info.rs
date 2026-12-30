@@ -56,6 +56,7 @@ mod quick_info {
             | Effect::RecentreController(_)
             | Effect::SettingsMicrophone(_)
             | Effect::SettingsSpeechEngine(_)
+            | Effect::SettingsSpeechLocation(_)
             | Effect::SettingsControllerEnabled { .. }
             | Effect::SettingsMicrophoneEnabled { .. }
             | Effect::ListMicrophones

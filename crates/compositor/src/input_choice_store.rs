@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 use std::{io, io::Write as _, path::PathBuf};
 
 use tehuti_core::bar_corner::{Corner, Item};
-use tehuti_core::dispatch::{ControllerChoice, Microphone, MicrophoneChoice, RelayState, SpeechEngine};
+use tehuti_core::dispatch::{
+    ControllerChoice, Microphone, MicrophoneChoice, RelayState, SpeechEngine, SpeechLocation,
+};
 use tehuti_protocol::ButtonName;
 
 const PRESSED: &str = "controller-pressed.json";
@@ -126,6 +128,53 @@ impl Store {
 
     pub(crate) fn set_speech_engine(&self, engine: SpeechEngine) -> io::Result<()> {
         self.replace("speech-engine", engine.name())
+    }
+
+    pub(crate) fn speech_location(&self) -> SpeechLocation {
+        match std::fs::read_to_string(self.directory.join("speech-location")) {
+            Ok(value) => match value.trim() {
+                "local" => SpeechLocation::Local,
+                "remote" => SpeechLocation::Remote,
+                unknown => {
+                    tracing::warn!(unknown, "unknown speech location, using remote");
+                    SpeechLocation::Remote
+                }
+            },
+            Err(error) => {
+                if error.kind() != io::ErrorKind::NotFound {
+                    tracing::warn!(%error, "speech location unreadable, using remote");
+                }
+                SpeechLocation::Remote
+            }
+        }
+    }
+
+    pub(crate) fn set_speech_location(&self, location: SpeechLocation) -> io::Result<()> {
+        self.replace("speech-location", location.name())
+    }
+
+    pub(crate) fn remote_languages(&self) -> Vec<String> {
+        let Ok(text) = std::fs::read_to_string(self.directory.join("speech.toml")) else {
+            return Vec::new();
+        };
+        let Ok(table) = text.parse::<toml::Table>() else {
+            return Vec::new();
+        };
+        table
+            .get("remote")
+            .and_then(toml::Value::as_table)
+            .map(|remote| {
+                remote
+                    .iter()
+                    .filter(|(language, path)| {
+                        path.is_str()
+                            && (2..=8).contains(&language.len())
+                            && language.bytes().all(|byte| byte.is_ascii_lowercase())
+                    })
+                    .map(|(language, _)| language.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     /// # Errors

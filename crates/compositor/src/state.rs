@@ -3118,6 +3118,10 @@ impl Compositor {
         if speech_engine != self.settings().input.speech_engine {
             self.switch_speech_engine(speech_engine);
         }
+        let _routing_rejection = self.dispatch(DispatchInput::SpeechRouting {
+            location: store.speech_location(),
+            remote_languages: store.remote_languages(),
+        });
         self.input_choices = Some(store);
         self.reload_corner();
         let _rejection = self.dispatch(DispatchInput::InputChoices {
@@ -3337,6 +3341,10 @@ impl Compositor {
                     },
                 ]));
                 self.remote_host_listing = None;
+                let _routing_rejection = self.dispatch(DispatchInput::SpeechRouting {
+                    location: tehuti_core::dispatch::SpeechLocation::Remote,
+                    remote_languages: vec!["no".to_owned()],
+                });
                 let _hosts_rejection = self.dispatch(DispatchInput::RemoteHosts(vec![
                     "desk-pc".to_owned(),
                     "laptop.tail1234.ts.net".to_owned(),
@@ -3507,6 +3515,7 @@ impl Compositor {
             | DispatchEffect::PersistController(_)
             | DispatchEffect::SettingsMicrophone(_)
             | DispatchEffect::SettingsSpeechEngine(_)
+            | DispatchEffect::SettingsSpeechLocation(_)
             | DispatchEffect::SettingsControllerEnabled { .. }
             | DispatchEffect::SettingsMicrophoneEnabled { .. }
             | DispatchEffect::ListMicrophones
@@ -3891,6 +3900,9 @@ impl Compositor {
             DispatchEffect::RecentreController(name) => self.recentre_requests.push(name),
             DispatchEffect::PersistController(choice) => self.choose_controller(&choice, true),
             DispatchEffect::SettingsSpeechEngine(engine) => self.choose_speech_engine(engine),
+            DispatchEffect::SettingsSpeechLocation(location) => {
+                self.save_input_choice(|store| store.set_speech_location(location));
+            }
             DispatchEffect::SettingsMicrophone(choice) => self.choose_microphone(&choice),
             DispatchEffect::SettingsControllerEnabled { name, enabled } => {
                 tracing::info!(%name, enabled, "controller enabled");
