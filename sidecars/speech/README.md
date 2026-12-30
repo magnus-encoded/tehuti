@@ -202,13 +202,14 @@ and duplicates, ignoring case. Whisper admits whole entries while they fit
 within 64 Whisper tokens, in order: personal names, Tehuti, context labels, projects, skills, phrases,
 applications. The candidate message is capped at 30 KiB. Every application is a
 candidate, including applications without a context. Oversized entries are
-skipped. Transcription, live preview and the VAD retry use the same hotwords.
+skipped. Transcription and live preview use the same hotwords.
 Capture starts optionally include `prompt`: the first alphabetic phrase for each
 distinct action in the focused context, followed by global actions, capped at
 100 words. With no focused context, only global actions contribute. The sidecar
 snapshots this prompt per capture and passes it as `initial_prompt` for live
-preview, final transcription and the VAD retry. Starts without a prompt remain
-valid. tinyasr receives the cleaned list and the prompt as separate context
+preview and final transcription. Starts without a prompt remain valid. The
+Whisper retry without VAD gets no prompt and no hotwords, because Whisper
+repeats them when a take holds only noise. tinyasr receives the cleaned list and the prompt as separate context
 fields. It puts no token limit on the list.
 
 Contexts can map a prefix followed by a free tail:
