@@ -11,6 +11,53 @@ use tehuti_core::dispatch::SpeechEngine;
 use tehuti_core::speech::{SpeechEffect, SpeechFailure, SpeechInput};
 use tehuti_protocol::{MAX_MESSAGE_BYTES, Text};
 
+pub mod check;
+mod trial;
+pub use trial::{Expectation, Sample, SpeechTrial};
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct SpeechRun {
+    pub engine: String,
+    pub location: String,
+    pub compute: String,
+    pub decode_ms: u64,
+    pub fallback: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpeechReply {
+    pub input: SpeechInput,
+    pub run: Option<SpeechRun>,
+}
+
+impl SpeechReply {
+    #[must_use]
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let mut value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+        let fields = value.as_object_mut()?;
+        let run = if fields.contains_key("text") || fields.contains_key("error") {
+            fields
+                .remove("run")
+                .map(serde_json::from_value)
+                .transpose()
+                .ok()?
+        } else {
+            None
+        };
+        Some(Self {
+            input: parse_input(&value)?,
+            run,
+        })
+    }
+
+    const fn unavailable() -> Self {
+        Self {
+            input: SpeechInput::Unavailable,
+            run: None,
+        }
+    }
+}
+
 #[derive(Debug)]
 struct Running {
     child: Child,
@@ -51,6 +98,7 @@ enum Supervision {
 pub struct SpeechProcess {
     command: Vec<OsString>,
     engine: SpeechEngine,
+    private_root: Option<std::path::PathBuf>,
     running: Option<Running>,
     restart: crate::child_process::Restart,
     supervision: Supervision,
@@ -64,6 +112,7 @@ impl SpeechProcess {
         Self {
             command,
             engine: SpeechEngine::default(),
+            private_root: None,
             running: None,
             restart: crate::child_process::Restart::default(),
             supervision: Supervision::Starting { tries_left: 3 },
@@ -93,12 +142,24 @@ impl SpeechProcess {
         self.running.as_ref().and_then(|running| running.device.as_ref())
     }
 
+    fn sidecar_command(&self, program: &std::ffi::OsStr) -> std::process::Command {
+        let mut command = crate::child_process::command(program);
+        if let Some(root) = &self.private_root {
+            let _private = command
+                .env("XDG_CONFIG_HOME", root.join("config"))
+                .env("XDG_STATE_HOME", root.join("state"))
+                .env_remove("TEHUTI_SPEECH_SOURCE");
+        }
+        command
+    }
+
     fn start(&self) -> io::Result<Running> {
         let (program, arguments) = self
             .command
             .split_first()
             .ok_or_else(|| io::Error::other("empty speech command"))?;
-        let mut child = crate::child_process::command(program)
+        let mut child = self
+            .sidecar_command(program)
             .args(arguments)
             .env("TEHUTI_SPEECH_ENGINE", self.engine.name())
             .process_group(0)
@@ -207,10 +268,24 @@ impl SpeechProcess {
         language: Option<&str>,
         verbs: &[tehuti_protocol::Verb],
     ) -> io::Result<()> {
+        self.send_capture(effect, prompt, language, verbs, None)
+    }
+
+    fn send_capture(
+        &mut self,
+        effect: &SpeechEffect,
+        prompt: &str,
+        language: Option<&str>,
+        verbs: &[tehuti_protocol::Verb],
+        sample: Option<&str>,
+    ) -> io::Result<()> {
         let value = match effect {
             SpeechEffect::Start { session } => {
                 let mut fields = serde_json::Map::new();
                 fields.extend([("start".to_owned(), serde_json::json!(session))]);
+                if let Some(sample) = sample {
+                    fields.extend([("sample".to_owned(), sample.into())]);
+                }
                 if !prompt.is_empty() {
                     fields.extend([("prompt".to_owned(), prompt.into())]);
                 }
@@ -282,6 +357,13 @@ impl SpeechProcess {
 
     /// Polls bounded pipe work and supervises children with capped restart backoff.
     pub fn poll(&mut self, elapsed: core::time::Duration) -> Vec<SpeechInput> {
+        self.poll_replies(elapsed)
+            .into_iter()
+            .map(|reply| reply.input)
+            .collect()
+    }
+
+    pub fn poll_replies(&mut self, elapsed: core::time::Duration) -> Vec<SpeechReply> {
         if self.supervision == Supervision::Stopped {
             return Vec::new();
         }
@@ -294,7 +376,7 @@ impl SpeechProcess {
                 }
                 Err(error) => {
                     self.failed(&error, None);
-                    return vec![SpeechInput::Unavailable];
+                    return vec![SpeechReply::unavailable()];
                 }
             }
         }
@@ -332,7 +414,7 @@ impl SpeechProcess {
                     .map(str::to_owned);
                 self.running = None;
                 self.failed(&error, detail.as_deref());
-                vec![SpeechInput::Unavailable]
+                vec![SpeechReply::unavailable()]
             }
         }
     }
@@ -372,7 +454,7 @@ impl Running {
     }
 
     /// Interprets one complete reply line from the sidecar.
-    fn handle_line(&mut self) -> Option<SpeechInput> {
+    fn handle_line(&mut self) -> Option<SpeechReply> {
         if is_warning(&self.input, "engine unavailable") {
             self.engine_unavailable = true;
             return None;
@@ -382,24 +464,26 @@ impl Running {
             self.source_missing = true;
             return None;
         }
-        let Some(input) = parse_reply(&self.input) else {
+        let Some(reply) = SpeechReply::parse(&self.input) else {
             tracing::warn!(
                 reply = %String::from_utf8_lossy(&self.input),
                 "speech reply ignored: unrecognized"
             );
             return None;
         };
-        if input == SpeechInput::Available {
+        if reply.input == SpeechInput::Available {
             self.device = parse_ready_device(&self.input);
             tracing::info!(device = ?self.device, "speech sidecar ready");
             self.ready = true;
         }
-        Some(input)
+        Some(reply)
     }
 
-    fn poll(&mut self) -> io::Result<Vec<SpeechInput>> {
+    fn poll(&mut self) -> io::Result<Vec<SpeechReply>> {
         let inputs = self.read_replies()?;
-        if let Some(status) = self.child.try_wait()? {
+        if inputs.is_empty()
+            && let Some(status) = self.child.try_wait()?
+        {
             tracing::warn!(%status, "speech sidecar exited");
             return Err(io::Error::other(format!("speech exited: {status}")));
         }
@@ -424,11 +508,12 @@ impl Running {
         Ok(inputs)
     }
 
-    fn read_replies(&mut self) -> io::Result<Vec<SpeechInput>> {
+    fn read_replies(&mut self) -> io::Result<Vec<SpeechReply>> {
         let mut inputs = Vec::new();
         let mut bytes = [0; 4096];
         for _attempt in 0..16 {
             match self.stdout.read(&mut bytes) {
+                Ok(0) if !inputs.is_empty() => break,
                 Ok(0) => return Err(io::Error::other("speech stdout closed")),
                 Ok(count) => {
                     for byte in bytes.get(..count).unwrap_or_default() {
@@ -514,8 +599,7 @@ fn is_warning(bytes: &[u8], warning: &str) -> bool {
         .is_ok_and(|value| value == serde_json::json!({ "warning": warning }))
 }
 
-fn parse_reply(bytes: &[u8]) -> Option<SpeechInput> {
-    let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+fn parse_input(value: &serde_json::Value) -> Option<SpeechInput> {
     let fields = value.as_object()?;
     let ready_fields = if fields.contains_key("device") && fields.contains_key("compute_type") {
         if fields
@@ -558,6 +642,10 @@ fn parse_reply(bytes: &[u8]) -> Option<SpeechInput> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse_reply(bytes: &[u8]) -> Option<SpeechInput> {
+        SpeechReply::parse(bytes).map(|reply| reply.input)
+    }
 
     #[test]
     fn ready_reply_names_the_device_shown_in_settings() {

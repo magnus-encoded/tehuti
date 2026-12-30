@@ -392,6 +392,16 @@ pub enum SetupError {
     DesktopEntries(#[from] std::io::Error),
 }
 
+impl tehuti_core::SpeechContext for Compositor {
+    fn speech_state(&self) -> tehuti_core::dispatch::State {
+        self.dispatch.clone()
+    }
+
+    fn speech_plugin(&self, event: &tehuti_protocol::Event) -> Option<String> {
+        self.plugins.as_ref()?.speech_owner(event)
+    }
+}
+
 impl Compositor {
     /// The compiled map shared by Wayland and X11 clients.
     #[must_use]

@@ -1935,6 +1935,7 @@ pub mod verbs;
 pub mod plugin;
 
 pub mod dispatch;
+pub use dispatch::preview::{SpeechCommand, SpeechContext, SpeechPreview, preview_speech};
 
 pub mod tiles;
 

@@ -390,6 +390,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         Ok(tehuti::cli::Invocation::InstallSkill(path)) => return install_skill(path),
         Ok(tehuti::cli::Invocation::KeyboardReport(path)) => return keyboard_report(path),
         Ok(tehuti::cli::Invocation::SpeechReport(path)) => return speech_report(path),
+        Ok(tehuti::cli::Invocation::SpeechCheck(rest)) => return Ok(tehuti::speech::check::run(&rest)),
         Ok(tehuti::cli::Invocation::Session {
             context_directory,
             application,
