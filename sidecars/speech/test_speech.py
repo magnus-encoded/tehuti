@@ -451,6 +451,38 @@ class SpeechTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 module.remote_transcribe(path, b"\x00\x10" * 10, "", final=True)
 
+    def test_local_location_skips_the_remote_route(self):
+        received = []
+
+        class Model:
+            def __init__(self):
+                self.languages = []
+
+            def transcribe(self, path, **options):
+                self.languages.append(options["language"])
+                return iter([]), None
+
+        model = Model()
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+                os.environ, {"XDG_CONFIG_HOME": directory, "TEHUTI_LOG_FILE": directory + "/log"}):
+            path = self.serve(directory, b'{"text": "hei"}\n', 3, received)
+            settings = os.path.join(directory, "tehuti")
+            os.mkdir(settings)
+            with open(os.path.join(settings, "speech.toml"), "w") as saved:
+                saved.write(f'[remote]\nno = "{path}"\n')
+            speech = module.Speech(model, sources=lambda: [])
+            for location, heard in ((None, "hei"), ("local\n", ""), ("remote\n", "hei"), ("elsewhere\n", "hei")):
+                if location:
+                    with open(os.path.join(settings, "speech-location"), "w") as saved:
+                        saved.write(location)
+                speech.capture = None
+                speech.start(1, "", "no")
+                with self.subTest(location=location):
+                    self.assertEqual(
+                        speech.transcribe_take(speech.capture, b"\x00\x10" * 24000, final=True), heard)
+        self.assertEqual(len(received), 3, "the local choice opens no socket")
+        self.assertEqual(set(model.languages), {"no"})
+
     def test_speech_toml_maps_languages_to_absolute_sockets_and_skips_bad_entries(self):
         with tempfile.TemporaryDirectory() as directory:
             os.mkdir(os.path.join(directory, "tehuti"))

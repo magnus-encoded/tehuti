@@ -294,6 +294,19 @@ def remote_sockets():
     return sockets
 
 
+def remote_routes():
+    return {} if saved_location() == "local" else remote_sockets()
+
+
+def saved_location():
+    root = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    try:
+        with open(os.path.join(root, "tehuti", "speech-location"), encoding="utf-8") as saved:
+            return saved.read().strip()
+    except (OSError, ValueError):
+        return ""
+
+
 def remote_transcribe(path, audio, prompt, final, abort=None):
     """Text from a remote transcription socket within one total deadline.
 
@@ -541,7 +554,7 @@ class Speech:
         self.gpu_deadline = gpu_deadline
         self.clock = clock
         self.model = model
-        self.remotes = remote_sockets if remotes is None else remotes
+        self.remotes = remote_routes if remotes is None else remotes
         self.hotwords = ""
         self.warned_missing = False
         self.sources = sources
