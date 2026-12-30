@@ -1,0 +1,11 @@
+{
+  "whisper": ["en-pause", "no-sentence-0", "no-sentence-1", "no-sentence-5"],
+  "tinyasr": [
+    "en-new-tab",
+    "en-new-tab-noisy",
+    "en-pop-the-hood-noisy",
+    "en-pause",
+    "en-play",
+    "en-workspace-two"
+  ]
+}

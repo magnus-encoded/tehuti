@@ -12,6 +12,7 @@ usage: tehuti <context-directory> [application] [arguments...]
        tehuti --install-skill [path]
        tehuti --keyboard-report [log-file]
        tehuti --speech-report [log-file]
+       tehuti speech-check [--engine whisper|tinyasr] [--location local|remote] [--sample NAME]...
        tehuti ctl [--json] [--socket PATH] COMMAND
        tehuti config commands
        tehuti config share <context> <section>... [--as <name>]
@@ -33,6 +34,7 @@ pub enum Invocation {
     /// Print the keyboard report from the modality log at the given path, or the default one.
     KeyboardReport(Option<OsString>),
     SpeechReport(Option<OsString>),
+    SpeechCheck(Vec<OsString>),
     /// Start the compositor with this context directory and optional first client.
     Session {
         context_directory: OsString,
@@ -119,6 +121,9 @@ pub fn parse_with(
 ) -> Result<Invocation, UsageError> {
     let mut arguments = arguments.into_iter().peekable();
     let first = arguments.next().ok_or(UsageError::MissingContextDirectory)?;
+    if first == "speech-check" {
+        return Ok(Invocation::SpeechCheck(arguments.collect()));
+    }
     if first == "ctl" {
         return Ok(Invocation::Ctl(arguments.collect()));
     }

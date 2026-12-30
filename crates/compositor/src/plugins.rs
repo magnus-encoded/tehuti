@@ -567,28 +567,46 @@ impl Plugins {
         let Event::Speech { text } = event else {
             return None;
         };
-        let owners = self.verb_owners();
+        let (matched, clash) = self.match_verb(text.as_str());
         self.utterance_focus = UtteranceFocus::Live;
+        let matched = matched?;
+        if clash
+            && self
+                .logged_clashes
+                .insert((matched.plugin, matched.verb.to_lowercase()))
+        {
+            tracing::warn!(verb = %matched.verb, "a focused application's verb shadows a global verb");
+        }
+        Some(matched)
+    }
+
+    pub(crate) fn speech_owner(&self, event: &Event) -> Option<String> {
+        let Event::Speech { text } = event else {
+            return None;
+        };
+        let index = self
+            .match_verb(text.as_str())
+            .0
+            .map(|matched| matched.plugin)
+            .or_else(|| self.entries.iter().position(|entry| self.matches(entry, event)))?;
+        self.plugin_id(index)
+    }
+
+    fn match_verb(&self, phrase: &str) -> (Option<tehuti_core::verbs::VerbMatch>, bool) {
+        let owners = self.verb_owners();
         let route_scope = |wanted: VerbScope| {
             tehuti_core::verbs::route(
                 owners
                     .iter()
                     .filter(|(_, scope, _)| *scope == wanted)
                     .map(|(index, _, verbs)| (*index, verbs.as_slice())),
-                text.as_str(),
+                phrase,
             )
         };
-        let Some(focused) = route_scope(VerbScope::WhileFocused) else {
-            return route_scope(VerbScope::Everywhere);
-        };
-        if route_scope(VerbScope::Everywhere).is_some()
-            && self
-                .logged_clashes
-                .insert((focused.plugin, focused.verb.to_lowercase()))
-        {
-            tracing::warn!(verb = %focused.verb, "a focused application's verb shadows a global verb");
-        }
-        Some(focused)
+        let focused = route_scope(VerbScope::WhileFocused);
+        let global = route_scope(VerbScope::Everywhere);
+        let clash = focused.is_some() && global.is_some();
+        (focused.or(global), clash)
     }
 
     /// Sends a verb request to its owner alone.
