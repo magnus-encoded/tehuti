@@ -18,6 +18,7 @@ layout ACTION | focus ID | close [ID] | launch APP | launch --command PROGRAM [A
 notice TEXT | display mode WIDTHxHEIGHT[@HZ] | display mode --restore | display scale N
 shot [output|window] [PATH] | context list|active|reload|check [PATH] | plugin list|restart ID | session restart
 volume [PCT|mute|unmute] | brightness [PCT] | record start|stop|status | settings open|close
+volume toggle | record toggle | audio inputs
 audio outputs|set-output ID|next-output | wallpaper list|set NAME|next
 update status|check|apply|rollback
 Omit PCT to read the value. PCT is an integer from 0 to 100. Brightness stays at or above 1%.
@@ -72,7 +73,8 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
     let words: Vec<_> = words.iter().map(String::as_str).collect();
     match words.as_slice() {
         ["status"] => Ok(Command::Status),
-        ["volume" | "brightness" | "record" | "settings" | "wallpaper", ..] | ["audio" | "update", _, ..] => {
+        ["audio", _, ..] => parse_audio(&words),
+        ["volume" | "brightness" | "record" | "settings" | "wallpaper", ..] | ["update", _, ..] => {
             parse_controls(&words)
         }
         ["windows"] => Ok(Command::Windows),
@@ -129,8 +131,11 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
     }
 }
 
-fn parse_controls(words: &[&str]) -> Result<Command, String> {
+fn parse_audio(words: &[&str]) -> Result<Command, String> {
     match words {
+        ["audio", "inputs"] => Ok(Command::Audio {
+            action: Audio::Inputs,
+        }),
         ["audio", "outputs"] => Ok(Command::Audio {
             action: Audio::Outputs,
         }),
@@ -140,6 +145,12 @@ fn parse_controls(words: &[&str]) -> Result<Command, String> {
         ["audio", "next-output"] => Ok(Command::Audio {
             action: Audio::NextOutput,
         }),
+        _ => Err(USAGE.into()),
+    }
+}
+
+fn parse_controls(words: &[&str]) -> Result<Command, String> {
+    match words {
         ["wallpaper", "list"] => Ok(Command::Wallpaper {
             action: Wallpaper::List,
         }),
@@ -154,6 +165,7 @@ fn parse_controls(words: &[&str]) -> Result<Command, String> {
             action: match *value {
                 "mute" => Volume::Mute,
                 "unmute" => Volume::Unmute,
+                "toggle" => Volume::Toggle,
                 _ => Volume::Set(percentage(value)?),
             },
         }),
@@ -174,6 +186,7 @@ fn parse_controls(words: &[&str]) -> Result<Command, String> {
             action: match *action {
                 "start" => Record::Start,
                 "stop" => Record::Stop,
+                "toggle" => Record::Toggle,
                 "status" => Record::Status,
                 _ => return Err(USAGE.into()),
             },
