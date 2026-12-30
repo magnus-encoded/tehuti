@@ -7,7 +7,7 @@ SPEECH = re.compile(
     r"sidecars/speech/"
     r"|crates/[^/]+/(src|tests)/([^/]+/)*[^/]*(speech|phrases)"
     r"|crates/protocol/src/"
-    r"|crates/core/src/(dispatch/|dictation|context|step|lib)"
+    r"|crates/core/src/(dispatch/|dictation|lib)"
     r"|crates/compositor/src/(cli|child_process|input_choice_store|setup/|settings/)"
     r"|dist/contexts/"
     r"|scripts/(speech-|build-tinyasr|ci-result)"
