@@ -318,7 +318,8 @@ passes it in the sidecar start command, `{"start":7,"language":"no"}`.
 
 The sidecar reads an optional `speech.toml` in the Tehuti config directory. Its
 `[remote]` table maps a language to a transcription socket. A session in that
-language goes to the socket, and the local model stays idle. `$XDG_RUNTIME_DIR`
+language goes to the socket, and the local model stays idle. The `speech-location` file in the
+same directory turns this off for all languages when it holds `local`. `$XDG_RUNTIME_DIR`
 expands in the path:
 
 ```toml
