@@ -33,6 +33,28 @@ fn line_height(points: usize) -> usize {
     points.saturating_mul(6).checked_div(5).unwrap_or(points)
 }
 
+fn remote_label(languages: &[String]) -> String {
+    let name = match languages {
+        [only] => match only.as_str() {
+            "da" => Some("dansk"),
+            "de" => Some("deutsch"),
+            "en" => Some("english"),
+            "es" => Some("español"),
+            "fr" => Some("français"),
+            "is" => Some("íslenska"),
+            "it" => Some("italiano"),
+            "nl" => Some("nederlands"),
+            "no" => Some("norsk"),
+            "pt" => Some("português"),
+            "sv" => Some("svenska"),
+            _ => None,
+        },
+        _ => None,
+    };
+    name.map_or_else(|| languages.join(" "), str::to_owned)
+        .to_uppercase()
+}
+
 impl Canvas {
     /// Draws the frame of tile (`row`, `col`) and returns its corner, or none when the row lacks it.
     fn tile_frame(
@@ -643,7 +665,7 @@ impl Canvas {
         if let Some((left, top)) = grid.origin(SPEECH_LOCATION_ROW, 0) {
             self.text(left, top.saturating_sub(28), "SPEECH LOCATION", 2, AMBER);
         }
-        let languages = settings.input.remote_languages.join(" ").to_uppercase();
+        let languages = remote_label(&settings.input.remote_languages);
         for (column, location) in SpeechLocation::OPTIONS.into_iter().enumerate() {
             let marked = location == settings.input.speech_location;
             if let Some((left, top)) = self.tile_frame(grid, (SPEECH_LOCATION_ROW, column), focus, marked) {
