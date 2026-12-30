@@ -1,0 +1,297 @@
+{
+  "version": 1,
+  "samples": [
+    {
+      "name": "en-pop-the-hood",
+      "file": "en-pop-the-hood.wav",
+      "language": "en",
+      "text": "pop the hood",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
+      "expect": {
+        "kind": "runs",
+        "phrase": "pop the hood"
+      }
+    },
+    {
+      "name": "en-pop-the-hood-noisy",
+      "file": "en-pop-the-hood-noisy.wav",
+      "language": "en",
+      "text": "pop the hood",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain), white noise added",
+      "expect": {
+        "kind": "runs",
+        "phrase": "pop the hood"
+      }
+    },
+    {
+      "name": "en-close-window",
+      "file": "en-close-window.wav",
+      "language": "en",
+      "text": "close window",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
+      "expect": {
+        "kind": "runs",
+        "phrase": "close window"
+      }
+    },
+    {
+      "name": "en-close-window-noisy",
+      "file": "en-close-window-noisy.wav",
+      "language": "en",
+      "text": "close window",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain), white noise added",
+      "expect": {
+        "kind": "runs",
+        "phrase": "close window"
+      }
+    },
+    {
+      "name": "en-pause",
+      "file": "en-pause.wav",
+      "language": "en",
+      "text": "pause",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
+      "expect": {
+        "kind": "runs",
+        "phrase": "pause"
+      }
+    },
+    {
+      "name": "en-play",
+      "file": "en-play.wav",
+      "language": "en",
+      "text": "play",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
+      "expect": {
+        "kind": "runs",
+        "phrase": "play"
+      }
+    },
+    {
+      "name": "en-next-song",
+      "file": "en-next-song.wav",
+      "language": "en",
+      "text": "next song",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
+      "expect": {
+        "kind": "runs",
+        "phrase": "next song"
+      }
+    },
+    {
+      "name": "en-next-song-noisy",
+      "file": "en-next-song-noisy.wav",
+      "language": "en",
+      "text": "next song",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain), white noise added",
+      "expect": {
+        "kind": "runs",
+        "phrase": "next song"
+      }
+    },
+    {
+      "name": "en-previous-song",
+      "file": "en-previous-song.wav",
+      "language": "en",
+      "text": "previous song",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
+      "expect": {
+        "kind": "runs",
+        "phrase": "previous song"
+      }
+    },
+    {
+      "name": "en-show-desktop",
+      "file": "en-show-desktop.wav",
+      "language": "en",
+      "text": "show desktop",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
+      "expect": {
+        "kind": "runs",
+        "phrase": "show desktop"
+      }
+    },
+    {
+      "name": "en-take-a-screenshot",
+      "file": "en-take-a-screenshot.wav",
+      "language": "en",
+      "text": "take a screenshot",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
+      "expect": {
+        "kind": "runs",
+        "phrase": "take a screenshot"
+      }
+    },
+    {
+      "name": "en-workspace-two",
+      "file": "en-workspace-two.wav",
+      "language": "en",
+      "text": "workspace two",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
+      "expect": {
+        "kind": "runs",
+        "phrase": "workspace two"
+      }
+    },
+    {
+      "name": "en-configure-microphone",
+      "file": "en-configure-microphone.wav",
+      "language": "en",
+      "text": "configure microphone",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
+      "expect": {
+        "kind": "runs",
+        "phrase": "configure microphone"
+      }
+    },
+    {
+      "name": "en-configure-display",
+      "file": "en-configure-display.wav",
+      "language": "en",
+      "text": "configure display",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
+      "expect": {
+        "kind": "runs",
+        "phrase": "configure display"
+      }
+    },
+    {
+      "name": "en-press-escape",
+      "file": "en-press-escape.wav",
+      "language": "en",
+      "text": "press escape",
+      "source": "Piper voice en_US-ljspeech-medium (LJ Speech, public domain)",
+      "expect": {
+        "kind": "runs",
+        "phrase": "press escape"
+      }
+    },
+    {
+      "name": "en-word-stop-0",
+      "file": "en-word-stop-0.wav",
+      "language": "en",
+      "text": "stop",
+      "source": "Speech Commands v0.02 test set, CC BY 4.0",
+      "expect": {
+        "kind": "text",
+        "max_word_errors": 0.35
+      }
+    },
+    {
+      "name": "en-word-yes-0",
+      "file": "en-word-yes-0.wav",
+      "language": "en",
+      "text": "yes",
+      "source": "Speech Commands v0.02 test set, CC BY 4.0",
+      "expect": {
+        "kind": "text",
+        "max_word_errors": 0.35
+      }
+    },
+    {
+      "name": "en-word-no-0",
+      "file": "en-word-no-0.wav",
+      "language": "en",
+      "text": "no",
+      "source": "Speech Commands v0.02 test set, CC BY 4.0",
+      "expect": {
+        "kind": "text",
+        "max_word_errors": 0.35
+      }
+    },
+    {
+      "name": "room-00",
+      "file": "room-00.wav",
+      "language": "en",
+      "text": "",
+      "source": "Speech Commands v0.02 test set, CC BY 4.0",
+      "expect": {
+        "kind": "nothing"
+      }
+    },
+    {
+      "name": "room-07",
+      "file": "room-07.wav",
+      "language": "en",
+      "text": "",
+      "source": "Speech Commands v0.02 test set, CC BY 4.0",
+      "expect": {
+        "kind": "nothing"
+      }
+    },
+    {
+      "name": "room-13",
+      "file": "room-13.wav",
+      "language": "en",
+      "text": "",
+      "source": "Speech Commands v0.02 test set, CC BY 4.0",
+      "expect": {
+        "kind": "nothing"
+      }
+    },
+    {
+      "name": "silence",
+      "file": "silence.wav",
+      "language": "en",
+      "text": "",
+      "source": "generated (MPL-2.0)",
+      "expect": {
+        "kind": "nothing"
+      }
+    },
+    {
+      "name": "noise",
+      "file": "noise.wav",
+      "language": "en",
+      "text": "",
+      "source": "generated (MPL-2.0)",
+      "expect": {
+        "kind": "nothing"
+      }
+    },
+    {
+      "name": "en-sentence-0",
+      "file": "en-sentence-0.wav",
+      "language": "en",
+      "text": "fellow wrestlers also paid tribute to luna",
+      "source": "FLEURS test set, CC BY 4.0",
+      "expect": {
+        "kind": "text",
+        "max_word_errors": 0.35
+      }
+    },
+    {
+      "name": "no-sentence-0",
+      "file": "no-sentence-0.wav",
+      "language": "no",
+      "text": "tv-nyheter viser at det kommer hvit røyk fra anlegget",
+      "source": "FLEURS test set, CC BY 4.0",
+      "expect": {
+        "kind": "text",
+        "max_word_errors": 0.35
+      }
+    },
+    {
+      "name": "no-sentence-1",
+      "file": "no-sentence-1.wav",
+      "language": "no",
+      "text": "andre brytere gav også en hyllest til luna",
+      "source": "FLEURS test set, CC BY 4.0",
+      "expect": {
+        "kind": "text",
+        "max_word_errors": 0.35
+      }
+    },
+    {
+      "name": "no-sentence-5",
+      "file": "no-sentence-5.wav",
+      "language": "no",
+      "text": "casablanca er et av de kjedeligste shoppingstedene i hele marokko",
+      "source": "FLEURS test set, CC BY 4.0",
+      "expect": {
+        "kind": "text",
+        "max_word_errors": 0.35
+      }
+    }
+  ]
+}

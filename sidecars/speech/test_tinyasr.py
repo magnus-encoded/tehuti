@@ -12,8 +12,9 @@ import sys
 import tempfile
 import threading
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
+import remote_test_server
 import speech
 import tinyasr
 
@@ -159,6 +160,17 @@ class TinyAsrTests(unittest.TestCase):
         self.assertEqual(decoder.transcribe_audio(b"\x00\x40" * 200, language="no"), "hello")
         self.assertEqual(self.api.tinyasr_file_new.call_args.args[:2], (2, b"no"))
 
+    def test_contract_remote_server_can_decode_a_norwegian_preview_when_ready(self):
+        path = str(self.root / "speech.sock")
+        with remote_test_server.RemoteServer(path, language="no") as server:
+            worker = threading.Thread(target=server.handle_request, daemon=True)
+            worker.start()
+            text = speech.remote_transcribe(path, b"\x00\x40" * 200, "hint", final=False)
+            worker.join(timeout=2)
+        self.assertEqual(text, "hello")
+        self.assertEqual(self.api.tinyasr_file_new.call_args.args[:2], (2, b"no"))
+        self.api.tinyasr_file_set_context.assert_called_once_with(3, b"", b"hint", None, 0)
+
     def test_a_damaged_cached_model_is_never_loaded(self):
         self.cache.mkdir(parents=True)
         (self.cache / "en-es-it-pt.tzf.gz").write_bytes(b"partial")
@@ -199,7 +211,10 @@ class TinyAsrTests(unittest.TestCase):
                 yield json.dumps({"stop": session, "transcribe": True}) + "\n"
                 result = replies.get(timeout=5)
                 if language == "en":
-                    self.assertEqual(result, {"session": 1, "text": "hello"})
+                    self.assertEqual(result, {"session": 1, "text": "hello", "run": {
+                        "engine": "tinyasr", "location": "local", "compute": "int4",
+                        "decode_ms": ANY, "fallback": False,
+                    }})
                     self.api.tinyasr_file_new.assert_called_once()
                     self.assertEqual(self.api.tinyasr_file_new.call_args.args[:2], (1, b"en"))
                     self.assertEqual(len(attempts), 1)

@@ -12,12 +12,22 @@ import time
 import threading
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 import wave
 
 spec = importlib.util.spec_from_file_location("speech", Path(__file__).with_name("speech.py"))
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
+
+
+def expected_final(session, text, *, remote=False):
+    return {"session": session, "text": text, "run": {
+        "engine": "remote" if remote else "whisper",
+        "location": "remote" if remote else "local",
+        "compute": "unknown" if remote else "int8",
+        "decode_ms": ANY,
+        "fallback": False,
+    }}
 
 
 class RecordingModel:
@@ -74,7 +84,7 @@ class SpeechTests(unittest.TestCase):
                 take.prompt, take.language = "context", "no"
                 began = time.monotonic()
                 replies, log = self.run_stop(speech, session=session)
-                self.assertEqual(replies, [{"session": session, "text": "hi"}])
+                self.assertEqual(replies, [expected_final(session, "hi")])
                 self.assertIn("decode path cpu", log)
                 self.assertLess(time.monotonic() - began, 1)
                 self.assertEqual(take.decode_path, "cpu")
@@ -118,7 +128,7 @@ class SpeechTests(unittest.TestCase):
         take, _ = self.final_take(speech)
         try:
             replies, log = self.run_stop(speech)
-            self.assertEqual(replies, [{"session": 4, "text": "hi"}])
+            self.assertEqual(replies, [expected_final(4, "hi")])
             self.assertIn("decode path cuda", log)
         finally:
             release_cpu.set()
@@ -213,7 +223,7 @@ class SpeechTests(unittest.TestCase):
         take.language = "no"
         take.verbs = [{"word": "orion", "locale": "en", "hints": ["chat"]}]
         replies, log = self.run_stop(speech)
-        self.assertEqual(replies, [{"session": 4, "text": "orion chat"}])
+        self.assertEqual(replies, [expected_final(4, "orion chat")])
         self.assertRegex(log, r"session 4: language no, backend local, .*verb locale en, "
                               r"verb backend local, stop to reply")
 
@@ -235,7 +245,7 @@ class SpeechTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             take.remote = self.serve(directory, b'{"text":"Orion snakk"}\n')
             replies, log = self.run_stop(speech)
-        self.assertEqual(replies, [{"session": 4, "text": "orion chat"}])
+        self.assertEqual(replies, [expected_final(4, "orion chat", remote=True)])
         self.assertEqual(model.languages, ["en"])
         self.assertIn("backend remote", log)
         self.assertIn("verb locale en, verb backend local", log)
@@ -682,7 +692,7 @@ time.sleep(60)
                         while not output.getvalue() and time.monotonic() < deadline:
                             time.sleep(0.01)
                         self.assertEqual(json.loads(output.getvalue()),
-                                         {"session": 42, "text": "late words"})
+                                         expected_final(42, "late words"))
                         self.assertEqual(model.samples, b"\x00\x01" * 10 + b"\x00\x40" * 10)
                 finally:
                     speech.close()
@@ -811,7 +821,7 @@ time.sleep(60)
                     deadline = time.monotonic() + 3
                     while not output.getvalue() and time.monotonic() < deadline:
                         time.sleep(0.01)
-                self.assertEqual(json.loads(output.getvalue()), {"session": 7, "text": "confirm"})
+                self.assertEqual(json.loads(output.getvalue()), expected_final(7, "confirm"))
                 self.assertEqual(model.format, (16000, 1, 2))
                 self.assertEqual(model.samples, b"\x00\x40" * 320)
                 self.assertEqual(model.options, {
@@ -847,7 +857,7 @@ time.sleep(60)
                     speech.stop(9, True)
                     while len(output.getvalue().splitlines()) < 2 and time.monotonic() < deadline:
                         time.sleep(0.01)
-                self.assertEqual(json.loads(output.getvalue().splitlines()[-1]), {"session": 9, "text": "Live Words"})
+                self.assertEqual(json.loads(output.getvalue().splitlines()[-1]), expected_final(9, "Live Words"))
             finally:
                 speech.close()
                 os.environ["PATH"] = previous_path
@@ -920,7 +930,7 @@ time.sleep(60)
             elapsed = time.monotonic() - began
         self.assertLess(elapsed, 2.0, "interim would hold the model for 5 s")
         self.assertEqual([json.loads(l) for l in output.getvalue().splitlines()],
-                         [{"session": 4, "text": "w"}])
+                         [expected_final(4, "w")])
 
     def final_take(self, speech, session=4, reader_alive=False, audio=b"\x00\x40" * 32000):
         class Process:
@@ -973,7 +983,7 @@ time.sleep(60)
         self.assertTrue(started.wait(3))
         began = time.monotonic()
         replies, log = self.run_stop(speech)
-        self.assertEqual(replies, [{"session": 4, "text": "w"}], "discarded interim publishes nothing")
+        self.assertEqual(replies, [expected_final(4, "w")], "discarded interim publishes nothing")
         self.assertLess(time.monotonic() - began, 1.5)
         self.assertIn("stop to reply", log)
 
@@ -1005,7 +1015,7 @@ time.sleep(60)
         self.assertTrue(model.started.wait(3))
         began = time.monotonic()
         replies, log = self.run_stop(speech)
-        self.assertEqual(replies, [{"session": 4, "text": "w"}])
+        self.assertEqual(replies, [expected_final(4, "w")])
         self.assertGreater(time.monotonic() - began, 0.3, "the final queued behind the decode")
         self.assertLess(time.monotonic() - began, 1.5)
         self.assertRegex(log, r"session 4: language en, backend local, audio 2\.0s, "
@@ -1378,7 +1388,7 @@ time.sleep(60)
                     deadline = time.monotonic() + 3
                     while not output.getvalue() and time.monotonic() < deadline:
                         time.sleep(0.01)
-                self.assertEqual(json.loads(output.getvalue()), {"session": 5, "text": "hi"})
+                self.assertEqual(json.loads(output.getvalue()), expected_final(5, "hi"))
                 self.assertEqual(model.samples, b"\x00\x40" * 320)
                 self.assertEqual(model.calls, [(b"\x00\x40" * 320, True)])
                 self.assertEqual(log_path.read_text().splitlines()[0],
@@ -1425,7 +1435,7 @@ time.sleep(60)
         raw = self.pcm([0, 350, -700, 700, -175] * 640)
         self.final_take(speech, audio=raw)
         replies, log = self.run_stop(speech)
-        self.assertEqual(replies, [{"session": 4, "text": "hi"}])
+        self.assertEqual(replies, [expected_final(4, "hi")])
         self.assertEqual(len(received), 1)
         self.assertLessEqual(abs(module.peak(received[0]) - module.TARGET_PEAK), 1)
         self.assertIn("peak 700", log)
@@ -1458,7 +1468,7 @@ time.sleep(60)
             with self.subTest(raw_peak=module.peak(raw)):
                 self.final_take(speech, session=session, audio=raw)
                 replies, _ = self.run_stop(speech, session=session)
-                self.assertEqual(replies, [{"session": session, "text": "hi"}])
+                self.assertEqual(replies, [expected_final(session, "hi")])
                 self.assertEqual(received[-1], raw)
 
     def test_silence_check_reads_the_raw_peak(self):
@@ -1502,7 +1512,7 @@ time.sleep(60)
         raw = self.pcm(raw_samples)
         self.final_take(speech, audio=raw)
         replies, _ = self.run_stop(speech)
-        self.assertEqual(replies, [{"session": 4, "text": "hi"}])
+        self.assertEqual(replies, [expected_final(4, "hi")])
         self.assertEqual(len(received), 1)
         scaled_peak = module.peak(received[0])
         self.assertEqual(scaled_peak, raw_level * module.MAX_GAIN)
@@ -1515,7 +1525,7 @@ time.sleep(60)
         with patch.object(module, "TARGET_PEAK", 32768), patch.object(module, "MAX_GAIN", 100):
             self.final_take(speech, session=5, audio=self.pcm([700, -700] * 100))
             replies, _ = self.run_stop(speech, session=5)
-        self.assertEqual(replies, [{"session": 5, "text": "hi"}])
+        self.assertEqual(replies, [expected_final(5, "hi")])
         clamped = array.array("h")
         clamped.frombytes(received[-1])
         self.assertEqual(max(clamped), 32767)
@@ -1534,7 +1544,7 @@ time.sleep(60)
         quiet_raw = self.pcm([module.SILENCE_PEAK * 4, -(module.SILENCE_PEAK * 4)] * 12000)
         self.final_take(speech, session=4, audio=quiet_raw)
         replies, log = self.run_stop(speech, session=4)
-        self.assertEqual(replies, [{"session": 4, "text": ""}])
+        self.assertEqual(replies, [expected_final(4, "")])
         self.assertEqual(len(calls), 1)
         self.assertTrue(calls[0][1]["vad_filter"])
         self.assertGreater(module.peak(calls[0][0]), module.SILENCE_PEAK * 4)
@@ -1544,7 +1554,7 @@ time.sleep(60)
         above_threshold = self.pcm([module.SILENCE_PEAK * 4 + 1, -(module.SILENCE_PEAK * 4 + 1)] * 12000)
         self.final_take(speech, session=5, audio=above_threshold)
         replies, log = self.run_stop(speech, session=5)
-        self.assertEqual(replies, [{"session": 5, "text": ""}])
+        self.assertEqual(replies, [expected_final(5, "")])
         self.assertEqual(len(calls), 2)
         self.assertTrue(calls[0][1]["vad_filter"])
         self.assertFalse(calls[1][1]["vad_filter"])
@@ -1730,7 +1740,7 @@ time.sleep(60)
                             writer.write(json.dumps({"stop": session, "transcribe": True}) + "\n")
                             writer.flush()
                             replies = captured.wait_count(1 + idx)
-                            self.assertEqual(replies[-1], {"session": session, "text": "heard"})
+                            self.assertEqual(replies[-1], expected_final(session, "heard"))
                     finally:
                         writer.close()
                         thread.join(timeout=5)
@@ -1865,7 +1875,7 @@ time.sleep(60)
                         writer.write('{"stop": 1, "transcribe": true}\n')
                         writer.flush()
                         replies = captured.wait_count(2)
-                        self.assertEqual(replies[-1], {"session": 1, "text": "heard"})
+                        self.assertEqual(replies[-1], expected_final(1, "heard"))
                     finally:
                         writer.close()
                         thread.join(timeout=5)
@@ -2044,7 +2054,7 @@ time.sleep(60)
                     writer.write('{"stop": 3, "transcribe": true}\n')
                     writer.flush()
                     replies = captured.wait_count(2)
-                    self.assertEqual(replies[-1], {"session": 3, "text": "ok"})
+                    self.assertEqual(replies[-1], expected_final(3, "ok"))
                 finally:
                     writer.close()
                     thread.join(timeout=5)
@@ -2208,7 +2218,7 @@ time.sleep(60)
                         writer.write('{"stop": 1, "transcribe": true}\n')
                         writer.flush()
                         replies = captured.wait_count(2)
-                        self.assertEqual(replies[-1], {"session": 1, "text": "hi"})
+                        self.assertEqual(replies[-1], expected_final(1, "hi"))
                         self.assertFalse(self.pid_alive(first_pid), "no recorder left after release")
 
                         writer.write('{"start": 2}\n')

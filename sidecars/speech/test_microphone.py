@@ -7,7 +7,7 @@ import tempfile
 import threading
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 import wave
 
 import speech
@@ -110,7 +110,7 @@ def test_failed_listing_records_the_default_source():
         devices.names = None
         devices.audio = VOICE
         client.start(1)
-        assert release(client) == {"session": 1, "text": "heard"}
+        assert release(client) == {"session": 1, "text": "heard", "run": ANY}
         assert devices.listings == 1
         assert devices.targets == [None]
         assert devices.clips == [VOICE]
@@ -123,7 +123,7 @@ def test_microphone_connected_later_is_recorded():
         devices.names = ["front"]
         devices.audio = VOICE
         client.start(2)
-        assert release(client, 2) == {"session": 2, "text": "heard"}
+        assert release(client, 2) == {"session": 2, "text": "heard", "run": ANY}
         assert devices.targets == ["front"]
         assert devices.clips == [VOICE]
 
@@ -134,7 +134,7 @@ def test_auto_checks_the_default_before_recording_when_a_source_is_off():
         devices.audio = VOICE
         client.start(1)
         assert devices.opened.wait(3)
-        assert release(client) == {"session": 1, "text": "heard"}
+        assert release(client) == {"session": 1, "text": "heard", "run": ANY}
         assert devices.targets == [None]
         assert devices.listings == 1
 
