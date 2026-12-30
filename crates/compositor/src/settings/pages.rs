@@ -8,7 +8,8 @@ use super::{
 use tehuti_core::{
     dispatch::{
         CONTROLLER_ROW, CONTROLLER_SETTINGS_ROW, InputSettings, MICROPHONE_ROW, MicKind, MicrophoneChoice,
-        Origin, PadKind, REMOTE_ROW, SPEECH_ENGINE_ROW, Settings, SpeechEngine, TALK_OPTIONS,
+        Origin, PadKind, REMOTE_ROW, SPEECH_ENGINE_ROW, SPEECH_LOCATION_ROW, Settings, SpeechEngine,
+        SpeechLocation, TALK_OPTIONS,
     },
     tiles::{Focus, clamp},
 };
@@ -30,6 +31,28 @@ type Area = (usize, usize, usize, usize);
 
 fn line_height(points: usize) -> usize {
     points.saturating_mul(6).checked_div(5).unwrap_or(points)
+}
+
+fn remote_label(languages: &[String]) -> String {
+    let name = match languages {
+        [only] => match only.as_str() {
+            "da" => Some("dansk"),
+            "de" => Some("deutsch"),
+            "en" => Some("english"),
+            "es" => Some("español"),
+            "fr" => Some("français"),
+            "is" => Some("íslenska"),
+            "it" => Some("italiano"),
+            "nl" => Some("nederlands"),
+            "no" => Some("norsk"),
+            "pt" => Some("português"),
+            "sv" => Some("svenska"),
+            _ => None,
+        },
+        _ => None,
+    };
+    name.map_or_else(|| languages.join(" "), str::to_owned)
+        .to_uppercase()
 }
 
 impl Canvas {
@@ -312,6 +335,7 @@ impl Canvas {
         self.controller_settings_row(settings, &grid, focus);
         self.microphone_row(settings, &grid, focus);
         self.speech_engine_row(settings, &grid, focus);
+        self.speech_location_row(settings, &grid, focus);
         self.remote_row(settings, &grid, focus);
         if let Some(corner) = self.tile_frame(
             &grid,
@@ -629,6 +653,27 @@ impl Canvas {
                     12,
                     WHITE,
                 );
+            }
+        }
+    }
+
+    fn speech_location_row(&mut self, settings: &Settings, grid: &Grid, focus: Focus) {
+        let side = grid.side();
+        if settings.input.remote_languages.is_empty() {
+            return;
+        }
+        if let Some((left, top)) = grid.origin(SPEECH_LOCATION_ROW, 0) {
+            self.text(left, top.saturating_sub(28), "SPEECH LOCATION", 2, AMBER);
+        }
+        let languages = remote_label(&settings.input.remote_languages);
+        for (column, location) in SpeechLocation::OPTIONS.into_iter().enumerate() {
+            let marked = location == settings.input.speech_location;
+            if let Some((left, top)) = self.tile_frame(grid, (SPEECH_LOCATION_ROW, column), focus, marked) {
+                let lines = match location {
+                    SpeechLocation::Local => vec!["THIS".to_owned(), "MACHINE".to_owned()],
+                    SpeechLocation::Remote => vec!["REMOTE".to_owned(), languages.clone()],
+                };
+                self.tile_text((left, top, side, side), &lines, 12, WHITE);
             }
         }
     }

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 GOLDENS = ROOT / "tests/visual/goldens"
 NOTICE = "Åpnet blåbær, hold Guide+Start (3 s): it's done!"
 PENDING = {"launcher-empty", "launcher-window"}  # #379 owns launcher layout.
-REVIEW = {"menu", "settings-display", "settings-display-font", "settings-input", "settings-input-options", "settings-input-options-end", "settings-input-mics", "settings-input-mics-end", "settings-input-relay", "settings-input-remote"}  # Captured for review in the artefact; no golden yet.
+REVIEW = {"menu", "settings-display", "settings-display-font", "settings-input", "settings-input-options", "settings-input-options-end", "settings-input-mics", "settings-input-mics-end", "settings-input-relay", "settings-input-remote", "settings-input-location"}  # Captured for review in the artefact; no golden yet.
 
 
 # The settings page prints the commit it was built from; ignore that line.
@@ -187,6 +187,8 @@ steps = [{{ icon = "book", target = {{ kind = "action", value = {{ type = "notic
             capture("settings-input-relay", lambda s: s["overlays"]["settings"])
             tap("dpad_down")
             capture("settings-input-remote", lambda s: s["overlays"]["settings"])
+            tap("dpad_down")
+            capture("settings-input-location", lambda s: s["overlays"]["settings"])
             tap("B")
             tap("B")
             drive("say", "keyboard")

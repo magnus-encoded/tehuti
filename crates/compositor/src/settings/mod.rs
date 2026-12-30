@@ -490,7 +490,12 @@ mod tests {
         save_input_page(&compositor, &output.join("input-page.png"))?;
         press(&mut compositor, ButtonName::DpadRight);
         press(&mut compositor, ButtonName::South);
-        save_input_page(&compositor, &output.join("input-tinyasr.png"))
+        save_input_page(&compositor, &output.join("input-tinyasr.png"))?;
+        let _rejection = compositor.dispatch(tehuti_core::dispatch::Input::SpeechRouting {
+            location: tehuti_core::dispatch::SpeechLocation::Remote,
+            remote_languages: Vec::new(),
+        });
+        save_input_page(&compositor, &output.join("input-no-remote-language.png"))
     }
 
     fn save_input_page(

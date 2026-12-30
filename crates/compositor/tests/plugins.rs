@@ -457,6 +457,7 @@ for line in sys.stdin:
             | Effect::PersistController(_)
             | Effect::SettingsMicrophone(_)
             | Effect::SettingsSpeechEngine(_)
+            | Effect::SettingsSpeechLocation(_)
             | Effect::SettingsControllerEnabled { .. }
             | Effect::SettingsMicrophoneEnabled { .. }
             | Effect::ListRemoteHosts

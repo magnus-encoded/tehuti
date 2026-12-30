@@ -4,7 +4,7 @@ use super::{
     Effect,
     input_settings::{
         CONTROLLER_ROW, CONTROLLER_SETTINGS_ROW, ControllerChoice, InputSettings, MICROPHONE_ROW, REMOTE_ROW,
-        SPEECH_ENGINE_ROW, SpeechEngine, TALK_OPTIONS,
+        SPEECH_ENGINE_ROW, SPEECH_LOCATION_ROW, SpeechEngine, SpeechLocation, TALK_OPTIONS,
     },
     listening::{Listening, Outcome},
 };
@@ -169,6 +169,12 @@ impl Settings {
         {
             self.input.pending_disable = None;
         }
+        self.keep_input_focus();
+    }
+
+    pub(super) fn configure_speech_routing(&mut self, location: SpeechLocation, languages: Vec<String>) {
+        self.input.speech_location = location;
+        self.input.remote_languages = languages;
         self.keep_input_focus();
     }
 
@@ -695,9 +701,19 @@ impl Settings {
                     effects.push(Effect::SettingsSpeechEngine(engine));
                 }
             }
+            SPEECH_LOCATION_ROW => self.choose_speech_location(focus.col, effects),
             REMOTE_ROW => self.connect_remote(focus.col, effects),
             InputSettings::MODALITY_LOG_ROW => effects.push(Effect::SettingsModalityLog(!self.modality_log)),
             _ => {}
+        }
+    }
+
+    fn choose_speech_location(&mut self, col: usize, effects: &mut Vec<Effect>) {
+        if let Some(&location) = SpeechLocation::OPTIONS.get(col)
+            && location != self.input.speech_location
+        {
+            self.input.speech_location = location;
+            effects.push(Effect::SettingsSpeechLocation(location));
         }
     }
 

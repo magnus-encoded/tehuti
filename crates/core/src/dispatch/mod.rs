@@ -17,7 +17,8 @@ pub use crate::pad::Origin;
 pub use input_settings::{
     CONTROLLER_ROW, CONTROLLER_SETTINGS_ROW, ControllerChoice, ControllerInfo, DEADZONE_STEPS,
     DEFAULT_DEADZONE, InputSettings, MICROPHONE_ROW, MicKind, Microphone, MicrophoneChoice, PadKind,
-    REMOTE_ROW, RelayState, SPEECH_ENGINE_ROW, SpeechEngine, TALK_OPTIONS,
+    REMOTE_ROW, RelayState, SPEECH_ENGINE_ROW, SPEECH_LOCATION_ROW, SpeechEngine, SpeechLocation,
+    TALK_OPTIONS,
 };
 pub use listening::{button_label, can_learn};
 
@@ -90,6 +91,10 @@ pub enum Input {
     Microphones(Vec<Microphone>),
     /// Reply to [`Effect::ListRemoteHosts`]: the online hosts that could send a microphone.
     RemoteHosts(Vec<String>),
+    SpeechRouting {
+        location: SpeechLocation,
+        remote_languages: Vec<String>,
+    },
     /// The saved input choices, read at startup.
     InputChoices {
         controller: ControllerChoice,
@@ -236,6 +241,7 @@ pub enum Effect {
     /// Saves the capture sources the speech sidecar records from.
     SettingsMicrophone(MicrophoneChoice),
     SettingsSpeechEngine(SpeechEngine),
+    SettingsSpeechLocation(SpeechLocation),
     /// Whether the named pad drives Tehuti; the compositor saves it and gates the pad.
     SettingsControllerEnabled {
         name: String,
@@ -1267,6 +1273,7 @@ fn step_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::Controllers(_)
         | Input::Microphones(_)
         | Input::RemoteHosts(_)
+        | Input::SpeechRouting { .. }
         | Input::InputChoices { .. }) => settings_input(state, input),
         input @ (Input::Tick { .. }
         | Input::Event { .. }
@@ -1391,6 +1398,7 @@ fn frame_input(state: State, input: Input) -> (State, Vec<Effect>) {
         | Input::Controllers(_)
         | Input::Microphones(_)
         | Input::RemoteHosts(_)
+        | Input::SpeechRouting { .. }
         | Input::InputChoices { .. }
         | Input::SecretPrompt(_)
         | Input::Sticks(_)
@@ -1476,6 +1484,7 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
         | Input::Controllers(_)
         | Input::Microphones(_)
         | Input::RemoteHosts(_)
+        | Input::SpeechRouting { .. }
         | Input::InputChoices { .. }
         | Input::Tick { .. }
         | Input::Event { .. }
@@ -1590,6 +1599,12 @@ fn settings_input(mut state: State, input: Input) -> (State, Vec<Effect>) {
         }
         Input::Microphones(microphones) => state.settings.configure_microphones(microphones),
         Input::RemoteHosts(hosts) => state.settings.configure_remote_hosts(hosts),
+        Input::SpeechRouting {
+            location,
+            remote_languages,
+        } => state
+            .settings
+            .configure_speech_routing(location, remote_languages),
         Input::InputChoices {
             controller,
             microphone,

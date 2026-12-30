@@ -9,8 +9,30 @@ use std::collections::BTreeMap;
 use std::{io, io::Write as _, path::PathBuf};
 
 use tehuti_core::bar_corner::{Corner, Item};
-use tehuti_core::dispatch::{ControllerChoice, Microphone, MicrophoneChoice, RelayState, SpeechEngine};
+use tehuti_core::dispatch::{
+    ControllerChoice, Microphone, MicrophoneChoice, RelayState, SpeechEngine, SpeechLocation,
+};
 use tehuti_protocol::ButtonName;
+
+fn is_socket_path(path: &str) -> bool {
+    with_variables(path).is_some_and(|expanded| expanded.starts_with('/'))
+}
+
+fn with_variables(path: &str) -> Option<String> {
+    let Some((before, after)) = path.split_once('$') else {
+        return Some(path.to_owned());
+    };
+    let (name, rest) = match after.strip_prefix('{') {
+        Some(braced) => braced.split_once('}')?,
+        None => after.split_at(
+            after
+                .find(|letter: char| !letter.is_ascii_alphanumeric() && letter != '_')
+                .unwrap_or(after.len()),
+        ),
+    };
+    let value = std::env::var(name).ok().filter(|value| !value.contains('$'))?;
+    Some(format!("{before}{value}{}", with_variables(rest)?))
+}
 
 const PRESSED: &str = "controller-pressed.json";
 
@@ -126,6 +148,52 @@ impl Store {
 
     pub(crate) fn set_speech_engine(&self, engine: SpeechEngine) -> io::Result<()> {
         self.replace("speech-engine", engine.name())
+    }
+
+    pub(crate) fn speech_location(&self) -> SpeechLocation {
+        match std::fs::read_to_string(self.directory.join("speech-location")) {
+            Ok(value) => match value.trim() {
+                "local" => SpeechLocation::Local,
+                "remote" => SpeechLocation::Remote,
+                unknown => {
+                    tracing::warn!(unknown, "unknown speech location, using remote");
+                    SpeechLocation::Remote
+                }
+            },
+            Err(error) => {
+                if error.kind() != io::ErrorKind::NotFound {
+                    tracing::warn!(%error, "speech location unreadable, using remote");
+                }
+                SpeechLocation::Remote
+            }
+        }
+    }
+
+    pub(crate) fn set_speech_location(&self, location: SpeechLocation) -> io::Result<()> {
+        self.replace("speech-location", location.name())
+    }
+
+    pub(crate) fn remote_languages(&self) -> Vec<String> {
+        let Ok(text) = std::fs::read_to_string(self.directory.join("speech.toml")) else {
+            return Vec::new();
+        };
+        let Ok(table) = text.parse::<toml::Table>() else {
+            return Vec::new();
+        };
+        table
+            .get("remote")
+            .and_then(toml::Value::as_table)
+            .map_or_default(|remote| {
+                remote
+                    .iter()
+                    .filter(|(language, path)| {
+                        path.as_str().is_some_and(is_socket_path)
+                            && (2..=8).contains(&language.len())
+                            && language.bytes().all(|byte| byte.is_ascii_lowercase())
+                    })
+                    .map(|(language, _)| language.clone())
+                    .collect()
+            })
     }
 
     /// # Errors

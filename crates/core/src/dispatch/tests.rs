@@ -126,6 +126,7 @@ impl World {
                     | Effect::PersistController(_)
                     | Effect::SettingsMicrophone(_)
                     | Effect::SettingsSpeechEngine(_)
+                    | Effect::SettingsSpeechLocation(_)
                     | Effect::SettingsControllerEnabled { .. }
                     | Effect::SettingsMicrophoneEnabled { .. }
                     | Effect::ListMicrophones
@@ -3669,6 +3670,7 @@ fn input_effects(world: &World) -> Vec<Effect> {
                     | Effect::PersistController(_)
                     | Effect::SettingsMicrophone(_)
                     | Effect::SettingsSpeechEngine(_)
+                    | Effect::SettingsSpeechLocation(_)
                     | Effect::SettingsControllerEnabled { .. }
                     | Effect::SettingsMicrophoneEnabled { .. }
             )
@@ -3719,7 +3721,7 @@ fn the_input_page_draws_and_navigates_while_the_microphone_listing_never_replies
     let mut world = World::default();
     let mut state = open_input(&mut world);
     assert!(world.trace.contains(&Effect::ListMicrophones));
-    assert_eq!(state.settings().input.rows(), [2, 7, 2, 2, 0, 1]);
+    assert_eq!(state.settings().input.rows(), [2, 7, 2, 2, 0, 0, 1]);
     for button in [
         ButtonName::DpadRight,
         ButtonName::DpadDown,
