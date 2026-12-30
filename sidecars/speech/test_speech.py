@@ -274,7 +274,7 @@ class SpeechTests(unittest.TestCase):
             with self.assertRaises(ValueError), contextlib.redirect_stdout(io.StringIO()):
                 module.run(io.StringIO(json.dumps({"start": 2, "verbs": invalid}) + "\n"), capture)
 
-    def test_start_prompt_is_optional_bounded_and_used_on_both_vad_attempts(self):
+    def test_start_prompt_is_optional_and_bounded(self):
         class Capture:
             def __init__(self):
                 self.calls = []
@@ -291,21 +291,30 @@ class SpeechTests(unittest.TestCase):
             module.run(io.StringIO("".join(json.dumps(c) + "\n" for c in commands)), capture)
         self.assertEqual(capture.calls, [(1, ""), (2, " ".join(["Tehuti"] * 100))])
 
+    def second_attempt(self, heard):
+        calls = []
+
         class Model:
-            def __init__(self):
-                self.calls = []
-
             def transcribe(self, path, **options):
-                self.calls.append(options)
-                return iter([]), None
+                calls.append(options)
+                text = "" if options["vad_filter"] else heard
+                return iter([types.SimpleNamespace(text=text, no_speech_prob=0, avg_logprob=0)]), None
 
-        model = Model()
-        speech = module.Speech(model)
         with tempfile.TemporaryDirectory() as directory, patch.dict(
                 os.environ, {"TEHUTI_LOG_FILE": directory + "/log"}):
-            speech.transcribe_audio(b"\x00\x10" * 24000, "chat with yell")
-        self.assertEqual([call["initial_prompt"] for call in model.calls],
-                         ["chat with yell", "chat with yell"])
+            text = module.Speech(Model()).transcribe_audio(
+                b"\x00\x10" * 24000, "chat with yell", hotwords="Tehuti")
+        return text, calls
+
+    def test_second_attempt_gets_no_hints(self):
+        _, (first, second) = self.second_attempt("")
+        self.assertEqual((first["initial_prompt"], first["hotwords"]), ("chat with yell", "Tehuti"))
+        self.assertFalse({"initial_prompt", "hotwords"} & set(second))
+
+    def test_quiet_command_on_the_second_attempt_is_kept(self):
+        text, calls = self.second_attempt("chat with yell")
+        self.assertEqual(text, "chat with yell")
+        self.assertEqual(len(calls), 2)
 
     def test_start_language_is_passed_validated_and_defaults_to_english(self):
         class Capture:

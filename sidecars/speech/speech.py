@@ -806,7 +806,7 @@ class Speech:
                 stats["retried"] = True
             segments, _ = self.model.transcribe(
                 recording.name, beam_size=5, language=language, vad_filter=False,
-                temperature=0, condition_on_previous_text=False, **priming,
+                temperature=0, condition_on_previous_text=False,
             )
             return transcript(segments)
 
