@@ -1574,6 +1574,11 @@ mod synthetic_pad {
                     compositor.visible_notice(),
                     Some((tehuti_core::overlay::Overlay::SystemMenu, _))
                 ));
+                assert!(
+                    !compositor.virtual_pad(),
+                    "the open menu keeps the pad from the application"
+                );
+                let _started = pad.set_mirror(false, &|_| false).unwrap();
             }
             for value in [1, 0] {
                 application.mirror_button(&mut compositor, &mut pad, KeyCode::BTN_SELECT, value);
@@ -1581,9 +1586,6 @@ mod synthetic_pad {
             let mut expected = Vec::new();
             if guide != "tehuti" {
                 expected.extend([(KeyCode::BTN_MODE.code(), 1), (KeyCode::BTN_MODE.code(), 0)]);
-            }
-            if menu_open {
-                expected.extend([(KeyCode::BTN_SELECT.code(), 1), (KeyCode::BTN_SELECT.code(), 0)]);
             }
             assert_eq!(
                 application.keys(),

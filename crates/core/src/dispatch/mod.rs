@@ -577,7 +577,9 @@ impl State {
 
     #[must_use]
     pub fn overlay_owns_pad(&self) -> bool {
-        self.settings.test_speech.is_some()
+        self.core.menu().is_some()
+            || !self.core.menu_buttons.is_empty()
+            || self.settings.test_speech.is_some()
             || self.settings.listening_pad().is_some()
             || self.update.confirmation().is_some()
             || self.command_overlay.is_some()
@@ -2742,6 +2744,9 @@ fn system_menu(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> b
         }
         if let Some(command) = crate::menu_input(&mut state.core, event) {
             if command == crate::menu::Command::Settings {
+                if state.core.passthrough() {
+                    state.tool_pad = ToolPad::Held;
+                }
                 state.settings.open = true;
                 state.settings.page = Page::Categories;
             } else if command == crate::menu::Command::WhatCanISay {
