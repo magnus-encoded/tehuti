@@ -1378,26 +1378,48 @@ impl Compositor {
     }
 
     pub fn speech_input(&mut self, input: tehuti_core::speech::SpeechInput) {
-        self.speech_ready_for_guide(&input);
+        self.note_speech_ready(&input);
         let _rejection = self.dispatch(DispatchInput::Speech(input));
     }
 
     pub fn enable_speech_guide(&mut self, state: std::path::PathBuf) {
-        self.testing.guide_directory = Some(state);
-    }
-
-    fn speech_ready_for_guide(&mut self, input: &tehuti_core::speech::SpeechInput) {
-        if *input == tehuti_core::speech::SpeechInput::Available
-            && let Some(directory) = self.testing.guide_directory.take()
-            && let Some(store) = &self.input_choices
-            && !self.settings().open
-            && self.context_files.is_empty()
-            && store
-                .mark_first_run(&directory)
+        let new = self.input_choices.as_ref().is_some_and(|store| {
+            store
+                .is_new()
                 .inspect_err(|error| tracing::warn!(%error, "speech guide unavailable"))
                 .unwrap_or(false)
-        {
-            self.dispatch.start_speech_guide();
+        });
+        if new && !state.join("speech-guide").exists() {
+            self.testing.guide_directory = Some(state);
+        }
+    }
+
+    const fn note_speech_ready(&mut self, input: &tehuti_core::speech::SpeechInput) {
+        match input {
+            tehuti_core::speech::SpeechInput::Available => self.testing.ready = true,
+            tehuti_core::speech::SpeechInput::Unavailable => self.testing.ready = false,
+            tehuti_core::speech::SpeechInput::Press
+            | tehuti_core::speech::SpeechInput::Release
+            | tehuti_core::speech::SpeechInput::Tap
+            | tehuti_core::speech::SpeechInput::Cancel
+            | tehuti_core::speech::SpeechInput::Disconnected
+            | tehuti_core::speech::SpeechInput::Interim { .. }
+            | tehuti_core::speech::SpeechInput::Transcript { .. }
+            | tehuti_core::speech::SpeechInput::Failed { .. } => {}
+        }
+    }
+
+    fn open_waiting_guide(&mut self) {
+        if !self.testing.ready || self.focused_window().is_some() {
+            return;
+        }
+        let Some(directory) = self.testing.guide_directory.take() else {
+            return;
+        };
+        if !self.dispatch.start_speech_guide() {
+            self.testing.guide_directory = Some(directory);
+        } else if let Err(error) = crate::input_choice_store::Store::mark_first_run(&directory) {
+            tracing::warn!(%error, "speech guide may open again");
         }
     }
 
@@ -2174,6 +2196,7 @@ impl Compositor {
         let elapsed = self.read_clock();
         tracing::trace!(?elapsed, "dispatch tick");
         let _rejection = self.dispatch(DispatchInput::Tick { elapsed });
+        self.open_waiting_guide();
         self.release_due_keys();
         self.keep_invitation();
         self.settle_restored_focus();
@@ -3693,7 +3716,7 @@ impl Compositor {
             .as_mut()
             .map_or_else(Vec::new, |process| process.poll_replies(elapsed));
         for reply in &replies {
-            self.speech_ready_for_guide(&reply.input);
+            self.note_speech_ready(&reply.input);
             if let Some(page) = &self.dispatch.settings().test_speech {
                 self.testing.remember_run(page, reply);
             }

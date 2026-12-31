@@ -57,6 +57,7 @@ pub struct Settings {
     pub category: Category,
     pub input: InputSettings,
     pub test_speech: Option<super::TestSpeech>,
+    pub(super) test_stop: Option<crate::speech::SpeechEffect>,
     pub modality_log: bool,
     /// The focused tile of the Display page.
     pub display_focus: Focus,
@@ -375,11 +376,7 @@ impl Settings {
     }
 
     pub(super) fn close(&mut self, effects: &mut Vec<Effect>) {
-        if let Some(mut page) = self.test_speech.take()
-            && let Some(command) = page.cancel()
-        {
-            effects.push(Effect::SpeechCommand(command));
-        }
+        self.leave_test_speech();
         self.stop_listening();
         self.end_preview(effects);
         self.open = false;
@@ -1027,6 +1024,7 @@ impl Default for Settings {
             category: Category::Display,
             input: InputSettings::default(),
             test_speech: None,
+            test_stop: None,
             modality_log: true,
             display_focus: Focus::default(),
             display_resolution: 0,

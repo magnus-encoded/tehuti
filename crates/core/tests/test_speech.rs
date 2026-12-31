@@ -1,6 +1,7 @@
 use core::{error::Error, time::Duration};
 use tehuti_core::{
     State,
+    choice::{Choice, Entry},
     dispatch::{self, Effect, Input},
     speech::{SpeechEffect, SpeechFailure, SpeechInput},
 };
@@ -44,6 +45,21 @@ const fn event_input(event: Event) -> Input {
         event,
         elapsed: Duration::ZERO,
     }
+}
+
+fn say(state: &mut dispatch::State, phrase: &str) -> TestResult<Vec<Effect>> {
+    let text = Text::new(phrase.into())?;
+    Ok(send(state, event_input(Event::Speech { text })))
+}
+
+const fn tick() -> Input {
+    Input::Tick {
+        elapsed: Duration::from_secs(1),
+    }
+}
+
+const fn button(name: ButtonName, state: ButtonState) -> Input {
+    event_input(Event::Button { name, state })
 }
 
 fn open() -> TestResult<dispatch::State> {
@@ -130,6 +146,12 @@ fn transcript(session: u64, phrase: &str) -> TestResult<SpeechInput> {
 fn test_speech_never_runs_an_action() -> TestResult {
     let mut state = open()?;
     for phrase in ["close", "write", "recordnote today", "screenshot"] {
+        let routed = say(&mut state, phrase)?;
+        assert_eq!(routed, say(&mut state, "zebra umbrella")?, "{phrase} was routed");
+        assert!(
+            !routed.iter().any(|effect| matches!(effect, Effect::Apply(_))),
+            "{phrase} acted"
+        );
         let session = take(&mut state)?;
         let result = transcript(session, phrase)?;
         let wrong = transcript(session.saturating_add(1), "close")?;
@@ -224,5 +246,69 @@ fn opening_a_test_stops_live_capture_and_keeps_interims_and_failures_local() -> 
     );
     let page = state.settings().test_speech.as_ref().ok_or("page closed")?;
     assert_eq!(page.result.as_ref(), Some(&failure));
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
+fn a_question_closes_the_page_and_gets_the_answer() -> TestResult {
+    let mut state = open()?;
+    let session = take(&mut state)?;
+    let question = Choice::yes_no("RESTART?", Entry::new("YES"), Entry::new("NO"));
+    drop(send(&mut state, Input::Choice(Box::new(question))));
+    drop(send(&mut state, tick()));
+    assert_eq!(state.settings().test_speech, None);
+    let phrase = event_input(Event::Speech {
+        text: Text::new("test speech".into())?,
+    });
+    drop(send(&mut state, phrase));
+    assert_eq!(state.settings().test_speech, None, "the page covered a question");
+    drop(send(&mut state, button(ButtonName::South, ButtonState::Pressed)));
+    assert!(
+        !state.choice().is_some_and(tehuti_core::choice::Open::is_open),
+        "the question did not get its answer"
+    );
+    assert!(
+        send(&mut state, Input::Speech(transcript(session, "close")?)).is_empty(),
+        "late result escaped"
+    );
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
+fn the_guide_button_works_on_the_page() -> TestResult {
+    let mut state = open()?;
+    drop(send(&mut state, button(ButtonName::Guide, ButtonState::Pressed)));
+    drop(send(&mut state, tick()));
+    drop(send(&mut state, button(ButtonName::Guide, ButtonState::Released)));
+    drop(send(&mut state, tick()));
+    assert!(state.core().menu().is_some(), "the system menu did not open");
+    assert_eq!(state.settings().test_speech, None);
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
+fn a_button_held_from_before_the_page_is_released() -> TestResult {
+    let mut state = open()?;
+    leave(&mut state);
+    drop(send(&mut state, button(ButtonName::Guide, ButtonState::Pressed)));
+    let phrase = event_input(Event::Speech {
+        text: Text::new("test speech".into())?,
+    });
+    drop(send(&mut state, phrase));
+    assert!(state.settings().test_speech.is_some(), "the page did not open");
+    drop(send(&mut state, button(ButtonName::Guide, ButtonState::Released)));
+    assert!(!state.core().guide_held(), "the guide button stuck");
     Ok(())
 }

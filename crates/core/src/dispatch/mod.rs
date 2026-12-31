@@ -2135,6 +2135,7 @@ fn run(mut state: State, mut effects: Vec<Effect>) -> (State, Vec<Effect>) {
         };
         perform(&mut state, task, &mut effects);
         release_on_open(&mut state, &mut effects);
+        state.settle_test(&mut effects);
     }
 }
 
@@ -3336,7 +3337,7 @@ fn passthrough_view_talk(state: &mut State) {
 
 fn system_voice_request(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
     if !state.keyboard.password_field_active()
-        && !state.keyboard.is_open()
+        && !state.test_blocked()
         && let Event::Speech { text } = event
         && crate::phrases::TEST_SPEECH.matches_sentence(text.as_str(), crate::dictation::FINAL_PUNCTUATION)
     {

@@ -20,6 +20,7 @@ pub use trial::{Expectation, Sample, SpeechTrial};
 #[derive(Debug, Default)]
 pub(crate) struct Testing {
     pub guide_directory: Option<std::path::PathBuf>,
+    pub ready: bool,
     samples: Option<Vec<(Sample, core::time::Duration)>>,
     run: Option<(u64, SpeechRun)>,
     pub trial: Option<SpeechTrial>,

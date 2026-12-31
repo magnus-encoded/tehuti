@@ -70,10 +70,11 @@ impl Store {
         Self { directory }
     }
 
-    pub(crate) fn mark_first_run(&self, state: &std::path::Path) -> io::Result<bool> {
-        if has_settings(&self.directory)? {
-            return Ok(false);
-        }
+    pub(crate) fn is_new(&self) -> io::Result<bool> {
+        has_settings(&self.directory).map(|found| !found)
+    }
+
+    pub(crate) fn mark_first_run(state: &std::path::Path) -> io::Result<bool> {
         std::fs::create_dir_all(state)?;
         match std::fs::File::create_new(state.join("speech-guide")) {
             Ok(_) => Ok(true),

@@ -19,6 +19,7 @@ fn start(display: &Display<Compositor>, root: &Path) -> TestResult<Compositor> {
     compositor.enable_speech_guide(root.join("state"));
     assert_eq!(compositor.settings().test_speech, None);
     compositor.speech_input(SpeechInput::Available);
+    compositor.advance_time();
     Ok(compositor)
 }
 
@@ -95,6 +96,37 @@ fn test_speech_shows_heard_expected_and_what_ran() -> TestResult {
         assert_eq!(run.fallback, fallback);
         check_marks(&compositor, passed, fallback)?;
     }
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
+fn first_run_guide_waits_until_nothing_else_is_open() -> TestResult {
+    let display = Display::<Compositor>::new()?;
+    let root = tempfile::tempdir()?;
+    let mut compositor = Compositor::new(&display.handle())?;
+    compositor.use_driver_clock();
+    compositor.load_input_choices(Store::new(root.path().join("config")));
+    compositor.enable_speech_guide(root.path().join("state"));
+    compositor.handle(&Event::Speech {
+        text: Text::new("configure microphone".into())?,
+    });
+    compositor.speech_input(SpeechInput::Available);
+    compositor.advance_time();
+    assert_eq!(compositor.settings().test_speech, None);
+    for _ in 0..3 {
+        if compositor.settings().open {
+            press(&mut compositor, ButtonName::East);
+        }
+    }
+    compositor.advance_time();
+    assert!(
+        compositor.settings().test_speech.is_some(),
+        "the guide never opened"
+    );
     Ok(())
 }
 

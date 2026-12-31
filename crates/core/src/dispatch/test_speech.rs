@@ -1,4 +1,5 @@
-use super::{Effect, Settings, State, Task};
+use super::{Effect, Settings, State, Task, open_overlays};
+use crate::overlay::Overlay;
 use crate::pad::Role;
 use crate::speech::{SpeechEffect, SpeechInput};
 use crate::ticker::Piece;
@@ -42,6 +43,7 @@ pub struct TestSpeech {
     pub interim: String,
     take: Option<Take>,
     held: Vec<ButtonName>,
+    pressed: Vec<ButtonName>,
     from_input: bool,
 }
 
@@ -151,13 +153,50 @@ impl Settings {
     }
 }
 
+impl Settings {
+    pub(super) fn leave_test_speech(&mut self) {
+        if let Some(mut page) = self.test_speech.take() {
+            self.test_stop = page.cancel();
+        }
+    }
+}
+
 impl State {
-    pub fn start_speech_guide(&mut self) {
-        self.settings.open_test_speech(true);
-        self.end_live_take();
+    pub fn start_speech_guide(&mut self) -> bool {
+        let quiet = !self.settings.open
+            && !self.test_blocked()
+            && !self.mouse.active()
+            && self.recording == super::Recording::Idle
+            && self.take == super::Take::Idle;
+        if quiet {
+            self.settings.open_test_speech(true);
+            self.end_live_take();
+        }
+        quiet
+    }
+
+    pub(super) fn test_blocked(&self) -> bool {
+        let invited = !self.choice_open()
+            && self
+                .launcher()
+                .is_some_and(crate::launcher::Launcher::is_invitation);
+        open_overlays(self).into_iter().any(|layer| {
+            let harmless = matches!(layer, Overlay::Settings | Overlay::Mouse)
+                || (invited && layer == Overlay::ChoiceList);
+            !harmless
+        })
+    }
+
+    pub(super) fn settle_test(&mut self, effects: &mut Vec<Effect>) {
+        if self.settings.test_speech.is_some() && self.test_blocked() {
+            self.settings.close(effects);
+        }
+        let stop = self.settings.test_stop.take();
+        self.test_command(stop);
     }
 
     pub(super) fn end_live_take(&mut self) {
+        self.launcher = None;
         self.take = super::Take::Idle;
         self.take_pad = None;
         self.record_presses
@@ -250,11 +289,25 @@ impl State {
     }
 
     pub(super) fn test_event(&mut self, event: &Event, effects: &mut Vec<Effect>) -> bool {
-        if self.settings.test_speech.is_none() {
+        let Some(page) = &mut self.settings.test_speech else {
             return false;
-        }
+        };
         match event {
-            Event::Button { name, state } => self.test_button(*name, *state, effects),
+            Event::Button { name, state } => {
+                let began_here = page.pressed.contains(name);
+                page.pressed.retain(|held| held != name);
+                let passes = match state {
+                    ButtonState::Released => !began_here,
+                    ButtonState::Pressed => *name == ButtonName::Guide || self.core.guide_held(),
+                };
+                if passes {
+                    return false;
+                }
+                if *state == ButtonState::Pressed {
+                    page.pressed.push(*name);
+                }
+                self.test_button(*name, *state, effects);
+            }
             Event::Speech { .. } => {}
             Event::Focus { .. } | Event::Tick { .. } => return false,
         }
@@ -268,13 +321,11 @@ impl State {
         let pressed = button == ButtonState::Pressed;
         if name == self.settings.pad_family.button(Role::Back) {
             if pressed {
-                let stop = page.cancel();
-                let from_input = page.from_input;
-                self.settings.test_speech = None;
-                if !from_input {
+                if page.from_input {
+                    self.settings.leave_test_speech();
+                } else {
                     self.settings.close(effects);
                 }
-                self.test_command(stop);
             }
             return;
         }
