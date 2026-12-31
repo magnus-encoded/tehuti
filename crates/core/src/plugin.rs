@@ -49,14 +49,37 @@ pub struct Rejection {
     pub reason: String,
 }
 
+/// How a pending plugin request ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Ending {
+    /// The plugin answered with actions or completed the request itself.
+    Took { plugin: usize },
+    /// The plugin declined, failed, timed out or exited; the context's fallback ran.
+    Fell { actions: Vec<Action> },
+}
+
+/// A request's end with the transcript it settles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Ended {
+    pub(crate) transcript: crate::dispatch::transcript::Held,
+    pub(crate) ending: Ending,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Pending {
+    pub(crate) transcript: crate::dispatch::transcript::Held,
     key: RequestKey,
     remaining: Duration,
     fallback: Option<crate::Mapping>,
     permissions: Vec<Permission>,
     speech: bool,
     bar_generation: u64,
+}
+
+impl Pending {
+    pub(crate) fn holds(&self, key: &RequestKey) -> bool {
+        self.key == *key
+    }
 }
 
 fn run_fallback(
@@ -110,6 +133,7 @@ pub fn step(mut state: State, input: Input) -> (State, Vec<Action>, Option<Rejec
                 BUTTON_BUDGET
             };
             state.pending.push(Pending {
+                transcript: crate::dispatch::transcript::Held::default(),
                 key,
                 remaining,
                 fallback,
@@ -143,6 +167,12 @@ fn exit(state: &mut State, plugin: usize) -> Vec<Action> {
             if pending.speech && pending.bar_generation == state.bar.generation {
                 state.bar.resolve(&fallback);
             }
+            state.ended.push(Ended {
+                transcript: core::mem::take(&mut pending.transcript),
+                ending: Ending::Fell {
+                    actions: fallback.clone(),
+                },
+            });
             actions.extend(fallback);
             false
         } else {
@@ -161,6 +191,12 @@ pub(crate) fn expire(state: &mut State, elapsed: Duration) -> Vec<Action> {
             if pending.speech && pending.bar_generation == state.bar.generation {
                 state.bar.resolve(&fallback);
             }
+            state.ended.push(Ended {
+                transcript: core::mem::take(&mut pending.transcript),
+                ending: Ending::Fell {
+                    actions: fallback.clone(),
+                },
+            });
             actions.extend(fallback);
             false
         } else {
@@ -206,10 +242,14 @@ fn handled(mut state: State, key: RequestKey) -> (State, Vec<Action>, Option<Rej
     let Some(index) = state.pending.iter().position(|pending| pending.key == key) else {
         return (state, Vec::new(), None);
     };
-    let pending = state.pending.remove(index);
+    let mut pending = state.pending.remove(index);
     if pending.speech && pending.bar_generation == state.bar.generation {
         state.bar.resolve(&[]);
     }
+    state.ended.push(Ended {
+        transcript: core::mem::take(&mut pending.transcript),
+        ending: Ending::Took { plugin: key.plugin },
+    });
     (state, Vec::new(), None)
 }
 
@@ -221,21 +261,32 @@ fn reply(
     let Some(index) = state.pending.iter().position(|pending| pending.key == key) else {
         return (state, Vec::new(), None);
     };
-    let pending = state.pending.remove(index);
-    let (mut next, actions, rejection) =
+    let mut pending = state.pending.remove(index);
+    let transcript = core::mem::take(&mut pending.transcript);
+    let (mut next, actions, rejection, took) =
         match result.and_then(|actions| validate_actions(actions, &pending.permissions)) {
-            Ok(actions) if !actions.is_empty() => (state, actions, None),
+            Ok(actions) if !actions.is_empty() => (state, actions, None, true),
             Ok(_) => {
                 let fallback = run_fallback(pending.fallback, &mut state.confirmation);
-                (state, fallback, None)
+                (state, fallback, None, false)
             }
             Err(reason) => {
                 let fallback = run_fallback(pending.fallback, &mut state.confirmation);
-                (state, fallback, Some(Rejection { key, reason }))
+                (state, fallback, Some(Rejection { key, reason }), false)
             }
         };
     if pending.speech && pending.bar_generation == next.bar.generation {
         next.bar.resolve(&actions);
     }
+    next.ended.push(Ended {
+        transcript,
+        ending: if took {
+            Ending::Took { plugin: key.plugin }
+        } else {
+            Ending::Fell {
+                actions: actions.clone(),
+            }
+        },
+    });
     (next, actions, rejection)
 }

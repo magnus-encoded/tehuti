@@ -204,6 +204,7 @@ fn focus_cancels_pending_transcript_before_polling_elapsed_time() {
         session: 0,
         text: Text::new("stale".into()).unwrap(),
         admitted: false,
+        id: None,
     }));
     assert!(!world.trace.iter().any(|effect| matches!(
         effect,
@@ -1399,7 +1400,7 @@ proptest! {
         world.trace.clear();
         let state = world.run(state, speech_event(&phrase));
         prop_assert_eq!(state.keyboard().draft(), phrase.as_str());
-        prop_assert!(!world.trace.iter().any(|effect| matches!(effect, Effect::Apply(_) | Effect::QueryPlugin(Event::Speech { .. }) | Effect::SpeechRouted { .. })), "dictation never routes");
+        prop_assert!(!world.trace.iter().any(|effect| matches!(effect, Effect::Apply(_) | Effect::QueryPlugin(Event::Speech { .. }))), "dictation never routes");
     }
 
     #[test]
@@ -2685,8 +2686,8 @@ proptest! {
         let state = world.run(state, Input::Speech(SpeechInput::Transcript { session: 0, text: text.clone() }));
         let expected = Action::Notice { text: Text::new("capture".into()).unwrap() };
         prop_assert!(state.settings().open);
-        prop_assert!(world.trace.contains(&Effect::TranscriptReceived { session: 0, text: text.clone(), admitted: true }), "transcript is admitted");
-        prop_assert!(world.trace.contains(&Effect::SpeechRouted { text, matched: Some("snapshot".into()), first: Some(expected.clone()), plugin: plugin_active, fuzzy: None }), "transcript is mapped while settings is open");
+        prop_assert!(world.trace.iter().any(|effect| matches!(effect, Effect::TranscriptReceived { session: 0, admitted: true, id: Some(_), .. })), "transcript is admitted");
+        prop_assert!(world.trace.iter().any(|effect| matches!(effect, Effect::SpeechRouted { text: routed, matched: Some(verb), first: Some(first), fuzzy: None, .. } if *routed == text && verb == "snapshot" && *first == expected)), "transcript is mapped while settings is open");
         prop_assert!(world.trace.contains(&Effect::Apply(expected)));
     }
 }
@@ -2874,12 +2875,6 @@ fn open_settings_takes_only_its_voice_phrase_from_contexts_and_plugins() {
             },
         );
         assert!(state.settings().open);
-        assert!(
-            !world
-                .trace
-                .iter()
-                .any(|effect| matches!(effect, Effect::SpeechRouted { .. }))
-        );
         world.trace.clear();
         let text = Text::new("Snapshot.".into()).unwrap();
         let state = settings_event(&mut world, state, Event::Speech { text: text.clone() });
@@ -2887,13 +2882,11 @@ fn open_settings_takes_only_its_voice_phrase_from_contexts_and_plugins() {
             text: Text::new("capture".into()).unwrap(),
         };
         assert!(state.settings().open);
-        assert!(world.trace.contains(&Effect::SpeechRouted {
-            text,
-            matched: Some("snapshot".into()),
-            first: Some(expected.clone()),
-            plugin: plugin_active,
-            fuzzy: None,
-        }));
+        assert!(world.trace.iter().any(|effect| matches!(
+            effect,
+            Effect::SpeechRouted { text: routed, matched: Some(verb), first: Some(first), fuzzy: None, .. }
+                if *routed == text && verb == "snapshot" && *first == expected
+        )));
         assert!(world.trace.contains(&Effect::Apply(expected)));
     }
 }
@@ -4885,7 +4878,7 @@ proptest! {
         prop_assert!(state.keyboard().is_open());
         prop_assert!(!state.settings().open);
         prop_assert!(!world.trace.iter().any(|effect| matches!(effect,
-            Effect::Apply(_) | Effect::QueryPlugin(Event::Speech { .. }) | Effect::DispatchPlugin { event: Event::Speech { .. }, .. } | Effect::SpeechRouted { .. }
+            Effect::Apply(_) | Effect::QueryPlugin(Event::Speech { .. }) | Effect::DispatchPlugin { event: Event::Speech { .. }, .. }
         )), "finished speech never routes as a command");
     }
 }
@@ -5336,17 +5329,18 @@ fn fuzzy_route_reports_the_phrase_and_score_for_logging() {
     let action = Action::Launch {
         desktop_entry: Text::new("garden.desktop".into()).unwrap(),
     };
-    assert!(world.trace.contains(&Effect::SpeechRouted {
-        text,
-        matched: Some("start bærekraft".into()),
-        first: Some(action.clone()),
-        plugin: false,
-        fuzzy: Some(tehuti_protocol::FuzzyMatch {
-            phrase: "Start Bærekraft.".into(),
-            action: action.clone(),
-            score: 1000
-        }),
-    }));
+    assert!(world.trace.iter().any(|effect| matches!(
+        effect,
+        Effect::SpeechRouted { text: routed, matched: Some(verb), first: Some(first), fuzzy: Some(fuzzy), .. }
+            if *routed == text
+                && verb == "start bærekraft"
+                && *first == action
+                && *fuzzy == tehuti_protocol::FuzzyMatch {
+                    phrase: "Start Bærekraft.".into(),
+                    action: action.clone(),
+                    score: 1000
+                }
+    )));
     assert!(world.trace.contains(&Effect::Apply(action)));
 }
 
@@ -6220,8 +6214,7 @@ fn tool_words_run_before_plugin_routing_in_every_context() {
             assert!(
                 !world.trace.iter().any(|effect| matches!(
                     effect,
-                    Effect::SpeechRouted { .. }
-                        | Effect::QueryPlugin(Event::Speech { .. })
+                    Effect::QueryPlugin(Event::Speech { .. })
                         | Effect::DispatchPlugin {
                             event: Event::Speech { .. },
                             ..

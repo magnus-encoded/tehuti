@@ -1,4 +1,4 @@
-use super::{Await, Effect, Input, Overlay, State, Task, open_overlays, resume, run_tasks};
+use super::{Await, Effect, Input, Overlay, State, Task, open_overlays, resume, run, run_tasks};
 use tehuti_protocol::{Action, Event, Text};
 
 pub trait SpeechContext {
@@ -35,25 +35,76 @@ pub struct SpeechCommand {
     effects: Vec<Effect>,
 }
 
+/// What the dispatcher did with one transcript, reported once through [`Effect::SpeechRouted`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SpeechOutcome {
+    Ran(SpeechCommand),
+    Typed,
+    Plugin { plugin: usize },
+    Nothing,
+}
+
 #[must_use]
 pub fn preview_speech(context: &impl SpeechContext, phrase: &str) -> SpeechPreview {
-    match route(context, phrase) {
-        Ok((state, before, effects)) => outcome(&state, &before, effects),
+    match routed(context, phrase) {
+        Ok(effects) => match settled(&effects) {
+            Some(SpeechOutcome::Ran(command)) => SpeechPreview::Runs(command),
+            Some(SpeechOutcome::Typed) => SpeechPreview::Types,
+            Some(SpeechOutcome::Plugin { plugin }) => SpeechPreview::Plugin(format!("plugin {plugin}")),
+            Some(SpeechOutcome::Nothing) | None => SpeechPreview::Nothing,
+        },
         Err(preview) => preview,
     }
 }
 
-fn route(
-    context: &impl SpeechContext,
-    phrase: &str,
-) -> Result<(State, Vec<Overlay>, Vec<Effect>), SpeechPreview> {
+fn settled(effects: &[Effect]) -> Option<SpeechOutcome> {
+    effects.iter().find_map(|effect| {
+        if let Effect::SpeechRouted { outcome, .. } = effect {
+            Some(outcome.clone())
+        } else {
+            None
+        }
+    })
+}
+
+/// Whether nothing took the phrase: it ran nothing, or only the context's dictation typed it.
+pub(super) fn falls_through(state: &State, phrase: &str) -> bool {
+    if phrase.trim().is_empty() {
+        return false;
+    }
+    let Ok(effects) = routed(state, phrase) else {
+        return false;
+    };
+    match settled(&effects) {
+        Some(SpeechOutcome::Nothing) => true,
+        Some(SpeechOutcome::Typed) => {
+            let typed = effects.iter().find_map(|effect| {
+                if let Effect::Apply(action) = effect {
+                    Some(action)
+                } else {
+                    None
+                }
+            });
+            [
+                crate::focused_context(&state.core),
+                crate::global_context(&state.core),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|context| context.unmatched_speech_action(phrase).as_ref() == typed)
+        }
+        Some(SpeechOutcome::Ran(_) | SpeechOutcome::Plugin { .. }) | None => false,
+    }
+}
+
+/// Runs the real router on a snapshot and returns every effect, ending with the outcome.
+fn routed(context: &impl SpeechContext, phrase: &str) -> Result<Vec<Effect>, SpeechPreview> {
     let Ok(text) = Text::new(phrase.into()) else {
         return Err(SpeechPreview::Nothing);
     };
     let event = Event::Speech { text };
     let mut state = context.speech_state();
     state.frames.clear();
-    let before = open_overlays(&state);
     let (mut state, mut effects) = run_tasks(state, vec![Task::Controller(event)], Vec::new());
     if let Some(Await::PluginActive(query)) = state.frames.last().and_then(|frame| frame.awaiting.as_ref()) {
         let owner = context.speech_plugin(query);
@@ -67,12 +118,15 @@ fn route(
             }
             effects.clear();
             resume(&mut state, Input::PluginRequest(None), &mut effects);
-            effects.retain(|effect| !matches!(effect, Effect::SpeechRouted { .. }));
         }
+        (state, effects) = run(state, effects);
     }
-    Ok((state, before, effects))
+    Ok(effects)
 }
 
+/// Whether saying `phrase` runs the action of a focused context that maps it.
+///
+/// A phrase the probe cannot map, or that its own context does not match, is unreachable.
 #[must_use]
 pub fn context_phrase_runs(phrase: &str) -> bool {
     let escaped: String = phrase
@@ -96,11 +150,11 @@ pub fn context_phrase_runs(phrase: &str) -> bool {
     let Ok(mut context) = tehuti_protocol::parse_context(&format!(
         "app_id = 'probe'\n[buttons]\n[speech]\n\"{escaped}\" = {{ {mapped} }}"
     )) else {
-        return true;
+        return false;
     };
     context.set_projects(vec![("sample".into(), "/sample".into())]);
     let Some(action) = context.speech_action(&spoken) else {
-        return true;
+        return false;
     };
     let (mut core, _) = crate::step(
         crate::State::with_contexts(vec![context]),
@@ -111,7 +165,7 @@ pub fn context_phrase_runs(phrase: &str) -> bool {
     );
     core.set_window_focused(true);
     let desktop = State::new(core);
-    route(&desktop, &spoken).is_ok_and(|(_, _, effects)| effects.contains(&Effect::Apply(action)))
+    routed(&desktop, &spoken).is_ok_and(|effects| effects.contains(&Effect::Apply(action)))
 }
 
 const TEMPLATES: [(&str, &str, &str); 3] = [
@@ -120,7 +174,7 @@ const TEMPLATES: [(&str, &str, &str); 3] = [
     ("<number>", "{number}", "5"),
 ];
 
-fn outcome(state: &State, before: &[Overlay], mut effects: Vec<Effect>) -> SpeechPreview {
+pub(super) fn outcome(state: &State, before: &[Overlay], mut effects: Vec<Effect>) -> SpeechOutcome {
     let label = if let Some(request) = &state.core.confirmation {
         effects.push(Effect::Apply(request.action.clone()));
         format!("Confirm {}", request.label)
@@ -146,18 +200,18 @@ fn outcome(state: &State, before: &[Overlay], mut effects: Vec<Effect>) -> Speec
         if matches!(effect, Effect::Apply(Action::Notice { text }) if text.as_str() == crate::NO_MAPPING_NOTICE)
             || matches!(effect, Effect::PasswordSpeechIgnored)
         {
-            return SpeechPreview::Nothing;
+            return SpeechOutcome::Nothing;
         }
         if matches!(effect, Effect::Apply(Action::Text { .. })) {
-            return SpeechPreview::Types;
+            return SpeechOutcome::Typed;
         }
         effect_label(effect)
     } else if state.keyboard.is_open() {
-        return SpeechPreview::Types;
+        return SpeechOutcome::Typed;
     } else {
-        return SpeechPreview::Nothing;
+        return SpeechOutcome::Nothing;
     };
-    SpeechPreview::Runs(SpeechCommand {
+    SpeechOutcome::Ran(SpeechCommand {
         label: label.chars().take(64).collect(),
         effects,
     })

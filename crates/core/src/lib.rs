@@ -64,6 +64,7 @@ pub struct State {
     /// D-pad buttons pressed with Guide held, so a repeat does nothing and their release is consumed even after Guide.
     chord_buttons: Vec<ButtonName>,
     pending: Vec<plugin::Pending>,
+    ended: Vec<plugin::Ended>,
     confirmation: Option<Confirmation>,
     bar: bar::Bar,
     held_keys: Vec<(ButtonName, KeyName)>,
@@ -455,6 +456,7 @@ impl State {
             menu_buttons: Vec::new(),
             chord_buttons: Vec::new(),
             pending: Vec::new(),
+            ended: Vec::new(),
             confirmation: None,
             bar: bar::Bar::new(),
             held_keys: Vec::new(),
@@ -942,6 +944,37 @@ impl State {
     #[must_use]
     pub const fn level(&self) -> Level {
         self.level
+    }
+
+    /// The plugin requests that ended since the last call.
+    pub(crate) fn take_ended(&mut self) -> Vec<plugin::Ended> {
+        core::mem::take(&mut self.ended)
+    }
+
+    /// Gives the transcript to the plugin request with this key.
+    ///
+    /// # Errors
+    /// No such request is pending, so the caller keeps the transcript.
+    pub(crate) fn hold_transcript(
+        &mut self,
+        key: &plugin::RequestKey,
+        transcript: dispatch::transcript::Transcript,
+    ) -> Result<(), dispatch::transcript::Transcript> {
+        match self.pending.iter_mut().find(|pending| pending.holds(key)) {
+            Some(pending) => {
+                pending.transcript = dispatch::transcript::Held::new(transcript);
+                Ok(())
+            }
+            None => Err(transcript),
+        }
+    }
+
+    /// Takes the transcripts that pending plugin requests still hold.
+    pub(crate) fn take_pending_transcripts(&mut self) -> Vec<dispatch::transcript::Transcript> {
+        self.pending
+            .iter_mut()
+            .filter_map(|pending| pending.transcript.take())
+            .collect()
     }
 
     /// Plugin decisions still awaiting a reply, expiry or plugin exit.
@@ -1936,7 +1969,7 @@ pub mod plugin;
 
 pub mod dispatch;
 pub use dispatch::preview::{
-    SpeechCommand, SpeechContext, SpeechPreview, context_phrase_runs, preview_speech,
+    SpeechCommand, SpeechContext, SpeechOutcome, SpeechPreview, context_phrase_runs, preview_speech,
 };
 
 pub mod tiles;
