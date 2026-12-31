@@ -2,7 +2,10 @@
 
 use core::time::Duration;
 
-use crate::text_faults::{INK_MIN, INK_SOLID, Kind, Pass, Surface, note, on_edge};
+use crate::{
+    screen_buffer::Sheet,
+    text_faults::{INK_MIN, INK_SOLID, Kind, Surface, note, on_edge},
+};
 use fontdue::{
     Font, FontSettings,
     layout::{CoordinateSystem, GlyphPosition, Layout, LayoutSettings, TextStyle},
@@ -23,8 +26,7 @@ pub(super) enum Arrow {
     reason = "the canvas is shared by desktop shell artwork"
 )]
 pub(crate) struct Canvas {
-    pixels: Vec<u8>,
-    pass: Pass,
+    pixels: Sheet,
     pub(crate) trace: bool,
     pub(crate) glyphs: Vec<serde_json::Value>,
     width: usize,
@@ -90,11 +92,11 @@ pub(super) static FONT: std::sync::LazyLock<Option<Font>> = std::sync::LazyLock:
 )]
 impl Canvas {
     pub(crate) fn named(size: (i32, i32), surface: Surface) -> Option<Self> {
-        Self::with_pass(size, crate::text_faults::begin(surface))
+        Self::on_sheet(size, surface, Sheet::begin)
     }
 
     pub(crate) fn continuing(size: (i32, i32), surface: Surface) -> Option<Self> {
-        Self::with_pass(size, crate::text_faults::resume(surface))
+        Self::on_sheet(size, surface, Sheet::resume)
     }
 
     pub(crate) fn pixels(&self) -> &[u8] {
@@ -105,22 +107,26 @@ impl Canvas {
         &mut self.pixels
     }
 
-    pub(crate) fn replace_pixels(&mut self, pixels: Vec<u8>) {
-        self.pixels = pixels;
+    pub(crate) fn picture(&mut self, bytes: impl Iterator<Item = u8>) {
+        for (pixel, byte) in self.pixels.iter_mut().zip(bytes) {
+            *pixel = byte;
+        }
     }
 
     pub(crate) fn finish(self) -> crate::screen_buffer::Judged {
-        crate::screen_buffer::Judged::new(self.pass, self.pixels)
+        self.pixels.finish()
     }
 
-    fn with_pass(size: (i32, i32), pass: Pass) -> Option<Self> {
-        let surface = pass.surface();
+    fn on_sheet(
+        size: (i32, i32),
+        surface: Surface,
+        sheet: fn(Surface, (usize, usize)) -> Option<Sheet>,
+    ) -> Option<Self> {
         let width = usize::try_from(size.0).ok().filter(|value| *value > 0)?;
         let height = usize::try_from(size.1).ok().filter(|value| *value > 0)?;
-        let length = width.checked_mul(height)?.checked_mul(4)?;
         let font = FONT.as_ref()?;
         Some(Self {
-            pixels: vec![0; length],
+            pixels: sheet(surface, (width, height))?,
             glyphs: Vec::new(),
             trace: false,
             width,
@@ -129,7 +135,6 @@ impl Canvas {
             font,
             surface,
             tile_face: None,
-            pass,
         })
     }
 

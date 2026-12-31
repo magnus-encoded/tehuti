@@ -15,6 +15,6 @@ Ink fainter than 16 out of 255 is anti-aliasing fringe and counts as nothing. A 
 
 - Every text is drawn through a `Surface`; there is no unnamed surface and the scene lists all of them.
 - `glyph_ink` is the only module that rasterises a font or looks a glyph bitmap up, and it notes a missing character itself. The tables behind it (`pictograms`, `key_symbols`) are private to the crate. `clippy.toml` forbids the underlying calls elsewhere.
-- `text_faults::begin` returns a `Pass`, and the only way to make a text buffer is `screen_buffer::text(&Judged, ..)`, where a `Judged` is made from a `Pass`. A canvas holds its pass and its pixels are private, so a canvas reaches the screen only through `Canvas::finish`. `screen_buffer::picture` takes an image, which a canvas does not give.
+- The only way to make a text buffer is `screen_buffer::text(&Judged, ..)`, and the only way to a `Judged` is `Sheet::finish`. A `Sheet` starts blank and starts the judging of its surface, so pixels from elsewhere cannot become one. The canvases of the settings, the bar and the on-screen keyboard all draw on a sheet. `screen_buffer::picture` takes an image, which a canvas does not give.
 - Reading a buffer back with `MemoryRenderBuffer::render` stays allowed, because many tests read pixels that way and a lint cannot tell a read from a write.
 - The judge keeps the solid pixels of the last two characters and compares them only when their boxes meet, so a redraw costs a push per solid pixel and a small mask for the few pairs that touch.
