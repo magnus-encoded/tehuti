@@ -128,7 +128,7 @@ fn leave(state: &mut dispatch::State) {
             }),
         ));
     }
-    assert_eq!(state.settings().test_speech, None);
+    assert_eq!(state.settings().test_speech, None, "B did not leave the page");
 }
 
 fn transcript(session: u64, phrase: &str) -> TestResult<SpeechInput> {
@@ -193,8 +193,8 @@ fn live_speech_works_again_after_the_page_closes() -> TestResult {
     leave(&mut state);
     let session = take(&mut state)?;
     assert_ne!(old, session);
-    let stale = send(&mut state, Input::Speech(transcript(old, "write")?));
-    assert!(stale.is_empty(), "late test result reached the live take");
+    let ignored = send(&mut state, Input::Speech(transcript(old, "write")?));
+    assert!(ignored.is_empty(), "late test result reached the live take");
     let effects = send(&mut state, Input::Speech(transcript(session, "close")?));
     assert!(
         effects.contains(&Effect::Apply(Action::Close)),
@@ -244,8 +244,8 @@ fn opening_a_test_stops_live_capture_and_keeps_interims_and_failures_local() -> 
         send(&mut state, Input::Speech(failure.clone())).is_empty(),
         "failure escaped"
     );
-    let page = state.settings().test_speech.as_ref().ok_or("page closed")?;
-    assert_eq!(page.result.as_ref(), Some(&failure));
+    let shown = state.settings().test_speech.as_ref().ok_or("page closed")?;
+    assert_eq!(shown.result.as_ref(), Some(&failure));
     Ok(())
 }
 

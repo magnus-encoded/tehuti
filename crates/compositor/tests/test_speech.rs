@@ -17,7 +17,11 @@ fn start(display: &Display<Compositor>, root: &Path) -> TestResult<Compositor> {
     compositor.use_driver_clock();
     compositor.load_input_choices(Store::new(root.join("config")));
     compositor.enable_speech_guide(root.join("state"));
-    assert_eq!(compositor.settings().test_speech, None);
+    assert_eq!(
+        compositor.settings().test_speech,
+        None,
+        "the guide opened before speech was ready"
+    );
     compositor.speech_input(SpeechInput::Available);
     compositor.advance_time();
     Ok(compositor)
@@ -136,9 +140,9 @@ fn check_marks(compositor: &Compositor, passed: bool, fallback: bool) -> TestRes
         let colours = pixels.as_chunks::<4>().0;
         let green = [140, 228, 73, 255];
         let red = [100, 97, 255, 255];
-        assert_eq!(colours.contains(&green), passed);
-        assert_eq!(colours.contains(&red), !passed);
-        assert_eq!(colours.contains(&[56, 184, 255, 255]), fallback);
+        assert_eq!(colours.contains(&green), passed, "green check");
+        assert_eq!(colours.contains(&red), !passed, "red cross");
+        assert_eq!(colours.contains(&[56, 184, 255, 255]), fallback, "fallback mark");
         Ok::<_, std::io::Error>(Vec::new())
     })?;
     Ok(())
