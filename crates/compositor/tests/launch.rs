@@ -133,6 +133,7 @@ mod launch {
         );
     }
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn applications_outlive_the_restore_helper_process() {
         const PROBE: &str = "TEHUTI_RESTORE_HELPER_PROBE";
         if let Some(pid_file) = std::env::var_os(PROBE) {
@@ -190,6 +191,7 @@ mod launch {
         }
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn run_restore_helper(pid_file: &std::path::Path) {
         let mut owner: Launches = Launches::default();
         owner

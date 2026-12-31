@@ -1,6 +1,8 @@
 //! Registers the running session with the systemd user manager and the D-Bus activation environment.
 
-use std::{ffi::OsStr, io};
+use crate::outside::Program;
+use core::sync::atomic::{AtomicBool, Ordering};
+use std::{ffi::OsStr, io, sync::Arc, thread::JoinHandle};
 
 /// The target the compositor starts once its socket listens; it binds `graphical-session.target`.
 pub const TARGET: &str = "tehuti-session.target";
@@ -81,41 +83,88 @@ pub fn report(plan: &[Invocation], runner: &mut dyn FnMut(&Invocation) -> io::Re
         .collect()
 }
 
+const JOB_LIMIT: core::time::Duration = core::time::Duration::from_secs(100);
+
+fn warn(plan: &[Invocation], runner: &Runner, cancel: &AtomicBool) {
+    for warning in report(plan, &mut |step| runner(step, cancel)) {
+        if cancel.load(Ordering::Acquire) {
+            return;
+        }
+        tracing::warn!(%warning, "systemd session registration failed");
+        crate::outside::notice(warning);
+    }
+}
+
 /// Runs one command to completion; a missing program or non-zero exit is an error.
 ///
 /// # Errors
 /// The program cannot start or exits unsuccessfully.
-pub fn execute(step: &Invocation) -> io::Result<()> {
-    let status = std::process::Command::new(step.program)
-        .args(&step.args)
-        .envs(step.envs.iter().map(|(key, value)| (key, value)))
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(io::Error::other(format!("exited with {status}")))
+pub fn execute(step: &Invocation, cancel: &AtomicBool) -> io::Result<()> {
+    let mut request = match step.program {
+        "systemctl" => Program::Systemctl,
+        "dbus-update-activation-environment" => Program::Dbus,
+        _ => return Err(io::Error::other("unknown session program")),
     }
+    .invoke();
+    let _args = request.args(&step.args);
+    for (key, value) in &step.envs {
+        let _env = request.env(key, value);
+    }
+    Ok(request.request(JOB_LIMIT, &[], Some(cancel), |_| Some(()))?)
 }
 
 /// Holds the registration; dropping it deregisters the session.
-#[derive(Debug)]
-pub struct Registration(());
+pub struct Registration {
+    runner: Arc<Runner>,
+    cancel: Arc<AtomicBool>,
+    target: Option<JoinHandle<()>>,
+}
+
+pub type Runner = dyn Fn(&Invocation, &AtomicBool) -> io::Result<()> + Send + Sync;
+
+impl core::fmt::Debug for Registration {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("Registration")
+            .field("target", &self.target)
+            .finish_non_exhaustive()
+    }
+}
 
 impl Registration {
-    /// Registers the session, passing each failure to `log`; never fails.
-    pub fn start(socket: &OsStr, display: Option<&OsStr>, log: &mut dyn FnMut(&str)) -> Self {
-        for warning in report(&start_plan(socket, display), &mut |step| execute(step)) {
-            log(&warning);
+    #[must_use]
+    pub fn start(socket: &OsStr, display: Option<&OsStr>) -> Self {
+        Self::with_runner(socket, display, Arc::new(execute))
+    }
+
+    #[must_use]
+    pub fn with_runner(socket: &OsStr, display: Option<&OsStr>, runner: Arc<Runner>) -> Self {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut plan = start_plan(socket, display);
+        let last = plan.split_off(plan.len().saturating_sub(1));
+        warn(&plan, runner.as_ref(), &cancel);
+        let (run, cancelled) = (Arc::clone(&runner), Arc::clone(&cancel));
+        let target = std::thread::Builder::new()
+            .name("session-target".into())
+            .spawn(move || warn(&last, run.as_ref(), &cancelled))
+            .inspect_err(|error| crate::outside::notice(format!("systemctl: {error}")))
+            .ok();
+        Self {
+            runner,
+            cancel,
+            target,
         }
-        Self(())
     }
 }
 
 impl Drop for Registration {
     fn drop(&mut self) {
-        let _warnings = report(&stop_plan(), &mut |step| execute(step));
+        self.cancel.store(true, Ordering::Release);
+        if let Some(target) = self.target.take() {
+            let _ended = target.join();
+        }
+        let _warnings = report(&stop_plan(), &mut |step| {
+            (self.runner)(step, &AtomicBool::new(false))
+        });
     }
 }

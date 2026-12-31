@@ -1000,6 +1000,7 @@ mod synthetic_pad {
         }
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn restore_focus_probe() {
         use std::os::unix::{fs::PermissionsExt as _, process::CommandExt as _};
         let root = tempfile::tempdir().unwrap();
@@ -1763,6 +1764,7 @@ mod synthetic_pad {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn a_contextless_process_child_receives_its_launcher_button_mapping() {
         let directory = tempfile::tempdir().unwrap();
         let socket = directory.path().join("wayland");
@@ -2058,6 +2060,7 @@ mod synthetic_pad {
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(16))]
         #[test]
+        #[expect(clippy::disallowed_methods, reason = "test subprocess")]
         fn supervision_and_input_match_a_window_reference_model(
             commands in prop::collection::vec(command(), 1..20),
         ) {
@@ -3743,6 +3746,7 @@ else:
         }
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn run_shortcut_layout_variants() -> bool {
         if std::env::var_os("TEHUTI_SHORTCUT_LAYOUT_TEST").is_none() {
             for variant in ["", "dvorak"] {
@@ -3947,6 +3951,7 @@ else:
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn clients_receive_configured_key_repeat_and_invalid_values_use_defaults() {
         const CHILD: &str = "TEHUTI_REPEAT_TEST_EXPECTED";
         if let Ok(expected) = std::env::var(CHILD) {
@@ -4538,6 +4543,7 @@ else:
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn shortcut_with_absent_keysym_sends_nothing_and_holds_no_modifier() {
         // A Cyrillic-only keymap has no Latin `c`, so the shortcut cannot resolve.
         if std::env::var_os("TEHUTI_ABSENT_KEYSYM_TEST").is_none() {

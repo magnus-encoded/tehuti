@@ -402,6 +402,7 @@ pub mod held_tap_text {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn failed_queued_key_forgets_dropped_dictation() {
         if std::env::var_os("TEHUTI_QUEUED_KEY_TEST").is_none() {
             let status = std::process::Command::new(std::env::current_exe().unwrap())

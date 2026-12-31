@@ -214,7 +214,8 @@ class TinyAsrTests(unittest.TestCase):
         stream = Mock()
         stream.readline.side_effect = commands()
         self.fetch.side_effect = fetch
-        captures = [Mock(stdout=io.BytesIO(b"\x00\x40" * 200), stderr=io.BytesIO()) for _ in range(3)]
+        captures = [Mock(stdout=io.BytesIO(b"\x00\x40" * 200), stderr=io.BytesIO(),
+                         **{"wait.return_value": 0}) for _ in range(3)]
         with patch.dict(os.environ, TEHUTI_SPEECH_SOURCE="test"), patch("speech.reply", replies.put), \
                 patch("speech.remote_sockets", dict), patch.dict(sys.modules, faster_whisper=None), \
                 patch("device.reexec_with_cuda_libraries"), patch("speech.select_recorder"), \

@@ -203,7 +203,7 @@ pub struct Compositor {
     display_holders: Option<(std::path::PathBuf, std::path::PathBuf)>,
     holders_cache: Vec<crate::drm_holders::Holder>,
     exit_hold: Option<(u8, Instant)>,
-    menu_failures: (std::sync::mpsc::Sender<String>, std::sync::mpsc::Receiver<String>),
+    failures: (std::sync::mpsc::Sender<String>, std::sync::mpsc::Receiver<String>),
     settings_display: crate::settings::Display,
     bar_font_store: Option<crate::display_mode_store::Store>,
     modality_log_store: Option<ModalityLogStore>,
@@ -221,8 +221,9 @@ pub struct Compositor {
     update_manager: Option<crate::update::Manager>,
     brightness: Option<crate::brightness::Backend>,
     brightness_connector: Option<String>,
-    remote_host_listing: Option<std::sync::mpsc::Receiver<Vec<String>>>,
-    microphone_listing: Option<std::sync::mpsc::Receiver<Vec<tehuti_core::dispatch::Microphone>>>,
+    remote_host_listing: Option<std::sync::mpsc::Receiver<std::io::Result<Vec<String>>>>,
+    microphone_listing:
+        Option<std::sync::mpsc::Receiver<std::io::Result<Vec<tehuti_core::dispatch::Microphone>>>>,
     previous_tick: Instant,
     injected_clock: Option<InjectedClock>,
     driver_clock: crate::driver::Clock,
@@ -497,7 +498,7 @@ impl Compositor {
             headless: None,
             holders_cache: Vec::new(),
             exit_hold: None,
-            menu_failures: std::sync::mpsc::channel(),
+            failures: std::sync::mpsc::channel(),
             start_time: Instant::now(),
             pointer,
             pointer_location: (100.0, 100.0).into(),
@@ -972,10 +973,21 @@ impl Compositor {
             manager.poll_healthy(elapsed);
             (manager.poll_check_with_replies(), manager.poll_action())
         };
-        if let Some((info, responders)) = checked {
-            self.set_release_info(info);
+        if let Some((result, responders)) = checked {
+            match &result {
+                Ok(info) => self.set_release_info(info.clone()),
+                Err(error) if !responders.is_empty() || crate::update::offline(error) => {
+                    tracing::warn!(%error, "release check failed");
+                }
+                Err(error) => crate::outside::notice(error.clone()),
+            }
             for sender in responders {
-                let _sent = sender.send(Ok(self.update_status()));
+                let _sent = sender.send(
+                    result
+                        .as_ref()
+                        .map(|_| self.update_status())
+                        .map_err(Clone::clone),
+                );
             }
         }
         if let Some(result) = finished {
@@ -3416,9 +3428,17 @@ impl Compositor {
             return;
         };
         match listing.try_recv() {
-            Ok(hosts) => {
+            Ok(Ok(hosts)) => {
                 self.remote_host_listing = None;
                 let _hosts_rejection = self.dispatch(DispatchInput::RemoteHosts(hosts));
+            }
+            Ok(Err(error)) => {
+                self.remote_host_listing = None;
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    tracing::info!(%error, "install tailscale to get suggestions for remote hosts");
+                } else {
+                    crate::outside::notice(error.to_string());
+                }
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
             Err(std::sync::mpsc::TryRecvError::Disconnected) => self.remote_host_listing = None,
@@ -3430,9 +3450,13 @@ impl Compositor {
             return;
         };
         match listing.try_recv() {
-            Ok(microphones) => {
+            Ok(Ok(microphones)) => {
                 self.microphone_listing = None;
                 let _rejection = self.dispatch(DispatchInput::Microphones(microphones));
+            }
+            Ok(Err(error)) => {
+                self.microphone_listing = None;
+                self.show_notice(&error.to_string());
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
             Err(std::sync::mpsc::TryRecvError::Disconnected) => self.microphone_listing = None,
@@ -3823,7 +3847,7 @@ impl Compositor {
             .as_deref()
             .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotConnected, "no compositor socket"))
             .and_then(|socket| {
-                crate::system_menu::execute(&self.menu_config, command, socket, self.menu_failures.0.clone())
+                crate::system_menu::execute(&self.menu_config, command, socket, self.failures.0.clone())
             });
         if let Err(error) = result {
             let label = self.menu_config.label(command);
@@ -3872,9 +3896,13 @@ impl Compositor {
         }
     }
 
-    fn poll_menu_failures(&mut self) {
-        while let Ok(failure) = self.menu_failures.1.try_recv() {
-            tracing::warn!(%failure, "system menu command exited with an error");
+    pub fn connect_program_notices(&self) {
+        let _installed = crate::outside::NOTICES.set(self.failures.0.clone());
+    }
+
+    fn poll_failures(&mut self) {
+        while let Ok(failure) = self.failures.1.try_recv() {
+            tracing::warn!(%failure, "outside program failed");
             self.show_notice(&failure);
         }
     }
@@ -4170,7 +4198,7 @@ impl Compositor {
                 self.poll_launchers();
                 self.poll_microphones();
                 self.poll_remote_hosts();
-                self.poll_menu_failures();
+                self.poll_failures();
                 if self.media.as_ref().is_some_and(media::Media::failed) {
                     self.show_notice(media::NOTICE);
                 }
@@ -7213,19 +7241,19 @@ impl Compositor {
                 crate::volume::Reply::Read(result) => {
                     if let Err(error) = &result {
                         tracing::warn!(%error, "volume read failed");
-                        self.show_notice("VOLUME UNAVAILABLE");
+                        self.show_notice(&format!("VOLUME UNAVAILABLE: {error}"));
                     }
                     let _rejection = self.dispatch(DispatchInput::Volume(result.ok()));
                 }
                 crate::volume::Reply::Set(Err(error)) => {
                     tracing::warn!(%error, "volume write failed");
-                    self.show_notice("VOLUME UNAVAILABLE");
+                    self.show_notice(&format!("VOLUME UNAVAILABLE: {error}"));
                 }
                 crate::volume::Reply::Set(Ok(())) => {}
                 crate::volume::Reply::Mute(result) => {
                     if let Err(error) = &result {
                         tracing::warn!(%error, "audio mute failed");
-                        self.show_notice("SOUND UNAVAILABLE");
+                        self.show_notice(&format!("SOUND UNAVAILABLE: {error}"));
                     }
                     self.corner.sound.replace(result.as_ref().ok().copied());
                     let _rejection = self.dispatch(DispatchInput::AudioMuted(result.ok()));
@@ -7233,7 +7261,7 @@ impl Compositor {
                 crate::volume::Reply::MicrophoneMute(result) => {
                     if let Err(error) = &result {
                         tracing::warn!(%error, "microphone mute failed");
-                        self.show_notice("SOUND UNAVAILABLE");
+                        self.show_notice(&format!("SOUND UNAVAILABLE: {error}"));
                     }
                     self.corner.mic.replace(result.as_ref().ok().copied());
                     let _rejection = self.dispatch(DispatchInput::MicrophoneMuted(result.ok()));
@@ -7307,6 +7335,7 @@ impl Compositor {
             crate::brightness::Error::NoI2cGroupAccess => self.show_notice("DDC NEEDS I2C GROUP ACCESS"),
             crate::brightness::Error::MissingDdcutil => self.show_notice("DDC NEEDS DDCUTIL"),
             crate::brightness::Error::MonitorUnresponsive => self.show_notice("MONITOR DDC UNAVAILABLE"),
+            crate::brightness::Error::Program(reason) => self.show_notice(reason),
             crate::brightness::Error::Failed(_) => self.show_notice("BRIGHTNESS UNAVAILABLE"),
         }
     }
