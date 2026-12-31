@@ -11,6 +11,7 @@ use smithay::{
 
 use crate::text_faults::Pass;
 
+#[derive(Debug)]
 pub struct Judged {
     pixels: Vec<u8>,
     pass: Pass,

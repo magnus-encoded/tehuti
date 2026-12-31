@@ -1143,8 +1143,9 @@ fn blend_pixel(pixel: &mut [u8], color: [u8; 4], alpha: u8) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Canvas, Judge};
+    use super::{Canvas, Judge, advance};
     use crate::text_faults::{Kind, Surface, faults_of};
+    use fontdue::layout::{CoordinateSystem, Layout, TextStyle};
     use proptest::prelude::*;
 
     const WHITE: [u8; 4] = [255; 4];
