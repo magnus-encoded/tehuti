@@ -14,7 +14,7 @@ use tehuti_protocol::{Action, ButtonName, ButtonState, Event, Permission};
 mod input_settings;
 mod listening;
 pub(crate) mod preview;
-pub(crate) mod transcript;
+pub mod transcript;
 pub use crate::pad::Origin;
 pub use input_settings::{
     CONTROLLER_ROW, CONTROLLER_SETTINGS_ROW, ControllerChoice, ControllerInfo, DEADZONE_STEPS,
@@ -2147,6 +2147,33 @@ fn queue_batch(frame: &mut Frame, pair: (Await, Input)) {
 }
 
 /// Completes routing once the plugin layer has answered.
+fn routed_note(
+    core: &crate::State,
+    text: &str,
+    first: Option<Action>,
+    resolved_match: Option<(String, Action)>,
+) -> transcript::Routed {
+    let clipboard = crate::clipboard::ClipboardVerb::parse(text).is_some();
+    let fuzzy = (!clipboard)
+        .then(|| {
+            core.fuzzy_speech_match(text)
+                .filter(|matched| first.as_ref() == Some(&matched.action))
+        })
+        .flatten();
+    let matched = (!clipboard)
+        .then(|| {
+            resolved_match
+                .filter(|(_, action)| first.as_ref() == Some(action))
+                .map(|(verb, _)| verb)
+        })
+        .flatten();
+    transcript::Routed {
+        matched,
+        first,
+        fuzzy,
+    }
+}
+
 fn finish_route(
     state: &mut State,
     event: Event,
@@ -2186,31 +2213,16 @@ fn finish_route(
         actions.append(&mut routed);
     }
     if let Event::Speech { text } = event {
-        let first = actions.first().cloned();
-        let clipboard = crate::clipboard::ClipboardVerb::parse(text.as_str()).is_some();
-        let fuzzy = (!clipboard)
-            .then(|| {
-                state
-                    .core
-                    .fuzzy_speech_match(text.as_str())
-                    .filter(|matched| first.as_ref() == Some(&matched.action))
-            })
-            .flatten();
-        let matched = (!clipboard)
-            .then(|| {
-                resolved_match
-                    .filter(|(_, action)| first.as_ref() == Some(action))
-                    .map(|(verb, _)| verb)
-            })
-            .flatten();
+        let routed = routed_note(
+            &state.core,
+            text.as_str(),
+            actions.first().cloned(),
+            resolved_match,
+        );
         if let Some(frame) = state.frames.last_mut()
             && let Some(transcript) = frame.transcript.as_mut()
         {
-            transcript.note(transcript::Routed {
-                matched,
-                first,
-                fuzzy,
-            });
+            transcript.note(routed);
         }
         if let Some(key) = requested
             && let Some(frame) = state.frames.last_mut()
@@ -3782,6 +3794,16 @@ fn advance_take(state: &mut State, elapsed: Duration) {
     }
 }
 
+fn begin_take(state: &mut State, first: Option<&SpeechEffect>, tapped: bool) {
+    match first {
+        Some(SpeechEffect::Start { .. }) if state.take != Take::AfterOwnHold => {
+            state.take = Take::Held(Duration::ZERO);
+        }
+        Some(SpeechEffect::Stop { session, .. }) if tapped => end_tap(state, *session),
+        _ => {}
+    }
+}
+
 fn speech(state: &mut State, input: SpeechInput, effects: &mut Vec<Effect>) {
     if state.test_input(&input) {
         return;
@@ -3819,13 +3841,7 @@ fn speech(state: &mut State, input: SpeechInput, effects: &mut Vec<Effect>) {
     if !state.speech.held {
         state.take_pad = None;
     }
-    match speech.first() {
-        Some(SpeechEffect::Start { .. }) if state.take != Take::AfterOwnHold => {
-            state.take = Take::Held(Duration::ZERO);
-        }
-        Some(SpeechEffect::Stop { session, .. }) if tapped => end_tap(state, *session),
-        _ => {}
-    }
+    begin_take(state, speech.first(), tapped);
     if let Some((session, text)) = transcript {
         let takes_words = state.settings.test_speech.is_none()
             && speech

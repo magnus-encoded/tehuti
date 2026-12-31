@@ -283,6 +283,8 @@ for line in sys.stdin:
         ] {
             harness.compositor.speech_input(input);
         }
+        let waited = Instant::now();
+        harness.pump_until(|_| waited.elapsed() >= Duration::from_millis(500));
         drop(harness.compositor.end_modality_log());
         let outcomes: Vec<SpeechOutcome> = std::fs::read_to_string(&path)
             .unwrap()
