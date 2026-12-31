@@ -16,7 +16,7 @@ steps = [
     { say = "open atlas" },
     { scene = { "/launcher/rows/0/name" = "Atlas", "/launcher/selection" = 0 } },
     { press = "dpad_down" },
-    { scene = { "/launcher/selection" = 1, "/launcher/rows/1/meta" = "application-x-executable: org.example.Atlas.desktop" } },
+    { scene = { "/launcher/selection" = 1, "/launcher/rows/1/meta" = "start org.example.Atlas" } },
     { press = "B" },
     { is_null = "/launcher" },
     { unchanged = "/windows" },

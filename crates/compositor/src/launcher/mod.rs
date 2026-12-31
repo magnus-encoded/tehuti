@@ -73,14 +73,15 @@ fn describe(route: &Route, name: &str) -> String {
         .steps
         .iter()
         .map(|step| match &step.target {
-            Target::Desktop(value)
-            | Target::Url(value)
-            | Target::Application(value)
-            | Target::Menu(value)
-            | Target::Aspect(value) => format!("{}: {value}", step.icon),
-            Target::Workspace(_) => format!("{}: workspace", step.icon),
-            Target::Window(_) => format!("{}: open window", step.icon),
-            Target::Action(_) => format!("{}: {name}", step.icon),
+            Target::Desktop(entry_id) => {
+                format!("start {}", entry_id.strip_suffix(".desktop").unwrap_or(entry_id))
+            }
+            Target::Url(value) | Target::Application(value) | Target::Menu(value) | Target::Aspect(value) => {
+                value.clone()
+            }
+            Target::Workspace(_) => "workspace".into(),
+            Target::Window(_) => "open window".into(),
+            Target::Action(_) => name.into(),
         })
         .collect::<Vec<_>>()
         .join(" → ")
