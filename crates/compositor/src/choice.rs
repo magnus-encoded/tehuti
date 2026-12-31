@@ -224,12 +224,11 @@ fn judged_guide_raster(
         resvg::tiny_skia::Transform::from_scale(size.0 as f32 / 1920.0, size.1 as f32 / 1080.0),
         &mut pixmap.as_mut(),
     );
-    canvas.replace_pixels(
+    canvas.picture(
         pixmap
             .pixels()
             .iter()
-            .flat_map(|pixel| [pixel.blue(), pixel.green(), pixel.red(), pixel.alpha()])
-            .collect(),
+            .flat_map(|pixel| [pixel.blue(), pixel.green(), pixel.red(), pixel.alpha()]),
     );
     for ((x, y), button) in GUIDE_CENTRES
         .into_iter()

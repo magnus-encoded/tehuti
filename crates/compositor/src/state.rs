@@ -7638,6 +7638,56 @@ mod tests {
         }
     }
 
+    fn open_adjuster(compositor: &mut Compositor) {
+        let sysfs = tempfile::tempdir().unwrap();
+        let backend = crate::brightness::Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), |_| {
+            Ok("VCP 10 C 128 255\n".into())
+        })
+        .unwrap();
+        compositor.set_brightness_backend(backend);
+        compositor.say(tehuti_protocol::Text::new("brightness".into()).unwrap());
+        for _attempt in 0..400 {
+            if compositor.adjuster().is_some() {
+                return;
+            }
+            compositor.handle(&Event::Tick {
+                elapsed: Duration::ZERO,
+            });
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("the adjuster did not open");
+    }
+
+    #[test]
+    fn an_open_notice_settings_page_and_adjuster_report_their_faults() {
+        use crate::text_faults::{Kind, Surface, begin, forget_all, note};
+        type Open = fn(&mut Compositor);
+        let opens: [(Surface, Open); 3] = [
+            (Surface::Notice, |compositor| compositor.show_notice("Hello")),
+            (Surface::Settings, |compositor| {
+                compositor.say(tehuti_protocol::Text::new("open settings".into()).unwrap());
+            }),
+            (Surface::Adjuster, open_adjuster),
+        ];
+        for (surface, open) in opens {
+            let display: Display<Compositor> = Display::new().unwrap();
+            let mut compositor = Compositor::new(&display.handle()).unwrap();
+            forget_all();
+            let _pass = begin(surface);
+            note(surface, Kind::Missing, "x");
+            let fault = serde_json::json!({"surface": surface.name(), "text": "x", "fault": "missing"});
+            assert!(
+                !compositor.text_faults_scene().contains(&fault),
+                "{surface:?} closed"
+            );
+            open(&mut compositor);
+            assert!(
+                compositor.text_faults_scene().contains(&fault),
+                "{surface:?} open"
+            );
+        }
+    }
+
     #[test]
     fn polling_speech_shows_the_process_outage_notice() {
         let display: Display<Compositor> = Display::new().unwrap();
