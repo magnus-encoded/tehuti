@@ -427,7 +427,7 @@ fn draw(
     if let Some(screen) = test {
         canvas.test_speech(screen);
         canvas.footer(hint, 654, CYAN);
-        return Some(finish(&canvas, size));
+        return Some(finish(canvas, size));
     }
     canvas.text(80, 92, page_title(settings), 6, WHITE);
     canvas.rectangle(80, 166, 1120, 2, CYAN);
