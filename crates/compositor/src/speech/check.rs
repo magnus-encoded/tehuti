@@ -20,7 +20,7 @@ use tehuti_core::{
 
 #[derive(Default)]
 struct Options {
-    engine: SpeechEngine,
+    engines: Vec<SpeechEngine>,
     location: Option<SpeechLocation>,
     samples: Vec<String>,
 }
@@ -35,10 +35,11 @@ fn options(arguments: &[OsString]) -> Result<Options, String> {
             .filter(|word| !word.is_empty() && !word.starts_with("--"))
             .ok_or_else(|| format!("missing value for {}", flag.to_string_lossy()))?;
         if flag == "--engine" {
-            options.engine = SpeechEngine::OPTIONS
+            let engine = SpeechEngine::OPTIONS
                 .into_iter()
                 .find(|engine| engine.name() == value)
                 .ok_or_else(|| format!("unknown engine {value}"))?;
+            options.engines.push(engine);
         } else if flag == "--location" {
             let location = SpeechLocation::OPTIONS
                 .into_iter()
@@ -50,6 +51,9 @@ fn options(arguments: &[OsString]) -> Result<Options, String> {
         } else {
             return Err(format!("unknown option {}", flag.to_string_lossy()));
         }
+    }
+    if options.engines.is_empty() {
+        options.engines.push(SpeechEngine::default());
     }
     Ok(options)
 }
@@ -80,7 +84,6 @@ impl PrivateDirectory {
         fs::create_dir_all(directory.0.join("state/tehuti"))?;
         let location = options.location.unwrap_or_default();
         fs::write(config.join("speech-location"), location.name())?;
-        fs::write(config.join("speech-engine"), options.engine.name())?;
         if location == SpeechLocation::Remote
             && let Some(source) = env::var_os("XDG_CONFIG_HOME")
                 .filter(|path| !path.is_empty())
@@ -191,11 +194,14 @@ fn check(options: &Options) -> Result<ExitCode, Box<dyn Error>> {
     let remote = crate::input_choice_store::Store::new(private.0.join("config/tehuti")).remote_languages();
     let mut process = SpeechProcess::new(vec![program]);
     process.private_root = Some(private.0.clone());
-    process.set_engine(options.engine);
     let mut summary = Summary::default();
     let mut output = io::stdout().lock();
-    for (index, sample) in samples.iter().enumerate() {
-        let session = u64::try_from(index)?;
+    let takes = options
+        .engines
+        .iter()
+        .flat_map(|engine| samples.iter().map(move |sample| (*engine, sample)));
+    for (session, (engine, sample)) in (0_u64..).zip(takes) {
+        process.set_engine(engine);
         let duration = playback_duration(&directory.join(&sample.file));
         let reply = if process.gave_up() {
             SpeechReply::unavailable()
@@ -211,11 +217,11 @@ fn check(options: &Options) -> Result<ExitCode, Box<dyn Error>> {
         });
         let mut trial = SpeechTrial::new(&state, Some(sample), &reply);
         if !silence_needed_no_engine(&trial, &reply) {
-            check_route(&mut trial, options.engine, location);
+            check_route(&mut trial, engine, location);
         }
         let known = !matches!(sample.expect, Expectation::Nothing)
             && listed
-                .get(expected_engine(options.engine, location))
+                .get(expected_engine(engine, location))
                 .is_some_and(|names| names.contains(&sample.name));
         summary.record(&trial, &sample.name, known);
         let row = Row {
