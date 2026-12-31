@@ -1369,12 +1369,14 @@ impl Compositor {
 
     fn speech_outcome(&self, text: &str) -> crate::modality_log::SpeechOutcome {
         use crate::modality_log::SpeechOutcome;
-        if self.dispatch.keyboard().is_open() || self.dispatch.keyboard().password_field_active() {
-            SpeechOutcome::Dictated
-        } else if self.dispatch.speech_falls_through(text) {
-            SpeechOutcome::Unmatched
-        } else {
-            SpeechOutcome::Matched
+        use tehuti_core::SpeechPreview;
+        if self.dispatch.keyboard().password_field_active() {
+            return SpeechOutcome::Dictated;
+        }
+        match tehuti_core::preview_speech(self, text) {
+            SpeechPreview::Runs(_) | SpeechPreview::Plugin(_) => SpeechOutcome::Matched,
+            SpeechPreview::Types => SpeechOutcome::Dictated,
+            SpeechPreview::Nothing => SpeechOutcome::Unmatched,
         }
     }
 

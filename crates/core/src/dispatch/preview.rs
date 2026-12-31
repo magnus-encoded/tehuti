@@ -63,6 +63,40 @@ pub fn preview_speech(context: &impl SpeechContext, phrase: &str) -> SpeechPrevi
     outcome(&state, &before, effects)
 }
 
+#[must_use]
+pub fn context_phrase_runs(phrase: &str) -> bool {
+    let escaped: String = phrase
+        .chars()
+        .flat_map(|character| match character {
+            '"' => vec!['\\', '"'],
+            '\\' => vec!['\\', '\\'],
+            control if control.is_control() => format!("\\u{:04x}", u32::from(control)).chars().collect(),
+            other => vec![other],
+        })
+        .collect();
+    let Ok(context) = tehuti_protocol::parse_context(&format!(
+        "app_id = 'probe'\n[buttons]\n[speech]\n\"{escaped}\" = {{ key = 'enter' }}"
+    )) else {
+        return true;
+    };
+    let Some(action) = context.speech_mappings().next().map(|mapping| mapping.action) else {
+        return true;
+    };
+    let (mut core, _) = crate::step(
+        crate::State::with_contexts(vec![context]),
+        &Event::Focus {
+            app_id: Some("probe".into()),
+            title: String::new(),
+        },
+    );
+    core.set_window_focused(true);
+    let desktop = State::new(core);
+    match preview_speech(&desktop, phrase) {
+        SpeechPreview::Runs(command) => command.effects.contains(&Effect::Apply(action)),
+        SpeechPreview::Types | SpeechPreview::Plugin(_) | SpeechPreview::Nothing => false,
+    }
+}
+
 fn outcome(state: &State, before: &[Overlay], mut effects: Vec<Effect>) -> SpeechPreview {
     let label = if let Some(request) = &state.core.confirmation {
         effects.push(Effect::Apply(request.action.clone()));
