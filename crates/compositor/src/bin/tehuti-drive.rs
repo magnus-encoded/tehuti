@@ -234,7 +234,7 @@ fn start(socket: &Path, mut arguments: impl Iterator<Item = String>) -> Result<V
     let mut size = None;
     let mut client = vec![];
     let mut profile = runtime.clone();
-    let _command = command.env_remove("TEHUTI_TEST_SPEECH_SIDECAR");
+    let _cleared = command.env_remove("TEHUTI_TEST_SPEECH_SIDECAR");
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--headless" => headless = true,
