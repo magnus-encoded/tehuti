@@ -1575,12 +1575,10 @@ mod synthetic_pad {
                     Some((tehuti_core::overlay::Overlay::SystemMenu, _))
                 ));
                 assert!(
-                    !pad.set_mirror(compositor.virtual_pad(), &|button| {
-                        compositor.virtual_pad_consumed(button)
-                    })
-                    .unwrap(),
+                    !compositor.virtual_pad(),
                     "the open menu keeps the pad from the application"
                 );
+                let _started = pad.set_mirror(false, &|_| false).unwrap();
             }
             for value in [1, 0] {
                 application.mirror_button(&mut compositor, &mut pad, KeyCode::BTN_SELECT, value);
