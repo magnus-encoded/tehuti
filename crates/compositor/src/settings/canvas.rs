@@ -285,7 +285,7 @@ impl Canvas {
                     && column < self.width
                     && row < self.height;
                 judge.ink((column, row), alpha, inside, (self.width, self.height));
-                judge.find(Kind::Bare, self.bare((column, row), alpha));
+                judge.find(Kind::Bare, inside && self.bare((column, row), alpha));
                 if inside {
                     self.blend(column, row, glyph.user_data, f32::from(alpha) / 255.0);
                 }
@@ -470,6 +470,14 @@ impl Canvas {
         self.draw_centred(Some(bounds), doubled, text, size, colour);
     }
 
+    fn judge_caption(&self, judge: &mut Judge<'_>, tile: &TileFace, pixel: (usize, usize), alpha: u8) {
+        if alpha >= INK_MIN {
+            let covered = self.rounded_coverage(tile.bounds, tile.radius, pixel.0, pixel.1, 1.0);
+            judge.find(Kind::Edge, covered < 1.0);
+        }
+        judge.find(Kind::Overlap, alpha >= INK_SOLID && tile.crowds(pixel));
+    }
+
     fn draw_centred(
         &mut self,
         bounds: Option<Bounds>,
@@ -513,16 +521,10 @@ impl Canvas {
                     && column < self.width
                     && row < self.height;
                 judge.ink((column, row), alpha, inside, (self.width, self.height));
-                judge.find(Kind::Bare, self.bare((column, row), alpha));
-                if alpha >= INK_MIN
-                    && let Some(tile) = &face
-                {
-                    judge.find(
-                        Kind::Edge,
-                        self.rounded_coverage(tile.bounds, tile.radius, column, row, 1.0) < 1.0,
-                    );
+                judge.find(Kind::Bare, inside && self.bare((column, row), alpha));
+                if let Some(tile) = &face {
+                    self.judge_caption(&mut judge, tile, (column, row), alpha);
                     if alpha >= INK_SOLID {
-                        judge.find(Kind::Overlap, tile.crowds((column, row)));
                         caption.push((column, row));
                     }
                 }
@@ -1441,26 +1443,29 @@ mod tests {
         near.glyph_done();
         near.ink((10, 10), 255, true, size);
         near.glyph_done();
-        assert!(!near.overlap, "faint ink is not covering anything");
+        assert!(!near.has(Kind::Overlap), "faint ink is not covering anything");
         let mut over = Judge::new(&[("ab", WHITE)]);
         over.ink((10, 10), 128, true, size);
         over.glyph_done();
         over.ink((10, 10), 128, true, size);
         over.glyph_done();
-        assert!(over.overlap, "solid ink on solid ink");
+        assert!(over.has(Kind::Overlap), "solid ink on solid ink");
         let mut beside = Judge::new(&[("ab", WHITE)]);
         beside.ink((10, 10), 255, true, size);
         beside.glyph_done();
         beside.ink((11, 10), 255, true, size);
         beside.glyph_done();
-        assert!(!beside.overlap, "neighbouring columns are apart");
+        assert!(!beside.has(Kind::Overlap), "neighbouring columns are apart");
         let mut symbol = Judge::new(&[("a", WHITE)]);
         symbol.ink((10, 10), 255, true, size);
         symbol.glyph_done();
         symbol.begins_at(10);
         symbol.ink((12, 20), 255, true, size);
         symbol.glyph_done();
-        assert!(symbol.overlap, "a symbol that starts under the last ink");
+        assert!(
+            symbol.has(Kind::Overlap),
+            "a symbol that starts under the last ink"
+        );
     }
 
     proptest! {
