@@ -983,10 +983,9 @@ type PhraseRow = (
     Vec<Outcome>,
 );
 
-fn phrase_rows() -> Vec<PhraseRow> {
-    use tehuti::modality_log::SpeechOutcome::{Dictated, Matched, Unmatched};
+fn command_rows() -> Vec<PhraseRow> {
+    use tehuti::modality_log::SpeechOutcome::Matched;
     let verb = |words: &str| Outcome::Verb { verb: words.into() };
-    let unmatched = "zebra quartz umbrella";
     vec![
         (
             "built-in",
@@ -1037,6 +1036,14 @@ fn phrase_rows() -> Vec<PhraseRow> {
             vec![Matched, Matched],
             vec![verb("pop the hood"), verb("pop the hood")],
         ),
+    ]
+}
+
+fn unmatched_rows() -> Vec<PhraseRow> {
+    use tehuti::modality_log::SpeechOutcome::{Dictated, Matched, Unmatched};
+    let verb = |words: &str| Outcome::Verb { verb: words.into() };
+    let unmatched = "zebra quartz umbrella";
+    vec![
         (
             "unmatched, keyboard closed",
             vec![EDITOR],
@@ -1080,6 +1087,10 @@ fn phrase_rows() -> Vec<PhraseRow> {
             vec![verb("tab left")],
         ),
     ]
+}
+
+fn phrase_rows() -> Vec<PhraseRow> {
+    [command_rows(), unmatched_rows()].concat()
 }
 
 #[test]

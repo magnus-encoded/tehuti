@@ -1144,7 +1144,8 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
             | Input::SpeechPolled(_)
             | Input::Resume
     );
-    let ends_unclaimed = matches!(input, Input::Event { .. } | Input::Tick { .. });
+    let ticks = matches!(input, Input::Tick { .. });
+    let is_event = matches!(input, Input::Event { .. });
     let (mut state, mut routed) = step_input(state, input);
     let mut effects = released;
     effects.append(&mut routed);
@@ -1158,7 +1159,7 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
     } else {
         (state, effects)
     };
-    if ends_unclaimed && state.frames.len() <= depth {
+    if ticks || (is_event && state.frames.len() <= depth) {
         state.drain_admitted(&mut effects);
     }
     (state, effects)
