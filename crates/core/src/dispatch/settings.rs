@@ -8,6 +8,7 @@ use super::{
     },
     listening::{Listening, Outcome},
 };
+use crate::audio_source::SourceKind;
 use crate::pad::{PadFamily, Role};
 use crate::ticker::{Piece, Rgb, Shape};
 use crate::tiles::{Direction, Focus, clamp, first, settle, step};
@@ -824,15 +825,19 @@ impl Settings {
             effects.push(self.input.set_controller_enabled(name, enable));
             return true;
         }
-        let microphone = self
-            .input
-            .microphones
-            .iter()
-            .find(|microphone| microphone.spoken_name() == target)
-            .map(|microphone| microphone.name.clone());
-        let Some(name) = microphone else {
+        let microphones = &self.input.microphones;
+        let mic_named = |name: &str| microphones.iter().find(|mic| mic.spoken_name() == name);
+        let microphone = mic_named(target).or_else(|| {
+            let (name, kind) = target.rsplit_once(' ')?;
+            if !kind.eq_ignore_ascii_case(SourceKind::Microphone.label()) {
+                return None;
+            }
+            mic_named(name)
+        });
+        let Some(microphone) = microphone else {
             return false;
         };
+        let name = microphone.name.clone();
         if enable {
             if !self.input.microphone_enabled(&name) {
                 effects.push(self.input.set_microphone_enabled(name.clone(), true));
