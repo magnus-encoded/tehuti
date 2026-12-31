@@ -9184,16 +9184,16 @@ fn what_a_phrase_does_by_hand_written_table() {
         let routed: Vec<_> = world
             .trace
             .iter()
-            .filter_map(|effect| match effect {
-                Effect::SpeechRouted {
+            .filter_map(|effect| {
+                if let Effect::SpeechRouted {
                     outcome,
                     matched,
                     first,
                     ..
-                } => Some((kind(outcome), first.clone(), matched.clone())),
-                Effect::Apply(_) | Effect::PluginAction(_) => None,
-                other => {
-                    let _ = other;
+                } = effect
+                {
+                    Some((kind(outcome), first.clone(), matched.clone()))
+                } else {
                     None
                 }
             })
