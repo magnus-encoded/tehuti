@@ -1523,6 +1523,10 @@ impl Compositor {
         use crate::modality_log::SpeechOutcome as Logged;
         use crate::speech_log::Outcome;
         use tehuti_core::SpeechOutcome;
+        eprintln!(
+            "DEBUG settle {number} {outcome:?} takes={:?}",
+            self.speech_takes.iter().map(|(n, _)| *n).collect::<Vec<_>>()
+        );
         let logged = match outcome {
             SpeechOutcome::Ran(_) | SpeechOutcome::Plugin { .. } => Logged::Matched,
             SpeechOutcome::Typed => Logged::Dictated,

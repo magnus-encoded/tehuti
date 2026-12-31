@@ -16,6 +16,7 @@ pub struct Transcript {
 }
 
 impl Transcript {
+    #[must_use]
     pub const fn new(number: u64, text: Text) -> Self {
         Self {
             number,
@@ -28,10 +29,12 @@ impl Transcript {
         }
     }
 
+    #[must_use]
     pub const fn number(&self) -> u64 {
         self.number
     }
 
+    #[must_use]
     pub const fn text(&self) -> &Text {
         &self.text
     }
@@ -40,6 +43,7 @@ impl Transcript {
         self.routed = routed;
     }
 
+    #[must_use]
     pub fn settle(self, outcome: SpeechOutcome) -> Effect {
         Effect::SpeechRouted {
             number: self.number,
@@ -70,6 +74,7 @@ impl PartialEq for Held {
 impl Eq for Held {}
 
 impl Held {
+    #[must_use]
     pub const fn new(transcript: Transcript) -> Self {
         Self(Some(transcript))
     }
@@ -82,6 +87,7 @@ impl Held {
         self.0.as_mut()
     }
 
+    #[must_use]
     pub fn holds(&self, text: &Text) -> bool {
         self.0.as_ref().is_some_and(|held| held.text() == text)
     }
