@@ -424,7 +424,12 @@ fn run_update_script(
     channel: Option<&str>,
     rollback: bool,
 ) -> ActionResult {
-    let mut request = Program::Update.at_path(script);
+    let mut request = Program::Update.at_path(script).telling(&[
+        "not installed",
+        "no asset",
+        "no release",
+        "to roll back to",
+    ]);
     if rollback {
         let _arg = request.arg("--rollback");
     }
@@ -453,6 +458,17 @@ fn run_update_script(
             reason: error.to_string(),
         },
     }
+}
+
+pub(crate) fn offline(error: &str) -> bool {
+    [
+        "Could not resolve host",
+        "Failed to connect",
+        "Could not connect",
+        "Network is unreachable",
+    ]
+    .iter()
+    .any(|sign| error.contains(sign))
 }
 
 fn apply_env(command: &mut Invocation, lib_dir: &Path, channel: Option<&str>) {

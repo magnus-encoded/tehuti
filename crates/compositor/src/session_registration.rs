@@ -1,7 +1,8 @@
 //! Registers the running session with the systemd user manager and the D-Bus activation environment.
 
 use crate::outside::Program;
-use std::{ffi::OsStr, io};
+use core::sync::atomic::{AtomicBool, Ordering};
+use std::{ffi::OsStr, io, sync::Arc, thread::JoinHandle};
 
 /// The target the compositor starts once its socket listens; it binds `graphical-session.target`.
 pub const TARGET: &str = "tehuti-session.target";
@@ -84,8 +85,11 @@ pub fn report(plan: &[Invocation], runner: &mut dyn FnMut(&Invocation) -> io::Re
 
 const JOB_LIMIT: core::time::Duration = core::time::Duration::from_secs(100);
 
-fn warn(plan: &[Invocation]) {
-    for warning in report(plan, &mut |step| execute(step)) {
+fn warn(plan: &[Invocation], runner: &Runner, cancel: &AtomicBool) {
+    for warning in report(plan, &mut |step| runner(step, cancel)) {
+        if cancel.load(Ordering::Acquire) {
+            return;
+        }
         tracing::warn!(%warning, "systemd session registration failed");
         crate::outside::notice(warning);
     }
@@ -95,7 +99,7 @@ fn warn(plan: &[Invocation]) {
 ///
 /// # Errors
 /// The program cannot start or exits unsuccessfully.
-pub fn execute(step: &Invocation) -> io::Result<()> {
+pub fn execute(step: &Invocation, cancel: &AtomicBool) -> io::Result<()> {
     let mut request = match step.program {
         "systemctl" => Program::Systemctl,
         "dbus-update-activation-environment" => Program::Dbus,
@@ -106,31 +110,61 @@ pub fn execute(step: &Invocation) -> io::Result<()> {
     for (key, value) in &step.envs {
         let _env = request.env(key, value);
     }
-    Ok(request.run(JOB_LIMIT, |_| Some(()))?)
+    Ok(request.request(JOB_LIMIT, &[], Some(cancel), |_| Some(()))?)
 }
 
 /// Holds the registration; dropping it deregisters the session.
-#[derive(Debug)]
-pub struct Registration(());
+pub struct Registration {
+    runner: Arc<Runner>,
+    cancel: Arc<AtomicBool>,
+    target: Option<JoinHandle<()>>,
+}
+
+pub type Runner = dyn Fn(&Invocation, &AtomicBool) -> io::Result<()> + Send + Sync;
+
+impl core::fmt::Debug for Registration {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("Registration")
+            .field("target", &self.target)
+            .finish_non_exhaustive()
+    }
+}
 
 impl Registration {
     #[must_use]
     pub fn start(socket: &OsStr, display: Option<&OsStr>) -> Self {
+        Self::with_runner(socket, display, Arc::new(execute))
+    }
+
+    #[must_use]
+    pub fn with_runner(socket: &OsStr, display: Option<&OsStr>, runner: Arc<Runner>) -> Self {
+        let cancel = Arc::new(AtomicBool::new(false));
         let mut plan = start_plan(socket, display);
-        let target = plan.split_off(plan.len().saturating_sub(1));
-        warn(&plan);
-        let started = std::thread::Builder::new()
+        let last = plan.split_off(plan.len().saturating_sub(1));
+        warn(&plan, &runner, &cancel);
+        let (run, cancelled) = (Arc::clone(&runner), Arc::clone(&cancel));
+        let target = std::thread::Builder::new()
             .name("session-target".into())
-            .spawn(move || warn(&target));
-        if let Err(error) = started {
-            crate::outside::notice(format!("systemctl: {error}"));
+            .spawn(move || warn(&last, &run, &cancelled))
+            .inspect_err(|error| crate::outside::notice(format!("systemctl: {error}")))
+            .ok();
+        Self {
+            runner,
+            cancel,
+            target,
         }
-        Self(())
     }
 }
 
 impl Drop for Registration {
     fn drop(&mut self) {
-        let _warnings = report(&stop_plan(), &mut |step| execute(step));
+        self.cancel.store(true, Ordering::Release);
+        if let Some(target) = self.target.take() {
+            let _ended = target.join();
+        }
+        let _warnings = report(&stop_plan(), &mut |step| {
+            (self.runner)(step, &AtomicBool::new(false))
+        });
     }
 }

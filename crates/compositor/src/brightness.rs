@@ -1,6 +1,6 @@
 //! Hardware brightness control (sysfs backlight with DDC fallback) run away from the event loop.
 
-use crate::outside::{Failure, Program};
+use crate::outside::{Failure, Invocation, Program};
 use core::fmt;
 use core::time::Duration;
 use std::{
@@ -566,10 +566,14 @@ fn run_ddc(args: &[String]) -> Result<String, Error> {
                 .is_some_and(|name| name.starts_with("i2c-"))
         })
     });
+    run_ddc_with(Program::Ddc.invoke(), args, has_i2c)
+}
+
+fn run_ddc_with(program: Invocation, args: &[String], has_i2c: bool) -> Result<String, Error> {
     if !has_i2c {
         return Err(Error::MissingI2cModule);
     }
-    let mut request = Program::Ddc.invoke().telling(&[
+    let mut request = program.telling(&[
         "permission denied",
         "access denied",
         "does not have read/write access",
@@ -608,7 +612,7 @@ fn run_brightnessctl(device: &str, percent: u8) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Backend, Error, Failure, Reply, Request, ddc_error};
+    use super::{Backend, Error, Failure, Program, Reply, Request, ddc_error, run_ddc_with};
     use core::time::Duration;
     use std::time::Instant;
 
@@ -686,6 +690,30 @@ mod tests {
         backend.sample(None, sender).unwrap();
         assert_eq!(samples.recv_timeout(Duration::from_secs(2)).unwrap(), Some(40));
         assert_eq!(calls.load(core::sync::atomic::Ordering::SeqCst), 4);
+    }
+
+    #[test]
+    fn ddcutil_problems_are_recognised_below_a_banner() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("ddcutil");
+        let run = |has_i2c| run_ddc_with(Program::Ddc.at_path(&path), &[], has_i2c);
+        assert_eq!(run(false), Err(Error::MissingI2cModule));
+        assert_eq!(run(true), Err(Error::MissingDdcutil));
+        for (said, expected) in [
+            ("open /dev/i2c-4: Permission denied", Error::NoI2cGroupAccess),
+            ("Access denied", Error::NoI2cGroupAccess),
+            (
+                "User does not have read/write access to /dev/i2c-4",
+                Error::NoI2cGroupAccess,
+            ),
+            ("Module i2c-dev is not loaded", Error::MissingI2cModule),
+        ] {
+            let script = format!("#!/bin/sh\necho ddcutil 2.1 >&2\necho '{said}' >&2\nexit 1\n");
+            std::fs::write(&path, script).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            assert_eq!(run(true), Err(expected), "{said}");
+        }
     }
 
     #[test]
