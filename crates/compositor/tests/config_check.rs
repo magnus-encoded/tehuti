@@ -792,20 +792,17 @@ fn shipped_phrases() -> Vec<String> {
     phrases
 }
 
-fn saying_runs_the_context_action(phrase: &str) -> Result<bool, proptest::test_runner::TestCaseError> {
-    use core::time::Duration;
-    use tehuti_core::dispatch::{Effect, Input, State, step};
-    use tehuti_protocol::{Event, Text};
-
+fn probe(phrase: &str) -> Result<(tehuti_protocol::Context, String), proptest::test_runner::TestCaseError> {
     let escaped = phrase.replace('\\', "\\\\").replace('"', "\\\"");
-    let templates = [("<name>", "sample"), ("<project>", "sample"), ("<number>", "5")];
-    let sample = templates.iter().find_map(|(suffix, value)| {
-        phrase.strip_suffix(suffix).map(|prefix| {
-            (
-                format!("{prefix}{value}"),
-                format!("text = 'probe {{{}}}'", &suffix[1..suffix.len() - 1]),
-            )
-        })
+    let templates = [
+        ("<name>", "{name}", "sample"),
+        ("<project>", "{project}", "sample"),
+        ("<number>", "{number}", "5"),
+    ];
+    let sample = templates.iter().find_map(|(suffix, slot, value)| {
+        phrase
+            .strip_suffix(suffix)
+            .map(|prefix| (format!("{prefix}{value}"), format!("text = 'probe {slot}'")))
     });
     let (spoken, mapped) = sample.unwrap_or_else(|| (phrase.to_owned(), "key = 'enter'".to_owned()));
     let mut context = tehuti_protocol::parse_context(&format!(
@@ -813,6 +810,15 @@ fn saying_runs_the_context_action(phrase: &str) -> Result<bool, proptest::test_r
     ))
     .map_err(proptest::test_runner::TestCaseError::fail)?;
     context.set_projects(vec![("sample".into(), "/sample".into())]);
+    Ok((context, spoken))
+}
+
+fn saying_runs_the_context_action(phrase: &str) -> Result<bool, proptest::test_runner::TestCaseError> {
+    use core::time::Duration;
+    use tehuti_core::dispatch::{Effect, Input, State, step};
+    use tehuti_protocol::{Event, Text};
+
+    let (context, spoken) = probe(phrase)?;
     let Some(action) = context.speech_action(&spoken) else {
         return Ok(true);
     };
