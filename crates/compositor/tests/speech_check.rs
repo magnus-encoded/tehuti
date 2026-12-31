@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 use core::error::Error;
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt as _, process::Command};

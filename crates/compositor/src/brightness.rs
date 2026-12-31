@@ -1,14 +1,13 @@
 //! Hardware brightness control (sysfs backlight with DDC fallback) run away from the event loop.
 
+use crate::outside::{Failure, Program};
 use core::fmt;
 use core::time::Duration;
 use std::{
     collections::VecDeque,
     io,
     path::{Path, PathBuf},
-    process::{Command, Output, Stdio},
     sync::mpsc,
-    time::Instant,
 };
 use tehuti_core::adjuster::{BRIGHTNESS_MAX, BRIGHTNESS_MIN, clamp_brightness};
 
@@ -28,6 +27,7 @@ pub enum Error {
     NoDevice,
     /// A brightness read or write failed on an available backend.
     Failed(String),
+    Program(String),
     MissingI2cModule,
     NoI2cGroupAccess,
     MissingDdcutil,
@@ -38,7 +38,7 @@ impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoDevice => formatter.write_str("no backlight device"),
-            Self::Failed(reason) => formatter.write_str(reason),
+            Self::Failed(reason) | Self::Program(reason) => formatter.write_str(reason),
             Self::MissingI2cModule => formatter.write_str("i2c-dev module is not loaded"),
             Self::NoI2cGroupAccess => formatter.write_str("no I2C group access"),
             Self::MissingDdcutil => formatter.write_str("ddcutil is not installed"),
@@ -400,7 +400,8 @@ fn read_brightness(
         return read_sysfs(&device);
     }
     let output = ddc(&["getvcp".into(), "10".into(), "--terse".into()])?;
-    let (current, max) = parse_ddc_terse(&output)?;
+    let (current, max) =
+        parse_ddc_terse(&output).map_err(|_| Error::Program(Program::Ddc.unreadable().to_string()))?;
     *ddc_max = Some(max);
     Ok(raw_to_percent(current, max))
 }
@@ -556,42 +557,6 @@ fn write_sysfs(
     }
 }
 
-fn run_command(program: &str, args: &[String], timeout: Duration) -> Result<Output, Error> {
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| {
-            if error.kind() == io::ErrorKind::NotFound {
-                Error::NoDevice
-            } else {
-                Error::Failed(error.to_string())
-            }
-        })?;
-    let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if start.elapsed() < timeout => {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            result => {
-                let _killed = child.kill();
-                let _reaped = child.wait();
-                return Err(Error::Failed(result.err().map_or_else(
-                    || "brightness command timed out".into(),
-                    |error| error.to_string(),
-                )));
-            }
-        }
-    }
-    child
-        .wait_with_output()
-        .map_err(|error| Error::Failed(error.to_string()))
-}
-
 fn run_ddc(args: &[String]) -> Result<String, Error> {
     let has_i2c = std::fs::read_dir("/dev").is_ok_and(|entries| {
         entries.flatten().any(|entry| {
@@ -601,39 +566,21 @@ fn run_ddc(args: &[String]) -> Result<String, Error> {
                 .is_some_and(|name| name.starts_with("i2c-"))
         })
     });
-    run_ddc_with(args, has_i2c, |args| run_command("ddcutil", args, DDC_TIMEOUT))
-}
-
-fn run_ddc_with(
-    args: &[String],
-    has_i2c: bool,
-    command: impl FnOnce(&[String]) -> Result<Output, Error>,
-) -> Result<String, Error> {
     if !has_i2c {
         return Err(Error::MissingI2cModule);
     }
-    let output = command(args).map_err(|error| match error {
-        Error::NoDevice => Error::MissingDdcutil,
-        Error::Failed(_)
-        | Error::MissingI2cModule
-        | Error::NoI2cGroupAccess
-        | Error::MissingDdcutil
-        | Error::MonitorUnresponsive => Error::MonitorUnresponsive,
-    })?;
-    if !output.status.success() {
-        let diagnostics = format!(
-            "{} {}",
-            String::from_utf8_lossy(&output.stderr),
-            String::from_utf8_lossy(&output.stdout)
-        )
-        .to_lowercase();
-        return Err(parse_ddc_failure(&diagnostics));
-    }
-    String::from_utf8(output.stdout).map_err(|error| Error::Failed(error.to_string()))
+    let mut request = Program::Ddc.invoke();
+    let _args = request.command.args(args);
+    request
+        .run(DDC_TIMEOUT, |text| Some(text.to_owned()))
+        .map_err(|error| ddc_error(&error))
 }
 
-fn parse_ddc_failure(diagnostics: &str) -> Error {
-    let diagnostics = diagnostics.to_lowercase();
+fn ddc_error(failure: &Failure) -> Error {
+    if matches!(failure, Failure::Missing(_)) {
+        return Error::MissingDdcutil;
+    }
+    let diagnostics = failure.to_string().to_lowercase();
     if diagnostics.contains("permission denied")
         || diagnostics.contains("access denied")
         || diagnostics.contains("does not have read/write access")
@@ -642,36 +589,25 @@ fn parse_ddc_failure(diagnostics: &str) -> Error {
     } else if diagnostics.contains("i2c-dev") && diagnostics.contains("not loaded") {
         Error::MissingI2cModule
     } else {
-        Error::MonitorUnresponsive
+        Error::Program(failure.to_string())
     }
 }
 
 fn run_brightnessctl(device: &str, percent: u8) -> Result<(), Error> {
-    let args = [
-        "--device".into(),
-        device.into(),
-        "set".into(),
-        format!("{percent}%"),
-    ];
-    let output = run_command("brightnessctl", &args, BRIGHTNESSCTL_TIMEOUT).map_err(|error| match error {
-        Error::NoDevice => Error::Failed("permission denied writing backlight".into()),
-        other @ (Error::Failed(_)
-        | Error::MissingI2cModule
-        | Error::NoI2cGroupAccess
-        | Error::MissingDdcutil
-        | Error::MonitorUnresponsive) => other,
-    })?;
-    if !output.status.success() {
-        return Err(Error::Failed("brightnessctl failed".into()));
-    }
-    Ok(())
+    let mut request = Program::Brightness.invoke();
+    let _args = request
+        .command
+        .args(["--device", device, "set", &format!("{percent}%")]);
+    request
+        .run(BRIGHTNESSCTL_TIMEOUT, |_| Some(()))
+        .map_err(|error| Error::Program(error.to_string()))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Backend, Error, Reply, Request, run_ddc_with};
+    use super::{Backend, Error, Failure, Reply, Request, ddc_error};
     use core::time::Duration;
-    use std::{os::unix::process::ExitStatusExt, process::Output, time::Instant};
+    use std::time::Instant;
 
     #[test]
     fn queued_set_answers_two_samples_without_reading_ddc() {
@@ -751,40 +687,44 @@ mod tests {
 
     #[test]
     fn backend_classifies_ddc_failures() {
-        for (has_i2c, command_result, expected) in [
-            (false, Err(Error::NoDevice), Error::MissingI2cModule),
-            (true, Err(Error::NoDevice), Error::MissingDdcutil),
+        for (failure, expected) in [
+            (Failure::Missing("ddcutil"), Error::MissingDdcutil),
             (
-                true,
-                Err(Error::Failed("timed out".into())),
-                Error::MonitorUnresponsive,
+                Failure::Timeout("ddcutil"),
+                Error::Program("ddcutil timed out".into()),
             ),
             (
-                true,
-                Ok("open /dev/i2c-4: Permission denied"),
+                Failure::Failed("ddcutil", "open /dev/i2c-4: Permission denied".into()),
                 Error::NoI2cGroupAccess,
             ),
-            (true, Ok("Access denied"), Error::NoI2cGroupAccess),
             (
-                true,
-                Ok("User does not have read/write access to /dev/i2c-4"),
+                Failure::Failed("ddcutil", "Access denied".into()),
                 Error::NoI2cGroupAccess,
             ),
-            (true, Ok("i2c-dev module is not loaded"), Error::MissingI2cModule),
-            (true, Ok("No displays found"), Error::MonitorUnresponsive),
-            (true, Ok("DDC communication failed"), Error::MonitorUnresponsive),
+            (
+                Failure::Failed(
+                    "ddcutil",
+                    "User does not have read/write access to /dev/i2c-4".into(),
+                ),
+                Error::NoI2cGroupAccess,
+            ),
+            (
+                Failure::Failed("ddcutil", "i2c-dev module is not loaded".into()),
+                Error::MissingI2cModule,
+            ),
+            (
+                Failure::Failed("ddcutil", "No displays found".into()),
+                Error::Program("ddcutil: No displays found".into()),
+            ),
+            (
+                Failure::Failed("ddcutil", "DDC communication failed".into()),
+                Error::Program("ddcutil: DDC communication failed".into()),
+            ),
         ] {
+            let error = ddc_error(&failure);
             let sysfs = tempfile::tempdir().unwrap();
-            let backend = Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), move |args| {
-                run_ddc_with(args, has_i2c, |_| {
-                    command_result.clone().map(|diagnostics| Output {
-                        status: std::process::ExitStatus::from_raw(256),
-                        stdout: Vec::new(),
-                        stderr: diagnostics.as_bytes().to_vec(),
-                    })
-                })
-            })
-            .unwrap();
+            let backend =
+                Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), move |_| Err(error.clone())).unwrap();
             for request in [Request::Read, Request::Set(40)] {
                 backend.request(request).unwrap();
                 let deadline = Instant::now().checked_add(Duration::from_secs(2)).unwrap();

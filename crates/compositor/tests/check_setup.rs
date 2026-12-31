@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 #![cfg(test)]
 
 use std::{
@@ -46,6 +47,7 @@ fn machine() -> tempfile::TempDir {
     fs::write(root.join("dev/input/event2"), "").unwrap();
     fs::write(root.join("dev/dri/card0"), "").unwrap();
     fs::write(root.join("sys/class/drm/card0-HDMI-A-1/status"), "connected\n").unwrap();
+    program(root, "pw-dump", "echo '[]'");
     program(root, "parec", r"printf '\000\001'");
     for name in ["tehuti-speech", "xwayland-satellite"] {
         program(root, name, r#"> "$HOME/started""#);
@@ -143,7 +145,9 @@ fn check_setup_tells_a_failing_recorder_from_a_silent_one() {
     program(root, "parec", "echo error >&2; exit 3");
     let failed = problem(root, "microphone");
     assert!(
-        failed.contains("recorder failed") && failed.contains("audio server"),
+        failed.contains("recorder failed")
+            && failed.contains("audio server")
+            && failed.contains("parec: exit status: 3: error"),
         "{failed}"
     );
     program(root, "parec", r"printf '\000\000\000\000'");

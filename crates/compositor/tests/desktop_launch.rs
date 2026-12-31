@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! Launcher process boundary with an isolated executable and environment.
 
 #[cfg(test)]

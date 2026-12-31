@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! Smoke test for the recorder's real encode path: the real `ffmpeg` records moving content for a
 //! few seconds, and the file and timeline are checked. Skipped where `ffmpeg` or `ffprobe` is absent.
 #[cfg(test)]

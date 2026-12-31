@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! The command line answers queries and refuses bad starts before any session setup.
 
 #[cfg(test)]

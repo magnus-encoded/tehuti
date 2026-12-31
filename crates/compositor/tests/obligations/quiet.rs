@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 use std::process::{Command, Stdio};
 
 const QUIET: &str = "TEHUTI_OBLIGATION_QUIET";

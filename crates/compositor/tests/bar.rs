@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! Output bar placement and software imports need no display or DRM device.
 
 #[cfg(test)]

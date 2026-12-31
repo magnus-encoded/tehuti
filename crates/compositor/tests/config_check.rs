@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! `tehuti --check-config` reports what the real parsers reject and what routing never reaches.
 
 #[cfg(test)]

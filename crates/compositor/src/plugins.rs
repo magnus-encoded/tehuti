@@ -408,6 +408,7 @@ impl Plugins {
                 }
                 Err(error) => {
                     tracing::warn!(%error, "plugin start failed");
+                    crate::outside::notice(format!("{}: {error}", entry.manifest.executable));
                     Self::schedule_restart(entry, now);
                 }
             }
@@ -794,7 +795,9 @@ fn create_session(
     manifest: &Manifest,
     now: Instant,
 ) -> io::Result<(Rc<RefCell<Session>>, Process, ChildStdin, ChildStdout)> {
-    let child = crate::child_process::command(&manifest.executable)
+    let child = crate::outside::Program::Plugin
+        .at(&manifest.executable)
+        .command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())

@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! End to end without a display or devices: a synthetic pad press reaches a Wayland client as a key.
 
 #[cfg(test)]

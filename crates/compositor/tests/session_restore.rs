@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! Session restore: capture, store and paced relaunch.
 #![cfg(test)]
 

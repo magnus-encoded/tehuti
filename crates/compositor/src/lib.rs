@@ -98,6 +98,7 @@ pub mod xwayland;
 
 pub mod child_process;
 pub mod launch;
+pub(crate) mod outside;
 
 pub mod speech_vocabulary;
 

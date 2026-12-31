@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! The pad closes the program holding the display, and leaving the session warns about it.
 
 #[cfg(test)]

@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! Desktop entry cache reads use the startup snapshot.
 
 #[cfg(test)]

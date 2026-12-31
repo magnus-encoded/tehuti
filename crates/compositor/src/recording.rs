@@ -9,7 +9,7 @@ use image::RgbaImage;
 use serde_json::{Value, json};
 use std::{
     fs::File,
-    io::{self, Read as _, Write},
+    io::{self, Write},
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::{
@@ -576,9 +576,7 @@ fn audio_sources(microphone: &tehuti_core::dispatch::MicrophoneChoice) -> io::Re
     let mut sources = match microphone {
         MicrophoneChoice::Named(name) => vec![name.clone()],
         MicrophoneChoice::Auto => vec![audio_probe("get-default-source")?],
-        MicrophoneChoice::All => crate::input_choice_store::list_microphones()
-            .recv_timeout(Duration::from_secs(4))
-            .map_err(io::Error::other)?
+        MicrophoneChoice::All => crate::input_choice_store::run_pw_dump()?
             .into_iter()
             .map(|choice| choice.name)
             .collect(),
@@ -636,7 +634,7 @@ fn encoder_command(
     wall_start: Duration,
     sources: &[String],
 ) -> Command {
-    let mut command = Command::new("ffmpeg");
+    let mut command = crate::outside::Program::Encoder.invoke().command;
     let _args = command
         .args(["-hide_banner", "-nostdin", "-n", "-copyts"])
         .args(["-probesize", "32", "-analyzeduration", "1"])
@@ -693,43 +691,12 @@ fn encoder_command(
 }
 
 fn audio_probe(operation: &str) -> io::Result<String> {
-    let mut probe = Encoder(
-        Command::new("pactl")
-            .arg(operation)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|error| {
-                io::Error::new(error.kind(), format!("pactl (pulseaudio-utils package): {error}"))
-            })?,
-    );
-    let deadline = Instant::now().checked_add(Duration::from_secs(2));
-    loop {
-        if let Some(status) = probe.0.try_wait()? {
-            if !status.success() {
-                return Err(io::Error::other("pactl get-default-sink failed"));
-            }
-            break;
-        }
-        if deadline.is_none_or(|deadline| Instant::now() >= deadline) {
-            return Err(io::Error::other("default audio sink lookup timed out"));
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let mut sink = String::new();
-    let _bytes_read = probe
-        .0
-        .stdout
-        .take()
-        .ok_or_else(|| io::Error::other("audio lookup stdout unavailable"))?
-        .take(4096)
-        .read_to_string(&mut sink)?;
-    let sink = sink.trim();
-    if sink.is_empty() {
-        return Err(io::Error::other("default audio sink unavailable"));
-    }
-    Ok(sink.to_owned())
+    let mut probe = crate::outside::Program::Pulse.invoke();
+    let _arg = probe.command.arg(operation);
+    Ok(probe.run(Duration::from_secs(2), |text| {
+        let name = text.trim();
+        (!name.is_empty() && !name.contains(char::is_whitespace)).then(|| name.to_owned())
+    })?)
 }
 
 fn dimensions(width: u32, height: u32) -> (u32, u32) {
@@ -807,7 +774,16 @@ fn encode(
         |_| crate::recording_encoder::Freshness::default(),
         |freshness| *freshness,
     );
-    finish_encoder(&mut child, output_path, result.map(|_| ())).map(|()| freshness)
+    finish_encoder(&mut child, output_path, result.map(|_| ()))
+        .map(|()| freshness)
+        .map_err(|error| {
+            let log = std::fs::read_to_string(output_path.with_file_name("ffmpeg.log")).unwrap_or_default();
+            let first = log
+                .lines()
+                .find(|line| !line.trim().is_empty())
+                .unwrap_or_default();
+            io::Error::other(format!("ffmpeg: {error} {first:.200}"))
+        })
 }
 
 fn finish_encoder(
@@ -904,6 +880,7 @@ impl Drop for Encoder {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "test fixture")]
 mod tests {
     use core::time::Duration;
 

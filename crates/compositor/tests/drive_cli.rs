@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 use serde_json::Value;
 use std::{
     path::Path,

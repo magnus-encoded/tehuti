@@ -93,6 +93,10 @@ fn workload_call(name: &str, sequence: u64) -> Call {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "benchmark starts its own reference process"
+)]
 fn benchmark(samples: u64) -> Result<(), Error> {
     let mut child = Reference(
         Command::new(std::env::current_exe()?)

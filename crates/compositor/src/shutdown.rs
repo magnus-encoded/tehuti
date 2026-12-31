@@ -95,6 +95,7 @@ pub fn terminate(child: &mut Child, process_group: bool) {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "test fixture")]
 mod tests {
     use super::*;
     use std::os::unix::process::ExitStatusExt;

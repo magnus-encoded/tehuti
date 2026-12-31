@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! Holder detection on a fake `/proc`, and the busy-device message.
 
 use std::{fs, os::unix::fs::symlink, path::Path};

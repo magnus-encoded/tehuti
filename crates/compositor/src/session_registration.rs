@@ -1,5 +1,6 @@
 //! Registers the running session with the systemd user manager and the D-Bus activation environment.
 
+use crate::outside::Program;
 use std::{ffi::OsStr, io};
 
 /// The target the compositor starts once its socket listens; it binds `graphical-session.target`.
@@ -86,18 +87,17 @@ pub fn report(plan: &[Invocation], runner: &mut dyn FnMut(&Invocation) -> io::Re
 /// # Errors
 /// The program cannot start or exits unsuccessfully.
 pub fn execute(step: &Invocation) -> io::Result<()> {
-    let status = std::process::Command::new(step.program)
-        .args(&step.args)
-        .envs(step.envs.iter().map(|(key, value)| (key, value)))
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(io::Error::other(format!("exited with {status}")))
+    let mut request = match step.program {
+        "systemctl" => Program::Systemctl,
+        "dbus-update-activation-environment" => Program::Dbus,
+        _ => return Err(io::Error::other("unknown session program")),
     }
+    .invoke();
+    let _args = request
+        .command
+        .args(&step.args)
+        .envs(step.envs.iter().map(|(key, value)| (key, value)));
+    Ok(request.run(core::time::Duration::from_secs(5), |_| Some(()))?)
 }
 
 /// Holds the registration; dropping it deregisters the session.
@@ -109,6 +109,7 @@ impl Registration {
     pub fn start(socket: &OsStr, display: Option<&OsStr>, log: &mut dyn FnMut(&str)) -> Self {
         for warning in report(&start_plan(socket, display), &mut |step| execute(step)) {
             log(&warning);
+            crate::outside::notice(warning);
         }
         Self(())
     }

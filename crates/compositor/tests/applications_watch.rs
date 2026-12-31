@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! The launcher table follows edits to the applications directories.
 
 #![cfg(test)]

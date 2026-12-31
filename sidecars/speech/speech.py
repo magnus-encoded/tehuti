@@ -221,6 +221,33 @@ def disabled_sources():
     return {name for name in names if isinstance(name, str)} if isinstance(names, list) else set()
 
 
+def program_failure(program, error):
+    if isinstance(error, FileNotFoundError):
+        return f"{program} not found"
+    if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):
+        detail = f" ({first_line(str(error))})" if isinstance(error, TimeoutError) and str(error) else ""
+        return f"{program} timed out{detail}"
+    if isinstance(error, (ValueError, KeyError, TypeError, AttributeError)):
+        return f"{program}: unreadable reply"
+    if isinstance(error, subprocess.CalledProcessError):
+        line = first_line(error.stderr)
+        return f"{program} failed (exit {error.returncode})" + (f": {line}" if line else "")
+    return f"{program} failed: {first_line(str(error))}"
+
+
+def first_line(text):
+    if isinstance(text, (bytes, bytearray)):
+        text = text.decode("utf-8", errors="replace")
+    return next((line.strip()[:MAX_RECORDER_ERROR_CHARS] for line in (text or "").splitlines()
+                 if line.strip()), "")
+
+
+def report_failure(reason):
+    log(reason, level="WARN")
+    if os.environ.get("TEHUTI_PROGRAM_NOTICES") == "1":
+        reply({"warning": "program failed", "reason": reason})
+
+
 def source_listing():
     try:
         listing = subprocess.run(
@@ -232,7 +259,7 @@ def source_listing():
             raise ValueError("expected a PipeWire node list")
         return capture_sources(dump), default_source(dump)
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError) as error:
-        print(f"speech source listing failed: {error}", file=sys.stderr, flush=True)
+        report_failure(program_failure("pw-dump", error))
         return None
 
 
@@ -352,7 +379,9 @@ def remote_transcribe(path, audio, prompt, final, abort=None):
         raise RuntimeError("busy")
     if isinstance(answer.get("text"), str):
         return answer["text"]
-    raise RuntimeError(str(answer.get("error", "bad remote reply")))
+    if isinstance(answer.get("error"), str):
+        raise RuntimeError(answer["error"])
+    raise ValueError("bad remote reply")
 
 
 def speech_tails(value):
@@ -489,19 +518,14 @@ def select_recorder(log_fn=None):
 
 
 def log_recorder_failure(recording):
-    detail = last_error_line(recording.stderr_tail)
-    if detail:
-        log(f"recorder {recording.program} failed (exit {recording.returncode}): {detail}", level="WARN")
+    if recording.timed_out:
+        reason = program_failure(recording.program, TimeoutError())
+    elif recording.returncode:
+        reason = program_failure(recording.program, subprocess.CalledProcessError(
+            recording.returncode, recording.program, stderr=recording.stderr_first))
     else:
-        log(f"recorder {recording.program} failed (exit {recording.returncode})", level="WARN")
-
-
-def log_start_failure(program, error):
-    detail = last_error_line(error)
-    if detail:
-        log(f"recorder {program} failed to start: {detail}", level="WARN")
-    else:
-        log(f"recorder {program} failed to start", level="WARN")
+        reason = program_failure(recording.program, ValueError())
+    report_failure(reason)
 
 
 class Recording:
@@ -514,7 +538,8 @@ class Recording:
         self.scanned = 0
         self.reader = None
         self.stderr_reader = None
-        self.stderr_tail = b""
+        self.stderr_first = b""
+        self.timed_out = False
         self.stopped_by_sidecar = False
         self.returncode = None
 
@@ -525,7 +550,8 @@ class Recording:
         self.scanned = whole
 
     def failed(self):
-        return not self.audio and not self.stopped_by_sidecar
+        return (self.timed_out or len(self.audio) % 2 != 0
+                or (not self.stopped_by_sidecar and (not self.audio or bool(self.returncode))))
 
 
 class Take:
@@ -746,27 +772,17 @@ class Speech:
         stderr = getattr(recording.process, "stderr", None)
         if stderr is None:
             return
-        last_line = b""
-        current = bytearray()
+        prefix = bytearray()
         try:
             while True:
                 chunk = stderr.read1(4096)
                 if not chunk:
                     break
-                parts = chunk.replace(b"\r\n", b"\n").replace(b"\r", b"\n").split(b"\n")
-                if len(current) < 4096:
-                    current.extend(parts[0][:4096 - len(current)])
-                for part in parts[1:]:
-                    stripped = bytes(current).strip()
-                    if stripped:
-                        last_line = stripped
-                    current = bytearray(part[:4096])
+                if len(prefix) < 4096:
+                    prefix.extend(chunk[:4096 - len(prefix)])
         except OSError:
             pass
-        stripped = bytes(current).strip()
-        if stripped:
-            last_line = stripped
-        recording.stderr_tail = last_line
+        recording.stderr_first = first_line(prefix)
 
     def transcribe_audio(self, audio, prompt="", *, retry=True, abort=None, beam_size=5,
                          language=DEFAULT_LANGUAGE, stats=None, hotwords=None,
@@ -828,8 +844,9 @@ class Speech:
                         return self.final_decode(take, audio, first=text)
                 return text
             except (OSError, ValueError, RuntimeError, TimeoutError) as error:
-                log(f"remote transcription failed ({error}); "
-                    + ("using the local model" if final else "interim skipped"), level="WARN")
+                reason = program_failure("remote recogniser", error)
+                if final:
+                    report_failure(f"{reason}, using the local model")
                 if not final:
                     return ""
         if final:
@@ -997,6 +1014,7 @@ class Speech:
             try:
                 recording.returncode = recording.process.wait(timeout=3)
             except subprocess.TimeoutExpired:
+                recording.timed_out = True
                 recording.process.kill()
                 recording.returncode = recording.process.wait()
         finished = []
@@ -1053,11 +1071,11 @@ class Speech:
 
         def log_failures():
             if take.recorder_failed:
-                log("recorder failed: no supported recorder installed", level="WARN")
+                report_failure("No supported recorder. Install pw-record with --raw or parec.")
             for recording in failed:
                 log_recorder_failure(recording)
             for program, error in take.start_failures:
-                log_start_failure(program, error)
+                report_failure(program_failure(program, error))
 
         if not transcribe or take.cancelled.is_set():
             log_failures()
@@ -1076,7 +1094,7 @@ class Speech:
             log_failures()
             self.answer(take, {"error": "capture did not finish"})
             return
-        check_default = take.check_empty_default and not any(r.audio for r in finished)
+        check_default = take.check_empty_default and not failed and not any(r.audio for r in finished)
         if not working and not check_default:
             log_failures()
             self.answer(take, {"error": "recorder failed"})
@@ -1096,7 +1114,9 @@ class Speech:
                 log_failures()
                 if take.cancelled.is_set():
                     return
-                if listing is not None and not listing[0]:
+                if listing is None:
+                    self.answer(take, {"error": "recorder failed"})
+                elif not listing[0]:
                     self.answer(take, {"error": "no microphone"})
                 else:
                     self.answer(take, {"error": "silent" if working else "recorder failed"})

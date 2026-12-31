@@ -158,7 +158,7 @@ impl SpeechProcess {
     }
 
     fn sidecar_command(&self, program: &std::ffi::OsStr) -> std::process::Command {
-        let mut command = crate::child_process::command(program);
+        let mut command = crate::outside::Program::Speech.at(program).command;
         if let Some(root) = &self.private_root {
             let _private = command
                 .env("XDG_CONFIG_HOME", root.join("config"))
@@ -178,6 +178,7 @@ impl SpeechProcess {
             .args(arguments)
             .env("TEHUTI_SPEECH_ENGINE", self.engine.name())
             .env("TEHUTI_SPEECH_RUN_DETAILS", "1")
+            .env("TEHUTI_PROGRAM_NOTICES", "1")
             .process_group(0)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -471,6 +472,13 @@ impl Running {
 
     /// Interprets one complete reply line from the sidecar.
     fn handle_line(&mut self) -> Option<SpeechReply> {
+        if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&self.input)
+            && value.get("warning").and_then(serde_json::Value::as_str) == Some("program failed")
+            && let Some(reason) = value.get("reason").and_then(serde_json::Value::as_str)
+        {
+            crate::outside::notice(reason.chars().take(256).collect());
+            return None;
+        }
         if is_warning(&self.input, "engine unavailable") {
             self.engine_unavailable = true;
             return None;
@@ -481,6 +489,7 @@ impl Running {
             return None;
         }
         let Some(reply) = SpeechReply::parse(&self.input) else {
+            crate::outside::notice(crate::outside::Program::Speech.unreadable().to_string());
             tracing::warn!(
                 reply = %String::from_utf8_lossy(&self.input),
                 "speech reply ignored: unrecognized"

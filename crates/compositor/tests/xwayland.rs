@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 #[cfg(test)]
 mod xwayland {
     use std::path::PathBuf;

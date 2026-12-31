@@ -1,7 +1,4 @@
 //! Hosts that could send a remote microphone, read from Tailscale when it runs.
-//!
-//! Tailscale is only read: Tehuti never installs or starts it. When it is
-//! missing, stopped or slow, the list stays empty and manual entry still works.
 
 use core::time::Duration;
 use std::io;
@@ -33,18 +30,12 @@ pub fn tailnet_peers(status: &serde_json::Value) -> Vec<String> {
     hosts
 }
 
-/// Lists tailnet peers off the event loop; an empty list when Tailscale is missing, stopped or hangs.
-#[must_use]
-pub fn list_remote_hosts() -> std::sync::mpsc::Receiver<Vec<String>> {
+pub(crate) fn list_remote_hosts() -> std::sync::mpsc::Receiver<io::Result<Vec<String>>> {
     let (sender, receiver) = std::sync::mpsc::channel();
     let spawned = std::thread::Builder::new()
         .name("remote-hosts".into())
         .spawn(move || {
-            let hosts = run_status().unwrap_or_else(|error| {
-                tracing::info!(%error, "no tailnet suggestions (install tailscale to get them)");
-                Vec::new()
-            });
-            let _sent = sender.send(hosts);
+            let _sent = sender.send(run_status());
         });
     if let Err(error) = spawned {
         tracing::warn!(%error, "remote host listing thread failed");
@@ -53,34 +44,13 @@ pub fn list_remote_hosts() -> std::sync::mpsc::Receiver<Vec<String>> {
 }
 
 fn run_status() -> io::Result<Vec<String>> {
-    let mut child = crate::child_process::command("tailscale")
-        .args(["status", "--json"])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()?;
-    let stdout = child.stdout.take();
-    let reader = std::thread::spawn(move || {
-        let mut output = Vec::new();
-        if let Some(mut stdout) = stdout {
-            let _read = io::Read::read_to_end(&mut stdout, &mut output);
-        }
-        output
-    });
-    let started = std::time::Instant::now();
-    while child.try_wait()?.is_none() {
-        if started.elapsed() >= Duration::from_secs(3) {
-            let _killed = child.kill();
-            let _reaped = child.wait();
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "tailscale timed out"));
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let output = reader
-        .join()
-        .map_err(|_panic| io::Error::other("tailscale reader panicked"))?;
-    let status = serde_json::from_slice(&output).map_err(io::Error::other)?;
-    Ok(tailnet_peers(&status))
+    let mut status = crate::outside::Program::Tailscale.invoke();
+    let _args = status.command.args(["status", "--json"]);
+    Ok(status.run(Duration::from_secs(3), |text| {
+        let listing: serde_json::Value = serde_json::from_str(text).ok()?;
+        let peers = listing.get("Peer")?;
+        (peers.is_object() || peers.is_null()).then(|| tailnet_peers(&listing))
+    })?)
 }
 
 #[cfg(test)]

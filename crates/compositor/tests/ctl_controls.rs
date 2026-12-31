@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 use serde_json::json;
 use tests::isolated;
 
@@ -92,6 +93,34 @@ fn ctl_audio_inputs_reports_a_failed_listing() {
 
         std::fs::remove_file(script).unwrap();
         session.error(list, "pw-dump");
+    });
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
+fn a_failed_program_is_never_an_empty_answer() {
+    isolated(|session| {
+        let list = &["audio", "inputs"];
+        let script = session.root.join("pw-dump");
+        for (body, reason) in [
+            (
+                "echo '[]'; echo offline >&2; echo second >&2; exit 7",
+                "pw-dump: exit status: 7: offline",
+            ),
+            ("echo nonsense", "pw-dump: unreadable reply"),
+            ("echo '[42]'", "pw-dump: unreadable reply"),
+            ("exec /bin/sleep 60", "pw-dump timed out"),
+        ] {
+            std::fs::write(&script, format!("#!/bin/sh\n{body}\n")).unwrap();
+            session.error(list, reason);
+        }
+        std::fs::write(&script, "#!/bin/sh\necho '[]'\n").unwrap();
+        assert_eq!(session.query(list), json!({"inputs":[]}));
+        std::fs::remove_file(script).unwrap();
+        session.error(list, "pw-dump not found");
     });
 }
 
@@ -250,7 +279,10 @@ fn ctl_update_check_waits_for_the_answer() {
         assert_eq!(session.scene()["update"]["available"], "v3");
         assert!(session.desktop.voice_bar().update_marker());
         std::fs::write(session.root.join("fail"), "").unwrap();
-        session.error(&["update", "check"], "check failed");
+        session.error(
+            &["update", "check"],
+            "check failed: tehuti-update: exit status: 1",
+        );
         assert_eq!(session.query(&["update", "status"]), checked);
         assert!(session.desktop.voice_bar().update_marker());
         assert_eq!(

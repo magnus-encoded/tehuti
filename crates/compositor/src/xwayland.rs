@@ -94,8 +94,8 @@ impl Satellite {
         if let Some(running) = self.child.as_mut() {
             match running.try_wait() {
                 Ok(None) => return,
-                Ok(Some(status)) => tracing::warn!(%status, "xwayland-satellite exited"),
-                Err(error) => tracing::warn!(%error, "xwayland-satellite status failed"),
+                Ok(Some(status)) => crate::outside::notice(format!("xwayland-satellite exited: {status}")),
+                Err(error) => crate::outside::notice(format!("xwayland-satellite: {error}")),
             }
             if let Some(mut child) = self.child.take() {
                 crate::shutdown::terminate(&mut child, true);
@@ -107,7 +107,9 @@ impl Satellite {
         if !self.restart.ready() {
             return;
         }
-        match crate::child_process::command(&self.binary)
+        match crate::outside::Program::Satellite
+            .at(&self.binary)
+            .command
             .arg(&self.display)
             .env("WAYLAND_DISPLAY", &self.socket)
             .process_group(0)
@@ -120,7 +122,7 @@ impl Satellite {
                 self.child = Some(child);
             }
             Err(error) => {
-                tracing::warn!(%error, "xwayland-satellite start failed");
+                crate::outside::notice(format!("xwayland-satellite: {error}"));
                 self.restart.failed();
             }
         }
@@ -152,7 +154,11 @@ impl KeymapSync {
                 Ok(None) if self.elapsed < core::time::Duration::from_secs(5) => return,
                 Ok(Some(status)) if status.success() => self.applied.clone_from(submitted),
                 result => {
-                    tracing::warn!(?result, "X11 keymap update failed; retrying");
+                    crate::outside::notice(match result {
+                        Ok(None) => "xkbcomp timed out".into(),
+                        Ok(Some(status)) => format!("xkbcomp: {status}"),
+                        Err(error) => format!("xkbcomp: {error}"),
+                    });
                     crate::shutdown::terminate(child, false);
                     self.retry = core::time::Duration::from_secs(1);
                 }
@@ -168,7 +174,7 @@ impl KeymapSync {
                 self.elapsed = core::time::Duration::ZERO;
             }
             Err(error) => {
-                tracing::warn!(%error, "X11 keymap upload unavailable; retrying");
+                crate::outside::notice(format!("xkbcomp: {error}"));
                 self.retry = core::time::Duration::from_secs(5);
             }
         }
@@ -179,7 +185,9 @@ fn upload_keymap(display: &str, keymap: &str) -> std::io::Result<std::process::C
     use std::os::fd::AsFd as _;
     let keymap = x11_keymap(keymap)?;
     let file = smithay::utils::SealedFile::with_data(c"tehuti-x11-keymap", keymap.as_bytes())?;
-    crate::child_process::command("xkbcomp")
+    crate::outside::Program::Keymap
+        .invoke()
+        .command
         .args(["-w", "0", "-", display])
         .stdin(std::process::Stdio::from(file.as_fd().try_clone_to_owned()?))
         .stdout(std::process::Stdio::null())

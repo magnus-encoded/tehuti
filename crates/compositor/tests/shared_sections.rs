@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! Contexts reuse sections from `shared/<name>.toml` through `include = ["<name>"]`.
 
 #[cfg(test)]

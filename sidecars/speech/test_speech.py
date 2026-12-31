@@ -1889,6 +1889,50 @@ time.sleep(60)
                 else:
                     self.assertFalse(parec_calls.exists())
 
+    def test_recorder_and_listing_failures_name_their_reason(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+                "PATH": directory, "TEHUTI_PROGRAM_NOTICES": "1",
+                "TEHUTI_LOG_FILE": directory + "/log", "TEHUTI_SPEECH_TAIL_MS": "default=0"}):
+            def install(name, body):
+                path = Path(directory, name)
+                path.write_text("#!/bin/sh\n" + body + "\n")
+                path.chmod(0o700)
+
+            def record():
+                with contextlib.closing(module.Speech(RecordingModel(), sources=lambda: [None],
+                                                      remotes=dict, recorder=module.PW_RECORD)) as client:
+                    client.start(1)
+                    if client.capture.recordings:
+                        client.capture.recordings[0].process.wait(timeout=3)
+                    client.stop(1, True)
+                    self.assertTrue(client.releasing.completed.wait(3))
+
+            for body, reason in [(None, "not found"),
+                                 ("echo rejected >&2; echo second >&2; exit 7", "failed (exit 7): rejected"),
+                                 ("printf x", "unreadable reply")]:
+                for name in ("pw-record", "pw-dump"):
+                    if body:
+                        install(name, body)
+                    with self.subTest(program=name, reason=reason), \
+                            contextlib.redirect_stdout(io.StringIO()) as output:
+                        if name == "pw-record":
+                            record()
+                        else:
+                            self.assertIsNone(module.source_listing())
+                        messages = [json.loads(line) for line in output.getvalue().splitlines()]
+                        self.assertEqual(messages[0]["warning"], "program failed")
+                        self.assertIn(reason, messages[0]["reason"])
+                        self.assertIn(name, messages[0]["reason"])
+                        self.assertNotIn("second", messages[0]["reason"])
+                        if name == "pw-record":
+                            self.assertEqual(messages[-1], {"session": 1, "error": "recorder failed"})
+            install("pw-dump", "exec /bin/sleep 30")
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertIsNone(module.source_listing())
+                self.assertEqual(json.loads(output.getvalue())["reason"], "pw-dump timed out")
+            install("pw-dump", "echo '[]'")
+            self.assertEqual(module.source_listing(), ([], None))
+
     def test_recorder_failure(self):
         class Model:
             def __init__(self):
@@ -1899,7 +1943,7 @@ time.sleep(60)
                     self.clips.append(clip.readframes(clip.getnframes()))
                 return iter([types.SimpleNamespace(text="ok", no_speech_prob=0, avg_logprob=0)]), None
 
-        with self.subTest(case="failing recorder logs program, exit code and capped last error line"), \
+        with self.subTest(case="failing recorder logs program, exit code and capped first error line"), \
                 tempfile.TemporaryDirectory() as directory:
             log_path = Path(directory) / "speech.log"
             exited = Path(directory) / "exited"
@@ -1909,8 +1953,8 @@ time.sleep(60)
                 "#!/usr/bin/env python3\n"
                 "import pathlib, sys\n"
                 "if '--help' in sys.argv: print('--raw'); sys.exit(0)\n"
-                "sys.stderr.write('first diagnostic line\\n')\n"
                 f"sys.stderr.write({long_error!r} + '\\n')\n"
+                "sys.stderr.write('second diagnostic line\\n')\n"
                 f"pathlib.Path({str(exited)!r}).touch()\n"
                 "sys.exit(2)\n"
             )
@@ -1942,7 +1986,7 @@ time.sleep(60)
             self.assertIn("exit 2", log_text)
             self.assertIn(long_error[:200], log_text)
             self.assertNotIn(long_error[:201], log_text)
-            self.assertNotIn("first diagnostic line", log_text)
+            self.assertNotIn("second diagnostic line", log_text)
 
         with self.subTest(case="neither recorder installed replies recorder failed"), \
                 tempfile.TemporaryDirectory() as directory:

@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! Version queries work without a desktop or runtime directory.
 
 #[path = "../build_metadata.rs"]

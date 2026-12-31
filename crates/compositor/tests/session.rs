@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! Session packaging is exercised with a fake compositor in a temporary home.
 
 #[cfg(test)]

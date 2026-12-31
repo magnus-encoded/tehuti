@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! The launch owner's behaviour through its public seam, with the fake spawner.
 
 #[cfg(test)]

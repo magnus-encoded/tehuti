@@ -1,3 +1,4 @@
+#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! GPU memory stays bounded while windows are created, resized and destroyed.
 
 #[cfg(test)]

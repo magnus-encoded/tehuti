@@ -1,12 +1,8 @@
 //! Audio commands run away from the compositor event loop.
 
+use crate::outside::Program;
 use core::time::Duration;
-use std::{
-    io,
-    process::{Command, Stdio},
-    sync::mpsc,
-    time::Instant,
-};
+use std::{io, sync::mpsc};
 
 use crate::ctl::{Audio, Reply as ControlReply};
 use tehuti_core::sound::{AudioOutput, match_output, next_output};
@@ -206,7 +202,7 @@ fn read_level(
 ) -> Result<(u8, bool), String> {
     let reply = run(&["get-volume".into(), target.into()])?;
     Ok((
-        parse_volume(&reply)?,
+        parse_volume(&reply).map_err(|_| Program::Volume.unreadable().to_string())?,
         reply.split_whitespace().any(|token| token == "[MUTED]"),
     ))
 }
@@ -214,7 +210,13 @@ fn read_level(
 fn list_outputs(
     run: &mut impl FnMut(&[String]) -> Result<String, String>,
 ) -> Result<Vec<AudioOutput>, String> {
-    run(&["status".into()]).map(|status| parse_sinks(&status))
+    let status = run(&["status".into()])?;
+    if !status.lines().any(|line| line.trim() == "Audio")
+        || !status.lines().any(|line| line.trim_end().ends_with("Sinks:"))
+    {
+        return Err(Program::Volume.unreadable().to_string());
+    }
+    Ok(parse_sinks(&status))
 }
 
 fn control_inputs() -> io::Result<ControlReply> {
@@ -224,8 +226,7 @@ fn control_inputs() -> io::Result<ControlReply> {
     let store = Store::from_env()?;
     let disabled = store.disabled_microphones()?;
     let choice = store.microphone()?;
-    let inputs = run_pw_dump()
-        .map_err(|error| io::Error::new(error.kind(), format!("pw-dump: {error}")))?
+    let inputs = run_pw_dump()?
         .into_iter()
         .map(|microphone| {
             let chosen = matches!(&choice, MicrophoneChoice::Named(name) if name == &microphone.name);
@@ -296,34 +297,11 @@ fn switch_output(
 }
 
 fn command(args: &[String]) -> Result<String, String> {
-    let mut child = Command::new("wpctl")
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|error| error.to_string())?;
-    let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if start.elapsed() < Duration::from_millis(500) => {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            result => {
-                let _killed = child.kill();
-                let _reaped = child.wait();
-                return Err(result
-                    .err()
-                    .map_or_else(|| "audio command timed out".into(), |error| error.to_string()));
-            }
-        }
-    }
-    let output = child.wait_with_output().map_err(|error| error.to_string())?;
-    if !output.status.success() {
-        return Err("audio command failed".into());
-    }
-    String::from_utf8(output.stdout).map_err(|error| error.to_string())
+    let mut request = Program::Volume.invoke();
+    let _args = request.command.args(args);
+    request
+        .run(Duration::from_millis(500), |text| Some(text.to_owned()))
+        .map_err(|error| error.to_string())
 }
 
 fn parse_volume(text: &str) -> Result<u8, String> {

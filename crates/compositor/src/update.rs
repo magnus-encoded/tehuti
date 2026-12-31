@@ -1,11 +1,12 @@
 //! Background release checking, update/rollback script execution, and failed-start tracking.
 
+use crate::outside::Program;
 use core::{fmt::Write as _, time::Duration};
 use std::{
     fs,
     os::unix::fs::PermissionsExt as _,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
     sync::mpsc::{self, Receiver},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -60,7 +61,7 @@ pub enum ActionResult {
 #[derive(Debug)]
 struct RunningCheck {
     channel: Option<String>,
-    receiver: Receiver<ReleaseInfo>,
+    receiver: Receiver<Result<ReleaseInfo, String>>,
     responders: Vec<crate::ctl::Responder>,
 }
 
@@ -185,30 +186,15 @@ impl Manager {
             responders: Vec::new(),
         });
         let _worker = std::thread::spawn(move || {
-            let mut command = Command::new(&script);
-            let _arg = command.arg("--check");
-            apply_env(&mut command, &lib_dir, channel.as_deref());
-            let output = command
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .output();
-            match output {
-                Ok(result) if result.status.success() => {
-                    let stdout = String::from_utf8_lossy(&result.stdout);
-                    let skipped = read_skipped_tag(&lib_dir);
-                    let prev_ok = is_executable_file(&lib_dir.join("tehuti.prev"));
-                    if let Some(info) = parse_check_output(&stdout, skipped.as_deref(), prev_ok) {
-                        let _sent = sender.send(info);
-                    }
-                }
-                Ok(result) => {
-                    tracing::debug!(status = %result.status, "release check exited without a result");
-                }
-                Err(error) => {
-                    tracing::debug!(%error, "release check could not start");
-                }
-            }
+            let mut request = Program::Update.at(script);
+            let _arg = request.command.arg("--check");
+            apply_env(&mut request.command, &lib_dir, channel.as_deref());
+            let result = request.run(Duration::from_secs(50), |stdout| {
+                let skipped = read_skipped_tag(&lib_dir);
+                let prev_ok = is_executable_file(&lib_dir.join("tehuti.prev"));
+                parse_check_output(stdout, skipped.as_deref(), prev_ok)
+            });
+            let _sent = sender.send(result.map_err(|error| format!("release check failed: {error}")));
         });
     }
 
@@ -259,14 +245,16 @@ impl Manager {
 
     /// Returns a completed background release check, if one arrived.
     pub fn poll_check(&mut self) -> Option<ReleaseInfo> {
-        self.poll_check_with_replies().map(|(info, _)| info)
+        self.poll_check_with_replies()?.0.ok()
     }
 
-    pub(crate) fn poll_check_with_replies(&mut self) -> Option<(ReleaseInfo, Vec<crate::ctl::Responder>)> {
+    pub(crate) fn poll_check_with_replies(
+        &mut self,
+    ) -> Option<(Result<ReleaseInfo, String>, Vec<crate::ctl::Responder>)> {
         let check = self.check.as_ref()?;
         let received = match check.receiver.try_recv() {
-            Ok(info) => Some(info),
-            Err(mpsc::TryRecvError::Disconnected) => None,
+            Ok(info) => info,
+            Err(mpsc::TryRecvError::Disconnected) => Err("tehuti-update worker stopped".into()),
             Err(mpsc::TryRecvError::Empty) => return None,
         };
         let completed = self.check.take()?;
@@ -277,13 +265,7 @@ impl Manager {
             }
             return None;
         }
-        if let Some(info) = received {
-            return Some((info, completed.responders));
-        }
-        for sender in completed.responders {
-            let _sent = sender.send(Err("release check failed".into()));
-        }
-        None
+        Some((received, completed.responders))
     }
 
     /// Returns a completed background update or rollback outcome, if one arrived.
@@ -443,19 +425,14 @@ fn run_update_script(
     channel: Option<&str>,
     rollback: bool,
 ) -> ActionResult {
-    let mut command = Command::new(script);
+    let mut request = Program::Update.at(script);
     if rollback {
-        let _arg = command.arg("--rollback");
+        let _arg = request.command.arg("--rollback");
     }
-    apply_env(&mut command, lib_dir, channel);
+    apply_env(&mut request.command, lib_dir, channel);
     let action = if rollback { "ROLLBACK" } else { "UPDATE" };
-    match command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-    {
-        Ok(output) if output.status.success() => {
+    match request.run(Duration::from_secs(600), |_| Some(())) {
+        Ok(()) => {
             if rollback {
                 clear_start_failures(state_dir);
             }
@@ -471,14 +448,6 @@ fn run_update_script(
                     previous: info.previous,
                 }
             }
-        }
-        Ok(output) => {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let reason = first_error_line(&stderr)
-                .or_else(|| first_error_line(&stdout))
-                .map_or_else(|| format!("EXIT {}", output.status), str::to_owned);
-            ActionResult::Failed { action, reason }
         }
         Err(error) => ActionResult::Failed {
             action,
@@ -510,10 +479,6 @@ fn normalize_tag(raw: &str) -> Option<String> {
     } else {
         Some(trimmed.to_owned())
     }
-}
-
-fn first_error_line(text: &str) -> Option<&str> {
-    text.lines().map(str::trim).rfind(|line| !line.is_empty())
 }
 
 #[cfg(test)]
