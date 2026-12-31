@@ -813,8 +813,7 @@ fn secret_fields_write_a_skip_reason_without_the_transcript() {
     assert!(text.contains("\"transcript_skipped\":\"secret_field\""), "{text}");
 }
 
-#[test]
-fn plugin_takes_record_the_plugin_outcome() {
+fn outcome_with_a_plugin_that_answers(method: &str) -> Outcome {
     use std::os::unix::fs::PermissionsExt as _;
     const PLUGIN: &str = r"#!/usr/bin/env python3
 import json, sys
@@ -822,12 +821,12 @@ json.loads(sys.stdin.readline())
 print(json.dumps({'jsonrpc': '2.0', 'id': 0, 'result': {'protocol_version': 0, 'encoding': 'json', 'events': ['speech']}}), flush=True)
 for line in sys.stdin:
     message = json.loads(line)
-    if 'id' in message and message.get('method') == 'event':
+    if 'id' in message and message.get('method') == 'METHOD':
         print(json.dumps({'jsonrpc': '2.0', 'id': message['id'], 'result': {'handled': True}}), flush=True)
 ";
     let directory = tempfile::tempdir().unwrap();
     let executable = directory.path().join("plugin.py");
-    std::fs::write(&executable, PLUGIN).unwrap();
+    std::fs::write(&executable, PLUGIN.replace("METHOD", method)).unwrap();
     std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(
         directory.path().join("plugin.json"),
@@ -857,7 +856,7 @@ for line in sys.stdin:
     session.say("zebra quartz umbrella");
     let answer_deadline = Instant::now().checked_add(Duration::from_secs(10)).unwrap();
     while session.takes().is_empty() {
-        assert!(Instant::now() < answer_deadline, "the plugin never answered");
+        assert!(Instant::now() < answer_deadline, "the take never settled");
         event_loop
             .dispatch(Duration::from_millis(5), &mut session.compositor)
             .unwrap();
@@ -866,12 +865,22 @@ for line in sys.stdin:
         });
     }
     let (_, _, outcome) = session.takes().pop().unwrap();
+    outcome
+}
+
+#[test]
+fn plugin_takes_record_the_plugin_outcome() {
     assert_eq!(
-        outcome,
+        outcome_with_a_plugin_that_answers("speech"),
         Outcome::Plugin {
             plugin: "scribe".into()
         }
     );
+}
+
+#[test]
+fn a_plugin_that_never_answers_is_not_credited_with_the_take() {
+    assert_eq!(outcome_with_a_plugin_that_answers("nothing"), Outcome::Failed);
 }
 
 type GroupSummary = (Option<String>, Vec<(Option<String>, u64)>);
