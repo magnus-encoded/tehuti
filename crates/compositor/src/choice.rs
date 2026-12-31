@@ -345,7 +345,8 @@ fn paint_panel(canvas: &mut Canvas, (left, top, width, height): (usize, usize, u
 
 fn paint_question(canvas: &mut Canvas, question: &str, top: usize) {
     let widest = REFERENCE.0.saturating_sub(PLATE_PADDING.saturating_mul(4));
-    let width = Canvas::line_width(question, QUESTION_SIZE)
+    let width = canvas
+        .unshortened_width(question, QUESTION_SIZE)
         .saturating_add(PLATE_SLACK)
         .min(widest);
     let plate = width.saturating_add(PLATE_PADDING.saturating_mul(2));

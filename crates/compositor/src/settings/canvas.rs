@@ -373,17 +373,28 @@ impl Canvas {
     }
 
     pub(crate) fn line_width(text: &str, size: usize) -> usize {
-        let Some(font) = FONT.as_ref() else {
-            return 0;
-        };
+        FONT.as_ref()
+            .map_or(0, |font| Self::reach(font, text, size as f32).ceil() as usize)
+    }
+
+    fn reach(font: &Font, text: &str, pixels: f32) -> f32 {
         let mut advance = 0.0;
         let mut right = 0.0_f32;
         for character in text.chars() {
-            let (extent, step) = Self::character_width(font, character, size as f32);
+            let (extent, step) = Self::character_width(font, character, pixels);
             right = right.max(advance + extent.max(step));
             advance += step;
         }
-        right.ceil() as usize
+        right
+    }
+
+    pub(crate) fn unshortened_width(&self, text: &str, size: usize) -> usize {
+        if self.scale.0 <= 0.0 {
+            return 0;
+        }
+        let pixels = size as f32 * self.scale.1;
+        let reach = Self::reach(self.font, text, pixels) + self.lead(&[(text, [0; 4])], pixels);
+        (reach / self.scale.0).ceil() as usize
     }
 
     pub(crate) fn ellipsized_line(

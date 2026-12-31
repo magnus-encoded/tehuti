@@ -312,6 +312,21 @@ mod tests {
     }
 
     #[test]
+    fn a_question_with_room_keeps_its_last_letter_at_every_size() {
+        for size in [(1280, 720), (1366, 768), (1920, 1080), (2560, 1440), (3840, 2160)] {
+            let picture = |question: &str| {
+                let choice = Choice::yes_no(question, Entry::new("Wait"), Entry::new("Force quit"));
+                tehuti::choice::raster(&Open::new(choice), PadFamily::Letters, size).expect("choice artwork")
+            };
+            assert!(
+                picture("Busy · Force quit closes all windows of this app")
+                    != picture("Busy · Force quit closes all windows of this apb"),
+                "the end of the question is drawn at {size:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_question_too_long_for_its_plate_is_shortened() {
         let long = "Every window of this program ".repeat(9);
         let band = question_band(&long);
