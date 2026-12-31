@@ -982,29 +982,29 @@ mod tests {
     #[test]
     fn text_outside_its_box_is_reported_and_shortened_text_is_not() {
         let long = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW";
-        let mut canvas = Canvas::named((1280, 720), "unit-cut").expect("canvas");
-        canvas.line((100, 100, 200, 40), &[(long, WHITE)], 20);
+        let mut first = Canvas::named((1280, 720), "unit-cut").expect("canvas");
+        first.line((100, 100, 200, 40), &[(long, WHITE)], 20);
         assert!(
             kinds("unit-cut").contains(&Kind::Cut),
             "{:?}",
             faults_of("unit-cut")
         );
-        let mut canvas = Canvas::named((1280, 720), "unit-cut").expect("canvas");
-        canvas.ellipsized_line((100, 100, 200, 40), &[(long, WHITE)], 20);
+        let mut second = Canvas::named((1280, 720), "unit-cut").expect("canvas");
+        second.ellipsized_line((100, 100, 200, 40), &[(long, WHITE)], 20);
         assert!(
             !kinds("unit-cut").contains(&Kind::Cut),
             "{:?}",
             faults_of("unit-cut")
         );
-        let mut canvas = Canvas::named((1280, 720), "unit-cut").expect("canvas");
-        canvas.centred_within((100, 100, 40, 40), (240, 240), long, 20, WHITE);
+        let mut third = Canvas::named((1280, 720), "unit-cut").expect("canvas");
+        third.centred_within((100, 100, 40, 40), (240, 240), long, 20, WHITE);
         assert!(
             kinds("unit-cut").contains(&Kind::Cut),
             "tile: {:?}",
             faults_of("unit-cut")
         );
-        let mut canvas = Canvas::named((1280, 720), "unit-edge").expect("canvas");
-        canvas.text(0, 100, "W", 2, WHITE);
+        let mut fourth = Canvas::named((1280, 720), "unit-edge").expect("canvas");
+        fourth.text(0, 100, "W", 2, WHITE);
         assert!(
             kinds("unit-edge").contains(&Kind::Edge),
             "{:?}",

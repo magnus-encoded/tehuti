@@ -935,7 +935,7 @@ impl Canvas {
             crate::text_faults::note("bar", crate::text_faults::Kind::Missing, &text);
         }
         let cell_right = left.saturating_add(GLYPH_WIDTH.saturating_mul(unit));
-        if left == 0 || cell_right >= self.width {
+        if offset == 0 && (left == 0 || cell_right >= self.width) {
             crate::text_faults::note("bar", crate::text_faults::Kind::Edge, &text);
         }
         for (sample, alpha) in coverage.into_iter().enumerate() {
