@@ -330,6 +330,20 @@ fn paint_diamonds(
     }
 }
 
+fn paint_panel(canvas: &mut Canvas, (left, top, width, height): (usize, usize, usize, usize)) {
+    canvas.rounded_rectangle((left, top, width, height), 18, EDGE);
+    canvas.rounded_rectangle(
+        (
+            left.saturating_add(1),
+            top.saturating_add(1),
+            width.saturating_sub(2),
+            height.saturating_sub(2),
+        ),
+        17,
+        PANEL,
+    );
+}
+
 fn paint_question(canvas: &mut Canvas, question: &str, top: usize) {
     let widest = REFERENCE.0.saturating_sub(PLATE_PADDING.saturating_mul(4));
     let width = Canvas::line_width(question, QUESTION_SIZE)
@@ -337,17 +351,7 @@ fn paint_question(canvas: &mut Canvas, question: &str, top: usize) {
         .min(widest);
     let plate = width.saturating_add(PLATE_PADDING.saturating_mul(2));
     let left = REFERENCE.0.saturating_sub(plate) / 2;
-    canvas.rounded_rectangle((left, top, plate, PLATE_HEIGHT), 18, EDGE);
-    canvas.rounded_rectangle(
-        (
-            left.saturating_add(1),
-            top.saturating_add(1),
-            plate.saturating_sub(2),
-            PLATE_HEIGHT.saturating_sub(2),
-        ),
-        17,
-        PANEL,
-    );
+    paint_panel(canvas, (left, top, plate, PLATE_HEIGHT));
     canvas.ellipsized_line(
         (
             left.saturating_add(PLATE_PADDING),
@@ -511,17 +515,7 @@ fn paint_list(canvas: &mut Canvas, open: &Open, family: PadFamily) {
         .saturating_sub(BAR_CLEARANCE)
         .saturating_sub(height)
         .saturating_sub(24);
-    canvas.rounded_rectangle((LIST_LEFT, top, LIST_WIDTH, height), 18, EDGE);
-    canvas.rounded_rectangle(
-        (
-            LIST_LEFT.saturating_add(1),
-            top.saturating_add(1),
-            LIST_WIDTH.saturating_sub(2),
-            height.saturating_sub(2),
-        ),
-        17,
-        PANEL,
-    );
+    paint_panel(canvas, (LIST_LEFT, top, LIST_WIDTH, height));
     canvas.ellipsized_line(
         (
             LIST_LEFT.saturating_add(32),

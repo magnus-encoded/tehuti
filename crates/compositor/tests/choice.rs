@@ -322,9 +322,24 @@ mod tests {
         );
         assert!(
             band.chunks(1920)
-                .all(|row| row[..60].iter().chain(&row[1860..]).all(|pixel| pixel[3] == 0)),
+                .all(|row| row[..30].iter().chain(&row[1890..]).all(|pixel| pixel[3] == 0)),
             "the plate keeps a margin to the screen"
         );
+        let ink: Vec<_> = band
+            .iter()
+            .enumerate()
+            .filter(|(_, pixel)| pixel[1] > 150)
+            .map(|(index, _)| (index % 1920, index / 1920))
+            .collect();
+        let end = ink.iter().map(|(column, _)| *column).max().expect("ink");
+        assert!((1700..1856).contains(&end), "the text fills the plate: {end}");
+        let dots: Vec<_> = ink
+            .iter()
+            .filter(|(column, _)| column + 24 > end)
+            .map(|(_, row)| *row)
+            .collect();
+        let (highest, lowest) = (dots.iter().min().expect("dots"), dots.iter().max().expect("dots"));
+        assert!(lowest - highest < 8, "only dots at the end: {highest}..{lowest}");
     }
 
     fn tap(compositor: &mut Compositor, pad: &mut SyntheticPad, name: ButtonName) -> std::io::Result<()> {
