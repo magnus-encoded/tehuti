@@ -265,8 +265,9 @@ impl Desktop {
                 self.layout(Command::FocusColumnRight);
             }
             Step::FocusLeaves => {
-                self.layout(Command::FocusWorkspaceDown);
-                self.empty_workspace = true;
+                if !core::mem::replace(&mut self.empty_workspace, true) {
+                    self.layout(Command::FocusWorkspaceDown);
+                }
             }
             Step::HalfSecondPasses => self.session.advance(500),
             Step::ViewHeld => {
@@ -395,7 +396,7 @@ fn diagram() -> String {
         )
         .unwrap();
     }
-    format!("```mermaid\nstateDiagram-v2\n    [*] --> game\n{arrows}```\n")
+    format!("stateDiagram-v2\n    [*] --> game\n{arrows}")
 }
 
 #[test]
@@ -430,8 +431,13 @@ fn every_row_of_the_pad_table_is_reached() {
 #[test]
 fn the_pad_diagram_matches_its_table() {
     let expected = diagram();
-    assert!(
-        DOCUMENT.contains(&expected),
+    let drawn = DOCUMENT
+        .split_once("```mermaid\n")
+        .and_then(|(_, rest)| rest.split_once("```"))
+        .map(|(drawn, _)| drawn.trim_end());
+    assert_eq!(
+        drawn,
+        Some(expected.trim_end()),
         "docs/pad-handover.md needs this diagram:\n{expected}"
     );
 }
