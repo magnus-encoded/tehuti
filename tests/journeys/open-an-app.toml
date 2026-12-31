@@ -1,0 +1,31 @@
+intent = "Open Atlas by voice and A. B starts nothing, so a second copy is the second start."
+components = [
+    "crates/core/src/launcher.rs",
+    "crates/compositor/src/destinations.rs",
+    "crates/compositor/src/launcher/mod.rs",
+    "crates/compositor/src/desktop.rs",
+]
+desktop = { name = "Atlas", id = "org.example.Atlas" }
+steps = [
+    { scene = { "/windows" = [] } },
+    { say = "open atlas" },
+    { scene = { "/launcher/rows/0/name" = "Atlas", "/launcher/selection" = 0, "/windows" = [] } },
+    { press = "A" },
+    { scene = { "/windows/0/app_id" = "org.example.Atlas", "/windows/0/mapped" = true, "/windows/0/focused" = true } },
+    { is_null = "/launcher" },
+    { say = "open atlas" },
+    { scene = { "/launcher/rows/0/name" = "Atlas", "/launcher/selection" = 0 } },
+    { press = "dpad_down" },
+    { scene = { "/launcher/selection" = 1, "/launcher/rows/1/meta" = "application-x-executable: org.example.Atlas.desktop" } },
+    { press = "B" },
+    { is_null = "/launcher" },
+    { unchanged = "/windows" },
+    { advance = 10000 },
+    { say = "open atlas" },
+    { scene = { "/launcher/rows/0/name" = "Atlas", "/launcher/selection" = 0 } },
+    { press = "dpad_down" },
+    { scene = { "/launcher/selection" = 1 } },
+    { press = "A" },
+    { scene = { "/windows/1/mapped" = true } },
+    { file = { "home/starts" = "org.example.Atlas\norg.example.Atlas\n" } },
+]

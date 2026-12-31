@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+import tomllib
+
+ROOT = Path(__file__).resolve().parent.parent
+ACTIONS = {"say", "press", "hold", "release", "advance"}
+OBSERVATIONS = {"scene", "unchanged", "is_null", "speech_outcomes", "file"}
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def relative(path):
+    return isinstance(path, str) and path and not Path(path).is_absolute() and ".." not in Path(path).parts
+
+
+def validate(journey):
+    extra = journey.keys() - {"intent", "components", "client", "desktop", "steps"}
+    require(not extra, f"unknown keys {extra}")
+    require(isinstance(journey["intent"], str) and journey["intent"].strip(), "missing intent")
+    paths = journey["components"]
+    require(isinstance(paths, list) and paths, "missing components")
+    for path in paths:
+        require(relative(path) and (ROOT / path).is_file(), f"missing component {path}")
+    if "desktop" in journey:
+        entry = journey["desktop"]
+        require(entry.keys() == {"id", "name"} and re.fullmatch(r"[\w.-]+", entry["id"])
+                and re.fullmatch(r"[\w .-]+", entry["name"]), "invalid desktop entry")
+    if "client" in journey:
+        client = journey["client"]
+        require(isinstance(client, list) and client and all(isinstance(x, str) for x in client), "invalid client")
+    steps = journey["steps"]
+    require(isinstance(steps, list) and steps, "missing steps")
+    acted = False
+    for number, step in enumerate(steps, 1):
+        require(isinstance(step, dict) and len(step) == 1, f"step {number} needs one key")
+        kind, value = next(iter(step.items()))
+        require(kind in ACTIONS | OBSERVATIONS, f"step {number} unknown key {kind}")
+        if kind == "advance":
+            valid = type(value) is int and value >= 0
+        elif kind in ("scene", "file"):
+            valid = isinstance(value, dict) and value and all(
+                key.startswith("/") if kind == "scene" else relative(key) for key in value)
+        elif kind == "speech_outcomes":
+            valid = isinstance(value, list) and value and all(
+                item in ("matched", "unmatched", "dictated") for item in value)
+        elif kind in ("unchanged", "is_null"):
+            valid = isinstance(value, str) and value.startswith("/") and (kind != "unchanged" or acted)
+        else:
+            valid = isinstance(value, str) and value.strip()
+        require(valid, f"step {number} invalid {kind}")
+        acted |= kind in ACTIONS
+    require(steps[-1].keys() <= OBSERVATIONS, "missing observation after last action")
+
+
+def pointer(scene, path):
+    for part in path[1:].split("/"):
+        key = part.replace("~1", "/").replace("~0", "~")
+        if isinstance(scene, list) and key.isdecimal() and int(key) < len(scene):
+            scene = scene[int(key)]
+        elif isinstance(scene, dict) and key in scene:
+            scene = scene[key]
+        else:
+            raise KeyError(path)
+    return scene
+
+
+def observe(kind, expected, work, scene):
+    if kind == "file":
+        return {key: (work / key).read_text() for key in expected}
+    if kind == "speech_outcomes":
+        log = work / "runtime/state/tehuti/modality.jsonl"
+        records = map(json.loads, log.read_text().splitlines())
+        return [row["outcome"] for row in records if row["name"] == "speech"]
+    return {key: pointer(scene, key) for key in expected}
+
+
+def wait_for(kind, expected, work, drive):
+    deadline = time.monotonic() + 5
+    while True:
+        scene = drive("scene", "--json")
+        try:
+            found = observe(kind, expected, work, scene)
+        except (KeyError, FileNotFoundError, json.JSONDecodeError) as error:
+            found = f"missing or invalid {error}"
+        if json.dumps(found) == json.dumps(expected):
+            return scene
+        if time.monotonic() >= deadline:
+            raise ValueError(f"{kind} expected {expected!r}, found {found!r}")
+
+
+def install_entry(work, entry):
+    directory = work / "share/applications"
+    directory.mkdir(parents=True)
+    app_id, name = entry["id"], entry["name"]
+    client = work / "start-app"
+    client.write_text(f"""#!/bin/sh
+echo '{app_id}' >> "$HOME/starts"
+exec foot --config=/dev/null --app-id='{app_id}' --title='{name}' cat
+""")
+    client.chmod(0o700)
+    (directory / f"{app_id}.desktop").write_text(
+        f"[Desktop Entry]\nType=Application\nName={name}\nExec={client}\n")
+
+
+def play(journey, binaries, output, work, result):
+    home = work / "home"
+    home.mkdir()
+    contexts = work / "contexts"
+    contexts.mkdir()
+    (contexts / "context.toml").write_text('app_id = "*"\nbuttons = {}\n')
+    if "desktop" in journey:
+        install_entry(work, journey["desktop"])
+    runtime = work / "runtime"
+    env = dict(PATH=os.environ["PATH"], HOME=str(home), LANG="C.UTF-8",
+               XDG_DATA_DIRS=str(work / "share"), TEHUTI_TEST_DATA_ROOT=str(work),
+               GSETTINGS_SCHEMA_DIR="/usr/share/glib-2.0/schemas", TEHUTI_TEST_MODALITY_LOG="1")
+
+    def drive(*args):
+        command = [binaries / "tehuti-drive", "--socket", runtime / "tehuti-drive.sock", *args]
+        reply = subprocess.run(command, env=env, capture_output=True, timeout=30, text=True)
+        require(reply.returncode == 0, f"{args[0]} failed {reply.stderr.strip()}")
+        return json.loads(reply.stdout)
+
+    client = ["--", *journey["client"]] if "client" in journey else []
+    try:
+        drive("start", contexts, "--headless", "--size", "1280x720", *client)
+        result["result"] = "failed"
+        for number, step in enumerate(journey["steps"], 1):
+            result["failed_step"] = number
+            kind, value = next(iter(step.items()))
+            try:
+                if kind in ACTIONS:
+                    before = drive("scene", "--json")
+                    if kind == "advance":
+                        drive("clock", "advance", str(value))
+                    else:
+                        drive(kind, value)
+                    scene = drive("scene", "--json")
+                else:
+                    if kind == "unchanged":
+                        value = {value: pointer(before, value)}
+                    elif kind == "is_null":
+                        value = {value: None}
+                    scene = wait_for(kind, value, work, drive)
+            except Exception:
+                capture(output, result, number, drive, drive("scene", "--json"))
+                raise
+            capture(output, result, number, drive, scene)
+        result["failed_step"] = None
+    finally:
+        if result["result"] == "failed":
+            stop(drive, result)
+        for log in (runtime / "session.log", runtime / "state/tehuti/modality.jsonl"):
+            if log.exists():
+                shutil.copyfile(log, output / log.name)
+    result["result"] = "passed"
+
+
+def stop(drive, result):
+    try:
+        drive("stop")
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        if result["failed_step"] is None:
+            raise
+        print(f"The session did not stop: {error}")
+
+
+def capture(output, result, number, drive, scene):
+    name = f"{number:02}"
+    drive("shot", output / f"{name}.png")
+    (output / f"{name}.scene.json").write_text(json.dumps(scene, indent=2) + "\n")
+    result["pictures"].append(f"{output.name}/{name}.png")
+
+
+def publish(output, commit, results):
+    data = {"commit": commit, "journeys": results}
+    (output / "feature-map.json").write_text(json.dumps(data, indent=2) + "\n")
+    lines = [f"# Journeys at {commit}"]
+    for name, row in results.items():
+        lines.extend(["", f"## {name} ({row['result']})", "", row["intent"], "",
+                      "Components " + ", ".join(row["components"])])
+        if "error" in row:
+            lines.extend(["", f"Step {row['failed_step'] or 'not run'}: {row['error']}"])
+        for picture in row["pictures"]:
+            lines.append(f"- [Step {Path(picture).stem}]({picture}) [Scene]({picture[:-4]}.scene.json)")
+    (output / "feature-map.md").write_text("\n".join(lines) + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("binaries", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    binaries, output = args.binaries.resolve(), args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    commit = None
+    try:
+        version = subprocess.check_output([binaries / "tehuti", "--version"], text=True,
+                                          env={"PATH": os.environ["PATH"]}, timeout=15)
+        match = re.match(r"tehuti \S+ \(([0-9a-f]{7,40}) ", version)
+        require(match, f"unrecognised version {version.splitlines()[:1]}")
+        commit = match[1]
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        print(f"Cannot determine binary commit: {error}")
+    results = {}
+    for path in sorted((ROOT / "tests/journeys").glob("*.toml")):
+        row = results[path.stem] = dict(result="not run", failed_step=None, pictures=[], intent="", components=[])
+        try:
+            journey = tomllib.loads(path.read_text())
+            if isinstance(journey.get("intent"), str):
+                row["intent"] = journey["intent"]
+            if isinstance(journey.get("components"), list):
+                row["components"] = list(map(str, journey["components"]))
+            validate(journey)
+            require(commit, "missing binary commit")
+            folder = output / path.stem
+            shutil.rmtree(folder, ignore_errors=True)
+            folder.mkdir()
+            with tempfile.TemporaryDirectory(prefix="journey-") as temporary:
+                play(journey, binaries, folder, Path(temporary), row)
+        except Exception as error:
+            row["error"] = str(error)
+            if row["result"] == "passed":
+                row["result"] = "failed"
+        status = f"{path.stem} {row['result']}"
+        if row["failed_step"]:
+            status += f" step {row['failed_step']}"
+        print(status, row.get("error", ""), flush=True)
+    publish(output, commit, results)
+    return not results or any(row["result"] != "passed" for row in results.values())
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
