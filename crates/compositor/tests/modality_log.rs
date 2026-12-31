@@ -1104,33 +1104,22 @@ fn shipped_phrases() -> Vec<String> {
     phrases
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "it is the map_err callback, which hands the error over by value"
+)]
 fn failure(error: impl ToString) -> proptest::test_runner::TestCaseError {
     proptest::test_runner::TestCaseError::fail(error.to_string())
 }
 
-fn spoken_once(
+fn prepared(
+    display: &smithay::reexports::wayland_server::Display<tehuti::state::Compositor>,
     phrase: &str,
-    mapped: bool,
-    columns: bool,
-    keyboard: bool,
-) -> Result<
-    (
-        tehuti::modality_log::SpeechOutcome,
-        Vec<tehuti::modality_log::SpeechOutcome>,
-    ),
-    proptest::test_runner::TestCaseError,
-> {
-    use smithay::reexports::wayland_server::Display;
-    use tehuti::{
-        modality_log::{FileSink, Record, Recorder, SpeechOutcome, Stamp},
-        state::Compositor,
-    };
-    use tehuti_core::SpeechPreview;
+    [mapped, columns, keyboard]: [bool; 3],
+) -> Result<tehuti::state::Compositor, proptest::test_runner::TestCaseError> {
+    use tehuti::state::Compositor;
     use tehuti_protocol::{ButtonName, ButtonState, Event, parse_context};
 
-    let root = tempfile::tempdir().map_err(failure)?;
-    let path = root.path().join("modality.jsonl");
-    let display = Display::<Compositor>::new().map_err(failure)?;
     let mut compositor = Compositor::new(&display.handle()).map_err(failure)?;
     if mapped {
         let escaped = phrase.replace('\\', "\\\\").replace('"', "\\\"");
@@ -1158,6 +1147,32 @@ fn spoken_once(
             return Err(failure("the keyboard did not open"));
         }
     }
+    Ok(compositor)
+}
+
+fn spoken_once(
+    phrase: &str,
+    mapped: bool,
+    columns: bool,
+    keyboard: bool,
+) -> Result<
+    (
+        tehuti::modality_log::SpeechOutcome,
+        Vec<tehuti::modality_log::SpeechOutcome>,
+    ),
+    proptest::test_runner::TestCaseError,
+> {
+    use smithay::reexports::wayland_server::Display;
+    use tehuti::{
+        modality_log::{FileSink, Record, Recorder, SpeechOutcome, Stamp},
+        state::Compositor,
+    };
+    use tehuti_core::SpeechPreview;
+
+    let root = tempfile::tempdir().map_err(failure)?;
+    let path = root.path().join("modality.jsonl");
+    let display = Display::<Compositor>::new().map_err(failure)?;
+    let mut compositor = prepared(&display, phrase, [mapped, columns, keyboard])?;
     let expected = match tehuti_core::preview_speech(&compositor, phrase) {
         SpeechPreview::Types if keyboard => SpeechOutcome::Dictated,
         SpeechPreview::Runs(_) | SpeechPreview::Plugin(_) | SpeechPreview::Types => SpeechOutcome::Matched,
