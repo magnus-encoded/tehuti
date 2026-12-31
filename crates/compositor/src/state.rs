@@ -1410,16 +1410,16 @@ impl Compositor {
     }
 
     fn open_waiting_guide(&mut self) {
-        if !self.testing.ready || self.focused_window().is_some() {
+        if !self.testing.ready || !self.dispatch.speech_guide_fits() {
             return;
         }
         let Some(directory) = self.testing.guide_directory.take() else {
             return;
         };
-        if !self.dispatch.start_speech_guide() {
-            self.testing.guide_directory = Some(directory);
-        } else if let Err(error) = crate::input_choice_store::Store::mark_first_run(&directory) {
-            tracing::warn!(%error, "speech guide may open again");
+        match crate::input_choice_store::Store::mark_first_run(&directory) {
+            Ok(true) => self.dispatch.start_speech_guide(),
+            Ok(false) => {}
+            Err(error) => tracing::warn!(%error, "speech guide stays closed"),
         }
     }
 

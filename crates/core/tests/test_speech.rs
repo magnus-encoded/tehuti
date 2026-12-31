@@ -312,3 +312,74 @@ fn a_button_held_from_before_the_page_is_released() -> TestResult {
     assert!(!state.core().guide_held(), "the guide button stuck");
     Ok(())
 }
+
+fn begin_take(state: &mut dispatch::State) -> TestResult<u64> {
+    send(state, Input::Speech(SpeechInput::Press))
+        .iter()
+        .find_map(|effect| {
+            if let Effect::SpeechCommand(SpeechEffect::Start { session }) = effect {
+                Some(*session)
+            } else {
+                None
+            }
+        })
+        .ok_or_else(|| "no capture".into())
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
+fn every_way_out_of_the_page_stops_the_microphone() -> TestResult {
+    let question = Choice::yes_no("RESTART?", Entry::new("YES"), Entry::new("NO"));
+    let ways: [(&str, Vec<Input>); 4] = [
+        ("back", vec![button(ButtonName::East, ButtonState::Pressed)]),
+        ("question", vec![Input::Choice(Box::new(question)), tick()]),
+        (
+            "menu",
+            vec![
+                button(ButtonName::Guide, ButtonState::Pressed),
+                tick(),
+                button(ButtonName::Guide, ButtonState::Released),
+                tick(),
+            ],
+        ),
+        ("unplugged pad", vec![Input::Speech(SpeechInput::Disconnected)]),
+    ];
+    for (way, inputs) in ways {
+        let mut state = open()?;
+        let session = begin_take(&mut state)?;
+        let effects: Vec<Effect> = inputs
+            .into_iter()
+            .flat_map(|input| send(&mut state, input))
+            .collect();
+        assert!(
+            effects.contains(&Effect::SpeechCommand(SpeechEffect::Stop {
+                session,
+                transcribe: false
+            })),
+            "{way} left the microphone on"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "acceptance runs the exact top-level name"
+)]
+fn the_guide_opens_only_on_an_empty_desktop() {
+    for (focused, opens) in [(true, false), (false, true)] {
+        let mut core = State::with_contexts(Vec::new());
+        core.set_window_focused(focused);
+        let mut state = dispatch::State::new(core);
+        state.start_speech_guide();
+        assert_eq!(
+            state.settings().test_speech.is_some(),
+            opens,
+            "an app has focus: {focused}"
+        );
+    }
+}

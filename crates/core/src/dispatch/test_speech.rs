@@ -162,17 +162,21 @@ impl Settings {
 }
 
 impl State {
-    pub fn start_speech_guide(&mut self) -> bool {
-        let quiet = !self.settings.open
+    #[must_use]
+    pub fn speech_guide_fits(&self) -> bool {
+        !self.core.has_focused_window()
+            && !self.settings.open
             && !self.test_blocked()
             && !self.mouse.active()
             && self.recording == super::Recording::Idle
-            && self.take == super::Take::Idle;
-        if quiet {
+            && self.take == super::Take::Idle
+    }
+
+    pub fn start_speech_guide(&mut self) {
+        if self.speech_guide_fits() {
             self.settings.open_test_speech(true);
             self.end_live_take();
         }
-        quiet
     }
 
     pub(super) fn test_blocked(&self) -> bool {

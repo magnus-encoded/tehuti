@@ -131,6 +131,13 @@ fn first_run_guide_waits_until_nothing_else_is_open() -> TestResult {
         compositor.settings().test_speech.is_some(),
         "the guide never opened"
     );
+    let unsaved = tempfile::tempdir()?;
+    fs::write(unsaved.path().join("state"), "")?;
+    assert_eq!(
+        start(&display, unsaved.path())?.settings().test_speech,
+        None,
+        "a guide that cannot be remembered opened"
+    );
     Ok(())
 }
 
