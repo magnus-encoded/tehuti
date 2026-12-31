@@ -148,7 +148,6 @@ impl Canvas {
         judge.report(self.surface);
     }
 
-    /// How far the first character's ink reaches left of its origin, so a text starts with its ink in its box.
     fn lead(&self, runs: &[(&str, [u8; 4])], pixels: f32) -> f32 {
         runs.iter()
             .flat_map(|(text, _)| text.chars())
