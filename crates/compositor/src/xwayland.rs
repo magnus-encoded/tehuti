@@ -90,7 +90,13 @@ impl Satellite {
         if self.child.is_none() {
             return false;
         }
-        self.keymap.poll(elapsed, &self.display, keymap);
+        let display = &self.display;
+        let lasting = self
+            .keymap
+            .poll(elapsed, keymap, |keymap| upload_keymap(display, keymap));
+        if let Some(failure) = lasting {
+            crate::outside::notice(failure.to_string());
+        }
         self.keymap.pending.is_none() && self.keymap.applied == keymap
     }
 
@@ -140,11 +146,15 @@ impl Drop for Satellite {
     }
 }
 
+const FIRST_KEYMAP_RETRY: core::time::Duration = core::time::Duration::from_millis(250);
+const LAST_KEYMAP_RETRY: core::time::Duration = core::time::Duration::from_secs(5);
+
 #[derive(Debug, Default)]
 struct KeymapSync {
     applied: String,
     pending: Option<Upload>,
     retry: core::time::Duration,
+    last_retry: core::time::Duration,
 }
 
 #[derive(Debug)]
@@ -161,29 +171,47 @@ impl Drop for Upload {
 }
 
 impl KeymapSync {
-    fn poll(&mut self, elapsed: core::time::Duration, display: &str, keymap: &str) {
+    fn poll(
+        &mut self,
+        elapsed: core::time::Duration,
+        keymap: &str,
+        upload: impl FnOnce(&str) -> std::io::Result<Upload>,
+    ) -> Option<Failure> {
         self.retry = self.retry.saturating_sub(elapsed);
-        if let Some(upload) = &self.pending {
-            match upload.result.try_recv() {
-                Err(TryRecvError::Empty) => return,
-                Ok(Ok(())) => self.applied.clone_from(&upload.submitted),
-                Ok(Err(error)) => self.failed(&error),
-                Err(TryRecvError::Disconnected) => self.failed(&Program::Keymap.ended(&"worker stopped")),
+        let mut lasting = None;
+        if let Some(pending) = &self.pending {
+            match pending.result.try_recv() {
+                Err(TryRecvError::Empty) => return None,
+                Ok(Ok(())) => {
+                    self.applied.clone_from(&pending.submitted);
+                    self.last_retry = core::time::Duration::ZERO;
+                }
+                Ok(Err(error)) => lasting = self.failed(error),
+                Err(TryRecvError::Disconnected) => {
+                    lasting = self.failed(Program::Keymap.ended(&"worker stopped"));
+                }
             }
             self.pending = None;
         }
         if self.applied == keymap || !self.retry.is_zero() {
-            return;
+            return lasting;
         }
-        match upload_keymap(display, keymap) {
-            Ok(upload) => self.pending = Some(upload),
-            Err(error) => self.failed(&Program::Keymap.ended(&error)),
+        match upload(keymap) {
+            Ok(started) => self.pending = Some(started),
+            Err(error) => lasting = self.failed(Program::Keymap.ended(&error)),
         }
+        lasting
     }
 
-    fn failed(&mut self, error: &Failure) {
-        crate::outside::notice(error.to_string());
-        self.retry = core::time::Duration::from_secs(5);
+    fn failed(&mut self, error: Failure) -> Option<Failure> {
+        let known = self.last_retry == LAST_KEYMAP_RETRY;
+        self.last_retry = self
+            .last_retry
+            .saturating_mul(2)
+            .clamp(FIRST_KEYMAP_RETRY, LAST_KEYMAP_RETRY);
+        self.retry = self.last_retry;
+        tracing::info!(%error, "X11 keymap not applied yet");
+        (!known && self.last_retry == LAST_KEYMAP_RETRY).then_some(error)
     }
 }
 
@@ -241,4 +269,84 @@ fn x11_keymap(keymap: &str) -> std::io::Result<String> {
     result.push_str("\n};");
     result.push_str(suffix);
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::time::Duration;
+
+    const STEP: Duration = Duration::from_millis(10);
+
+    #[derive(Debug, Default)]
+    struct Start {
+        applied_at: Option<Duration>,
+        attempts: Vec<Duration>,
+        notices: Vec<Duration>,
+    }
+
+    fn start(accepts_from: Duration, until: Duration) -> Start {
+        let mut sync = KeymapSync::default();
+        let mut seen = Start::default();
+        let mut now = Duration::ZERO;
+        while now < until {
+            let attempts = &mut seen.attempts;
+            let failure = sync.poll(STEP, "norwegian", |keymap: &str| {
+                attempts.push(now);
+                let (sender, result) = std::sync::mpsc::channel();
+                let answer = if now >= accepts_from {
+                    Ok(())
+                } else {
+                    Err(Program::Keymap.ended(&"Cannot open display"))
+                };
+                sender.send(answer).unwrap();
+                Ok(Upload {
+                    submitted: keymap.to_owned(),
+                    cancel: Arc::default(),
+                    result,
+                })
+            });
+            if failure.is_some() {
+                seen.notices.push(now);
+            }
+            if seen.applied_at.is_none() && sync.applied == "norwegian" {
+                seen.applied_at = Some(now);
+            }
+            now = now.saturating_add(STEP);
+        }
+        seen
+    }
+
+    #[test]
+    fn the_keymap_reaches_an_x_server_soon_after_it_starts() {
+        let seen = start(Duration::from_millis(300), Duration::from_secs(20));
+        let applied = seen.applied_at.unwrap();
+        assert!(applied <= Duration::from_secs(1), "applied at {applied:?}");
+        assert_eq!(seen.attempts.len(), 3, "nothing is sent after it is applied");
+    }
+
+    #[test]
+    fn a_starting_x_server_raises_no_notice() {
+        let seen = start(Duration::from_millis(300), Duration::from_secs(20));
+        assert_eq!(seen.notices, Vec::<Duration>::new());
+    }
+
+    #[test]
+    fn a_keymap_that_keeps_failing_is_reported_once_and_tried_less_often() {
+        let seen = start(Duration::MAX, Duration::from_mins(1));
+        assert_eq!(seen.applied_at, None);
+        assert_eq!(seen.notices.len(), 1, "{:?}", seen.notices);
+        let gaps: Vec<_> = seen
+            .attempts
+            .windows(2)
+            .map(|pair| pair[1].saturating_sub(pair[0]))
+            .collect();
+        assert!(gaps.is_sorted(), "{gaps:?}");
+        assert!(gaps[0] >= Duration::from_millis(200), "{gaps:?}");
+        let last = *gaps.last().unwrap();
+        assert!(
+            last >= Duration::from_secs(5) && last <= Duration::from_millis(5_100),
+            "{gaps:?}"
+        );
+    }
 }
