@@ -472,6 +472,7 @@ pub mod support {
                 assert!(started.elapsed() < Duration::from_secs(5), "neighbour timed out");
                 pump(&mut display, &mut compositor);
             }
+            compositor.apply_layout_command(tehuti_core::layout::Command::FocusColumnFirst);
             spawned
         });
         compositor.handle(&tehuti_protocol::Event::Tick {

@@ -2,8 +2,8 @@
 #[cfg(test)]
 mod layout_helpers {
     use tehuti_core::layout::{
-        Command, Layout, LayoutConfig, LayoutError, OutputGeometry, OutputId, Rect, WindowId, WindowKind,
-        WindowRules,
+        Command, Layout, LayoutConfig, LayoutError, OpenAt, OutputGeometry, OutputId, Rect, WindowId,
+        WindowKind, WindowRules,
     };
 
     fn layout() -> Result<Layout, LayoutError> {
@@ -110,6 +110,84 @@ mod layout_helpers {
                 .iter()
                 .all(|workspace| workspace.helpers.is_empty())
         );
+        Ok(())
+    }
+
+    fn columns(layout: &Layout, workspace: usize) -> Vec<WindowId> {
+        layout.snapshot().outputs[0].workspaces[workspace]
+            .columns
+            .iter()
+            .flat_map(|column| &column.tiles)
+            .map(|tile| tile.window)
+            .collect()
+    }
+
+    fn three_windows_and_a_helper(open_at: Option<OpenAt>) -> Result<Layout, LayoutError> {
+        let mut layout = layout()?;
+        for identity in 0..3 {
+            layout.add_window(WindowId(identity), WindowRules::default())?;
+        }
+        layout.add_window(
+            WindowId(3),
+            WindowRules {
+                kind: WindowKind::Helper,
+                open_at,
+                ..WindowRules::default()
+            },
+        )?;
+        layout.focus_window(WindowId(0))?;
+        Ok(layout)
+    }
+
+    #[test]
+    fn an_opened_helper_takes_the_focus_beside_the_focused_column() -> Result<(), LayoutError> {
+        let mut opened = three_windows_and_a_helper(None)?;
+        opened.open_helper(WindowId(3))?;
+        assert_eq!(columns(&opened, 0), [0, 3, 1, 2].map(WindowId));
+        assert_eq!(opened.snapshot().focused_window, Some(WindowId(3)));
+        assert_eq!(
+            opened.snapshot().outputs[0].workspaces[0].helpers,
+            Vec::<WindowId>::new()
+        );
+        let after = opened.snapshot();
+        assert_eq!(
+            opened.open_helper(WindowId(3)),
+            Err(LayoutError::UnknownWindow(WindowId(3)))
+        );
+        assert_eq!(opened.snapshot(), after);
+        Ok(())
+    }
+
+    #[test]
+    fn a_helper_opened_behind_the_user_stays_on_its_workspace_without_focus() -> Result<(), LayoutError> {
+        let mut layout = three_windows_and_a_helper(None)?;
+        layout.apply(Command::FocusWorkspaceDown);
+        layout.open_helper(WindowId(3))?;
+        assert_eq!(layout.snapshot().outputs[0].active_workspace, 1);
+        assert_eq!(layout.snapshot().focused_window, None);
+        assert_eq!(columns(&layout, 0), [0, 3, 1, 2].map(WindowId));
+        Ok(())
+    }
+
+    #[test]
+    fn a_helper_with_a_restored_place_opens_there_without_focus() -> Result<(), LayoutError> {
+        for (place, order) in [
+            (
+                OpenAt::Column {
+                    workspace: 0,
+                    column: 0,
+                },
+                [3, 0, 1, 2],
+            ),
+            (OpenAt::StackedUnder(WindowId(1)), [0, 1, 3, 2]),
+        ] {
+            let mut layout = three_windows_and_a_helper(Some(place))?;
+            layout.focus_window(WindowId(3))?;
+            layout.focus_window(WindowId(0))?;
+            layout.open_helper(WindowId(3))?;
+            assert_eq!(columns(&layout, 0), order.map(WindowId));
+            assert_eq!(layout.snapshot().focused_window, Some(WindowId(0)));
+        }
         Ok(())
     }
 }

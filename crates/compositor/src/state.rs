@@ -6471,6 +6471,7 @@ impl CompositorHandler for Compositor {
             let membership_changed = window
                 .toplevel()
                 .is_some_and(|toplevel| self.update_helper(toplevel));
+            window.note_shown();
             if membership_changed {
                 self.place_layout();
             } else if previous_size != geometry.size || previous != Some((geometry, window.mapped())) {
@@ -6573,10 +6574,19 @@ impl Compositor {
     }
 
     fn update_helper(&mut self, surface: &ToplevelSurface) -> bool {
-        match self
-            .placement
-            .set_helper(surface.wl_surface(), Self::is_helper(surface))
-        {
+        let key = surface.wl_surface();
+        let helper = Self::is_helper(surface);
+        let opening = !helper
+            && self.placement.is_helper(key)
+            && self
+                .window_for_root(key)
+                .is_some_and(|window| !window.has_been_shown());
+        let changed = if opening {
+            self.placement.open_helper(key).map(|()| true)
+        } else {
+            self.placement.set_helper(key, helper)
+        };
+        match changed {
             Ok(changed) => changed,
             Err(error) => {
                 tracing::warn!(%error, "helper membership failed");

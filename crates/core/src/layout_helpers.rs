@@ -2,7 +2,8 @@
 use super::{Command, Layout, LayoutError, WindowId, WindowRules};
 
 impl Layout {
-    pub(super) fn contains_helper(&self, identity: WindowId) -> bool {
+    #[must_use]
+    pub fn contains_helper(&self, identity: WindowId) -> bool {
         self.outputs
             .iter()
             .flat_map(|output| &output.workspaces)
@@ -107,6 +108,39 @@ impl Layout {
         }
         self.normalize();
         Ok(true)
+    }
+
+    /// # Errors
+    /// No connected output has this helper.
+    pub fn open_helper(&mut self, identity: WindowId) -> Result<(), LayoutError> {
+        let (output, workspace) = self
+            .find_helper(identity)
+            .ok_or(LayoutError::UnknownWindow(identity))?;
+        let rules = self
+            .outputs
+            .get(output)
+            .and_then(|target| target.workspaces.get(workspace))
+            .and_then(|target| target.helpers.iter().find(|(window, _)| *window == identity))
+            .map(|(_, rules)| rules.clone())
+            .ok_or(LayoutError::UnknownWindow(identity))?;
+        let placed = self.placed_target(rules.open_at, output);
+        let (output, workspace) = placed.unwrap_or((output, workspace));
+        let in_front = self.focused_index() == Some(output)
+            && self
+                .outputs
+                .get(output)
+                .is_some_and(|target| target.active == workspace);
+        let focus = placed.is_none() && rules.open_focused.unwrap_or(in_front);
+        let _removed = self.remove_helper(identity);
+        let position = self.insert_window(identity, &rules, output, workspace);
+        if focus {
+            self.focus_window_for_open(output, workspace, position);
+        }
+        self.normalize();
+        if focus {
+            self.scroll(output, None, false);
+        }
+        Ok(())
     }
 
     fn promote_helper(

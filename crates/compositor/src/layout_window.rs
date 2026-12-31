@@ -29,6 +29,7 @@ pub struct LayoutWindow {
     brightness: Rc<Cell<f32>>,
     requested_geometry: Rc<Cell<Size<i32, Logical>>>,
     committed_size: Rc<Cell<Size<i32, Logical>>>,
+    shown: Rc<Cell<bool>>,
     dim_revision: Rc<Cell<usize>>,
     /// Output overlaps reported while the surface had no buffer yet.
     deferred: Rc<RefCell<Vec<Deferred>>>,
@@ -42,6 +43,7 @@ impl LayoutWindow {
             brightness: Rc::new(Cell::new(1.0)),
             requested_geometry: Rc::new(Cell::new(Size::default())),
             committed_size: Rc::new(Cell::new(Size::default())),
+            shown: Rc::new(Cell::new(false)),
             dim_revision: Rc::new(Cell::new(0)),
             deferred: Rc::new(RefCell::new(Vec::new())),
         }
@@ -71,6 +73,14 @@ impl LayoutWindow {
             })
             .unwrap_or(false)
         })
+    }
+
+    pub fn has_been_shown(&self) -> bool {
+        self.shown.get()
+    }
+
+    pub fn note_shown(&self) {
+        self.shown.set(self.shown.get() || self.mapped());
     }
 
     pub fn replace_committed_size(&self, size: Size<i32, Logical>) -> Size<i32, Logical> {

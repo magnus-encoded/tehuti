@@ -332,4 +332,113 @@ mod helper_windows {
         }
         thread.join().unwrap();
     }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Late {
+        Titled,
+        Untitled,
+        HiddenHelper,
+    }
+
+    fn open_windows(stream: UnixStream, late: Late, ready: &mpsc::Sender<()>, commands: &mpsc::Receiver<()>) {
+        let connection = Connection::from_socket(stream).unwrap();
+        let (globals, mut queue) = registry_queue_init::<App>(&connection).unwrap();
+        let handle = queue.handle();
+        let compositor: WlCompositor = globals.bind(&handle, 1..=4, ()).unwrap();
+        let wm_base: XdgWmBase = globals.bind(&handle, 2..=6, ()).unwrap();
+        let shm: WlShm = globals.bind(&handle, 1..=1, ()).unwrap();
+        let mut app = App::default();
+        for name in ["Game", "Map", ""] {
+            let surface = compositor.create_surface(&handle, ());
+            let window = wm_base.get_xdg_surface(&surface, &handle, ());
+            let toplevel = window.get_toplevel(&handle, ());
+            toplevel.set_title(name.into());
+            surface.commit();
+            let _configured = queue.roundtrip(&mut app).unwrap();
+            if name.is_empty() && late == Late::HiddenHelper {
+                draw(&shm, &surface, &handle, (26, 26));
+                let _shown = queue.roundtrip(&mut app).unwrap();
+                surface.attach(None, 0, 0);
+                surface.commit();
+                let _hidden = queue.roundtrip(&mut app).unwrap();
+                toplevel.set_title("Tools".into());
+            } else {
+                if name.is_empty() && late == Late::Titled {
+                    toplevel.set_title("Editor".into());
+                    let _titled = queue.roundtrip(&mut app).unwrap();
+                }
+                draw(&shm, &surface, &handle, (800, 600));
+            }
+            let _settled = queue.roundtrip(&mut app).unwrap();
+            ready.send(()).unwrap();
+            while commands.try_recv().is_err() {
+                let _dispatched = queue.roundtrip(&mut app).unwrap();
+            }
+        }
+    }
+
+    fn assert_focus_after_opening(late: Late) {
+        use tehuti_core::layout::Command;
+
+        let mut display = Display::<Compositor>::new().unwrap();
+        let mut compositor = Compositor::new(&display.handle()).unwrap();
+        attach_output(&display, &mut compositor);
+        let (server, stream) = UnixStream::pair().unwrap();
+        let _client = display
+            .handle()
+            .insert_client(server, Arc::new(ClientState::default()))
+            .unwrap();
+        let (ready, stages) = mpsc::channel();
+        let (commands, receiver) = mpsc::channel();
+        let thread = thread::spawn(move || open_windows(stream, late, &ready, &receiver));
+        let started = Instant::now();
+        let mut before = Vec::new();
+        for count in 1..=3 {
+            while stages.try_recv().is_err() {
+                assert!(started.elapsed() < Duration::from_secs(20), "client timed out");
+                pump(&mut display, &mut compositor, Duration::from_millis(1));
+            }
+            let snapshot = compositor.layout_snapshot();
+            let output = &snapshot.outputs[0];
+            let columns: Vec<_> = output.workspaces[output.active_workspace]
+                .columns
+                .iter()
+                .map(|column| column.tiles[0].window)
+                .collect();
+            assert_eq!(columns.len(), count, "{late:?}");
+            if count == 2 {
+                compositor.apply_layout_command(Command::FocusColumnFirst);
+                before.clone_from(&columns);
+            } else if count == 3 {
+                let (position, focused) = if late == Late::HiddenHelper {
+                    (2, 0)
+                } else {
+                    (1, 1)
+                };
+                assert!(!before.contains(&columns[position]), "{late:?}");
+                assert_eq!(snapshot.focused_window, Some(columns[focused]), "{late:?}");
+            }
+            commands.send(()).unwrap();
+        }
+        while !thread.is_finished() {
+            assert!(started.elapsed() < Duration::from_secs(20), "client timed out");
+            pump(&mut display, &mut compositor, Duration::from_millis(1));
+        }
+        thread.join().unwrap();
+    }
+
+    #[test]
+    fn a_window_titled_before_its_first_picture_opens_with_focus() {
+        assert_focus_after_opening(Late::Titled);
+    }
+
+    #[test]
+    fn an_untitled_window_with_a_large_first_picture_opens_with_focus() {
+        assert_focus_after_opening(Late::Untitled);
+    }
+
+    #[test]
+    fn a_helper_that_was_on_screen_gets_no_focus_when_titled_while_hidden() {
+        assert_focus_after_opening(Late::HiddenHelper);
+    }
 }
