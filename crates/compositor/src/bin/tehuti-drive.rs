@@ -10,7 +10,7 @@ use std::{
 use tehuti::driver::{Request, request};
 
 const HELP: &str = "tehuti-drive --socket PATH COMMAND\n\
-start CONFIG [--headless] [--size WIDTHxHEIGHT] [-- CLIENT ARGS...]  Start an isolated test session\n\
+start CONFIG [--headless] [--size WIDTHxHEIGHT] [--reuse DIR] [--speech-stand-in PATH] [-- CLIENT ARGS...]  Start an isolated test session\n\
 stop                         Stop the selected test session\n\
 press BUTTON                 Tap a pad button (A/B/X/Y or snake_case name)\n\
 hold BUTTON                  Keep a pad button pressed until release\n\
@@ -28,6 +28,7 @@ clock advance MS             Advance the manual test clock and poll device repli
 --help                       Show this help\n\
 Every command returns JSON. No default socket: select a test session explicitly.\n\
 start requires a fresh, private runtime directory containing PATH.\n\
+--reuse DIR keeps config, data and state from a previous test runtime.\n\
 TEHUTI_TEST_BACKLIGHT_ROOT points --headless at a sysfs backlight fixture root.\n\
 Each device directory has type, max_brightness, actual_brightness and brightness files.\n\
 Only --test-driver reads it; fixture sessions never use DDC or brightnessctl.\n";
@@ -228,10 +229,17 @@ fn start(socket: &Path, mut arguments: impl Iterator<Item = String>) -> Result<V
     let mut headless = false;
     let mut size = None;
     let mut client = vec![];
+    let mut profile = runtime.clone();
+    let _command = command.env_remove("TEHUTI_TEST_SPEECH_SIDECAR");
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--headless" => headless = true,
             "--size" => size = Some(next(&mut arguments)?),
+            "--reuse" => profile = std::fs::canonicalize(next(&mut arguments)?)?,
+            "--speech-stand-in" => {
+                let program = std::fs::canonicalize(next(&mut arguments)?)?;
+                let _command = command.env("TEHUTI_TEST_SPEECH_SIDECAR", program);
+            }
             "--" => {
                 client.extend(arguments);
                 break;
@@ -255,15 +263,17 @@ fn start(socket: &Path, mut arguments: impl Iterator<Item = String>) -> Result<V
     if let Some(size) = size {
         let _command = command.env("TEHUTI_TEST_SIZE", size);
     }
-    seed_wallpaper(&runtime)?;
+    if profile == runtime {
+        seed_wallpaper(&runtime)?;
+    }
     let log = std::fs::File::create(runtime.join("session.log"))?;
     let mut child = command
         .arg(config)
         .args(client)
         .env("XDG_RUNTIME_DIR", &runtime)
-        .env("XDG_CONFIG_HOME", runtime.join("config"))
-        .env("XDG_DATA_HOME", runtime.join("data"))
-        .env("XDG_STATE_HOME", runtime.join("state"))
+        .env("XDG_CONFIG_HOME", profile.join("config"))
+        .env("XDG_DATA_HOME", profile.join("data"))
+        .env("XDG_STATE_HOME", profile.join("state"))
         .env_remove("TEHUTI_SAY")
         .env_remove("TEHUTI_SPEECH_SIDECAR")
         .stdin(std::process::Stdio::null())

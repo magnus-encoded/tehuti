@@ -1,0 +1,22 @@
+intent = "The speech guide opens once. A command does nothing inside it and works after B."
+components = [
+    "crates/compositor/src/main.rs",
+    "crates/compositor/src/state.rs",
+    "crates/compositor/src/input_choice_store.rs",
+    "crates/core/src/dispatch/test_speech.rs",
+]
+speech_stand_in = "tests/journeys/speech-ready.py"
+steps = [
+    { scene = { "/speech_ready" = true, "/test_speech/guide" = "Play" } },
+    { say = "keyboard" },
+    { scene = { "/test_speech/guide" = "Play" } },
+    { press = "B" },
+    { scene = { "/overlays/settings" = false, "/keyboard" = false } },
+    { is_null = "/test_speech" },
+    { say = "keyboard" },
+    { scene = { "/keyboard" = true } },
+    { speech_outcomes = ["matched"] },
+    { restart = true },
+    { scene = { "/speech_ready" = true, "/overlays/settings" = false } },
+    { is_null = "/test_speech" },
+]

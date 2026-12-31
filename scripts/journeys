@@ -11,7 +11,7 @@ import time
 import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
-ACTIONS = {"say", "press", "hold", "release", "advance"}
+ACTIONS = {"say", "press", "hold", "release", "advance", "restart"}
 OBSERVATIONS = {"scene", "unchanged", "is_null", "speech_outcomes", "file"}
 
 
@@ -25,13 +25,20 @@ def relative(path):
 
 
 def validate(journey):
-    extra = journey.keys() - {"intent", "components", "client", "desktop", "steps"}
+    extra = journey.keys() - {"intent", "components", "client", "desktop", "steps", "context", "speech_stand_in"}
     require(not extra, f"unknown keys {extra}")
     require(isinstance(journey["intent"], str) and journey["intent"].strip(), "missing intent")
     paths = journey["components"]
     require(isinstance(paths, list) and paths, "missing components")
     for path in paths:
         require(relative(path) and (ROOT / path).is_file(), f"missing component {path}")
+    if "speech_stand_in" in journey:
+        program = journey["speech_stand_in"]
+        require(relative(program) and os.access(ROOT / program, os.X_OK)
+                and (ROOT / program).is_file(), "invalid speech stand-in")
+    if "context" in journey:
+        require(isinstance(journey["context"], str), "invalid context")
+        tomllib.loads(journey["context"])
     if "desktop" in journey:
         entry = journey["desktop"]
         require(entry.keys() == {"id", "name"} and re.fullmatch(r"[\w.-]+", entry["id"])
@@ -48,6 +55,8 @@ def validate(journey):
         require(kind in ACTIONS | OBSERVATIONS, f"step {number} unknown key {kind}")
         if kind == "advance":
             valid = type(value) is int and value >= 0
+        elif kind == "restart":
+            valid = value is True
         elif kind in ("scene", "file"):
             valid = isinstance(value, dict) and value and all(
                 key.startswith("/") if kind == "scene" else relative(key) for key in value)
@@ -118,7 +127,7 @@ def play(journey, binaries, output, work, result):
     home.mkdir()
     contexts = work / "contexts"
     contexts.mkdir()
-    (contexts / "context.toml").write_text('app_id = "*"\nbuttons = {}\n')
+    (contexts / "context.toml").write_text(journey.get("context", 'app_id = "*"\nbuttons = {}\n'))
     if "desktop" in journey:
         install_entry(work, journey["desktop"])
     runtime = work / "runtime"
@@ -128,13 +137,17 @@ def play(journey, binaries, output, work, result):
 
     def drive(*args):
         command = [binaries / "tehuti-drive", "--socket", runtime / "tehuti-drive.sock", *args]
-        reply = subprocess.run(command, env=env, capture_output=True, timeout=30, text=True)
+        reply = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, timeout=30, text=True)
         require(reply.returncode == 0, f"{args[0]} failed {reply.stderr.strip()}")
         return json.loads(reply.stdout)
 
-    client = ["--", *journey["client"]] if "client" in journey else []
+    def start(*options):
+        speech = ["--speech-stand-in", ROOT / journey["speech_stand_in"]] if "speech_stand_in" in journey else []
+        client = ["--", *journey["client"]] if "client" in journey else []
+        drive("start", contexts, "--headless", "--size", "1280x720", *options, *speech, *client)
+
     try:
-        drive("start", contexts, "--headless", "--size", "1280x720", *client)
+        start()
         result["result"] = "failed"
         for number, step in enumerate(journey["steps"], 1):
             result["failed_step"] = number
@@ -144,6 +157,11 @@ def play(journey, binaries, output, work, result):
                     before = drive("scene", "--json")
                     if kind == "advance":
                         drive("clock", "advance", str(value))
+                    elif kind == "restart":
+                        drive("stop")
+                        shutil.copyfile(runtime / "session.log", output / f"{number:02}-before-restart.log")
+                        runtime = work / f"runtime-{number}"
+                        start("--reuse", work / "runtime")
                     else:
                         drive(kind, value)
                     scene = drive("scene", "--json")
@@ -154,7 +172,8 @@ def play(journey, binaries, output, work, result):
                         value = {value: None}
                     scene = wait_for(kind, value, work, drive)
             except Exception:
-                capture(output, result, number, drive, drive("scene", "--json"))
+                if kind != "restart":
+                    capture(output, result, number, drive, drive("scene", "--json"))
                 raise
             capture(output, result, number, drive, scene)
         result["failed_step"] = None
@@ -190,6 +209,8 @@ def publish(output, commit, results):
     for name, row in results.items():
         lines.extend(["", f"## {name} ({row['result']})", "", row["intent"], "",
                       "Components " + ", ".join(row["components"])])
+        if "speech_stand_in" in row:
+            lines.extend(["", f"Speech stand-in {row['speech_stand_in']} (no recognition)"])
         if "error" in row:
             lines.extend(["", f"Step {row['failed_step'] or 'not run'}: {row['error']}"])
         for picture in row["pictures"]:
@@ -223,6 +244,8 @@ def main():
             if isinstance(journey.get("components"), list):
                 row["components"] = list(map(str, journey["components"]))
             validate(journey)
+            if "speech_stand_in" in journey:
+                row["speech_stand_in"] = journey["speech_stand_in"]
             require(commit, "missing binary commit")
             folder = output / path.stem
             shutil.rmtree(folder, ignore_errors=True)
