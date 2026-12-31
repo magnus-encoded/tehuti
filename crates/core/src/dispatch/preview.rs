@@ -91,10 +91,25 @@ pub fn context_phrase_runs(phrase: &str) -> bool {
     );
     core.set_window_focused(true);
     let desktop = State::new(core);
-    match preview_speech(&desktop, phrase) {
+    match preview_speech(&desktop, &with_sample_names(phrase)) {
         SpeechPreview::Runs(command) => command.effects.contains(&Effect::Apply(action)),
         SpeechPreview::Types | SpeechPreview::Plugin(_) | SpeechPreview::Nothing => false,
     }
+}
+
+fn with_sample_names(phrase: &str) -> String {
+    let mut spoken = String::new();
+    let mut rest = phrase;
+    while let Some((before, after)) = rest.split_once('<') {
+        let Some((_name, tail)) = after.split_once('>') else {
+            break;
+        };
+        spoken.push_str(before);
+        spoken.push_str("sample");
+        rest = tail;
+    }
+    spoken.push_str(rest);
+    spoken
 }
 
 fn outcome(state: &State, before: &[Overlay], mut effects: Vec<Effect>) -> SpeechPreview {

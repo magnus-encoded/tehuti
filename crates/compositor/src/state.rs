@@ -1373,9 +1373,12 @@ impl Compositor {
         if self.dispatch.keyboard().password_field_active() {
             return SpeechOutcome::Dictated;
         }
+        let keyboard_open = self.dispatch.keyboard().is_open();
         match tehuti_core::preview_speech(self, text) {
             SpeechPreview::Runs(_) | SpeechPreview::Plugin(_) => SpeechOutcome::Matched,
-            SpeechPreview::Types => SpeechOutcome::Dictated,
+            SpeechPreview::Types if keyboard_open => SpeechOutcome::Dictated,
+            SpeechPreview::Types if self.dispatch.speech_falls_through(text) => SpeechOutcome::Unmatched,
+            SpeechPreview::Types => SpeechOutcome::Matched,
             SpeechPreview::Nothing => SpeechOutcome::Unmatched,
         }
     }

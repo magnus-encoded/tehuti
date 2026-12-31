@@ -1166,7 +1166,8 @@ fn the_log_records_what_the_dispatcher_did() {
                 }
                 let expected = match tehuti_core::preview_speech(&compositor, &phrase) {
                     SpeechPreview::Runs(_) | SpeechPreview::Plugin(_) => SpeechOutcome::Matched,
-                    SpeechPreview::Types => SpeechOutcome::Dictated,
+                    SpeechPreview::Types if keyboard => SpeechOutcome::Dictated,
+                    SpeechPreview::Types => SpeechOutcome::Matched,
                     SpeechPreview::Nothing => SpeechOutcome::Unmatched,
                 };
                 compositor.set_modality_log(Recorder::start(

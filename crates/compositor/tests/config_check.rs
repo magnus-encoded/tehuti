@@ -822,7 +822,8 @@ fn saying_runs_the_context_action(phrase: &str) -> Result<bool, proptest::test_r
     let mut state = State::new(core);
     let mut input = Input::Event {
         event: Event::Speech {
-            text: Text::new(phrase.into()).map_err(proptest::test_runner::TestCaseError::fail)?,
+            text: Text::new(phrase.replace("<name>", "sample"))
+                .map_err(proptest::test_runner::TestCaseError::fail)?,
         },
         elapsed: Duration::ZERO,
     };
