@@ -1933,6 +1933,27 @@ time.sleep(60)
             install("pw-dump", "echo '[]'")
             self.assertEqual(module.source_listing(), ([], None))
 
+    def test_unresponsive_recorder_reports_a_timeout(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+                "PATH": directory, "TEHUTI_PROGRAM_NOTICES": "1",
+                "TEHUTI_LOG_FILE": directory + "/log", "TEHUTI_SPEECH_TAIL_MS": "default=0"}):
+            script = Path(directory, "pw-record")
+            script.write_text("#!/bin/sh\ntrap '' INT\nprintf '\\000\\000'\nexec /bin/sleep 30\n")
+            script.chmod(0o700)
+            with contextlib.closing(module.Speech(RecordingModel(), sources=lambda: [None],
+                                                  remotes=dict, recorder=module.PW_RECORD)) as client, \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                client.start(1)
+                deadline = time.monotonic() + 3
+                while not client.capture.recordings[0].audio:
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.005)
+                client.stop(1, True)
+                self.assertTrue(client.releasing.completed.wait(6))
+                warning, result = map(json.loads, output.getvalue().splitlines())
+                self.assertEqual(warning["reason"], "pw-record timed out")
+                self.assertEqual(result["error"], "recorder failed")
+
     def test_recorder_failure(self):
         class Model:
             def __init__(self):

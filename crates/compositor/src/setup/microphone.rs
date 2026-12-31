@@ -38,13 +38,10 @@ pub(super) fn check(directories: &[PathBuf]) -> Result<(), String> {
             }
         }
     }
-    if let Some(error) = failure {
-        Err(format!(
-            "recorder failed. {error}. Check the audio server and microphone."
-        ))
-    } else {
-        Err("microphone silent. Unmute the microphone and speak while running the check.".into())
-    }
+    Err(failure.map_or_else(
+        || "microphone silent. Unmute the microphone and speak while running the check.".into(),
+        |error| format!("recorder failed. {error}. Check the audio server and microphone."),
+    ))
 }
 
 #[derive(Clone, Copy)]

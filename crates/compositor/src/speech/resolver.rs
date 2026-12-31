@@ -214,7 +214,7 @@ impl Curl {
 
 impl Transport for Curl {
     fn post(&self, key: &ApiKey, body: &str, deadline: Duration) -> io::Result<String> {
-        let mut request = crate::outside::Program::Curl.at(&self.program);
+        let mut request = crate::outside::Program::Curl.at_path(&self.program);
         let _args = request.command.args([
             "-q",
             "--silent",

@@ -306,7 +306,7 @@ impl Transport for CurlTransport {
             return Err(io::Error::new(io::ErrorKind::TimedOut, "otlp export cancelled"));
         }
         let max_time = format_max_time(timeout);
-        let mut request = crate::outside::Program::Curl.at(&self.program);
+        let mut request = crate::outside::Program::Curl.at_path(&self.program);
         let _args = request
             .command
             .args([

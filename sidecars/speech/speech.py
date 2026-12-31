@@ -270,7 +270,7 @@ def source_settings():
     return None, chosen_source(), disabled_sources()
 
 
-def list_sources(missing=None, settings=None):
+def list_sources(missing=None, settings=None, take=None):
     pinned, choice, off = settings or source_settings()
     if pinned:
         return [pinned]
@@ -278,6 +278,8 @@ def list_sources(missing=None, settings=None):
         return [None]
     listing = source_listing()
     if listing is None:
+        if off and take is not None:
+            take.listing_failed = True
         return [] if off else [None]
     names, default = listing
     enabled = [name for name in names if name not in off]
@@ -550,8 +552,11 @@ class Recording:
         self.scanned = whole
 
     def failed(self):
-        return (self.timed_out or len(self.audio) % 2 != 0
-                or (not self.stopped_by_sidecar and (not self.audio or bool(self.returncode))))
+        if self.timed_out or len(self.audio) % 2:
+            return True
+        if self.stopped_by_sidecar and self.returncode in (0, 1, -signal.SIGINT, 130):
+            return False
+        return not self.audio or bool(self.returncode)
 
 
 class Take:
@@ -569,6 +574,7 @@ class Take:
         self.start_lock = threading.Lock()
         self.released_before_capture = False
         self.recorder_failed = False
+        self.listing_failed = False
         self.start_failures = []
         self.completed = threading.Event()
         self.cancelled = threading.Event()
@@ -716,10 +722,10 @@ class Speech:
             take.default_check.start()
             return
         take.check_empty_default = choice == "auto"
-        self.record(take, list_sources(self.warn_missing_source, settings), self.recorder)
+        self.record(take, list_sources(self.warn_missing_source, settings, take), self.recorder)
 
     def check_default(self, take, settings):
-        sources = list_sources(settings=settings)
+        sources = list_sources(settings=settings, take=take)
         with take.start_lock:
             if take.interim_abort.is_set():
                 take.released_before_capture = bool(sources)
@@ -1083,7 +1089,7 @@ class Speech:
 
         if not take.recordings:
             log_failures()
-            if take.recorder_failed or take.start_failures:
+            if take.recorder_failed or take.start_failures or take.listing_failed:
                 self.answer(take, {"error": "recorder failed"})
             elif take.released_before_capture:
                 self.answer(take, {"error": "silent"})

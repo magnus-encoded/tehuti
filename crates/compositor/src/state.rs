@@ -203,7 +203,7 @@ pub struct Compositor {
     display_holders: Option<(std::path::PathBuf, std::path::PathBuf)>,
     holders_cache: Vec<crate::drm_holders::Holder>,
     exit_hold: Option<(u8, Instant)>,
-    program_failures: (std::sync::mpsc::Sender<String>, std::sync::mpsc::Receiver<String>),
+    failures: (std::sync::mpsc::Sender<String>, std::sync::mpsc::Receiver<String>),
     settings_display: crate::settings::Display,
     bar_font_store: Option<crate::display_mode_store::Store>,
     modality_log_store: Option<ModalityLogStore>,
@@ -498,7 +498,7 @@ impl Compositor {
             headless: None,
             holders_cache: Vec::new(),
             exit_hold: None,
-            program_failures: std::sync::mpsc::channel(),
+            failures: std::sync::mpsc::channel(),
             start_time: Instant::now(),
             pointer,
             pointer_location: (100.0, 100.0).into(),
@@ -3840,12 +3840,7 @@ impl Compositor {
             .as_deref()
             .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotConnected, "no compositor socket"))
             .and_then(|socket| {
-                crate::system_menu::execute(
-                    &self.menu_config,
-                    command,
-                    socket,
-                    self.program_failures.0.clone(),
-                )
+                crate::system_menu::execute(&self.menu_config, command, socket, self.failures.0.clone())
             });
         if let Err(error) = result {
             let label = self.menu_config.label(command);
@@ -3895,11 +3890,11 @@ impl Compositor {
     }
 
     pub fn connect_program_notices(&self) {
-        let _installed = crate::outside::NOTICES.set(self.program_failures.0.clone());
+        let _installed = crate::outside::NOTICES.set(self.failures.0.clone());
     }
 
-    fn poll_program_failures(&mut self) {
-        while let Ok(failure) = self.program_failures.1.try_recv() {
+    fn poll_failures(&mut self) {
+        while let Ok(failure) = self.failures.1.try_recv() {
             tracing::warn!(%failure, "outside program failed");
             self.show_notice(&failure);
         }
@@ -4196,7 +4191,7 @@ impl Compositor {
                 self.poll_launchers();
                 self.poll_microphones();
                 self.poll_remote_hosts();
-                self.poll_program_failures();
+                self.poll_failures();
                 if self.media.as_ref().is_some_and(media::Media::failed) {
                     self.show_notice(media::NOTICE);
                 }

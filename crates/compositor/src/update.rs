@@ -186,7 +186,7 @@ impl Manager {
             responders: Vec::new(),
         });
         let _worker = std::thread::spawn(move || {
-            let mut request = Program::Update.at(script);
+            let mut request = Program::Update.at_path(script);
             let _arg = request.command.arg("--check");
             apply_env(&mut request.command, &lib_dir, channel.as_deref());
             let result = request.run(Duration::from_secs(50), |stdout| {
@@ -425,7 +425,7 @@ fn run_update_script(
     channel: Option<&str>,
     rollback: bool,
 ) -> ActionResult {
-    let mut request = Program::Update.at(script);
+    let mut request = Program::Update.at_path(script);
     if rollback {
         let _arg = request.command.arg("--rollback");
     }

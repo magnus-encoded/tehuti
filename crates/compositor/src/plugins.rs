@@ -796,7 +796,7 @@ fn create_session(
     now: Instant,
 ) -> io::Result<(Rc<RefCell<Session>>, Process, ChildStdin, ChildStdout)> {
     let child = crate::outside::Program::Plugin
-        .at(&manifest.executable)
+        .at_path(&manifest.executable)
         .command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

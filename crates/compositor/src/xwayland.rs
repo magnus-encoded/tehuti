@@ -108,7 +108,7 @@ impl Satellite {
             return;
         }
         match crate::outside::Program::Satellite
-            .at(&self.binary)
+            .at_path(&self.binary)
             .command
             .arg(&self.display)
             .env("WAYLAND_DISPLAY", &self.socket)

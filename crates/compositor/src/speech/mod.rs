@@ -79,6 +79,7 @@ struct Running {
     output: VecDeque<u8>,
     input: Vec<u8>,
     ready: bool,
+    program_failure: Option<String>,
     source_missing: bool,
     engine_unavailable: bool,
     device: Option<SpeechDevice>,
@@ -158,7 +159,7 @@ impl SpeechProcess {
     }
 
     fn sidecar_command(&self, program: &std::ffi::OsStr) -> std::process::Command {
-        let mut command = crate::outside::Program::Speech.at(program).command;
+        let mut command = crate::outside::Program::Speech.at_path(program).command;
         if let Some(root) = &self.private_root {
             let _private = command
                 .env("XDG_CONFIG_HOME", root.join("config"))
@@ -212,6 +213,7 @@ impl SpeechProcess {
                 output: VecDeque::new(),
                 input: Vec::new(),
                 ready: false,
+                program_failure: None,
                 source_missing: false,
                 engine_unavailable: false,
                 device: None,
@@ -403,6 +405,9 @@ impl SpeechProcess {
         running.age = running.age.saturating_add(elapsed);
         running.drain_stderr();
         let result = running.poll();
+        if let Some(reason) = running.program_failure.take() {
+            self.notices.push_back(reason);
+        }
         if running.ready {
             if result.is_ok() && matches!(self.supervision, Supervision::Restarting | Supervision::Retrying) {
                 self.notices.push_back("Speech is back".into());
@@ -476,7 +481,7 @@ impl Running {
             && value.get("warning").and_then(serde_json::Value::as_str) == Some("program failed")
             && let Some(reason) = value.get("reason").and_then(serde_json::Value::as_str)
         {
-            crate::outside::notice(reason.chars().take(256).collect());
+            self.program_failure = Some(reason.chars().take(256).collect());
             return None;
         }
         if is_warning(&self.input, "engine unavailable") {
@@ -489,7 +494,7 @@ impl Running {
             return None;
         }
         let Some(reply) = SpeechReply::parse(&self.input) else {
-            crate::outside::notice(crate::outside::Program::Speech.unreadable().to_string());
+            self.program_failure = Some(crate::outside::Program::Speech.unreadable().to_string());
             tracing::warn!(
                 reply = %String::from_utf8_lossy(&self.input),
                 "speech reply ignored: unrecognized"

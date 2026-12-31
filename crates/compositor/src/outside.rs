@@ -1,3 +1,8 @@
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "unreachable_pub requires crate visibility for these internal items"
+)]
+
 use core::{
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
@@ -90,7 +95,7 @@ impl From<Failure> for io::Error {
 }
 
 impl Program {
-    pub(crate) fn at(self, path: impl AsRef<OsStr>) -> Invocation {
+    pub(crate) fn at_path(self, path: impl AsRef<OsStr>) -> Invocation {
         Invocation {
             name: self.name(),
             command: crate::child_process::command(path),
@@ -98,7 +103,7 @@ impl Program {
     }
 
     pub(crate) fn invoke(self) -> Invocation {
-        self.at(self.name())
+        self.at_path(self.name())
     }
 
     pub(crate) const fn unreadable(self) -> Failure {
@@ -297,7 +302,7 @@ mod tests {
             let path = root.path().join(name);
             let run = || {
                 program
-                    .at(&path)
+                    .at_path(&path)
                     .run(Duration::from_millis(150), |text| text.trim().parse::<u32>().ok())
             };
             let install = |body: &str| {
