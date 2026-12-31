@@ -995,6 +995,11 @@ pub fn step_with_plugin(mut state: State, event: &Event, plugin_active: bool) ->
         Event::Button { .. } | Event::Focus { .. } | Event::Tick { .. } | Event::Speech { .. } => None,
     };
     let level = state.level;
+    let mut fallen = match event {
+        Event::Tick { elapsed } => plugin::expire(&mut state, *elapsed),
+        Event::Focus { .. } => plugin::expire(&mut state, core::time::Duration::MAX),
+        Event::Button { .. } | Event::Speech { .. } => Vec::new(),
+    };
     let (mut next, mut actions, routed) = route(state, event, plugin_active);
     if matches!(event, Event::Focus { .. }) {
         next.sticks.reset();
@@ -1014,7 +1019,8 @@ pub fn step_with_plugin(mut state: State, event: &Event, plugin_active: bool) ->
     if matches!(event, Event::Speech { .. }) && !routed {
         next.bar.resolve(&actions);
     }
-    (next, actions, routed)
+    fallen.append(&mut actions);
+    (next, fallen, routed)
 }
 
 /// Records the focused window and shows the Guide notice when focus lands on an `app` guide context.
@@ -1022,7 +1028,7 @@ fn focus_changed(state: &mut State, event: &Event) -> Vec<Action> {
     let Event::Focus { app_id, title } = event else {
         return Vec::new();
     };
-    let mut actions = plugin::expire(state, core::time::Duration::MAX);
+    let mut actions = Vec::new();
     let changed = state.focused_app_id != *app_id || state.focused_title != *title;
     state.focused_app_id.clone_from(app_id);
     state.focused_title.clone_from(title);
@@ -1037,11 +1043,8 @@ fn focus_changed(state: &mut State, event: &Event) -> Vec<Action> {
 }
 
 fn route(mut state: State, event: &Event, plugin_active: bool) -> (State, Vec<Action>, bool) {
-    if let Event::Tick { elapsed } = event {
-        let mut actions = plugin::expire(&mut state, *elapsed);
-        if let Some(mut chord_actions) = escape_chord(&mut state, event) {
-            actions.append(&mut chord_actions);
-        }
+    if matches!(event, Event::Tick { .. }) {
+        let actions = escape_chord(&mut state, event).unwrap_or_default();
         return (state, actions, false);
     }
     if matches!(event, Event::Focus { .. }) {
@@ -1088,10 +1091,8 @@ fn route(mut state: State, event: &Event, plugin_active: bool) -> (State, Vec<Ac
     if plugin_active && matches!(event, Event::Button { .. } | Event::Speech { .. }) {
         return (state, Vec::new(), true);
     }
-    if let Some(actions) = spoken_key_actions(&state, event) {
-        return (state, actions, false);
-    }
-    let actions = context_actions(&mut state, event);
+    let mappings = unclaimed(&state, event);
+    let actions = dispatch_mappings(mappings, &mut state.confirmation);
     (state, actions, false)
 }
 
@@ -1479,10 +1480,24 @@ impl Mapping {
 }
 
 fn context_actions(state: &mut State, event: &Event) -> Vec<Action> {
-    active_context(state, event)
-        .and_then(|mapping| mapping.dispatch(&mut state.confirmation))
+    dispatch_mappings(active_context(state, event), &mut state.confirmation)
+}
+
+fn dispatch_mappings(
+    mappings: impl IntoIterator<Item = Mapping>,
+    confirmation: &mut Option<Confirmation>,
+) -> Vec<Action> {
+    mappings
         .into_iter()
+        .filter_map(|mapping| mapping.dispatch(confirmation))
         .collect()
+}
+
+fn unclaimed(state: &State, event: &Event) -> Vec<Mapping> {
+    spoken_key_actions(state, event).map_or_else(
+        || active_context(state, event).into_iter().collect(),
+        |actions| actions.into_iter().map(Mapping::Run).collect(),
+    )
 }
 
 fn active_context(state: &State, event: &Event) -> Option<Mapping> {

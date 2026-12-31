@@ -5,6 +5,7 @@ mod new_launcher {
     use tehuti_core::{
         State as CoreState,
         dispatch::{Effect, Input, State, step},
+        plugin::RequestKey,
         unit_verbs::{DestinationKind, LauncherRequest},
     };
     use tehuti_protocol::{Action, Event, KeyName, Text, parse_context};
@@ -22,8 +23,12 @@ mod new_launcher {
             for effect in effects {
                 if matches!(effect, Effect::QueryPlugin(_)) {
                     input = Input::PluginActive(plugin);
-                } else if matches!(effect, Effect::DispatchPlugin { .. }) {
-                    input = Input::PluginRequest(None);
+                } else if let Effect::DispatchPlugin { route, .. } = effect {
+                    let key = RequestKey {
+                        plugin: 0,
+                        request_id: 1,
+                    };
+                    input = Input::PluginRequest(route.then(|| (key, Vec::new())));
                 } else if effect == Effect::ReadClock {
                     input = Input::ClockRead(Duration::ZERO);
                 } else if matches!(effect, Effect::PollSpeech(_)) {
