@@ -48,7 +48,7 @@ pub enum SpeechOutcome {
 #[must_use]
 pub fn preview_speech(context: &impl SpeechContext, phrase: &str) -> SpeechPreview {
     match routed(context, phrase) {
-        Ok((state, effects)) => match settled(&effects) {
+        Ok((_, effects)) => match settled(&effects) {
             Some(SpeechOutcome::Ran(_))
                 if matches!(effects.first(), Some(Effect::Apply(Action::Text { .. }))) =>
             {
@@ -58,9 +58,8 @@ pub fn preview_speech(context: &impl SpeechContext, phrase: &str) -> SpeechPrevi
             Some(SpeechOutcome::Typed) if effects.contains(&Effect::PasswordSpeechIgnored) => {
                 SpeechPreview::Nothing
             }
-            Some(SpeechOutcome::Typed) => SpeechPreview::Types,
             Some(SpeechOutcome::Plugin { plugin }) => SpeechPreview::Plugin(format!("plugin {plugin}")),
-            Some(SpeechOutcome::Unmatched { typed: true }) => SpeechPreview::Types,
+            Some(SpeechOutcome::Typed | SpeechOutcome::Unmatched { typed: true }) => SpeechPreview::Types,
             Some(
                 SpeechOutcome::Unmatched { typed: false } | SpeechOutcome::NoEffect | SpeechOutcome::Ignored,
             )
