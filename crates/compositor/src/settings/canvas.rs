@@ -1,7 +1,6 @@
 //! Native-resolution coverage rasterisation for settings artwork.
 
 use core::time::Duration;
-use std::collections::HashSet;
 
 use crate::text_faults::{INK_MIN, INK_SOLID, Kind, Pass, Surface, note, on_edge};
 use fontdue::{
@@ -39,15 +38,37 @@ pub(crate) struct Canvas {
 struct TileFace {
     bounds: Bounds,
     radius: usize,
-    captions: HashSet<(usize, usize)>,
+    area: Bounds,
+    solid: Vec<bool>,
 }
 
 impl TileFace {
+    fn position(&self, column: usize, row: usize) -> Option<usize> {
+        let (left, top, right, _) = self.area;
+        let across = column.checked_sub(left).filter(|_| column < right)?;
+        let down = row.checked_sub(top)?;
+        down.checked_mul(right.saturating_sub(left))?.checked_add(across)
+    }
+
     fn crowds(&self, (column, row): (usize, usize)) -> bool {
-        (column.saturating_sub(1)..=column.saturating_add(1)).any(|across| {
-            (row.saturating_sub(1)..=row.saturating_add(1))
-                .any(|down| self.captions.contains(&(across, down)))
+        (row.saturating_sub(1)..=row.saturating_add(1)).any(|down| {
+            (column.saturating_sub(1)..=column.saturating_add(1)).any(|across| {
+                self.position(across, down)
+                    .and_then(|position| self.solid.get(position))
+                    .is_some_and(|solid| *solid)
+            })
         })
+    }
+
+    fn keep(&mut self, caption: &[(usize, usize)]) {
+        for (column, row) in caption {
+            if let Some(solid) = self
+                .position(*column, *row)
+                .and_then(|position| self.solid.get_mut(position))
+            {
+                *solid = true;
+            }
+        }
     }
 }
 
@@ -496,7 +517,7 @@ impl Canvas {
             }
         }
         if let Some(mut tile) = face {
-            tile.captions.extend(caption);
+            tile.keep(&caption);
             self.tile_face = Some(tile);
         }
         judge.report(self.surface);
@@ -772,10 +793,16 @@ impl Canvas {
     }
 
     pub(super) fn tile_face(&mut self, bounds: Bounds, radius: usize, colour: [u8; 4]) {
+        let area = self.clip(bounds);
+        let pixels = area
+            .2
+            .saturating_sub(area.0)
+            .saturating_mul(area.3.saturating_sub(area.1));
         self.tile_face = Some(TileFace {
             bounds,
             radius,
-            captions: HashSet::new(),
+            area,
+            solid: vec![false; pixels],
         });
         self.rounded_rectangle(bounds, radius, colour);
     }
