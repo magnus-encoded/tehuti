@@ -3431,7 +3431,11 @@ impl Compositor {
             }
             Ok(Err(error)) => {
                 self.remote_host_listing = None;
-                self.show_notice(&error.to_string());
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    tracing::info!(%error, "install tailscale to get suggestions for remote hosts");
+                } else {
+                    crate::outside::notice(error.to_string());
+                }
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
             Err(std::sync::mpsc::TryRecvError::Disconnected) => self.remote_host_listing = None,

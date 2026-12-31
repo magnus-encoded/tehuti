@@ -1954,6 +1954,36 @@ time.sleep(60)
                 self.assertEqual(warning["reason"], "pw-record timed out")
                 self.assertEqual(result["error"], "recorder failed")
 
+    def test_words_captured_before_a_recorder_failed_are_still_transcribed(self):
+        loud = "head -c 32001 /dev/zero | tr '\\0' '\\100'"
+        for name, ending, reason in [
+            ("lost device", "echo unplugged >&2; exit 1", "pw-record failed (exit 1): unplugged"),
+            ("slow to stop", "exec sleep 30", "pw-record timed out"),
+        ]:
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+                    "PATH": directory + os.pathsep + os.environ["PATH"], "TEHUTI_PROGRAM_NOTICES": "1",
+                    "TEHUTI_LOG_FILE": directory + "/log", "TEHUTI_SPEECH_TAIL_MS": "default=0"}):
+                script = Path(directory, "pw-record")
+                script.write_text(f"#!/bin/sh\ntrap '' INT\n{loud}\n{ending}\n")
+                script.chmod(0o700)
+                with contextlib.closing(module.Speech(RecordingModel(), sources=lambda: [None],
+                                                      remotes=dict, recorder=module.PW_RECORD)) as client, \
+                        contextlib.redirect_stdout(io.StringIO()) as output:
+                    client.start(1)
+                    recording = client.capture.recordings[0]
+                    deadline = time.monotonic() + 3
+                    while len(recording.audio) < 32001:
+                        self.assertLess(time.monotonic(), deadline)
+                        time.sleep(0.005)
+                    if name == "lost device":
+                        recording.process.wait(timeout=3)
+                    client.stop(1, True)
+                    self.assertTrue(client.releasing.completed.wait(6))
+                    messages = [json.loads(line) for line in output.getvalue().splitlines()]
+                    self.assertEqual([m["reason"] for m in messages if "warning" in m], [reason])
+                    self.assertIn("text", messages[-1])
+                    self.assertNotIn("error", messages[-1])
+
     def test_recorder_failure(self):
         class Model:
             def __init__(self):

@@ -558,6 +558,9 @@ class Recording:
             return False
         return not self.audio or bool(self.returncode)
 
+    def heard(self):
+        return self.peak > SILENCE_PEAK
+
 
 class Take:
     """One push-to-talk, recorded from every source at once."""
@@ -630,6 +633,7 @@ class Speech:
         self.schedule = threading.Condition()
         self.decoding = False
         self.finals_pending = 0
+        self.remote_failures = {}
         self.interims = threading.BoundedSemaphore(1)
 
     def warm(self):
@@ -843,6 +847,7 @@ class Speech:
                 text = remote_transcribe(take.remote, audio, take.prompt, final,
                                          None if final else take.interim_abort)
                 if final:
+                    self.remote_failures.pop(take.remote, None)
                     take.backend, take.decoded = "remote", self.clock() - began
                     take.audio_seconds = len(audio) / 32000
                     matched = match_verb(text, take.verbs)
@@ -850,11 +855,14 @@ class Speech:
                         return self.final_decode(take, audio, first=text)
                 return text
             except (OSError, ValueError, RuntimeError, TimeoutError) as error:
-                reason = program_failure("remote recogniser", error)
-                if final:
-                    report_failure(f"{reason}, using the local model")
                 if not final:
                     return ""
+                reason = f"{program_failure('remote recogniser', error)}, using the local model"
+                if self.remote_failures.get(take.remote) == reason:
+                    log(reason, level="WARN")
+                else:
+                    self.remote_failures[take.remote] = reason
+                    report_failure(reason)
         if final:
             return self.final_decode(take, audio)
         with self.schedule:
@@ -1073,7 +1081,7 @@ class Speech:
     def finish_take(self, take, transcribe):
         finished = self.finish_recordings(take, transcribe)
         failed = [recording for recording in finished if recording.failed()]
-        working = [recording for recording in finished if not recording.failed()]
+        working = [recording for recording in finished if recording.heard() or not recording.failed()]
 
         def log_failures():
             if take.recorder_failed:
@@ -1134,7 +1142,7 @@ class Speech:
             if winner.peak <= SILENCE_PEAK:
                 self.answer(take, {"error": "silent"})
                 return
-            text = self.transcribe_take(take, bytes(winner.audio), final=True)
+            text = self.transcribe_take(take, bytes(winner.audio[:winner.scanned]), final=True)
             self.answer(take, self.transcript_message(take, text))
         except Exception as error:
             print(f"speech transcription failed: {error}", file=sys.stderr)

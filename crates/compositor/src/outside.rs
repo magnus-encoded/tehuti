@@ -17,8 +17,30 @@ use std::{
 
 pub(crate) static NOTICES: std::sync::OnceLock<std::sync::mpsc::Sender<String>> = std::sync::OnceLock::new();
 
+static SHOWN: std::sync::Mutex<Shown> = std::sync::Mutex::new(Shown(Vec::new()));
+
+const REPEAT_AFTER: Duration = Duration::from_secs(600);
+
+struct Shown(Vec<(String, Instant)>);
+
+impl Shown {
+    fn admits(&mut self, message: &str, now: Instant) -> bool {
+        self.0
+            .retain(|(_, at)| now.saturating_duration_since(*at) < REPEAT_AFTER);
+        if self.0.iter().any(|(shown, _)| shown == message) {
+            return false;
+        }
+        self.0.push((message.to_owned(), now));
+        true
+    }
+}
+
 pub(crate) fn notice(message: String) {
-    if let Some(sender) = NOTICES.get() {
+    let admitted = SHOWN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .admits(&message, Instant::now());
+    if admitted && let Some(sender) = NOTICES.get() {
         let _sent = sender.send(message);
     }
 }
@@ -293,6 +315,18 @@ fn collect(
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt as _;
+
+    #[test]
+    fn a_failure_that_keeps_coming_back_is_shown_once_in_ten_minutes() {
+        let mut shown = Shown(Vec::new());
+        let start = Instant::now();
+        let after = |seconds| start.checked_add(Duration::from_secs(seconds)).unwrap();
+        assert!(shown.admits("xkbcomp not found", start));
+        assert!(!shown.admits("xkbcomp not found", after(5)));
+        assert!(!shown.admits("xkbcomp not found", after(599)));
+        assert!(shown.admits("xkbcomp timed out", after(6)));
+        assert!(shown.admits("xkbcomp not found", after(600)));
+    }
 
     #[test]
     fn every_outside_program_reports_all_four_failures() {
