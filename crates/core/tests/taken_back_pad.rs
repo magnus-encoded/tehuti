@@ -211,8 +211,8 @@ fn the_system_menu_takes_the_pad_from_a_game() {
 #[test]
 fn settings_from_the_system_menu_take_the_pad_from_a_game() {
     let mut state = menu_over_a_game();
-    let on_settings = |state: &State| {
-        let menu = state.core().menu().unwrap();
+    let on_settings = |shown: &State| {
+        let menu = shown.core().menu().unwrap();
         menu.text()
             .lines()
             .any(|line| line.starts_with('>') && line.contains("SETTINGS"))
