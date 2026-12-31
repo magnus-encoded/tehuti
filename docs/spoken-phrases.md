@@ -18,6 +18,7 @@ stateDiagram-v2
     writing --> dropped: focus moves
     writing --> dropped: controller disconnects
     held --> ran: model picks a command
+    held --> unmatched: model is unsure
     held --> unmatched: model declines
     held --> unmatched: model does not answer in time
     held --> unmatched: a newer phrase comes in
@@ -33,9 +34,11 @@ stateDiagram-v2
 ```
 
 - `held`: the text names no command and waits for the language model.
+- `unmatched`: the text goes on as plain speech, not as a command.
+- `model is unsure`: the model names a command, but is less sure than `run_from` in `crates/core/src/speech/resolver.rs`.
 - `ran` and `unmatched` each write one line in the activity log. The other ends write none.
-- `too_short` and `failed` show a notice.
+- `too_short` and `failed` show a notice. The table plays `failed` with the notice SPEECH FAILED. The speech program can also report MIC SILENT, NO MICROPHONE or RECORDER FAILED at that point.
 
 The table behind the diagram is `TABLE` in `crates/compositor/tests/phrase_life.rs`. The tests there play random orders of these events on the real desktop and compare every step with the table. They also fail when the diagram differs from it.
 
-Not in the table: a tap of the View button that turns the pointer on, the speech test page, a speech program that stops, and a password field that cancels a phrase.
+Not in the table: a tap of the View button that turns the pointer on, the speech test page, a speech program that stops, a failure report while the talk button is still down, and a password field or an opened menu that cancels a phrase.

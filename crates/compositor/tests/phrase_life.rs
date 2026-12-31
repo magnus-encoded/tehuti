@@ -13,7 +13,10 @@ use tehuti::{
     },
     state::Compositor,
 };
-use tehuti_core::speech::{SpeechFailure, SpeechInput, resolver::Answer};
+use tehuti_core::{
+    controller::Input as PadInput,
+    speech::{SpeechFailure, SpeechInput, resolver::Answer},
+};
 use tehuti_protocol::{ButtonName, ButtonState, Event, Text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +41,7 @@ enum Step {
     WordsWritten,
     WritingFailed,
     ModelPicked,
+    ModelUnsure,
     ModelDeclined,
     ModelSilent,
     OlderAnswer,
@@ -47,7 +51,7 @@ enum Step {
     SessionEnded,
 }
 
-const TABLE: [(Stage, Step, Stage); 19] = [
+const TABLE: [(Stage, Step, Stage); 20] = [
     (Stage::Quiet, Step::TalkPressed, Stage::Recording),
     (Stage::Recording, Step::ReleasedEarly, Stage::TooShort),
     (Stage::Recording, Step::Released, Stage::Writing),
@@ -60,6 +64,7 @@ const TABLE: [(Stage, Step, Stage); 19] = [
     (Stage::Writing, Step::FocusMoved, Stage::Dropped),
     (Stage::Writing, Step::PadLost, Stage::Dropped),
     (Stage::Held, Step::ModelPicked, Stage::Ran),
+    (Stage::Held, Step::ModelUnsure, Stage::Unmatched),
     (Stage::Held, Step::ModelDeclined, Stage::Unmatched),
     (Stage::Held, Step::ModelSilent, Stage::Unmatched),
     (Stage::Held, Step::NewerPhrase, Stage::Unmatched),
@@ -130,6 +135,7 @@ impl Step {
             Self::WordsWritten => "text is no command",
             Self::WritingFailed => "writing failed",
             Self::ModelPicked => "model picks a command",
+            Self::ModelUnsure => "model is unsure",
             Self::ModelDeclined => "model declines",
             Self::ModelSilent => "model does not answer in time",
             Self::OlderAnswer => "answer to an older phrase",
@@ -143,6 +149,15 @@ impl Step {
 
 const APPS: [&str; 2] = ["notes", "letters"];
 const COMMAND: &str = "other phrase";
+const SURE: u16 = 950;
+const UNSURE: u16 = 600;
+const FAILURE_NOTICES: [&str; 5] = [
+    "HOLD TO TALK",
+    "SPEECH FAILED",
+    "MIC SILENT",
+    "NO MICROPHONE",
+    "RECORDER FAILED",
+];
 const WORDS: &str = "zebra quartz umbrella";
 const DOCUMENT: &str = include_str!("../../../docs/spoken-phrases.md");
 
@@ -214,10 +229,10 @@ impl Desktop {
     }
 
     fn talk(&mut self, state: ButtonState) {
-        self.compositor.handle(&Event::Button {
+        self.compositor.controller_input(PadInput::Event(Event::Button {
             name: ButtonName::Record,
             state,
-        });
+        }));
         self.talk_down = state == ButtonState::Pressed;
     }
 
@@ -232,12 +247,12 @@ impl Desktop {
         });
     }
 
-    fn answer(&mut self, number: u64, picked: bool) {
+    fn answer(&mut self, number: u64, confidence: Option<u16>) {
         self.compositor.resolver_replied(&Reply {
             number,
-            answer: picked.then(|| Answer {
+            answer: confidence.map(|confidence| Answer {
                 command: COMMAND.into(),
-                confidence: 950,
+                confidence,
                 ranked: Vec::new(),
             }),
         });
@@ -251,6 +266,7 @@ impl Desktop {
             | Step::WordsWritten
             | Step::WritingFailed
             | Step::ModelPicked
+            | Step::ModelUnsure
             | Step::ModelDeclined
             | Step::ModelSilent
             | Step::OlderAnswer
@@ -280,15 +296,16 @@ impl Desktop {
                 session: self.session(),
                 reason: SpeechFailure::Transcription,
             }),
-            Step::ModelPicked => self.answer(self.asked, true),
-            Step::ModelDeclined => self.answer(self.asked, false),
+            Step::ModelPicked => self.answer(self.asked, Some(SURE)),
+            Step::ModelUnsure => self.answer(self.asked, Some(UNSURE)),
+            Step::ModelDeclined => self.answer(self.asked, None),
             Step::ModelSilent => self.compositor.abandon_stale_resolver(
                 std::time::Instant::now()
                     .checked_add(Duration::from_secs(2))
                     .unwrap(),
                 Duration::from_secs(1),
             ),
-            Step::OlderAnswer => self.answer(self.asked.saturating_sub(1), true),
+            Step::OlderAnswer => self.answer(self.asked.saturating_sub(1), Some(SURE)),
             Step::NewerPhrase => self.compositor.say(Text::new(COMMAND.into()).unwrap()),
             Step::FocusMoved => {
                 self.app = 1_usize.saturating_sub(self.app);
@@ -296,8 +313,8 @@ impl Desktop {
             }
             Step::PadLost => {
                 self.compositor.speech_input(SpeechInput::Disconnected);
-                self.compositor
-                    .controller_input(tehuti_core::controller::Input::Disconnected);
+                self.compositor.controller_input(PadInput::Disconnected);
+                self.compositor.controller_input(PadInput::Reconnected);
                 self.talk_down = false;
             }
             Step::SessionEnded => drop(self.compositor.end_modality_log()),
@@ -317,11 +334,9 @@ impl Desktop {
     }
 
     fn failure_notice(&self) -> Option<String> {
-        self.compositor.visible_notice_text().filter(|text| {
-            [Stage::TooShort, Stage::Failed]
-                .iter()
-                .any(|end| end.notice() == Some(text))
-        })
+        self.compositor
+            .visible_notice_text()
+            .filter(|text| FAILURE_NOTICES.contains(&text.as_str()))
     }
 
     fn let_notices_expire(&mut self) {
@@ -423,6 +438,7 @@ fn orders(length: core::ops::Range<usize>) -> impl Strategy<Value = Vec<Step>> {
         6 => Just(Step::WordsWritten),
         1 => Just(Step::WritingFailed),
         1 => Just(Step::ModelPicked),
+        1 => Just(Step::ModelUnsure),
         1 => Just(Step::ModelDeclined),
         1 => Just(Step::ModelSilent),
         1 => Just(Step::OlderAnswer),
