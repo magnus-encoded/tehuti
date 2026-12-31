@@ -187,6 +187,7 @@ const DOCUMENT: &str = include_str!("../../../../docs/pad-handover.md");
 struct Desktop {
     session: Session,
     empty_workspace: bool,
+    mirrored: bool,
     keys: usize,
 }
 
@@ -209,6 +210,7 @@ impl Desktop {
         let mut desktop = Self {
             session,
             empty_workspace: false,
+            mirrored: false,
             keys: 0,
         };
         desktop.layout(Command::FocusColumnLeft);
@@ -225,9 +227,17 @@ impl Desktop {
         }
     }
 
+    fn sync_virtual_pad(&mut self) {
+        let mirrored = self.session.compositor.virtual_pad();
+        if mirrored && !self.mirrored {
+            self.session.compositor.reset_virtual_pad();
+        }
+        self.mirrored = mirrored;
+    }
+
     fn button(&mut self, name: ButtonName, state: ButtonState) -> bool {
-        let forwarded =
-            self.session.compositor.virtual_pad() && !self.session.compositor.virtual_pad_button(name, state);
+        self.sync_virtual_pad();
+        let forwarded = self.mirrored && !self.session.compositor.virtual_pad_button(name, state);
         self.session
             .compositor
             .controller_input(Input::Event(Event::Button { name, state }));
