@@ -16,7 +16,7 @@ GOLDENS = ROOT / "tests/visual/goldens"
 NOTICE = "Åpnet blåbær, hold Guide+Start (3 s): it's done!"
 HARD = "Åå Øø Ææ (a+b), 100% it's: ⇧ ⌫ ⇥ ⏎ ← → " + "W" * 40
 PENDING = {"launcher-empty", "launcher-window"}  # #379 owns launcher layout.
-REVIEW = {"menu", "settings-display", "settings-display-font", "settings-input", "settings-input-options", "settings-input-options-end", "settings-input-mics", "settings-input-mics-end", "settings-input-relay", "settings-input-remote", "settings-input-location", "settings-input-names", "notice-hard", "keyboard-long-draft", "bar-crowd", "command-overlay"}  # Captured for review in the artefact; no golden yet.
+REVIEW = {"menu", "settings-display", "settings-display-font", "settings-input", "settings-input-options", "settings-input-options-end", "settings-input-mics", "settings-input-mics-end", "settings-input-relay", "settings-input-remote", "settings-input-location", "settings-input-names", "notice-hard", "keyboard-long-draft", "bar-crowd", "bar-crowd-quiet", "command-overlay"}  # Captured for review in the artefact; no golden yet.
 
 
 # The settings page prints the commit it was built from; ignore that line.
@@ -231,6 +231,8 @@ steps = [{{ icon = "book", target = {{ kind = "action", value = {{ type = "notic
             for phrase in ("mute", "microphone mute", "start recording"):
                 drive("say", phrase)
             capture("bar-crowd", lambda s: len(s["windows"]) == 14)
+            drive("clock", "advance", "20000")
+            capture("bar-crowd-quiet", lambda s: len(s["windows"]) == 14)
             drive("say", "what can I say")
             drive("wait-for", "/overlays/command_overlay", "true")
             capture("command-overlay", lambda s: s["overlays"]["command_overlay"])

@@ -91,9 +91,9 @@ fn missing(surface: &str) -> bool {
 
 #[test]
 fn a_character_without_a_glyph_is_reported() -> TestResult {
-    let _buffer = tehuti::notice::notice_buffer(&format!("a{ABSENT}b"));
+    let _absent = tehuti::notice::notice_buffer(&format!("a{ABSENT}b"));
     assert!(missing("notice"), "notice: {:?}", faults_of("notice"));
-    let _buffer = tehuti::notice::notice_buffer("Åå Øø Ææ ⏎ ← +");
+    let _whole = tehuti::notice::notice_buffer("Åå Øø Ææ ⏎ ← +");
     assert!(
         faults_of("notice").is_empty(),
         "drawn whole: {:?}",
