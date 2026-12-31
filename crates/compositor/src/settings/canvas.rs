@@ -5,7 +5,7 @@ use core::time::Duration;
 use crate::text_faults::{INK_MIN, INK_SOLID, Kind, Pass, Surface, note, on_edge};
 use fontdue::{
     Font, FontSettings,
-    layout::{CoordinateSystem, Layout, LayoutSettings, TextStyle},
+    layout::{CoordinateSystem, GlyphPosition, Layout, LayoutSettings, TextStyle},
 };
 
 type Glyph = (i32, i32, usize, usize, Vec<u8>, f32);
@@ -32,6 +32,44 @@ pub(crate) struct Canvas {
     scale: (f32, f32),
     font: &'static Font,
     surface: Surface,
+    tile_face: Option<TileFace>,
+}
+
+struct TileFace {
+    bounds: Bounds,
+    radius: usize,
+    area: Bounds,
+    solid: Vec<bool>,
+}
+
+impl TileFace {
+    fn position(&self, column: usize, row: usize) -> Option<usize> {
+        let (left, top, right, _) = self.area;
+        let across = column.checked_sub(left).filter(|_| column < right)?;
+        let down = row.checked_sub(top)?;
+        down.checked_mul(right.saturating_sub(left))?.checked_add(across)
+    }
+
+    fn crowds(&self, (column, row): (usize, usize)) -> bool {
+        (row.saturating_sub(1)..=row.saturating_add(1)).any(|down| {
+            (column.saturating_sub(1)..=column.saturating_add(1)).any(|across| {
+                self.position(across, down)
+                    .and_then(|position| self.solid.get(position))
+                    .is_some_and(|solid| *solid)
+            })
+        })
+    }
+
+    fn keep(&mut self, caption: &[(usize, usize)]) {
+        for (column, row) in caption {
+            if let Some(solid) = self
+                .position(*column, *row)
+                .and_then(|position| self.solid.get_mut(position))
+            {
+                *solid = true;
+            }
+        }
+    }
 }
 
 pub(super) static FONT: std::sync::LazyLock<Option<Font>> = std::sync::LazyLock::new(|| {
@@ -90,6 +128,7 @@ impl Canvas {
             scale: (width as f32 / 1280.0, height as f32 / 720.0),
             font,
             surface,
+            tile_face: None,
             pass,
         })
     }
@@ -401,7 +440,7 @@ impl Canvas {
 
     /// Draws `text` with its inked bounds centred on `doubled`, in half reference units.
     pub(crate) fn centred(&mut self, doubled: (usize, usize), text: &str, size: usize, colour: [u8; 4]) {
-        self.centred_within((0, 0, usize::MAX, usize::MAX), doubled, text, size, colour);
+        self.draw_centred(None, doubled, text, size, colour);
     }
 
     pub(crate) fn centred_within(
@@ -412,7 +451,20 @@ impl Canvas {
         size: usize,
         colour: [u8; 4],
     ) {
-        let clip = self.clip(bounds);
+        self.draw_centred(Some(bounds), doubled, text, size, colour);
+    }
+
+    fn draw_centred(
+        &mut self,
+        bounds: Option<Bounds>,
+        doubled: (usize, usize),
+        text: &str,
+        size: usize,
+        colour: [u8; 4],
+    ) {
+        let face = bounds.and_then(|_| self.tile_face.take());
+        let mut caption = Vec::new();
+        let clip = bounds.map_or((0, 0, self.width, self.height), |area| self.clip(area));
         let whole = [(text, colour)];
         let mut judge = Judge::new(&whole);
         let centre = (doubled.0 as f32 / 2.0, doubled.1 as f32 / 2.0);
@@ -422,16 +474,7 @@ impl Canvas {
             &TextStyle::with_user_data(text, size as f32 * self.scale.1, 0, colour),
         );
         let glyphs = layout.glyphs();
-        let left = glyphs.iter().map(|glyph| glyph.x).fold(f32::MAX, f32::min);
-        let top = glyphs.iter().map(|glyph| glyph.y).fold(f32::MAX, f32::min);
-        let right = glyphs
-            .iter()
-            .map(|glyph| glyph.x + glyph.width as f32)
-            .fold(f32::MIN, f32::max);
-        let bottom = glyphs
-            .iter()
-            .map(|glyph| glyph.y + glyph.height as f32)
-            .fold(f32::MIN, f32::max);
+        let (left, top, right, bottom) = extent(glyphs);
         let offset_x = centre
             .0
             .mul_add(self.scale.0, -f32::midpoint(left, right))
@@ -454,6 +497,15 @@ impl Canvas {
                     && column < self.width
                     && row < self.height;
                 judge.ink((column, row), alpha, inside, (self.width, self.height));
+                if alpha >= INK_MIN
+                    && let Some(tile) = &face
+                {
+                    judge.touching |= self.rounded_coverage(tile.bounds, tile.radius, column, row, 1.0) < 1.0;
+                    if alpha >= INK_SOLID {
+                        judge.overlap |= tile.crowds((column, row));
+                        caption.push((column, row));
+                    }
+                }
                 if inside {
                     self.blend(column, row, glyph.user_data, f32::from(alpha) / 255.0);
                 }
@@ -463,6 +515,10 @@ impl Canvas {
             } else {
                 judge.glyph_done();
             }
+        }
+        if let Some(mut tile) = face {
+            tile.keep(&caption);
+            self.tile_face = Some(tile);
         }
         judge.report(self.surface);
     }
@@ -736,6 +792,40 @@ impl Canvas {
         }
     }
 
+    pub(super) fn tile_face(&mut self, bounds: Bounds, radius: usize, colour: [u8; 4]) {
+        let area = self.clip(bounds);
+        let pixels = area
+            .2
+            .saturating_sub(area.0)
+            .saturating_mul(area.3.saturating_sub(area.1));
+        self.tile_face = Some(TileFace {
+            bounds,
+            radius,
+            area,
+            solid: vec![false; pixels],
+        });
+        self.rounded_rectangle(bounds, radius, colour);
+    }
+
+    fn rounded_coverage(&self, bounds: Bounds, radius: usize, column: usize, row: usize, gap: f32) -> f32 {
+        let (x, y, width, height) = bounds;
+        let left = x as f32 * self.scale.0;
+        let top = y as f32 * self.scale.1;
+        let right = x.saturating_add(width) as f32 * self.scale.0;
+        let bottom = y.saturating_add(height) as f32 * self.scale.1;
+        let radius = radius.min(width / 2).min(height / 2) as f32 * self.scale.0.min(self.scale.1);
+        let sample_x = column as f32 + 0.5;
+        let sample_y = row as f32 + 0.5;
+        let horizontal = ((left + radius - sample_x).max(sample_x - (right - radius)) + gap).max(0.0);
+        let vertical = ((top + radius - sample_y).max(sample_y - (bottom - radius)) + gap).max(0.0);
+        let distance = if horizontal > 0.0 && vertical > 0.0 {
+            horizontal.hypot(vertical)
+        } else {
+            horizontal.max(vertical)
+        };
+        (radius + 0.5 - distance).clamp(0.0, 1.0)
+    }
+
     pub(crate) fn rounded_rectangle(
         &mut self,
         bounds: (usize, usize, usize, usize),
@@ -747,27 +837,10 @@ impl Canvas {
             self.rectangle(x, y, width, height, colour);
             return;
         }
-        let left = x as f32 * self.scale.0;
-        let top = y as f32 * self.scale.1;
-        let right = x.saturating_add(width) as f32 * self.scale.0;
-        let bottom = y.saturating_add(height) as f32 * self.scale.1;
-        let radius = radius.min(width / 2).min(height / 2) as f32 * self.scale.0.min(self.scale.1);
-        for row in (top.floor() as usize)..(bottom.ceil() as usize).min(self.height) {
-            for column in (left.floor() as usize)..(right.ceil() as usize).min(self.width) {
-                let sample_x = column as f32 + 0.5;
-                let sample_y = row as f32 + 0.5;
-                let horizontal = (left + radius - sample_x)
-                    .max(sample_x - (right - radius))
-                    .max(0.0);
-                let vertical = (top + radius - sample_y)
-                    .max(sample_y - (bottom - radius))
-                    .max(0.0);
-                let distance = if horizontal > 0.0 && vertical > 0.0 {
-                    horizontal.hypot(vertical)
-                } else {
-                    horizontal.max(vertical)
-                };
-                let coverage = (radius + 0.5 - distance).clamp(0.0, 1.0);
+        let (left, top, right, bottom) = self.clip(bounds);
+        for row in top..bottom.min(self.height) {
+            for column in left..right.min(self.width) {
+                let coverage = self.rounded_coverage(bounds, radius, column, row, 0.0);
                 self.blend(column, row, colour, coverage);
             }
         }
@@ -910,6 +983,26 @@ impl Canvas {
 }
 
 type Bounds = (usize, usize, usize, usize);
+
+#[expect(
+    clippy::float_arithmetic,
+    clippy::cast_precision_loss,
+    clippy::as_conversions,
+    reason = "glyph sizes are bounded by the output"
+)]
+fn extent(glyphs: &[GlyphPosition<[u8; 4]>]) -> (f32, f32, f32, f32) {
+    let left = glyphs.iter().map(|glyph| glyph.x).fold(f32::MAX, f32::min);
+    let top = glyphs.iter().map(|glyph| glyph.y).fold(f32::MAX, f32::min);
+    let right = glyphs
+        .iter()
+        .map(|glyph| glyph.x + glyph.width as f32)
+        .fold(f32::MIN, f32::max);
+    let bottom = glyphs
+        .iter()
+        .map(|glyph| glyph.y + glyph.height as f32)
+        .fold(f32::MIN, f32::max);
+    (left, top, right, bottom)
+}
 
 /// Judges the ink of one text as it is drawn; the rules are in docs/text-faults.md.
 struct Judge<'text> {

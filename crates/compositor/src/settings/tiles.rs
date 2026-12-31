@@ -261,7 +261,8 @@ impl Grid {
 }
 
 pub(super) const LABEL_LINES: usize = 3;
-const TILE_TEXT_MARGIN: usize = 4;
+pub(super) const FOCUS_BORDER: usize = 4;
+const TILE_TEXT_MARGIN: usize = FOCUS_BORDER + 1;
 
 pub(super) const fn text_width_limit(tile_width: usize) -> usize {
     tile_width.saturating_sub(TILE_TEXT_MARGIN.saturating_mul(2))
