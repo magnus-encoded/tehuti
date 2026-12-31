@@ -271,7 +271,7 @@ fn truncate_with_dots(text: &str, max_width: usize, measure: &impl Fn(&str) -> u
     let characters: Vec<char> = text.chars().collect();
     for kept in (0..=characters.len()).rev() {
         let head: String = characters.iter().take(kept).collect();
-        let candidate = format!("{}..", head.trim_end());
+        let candidate = format!("{}…", head.trim_end());
         if measure(&candidate) <= max_width {
             return candidate;
         }
@@ -354,8 +354,8 @@ pub(super) fn wrap(
             if last.is_empty() {
                 drop(lines.pop());
             }
-        } else if measure("..") <= max_width {
-            lines.push("..".to_owned());
+        } else if measure("…") <= max_width {
+            lines.push("…".to_owned());
         }
     }
     lines
@@ -379,7 +379,7 @@ pub(super) fn fit_label(
         lines = wrap(name, max_width, room, &measure);
         if let Some(last) = lines.last_mut() {
             let with_state = |head: &str| measure(&format!("{head} {state}"));
-            let head = truncate_with_dots(last.trim_end_matches('.'), max_width, &with_state);
+            let head = truncate_with_dots(last.trim_end_matches(['.', '…']), max_width, &with_state);
             *last = format!("{head} {state}");
         }
     }
@@ -565,7 +565,7 @@ mod tests {
             let fit = ellipsize(&text, limit, |line| tile_text_width(line, points));
             prop_assert!(tile_text_width(&fit, points) <= limit);
             if fit != text {
-                prop_assert!(fit.ends_with(".."));
+                prop_assert!(fit.ends_with('…'));
             }
         }
 

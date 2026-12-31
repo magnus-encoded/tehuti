@@ -120,7 +120,7 @@ impl Canvas {
         size: usize,
     ) {
         let pixels = size as f32 * self.scale.1;
-        let mut pen = bounds.0 as f32 * self.scale.0;
+        let mut pen = bounds.0 as f32 * self.scale.0 + self.lead(runs, pixels);
         let mut judge = Judge::new(runs);
         let mut text_runs: Vec<(&str, [u8; 4])> = Vec::new();
         for (text, colour) in runs {
@@ -148,6 +148,17 @@ impl Canvas {
         judge.report(self.surface);
     }
 
+    /// How far the first character's ink reaches left of its origin, so a text starts with its ink in its box.
+    fn lead(&self, runs: &[(&str, [u8; 4])], pixels: f32) -> f32 {
+        runs.iter()
+            .flat_map(|(text, _)| text.chars())
+            .next()
+            .filter(|character| Self::symbol(self.font, *character).is_none())
+            .map_or(0.0, |character| {
+                (-(self.font.metrics(character, pixels).xmin as f32)).max(0.0)
+            })
+    }
+
     fn symbol(font: &Font, character: char) -> Option<[u8; 8]> {
         (font.lookup_glyph_index(character) == 0)
             .then(|| crate::key_symbols::glyph(character))
@@ -156,10 +167,10 @@ impl Canvas {
 
     fn clip(&self, (left, top, width, height): (usize, usize, usize, usize)) -> (usize, usize, usize, usize) {
         (
-            (left as f32 * self.scale.0) as usize,
-            (top as f32 * self.scale.1) as usize,
-            ((left.saturating_add(width)) as f32 * self.scale.0) as usize,
-            ((top.saturating_add(height)) as f32 * self.scale.1) as usize,
+            (left as f32 * self.scale.0).floor() as usize,
+            (top as f32 * self.scale.1).floor() as usize,
+            ((left.saturating_add(width)) as f32 * self.scale.0).ceil() as usize,
+            ((top.saturating_add(height)) as f32 * self.scale.1).ceil() as usize,
         )
     }
 
@@ -206,7 +217,7 @@ impl Canvas {
         pen + runs
             .iter()
             .flat_map(|(text, _)| text.chars())
-            .map(|character| self.font.metrics(character, pixels).advance_width)
+            .map(|character| self.font.metrics(character, pixels).advance_width.ceil())
             .sum::<f32>()
     }
 
@@ -294,7 +305,7 @@ impl Canvas {
         size: usize,
     ) {
         let pixels = size as f32 * self.scale.1;
-        let width = bounds.2 as f32 * self.scale.0;
+        let width = (bounds.2 as f32).mul_add(self.scale.0, -self.lead(runs, pixels));
         let ellipsis = self.font.metrics('…', pixels).advance_width.ceil();
         let mut characters = Vec::new();
         let mut advance = 0.0;
@@ -1167,9 +1178,10 @@ mod tests {
     }
 
     #[test]
-    fn a_key_symbol_after_text_is_apart_and_one_drawn_over_text_is_reported() {
+    fn a_key_symbol_after_text_is_apart_from_it() {
         let mut apart = canvas();
-        apart.line((100, 100, 400, 40), &[("it's: \u{21e7} \u{232b}", WHITE)], 20);
+        let hard = "\u{c5}\u{e5} \u{d8}\u{f8} \u{c6}\u{e6} (a+b), 100% it's: \u{21e7} \u{232b} \u{21e5} \u{23ce} \u{2190} \u{2192}";
+        apart.line((24, 8, 760, 24), &[(hard, WHITE)], 20);
         assert!(
             !kinds().contains(&Kind::Overlap),
             "apart: {:?}",
