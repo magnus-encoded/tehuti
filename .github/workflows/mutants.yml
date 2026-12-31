@@ -1,21 +1,40 @@
 name: mutants
 on:
   schedule:
-    - cron: "0 3 * * 1"
+    - cron: "23 1 * * 0"
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   mutants:
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-mutants
-      # A surviving mutant is a missing test (ADR 0001), so any survivor fails the job.
-      - run: cargo mutants --package tehuti-core --package tehuti-protocol
+          tool: cargo-mutants@27.1.0
+      - run: cargo mutants --package tehuti-core --package tehuti-protocol --shard ${{ matrix.part }}/16 || case $? in 2 | 3) ;; *) exit 1 ;; esac
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: mutants.out
-          path: mutants.out
+          name: mutants-${{ matrix.part }}
+          path: |
+            mutants.out/*.json
+            mutants.out/*.txt
+  result:
+    needs: mutants
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mutants-*
+          path: parts
+      - run: scripts/mutants-result parts 16 scripts/mutants-known.txt

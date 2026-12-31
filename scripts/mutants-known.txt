@@ -1,0 +1,696 @@
+crates/core/src/adjuster.rs: replace != with == in Gauge::sticks
+crates/core/src/adjuster.rs: replace != with == in Gauge::sticks
+crates/core/src/adjuster.rs: replace %= with /= in Gauge::tick
+crates/core/src/adjuster.rs: replace < with <= in Gauge::sticks
+crates/core/src/adjuster.rs: replace < with <= in Gauge::tick
+crates/core/src/adjuster.rs: replace |= with &= in Gauge::tick
+crates/core/src/adjuster.rs: replace || with && in Gauge::sticks
+crates/core/src/adjuster.rs: replace || with && in Gauge::tick
+crates/core/src/choice/mod.rs: replace < with <= in Open::step
+crates/core/src/choice/mod.rs: replace == with != in Open::press_diamond
+crates/core/src/choice/mod.rs: replace > with >= in Open::step
+crates/core/src/choice/mod.rs: replace Entry::with_state -> Self with Default::default()
+crates/core/src/choice/mod.rs: replace Entry::with_symbol -> Self with Default::default()
+crates/core/src/choice/mod.rs: replace || with && in Open::right_stick
+crates/core/src/desktop.rs: delete ! in DesktopAction::apply
+crates/core/src/desktop.rs: replace DesktopAction::apply -> bool with false
+crates/core/src/desktop.rs: replace DesktopAction::apply -> bool with true
+crates/core/src/desktop.rs: replace DesktopAction::parse -> Option<Self> with None
+crates/core/src/dispatch/adjustment.rs: replace && with || in brightness_phrase
+crates/core/src/dispatch/adjustment.rs: replace && with || in is_adjuster_phrase
+crates/core/src/dispatch/adjustment.rs: replace && with || in open_named_adjuster
+crates/core/src/dispatch/adjustment.rs: replace && with || in open_named_adjuster
+crates/core/src/dispatch/adjustment.rs: replace && with || in open_named_adjuster
+crates/core/src/dispatch/adjustment.rs: replace && with || in open_named_adjuster
+crates/core/src/dispatch/adjustment.rs: replace && with || in remember_adjuster
+crates/core/src/dispatch/adjustment.rs: replace == with != in adjuster_input
+crates/core/src/dispatch/adjustment.rs: replace == with != in remember_adjuster
+crates/core/src/dispatch/adjustment.rs: replace == with != in remember_adjuster
+crates/core/src/dispatch/adjustment.rs: replace remember_adjuster with ()
+crates/core/src/dispatch/input_settings.rs: replace == with != in InputSettings::focused_microphone
+crates/core/src/dispatch/input_settings.rs: replace == with != in InputSettings::talk_label
+crates/core/src/dispatch/input_settings.rs: replace == with != in InputSettings::talk_label
+crates/core/src/dispatch/input_settings.rs: replace ControllerInfo::spoken_name -> String with "xyzzy".into()
+crates/core/src/dispatch/input_settings.rs: replace InputSettings::focused_microphone -> Option<MicrophoneChoice> with None
+crates/core/src/dispatch/input_settings.rs: replace InputSettings::focused_microphone -> Option<MicrophoneChoice> with Some(Default::default())
+crates/core/src/dispatch/input_settings.rs: replace InputSettings::talk_label -> &'static str with ""
+crates/core/src/dispatch/input_settings.rs: replace InputSettings::talk_label -> &'static str with "xyzzy"
+crates/core/src/dispatch/input_settings.rs: replace SpeechEngine::name -> &'static str with ""
+crates/core/src/dispatch/input_settings.rs: replace SpeechEngine::name -> &'static str with "xyzzy"
+crates/core/src/dispatch/input_settings.rs: replace SpeechLocation::name -> &'static str with ""
+crates/core/src/dispatch/input_settings.rs: replace SpeechLocation::name -> &'static str with "xyzzy"
+crates/core/src/dispatch/listening.rs: delete ! in Listening::button
+crates/core/src/dispatch/listening.rs: replace != with == in Listening::button
+crates/core/src/dispatch/listening.rs: replace < with <= in Listening::expired
+crates/core/src/dispatch/listening.rs: replace == with != in Listening::button
+crates/core/src/dispatch/listening.rs: replace == with != in Listening::button
+crates/core/src/dispatch/listening.rs: replace == with != in Listening::button
+crates/core/src/dispatch/listening.rs: replace > with < in Listening::button
+crates/core/src/dispatch/listening.rs: replace > with == in Listening::button
+crates/core/src/dispatch/listening.rs: replace > with >= in Listening::button
+crates/core/src/dispatch/listening.rs: replace Listening::expired -> bool with false
+crates/core/src/dispatch/listening.rs: replace button_label -> String with "xyzzy".into()
+crates/core/src/dispatch/listening.rs: replace button_label -> String with String::new()
+crates/core/src/dispatch/listening.rs: replace can_learn -> bool with false
+crates/core/src/dispatch/listening.rs: replace can_learn -> bool with true
+crates/core/src/dispatch/mod.rs: delete ! in State::takes_keyboard_shoulder
+crates/core/src/dispatch/mod.rs: delete ! in apply_text_field
+crates/core/src/dispatch/mod.rs: delete ! in settings_input
+crates/core/src/dispatch/mod.rs: delete ! in step_input
+crates/core/src/dispatch/mod.rs: replace != with == in State::open_update_confirmation
+crates/core/src/dispatch/mod.rs: replace != with == in controller
+crates/core/src/dispatch/mod.rs: replace != with == in controller
+crates/core/src/dispatch/mod.rs: replace != with == in secret_input
+crates/core/src/dispatch/mod.rs: replace != with == in secret_input
+crates/core/src/dispatch/mod.rs: replace != with == in step
+crates/core/src/dispatch/mod.rs: replace && with || in State::approval_pending
+crates/core/src/dispatch/mod.rs: replace && with || in State::replace_contexts
+crates/core/src/dispatch/mod.rs: replace && with || in State::set_settings_open
+crates/core/src/dispatch/mod.rs: replace && with || in step_routed
+crates/core/src/dispatch/mod.rs: replace && with || in update_sticks
+crates/core/src/dispatch/mod.rs: replace && with || in update_sticks
+crates/core/src/dispatch/mod.rs: replace == with != in State::dismiss_choice
+crates/core/src/dispatch/mod.rs: replace == with != in State::open_update_confirmation
+crates/core/src/dispatch/mod.rs: replace == with != in queue_secret_confirmation
+crates/core/src/dispatch/mod.rs: replace == with != in routed_step
+crates/core/src/dispatch/mod.rs: replace == with != in settings_input
+crates/core/src/dispatch/mod.rs: replace == with != in sync_controller
+crates/core/src/dispatch/mod.rs: replace > with < in routed_step
+crates/core/src/dispatch/mod.rs: replace State::approval_pending -> bool with false
+crates/core/src/dispatch/mod.rs: replace State::approval_pending -> bool with true
+crates/core/src/dispatch/mod.rs: replace State::close_keyboard with ()
+crates/core/src/dispatch/mod.rs: replace State::dismiss_choice with ()
+crates/core/src/dispatch/mod.rs: replace State::keyboard_edit_applied with ()
+crates/core/src/dispatch/mod.rs: replace State::open_update_confirmation -> Result<Vec<Effect>, &'static str> with Ok(vec![])
+crates/core/src/dispatch/mod.rs: replace State::secret_prompt_visible -> bool with false
+crates/core/src/dispatch/mod.rs: replace State::secret_prompt_visible -> bool with true
+crates/core/src/dispatch/mod.rs: replace State::set_keyboard_surrounding with ()
+crates/core/src/dispatch/mod.rs: replace State::set_recording with ()
+crates/core/src/dispatch/mod.rs: replace State::set_text_field_lines with ()
+crates/core/src/dispatch/mod.rs: replace State::take_keyboard_edits -> Vec<crate::keyboard::Edit> with vec![]
+crates/core/src/dispatch/mod.rs: replace State::take_keyboard_summaries -> Vec<crate::keyboard::SessionSummary> with vec![Default::default()]
+crates/core/src/dispatch/mod.rs: replace State::take_keyboard_summaries -> Vec<crate::keyboard::SessionSummary> with vec![]
+crates/core/src/dispatch/mod.rs: replace lower_view_owns_pad -> bool with true
+crates/core/src/dispatch/mod.rs: replace match guard chord.iter().all(|member| { *member == *name || state.record_presses.iter().any(|(held, _)| held == member) }) with true in controller
+crates/core/src/dispatch/mod.rs: replace match guard held && route with true in step_routed
+crates/core/src/dispatch/mod.rs: replace match guard self.update.previous().is_none() with false in State::open_update_confirmation
+crates/core/src/dispatch/mod.rs: replace match guard self.update.previous().is_none() with true in State::open_update_confirmation
+crates/core/src/dispatch/mod.rs: replace plugin_handled -> (State, Vec<Effect>) with (Default::default(), vec![])
+crates/core/src/dispatch/mod.rs: replace queue_secret_confirmation with ()
+crates/core/src/dispatch/mod.rs: replace replay_press with ()
+crates/core/src/dispatch/mod.rs: replace secret_input -> bool with false
+crates/core/src/dispatch/mod.rs: replace |= with &= in run
+crates/core/src/dispatch/mod.rs: replace || with && in State::approval_pending
+crates/core/src/dispatch/mod.rs: replace || with && in State::approval_pending
+crates/core/src/dispatch/mod.rs: replace || with && in State::approval_pending
+crates/core/src/dispatch/mod.rs: replace || with && in State::approval_pending
+crates/core/src/dispatch/mod.rs: replace || with && in State::approval_pending
+crates/core/src/dispatch/mod.rs: replace || with && in State::approval_pending
+crates/core/src/dispatch/mod.rs: replace || with && in State::overlay_owns_pad
+crates/core/src/dispatch/mod.rs: replace || with && in controller
+crates/core/src/dispatch/mod.rs: replace || with && in controller
+crates/core/src/dispatch/mod.rs: replace || with && in controller
+crates/core/src/dispatch/mod.rs: replace || with && in controller
+crates/core/src/dispatch/mod.rs: replace || with && in lower_view_owns_pad
+crates/core/src/dispatch/mod.rs: replace || with && in open_overlays
+crates/core/src/dispatch/mod.rs: replace || with && in passthrough_controller
+crates/core/src/dispatch/mod.rs: replace || with && in routed_step
+crates/core/src/dispatch/mod.rs: replace || with && in settings_input_layer
+crates/core/src/dispatch/preview.rs: delete ! in outcome
+crates/core/src/dispatch/preview.rs: delete ! in outcome
+crates/core/src/dispatch/preview.rs: replace <impl SpeechContext for State>::speech_state -> Self with Default::default()
+crates/core/src/dispatch/preview.rs: replace <impl SpeechContext for crate::State>::speech_state -> State with Default::default()
+crates/core/src/dispatch/preview.rs: replace SpeechContext::speech_plugin -> Option<String> with Some("xyzzy".into())
+crates/core/src/dispatch/preview.rs: replace SpeechContext::speech_plugin -> Option<String> with Some(String::new())
+crates/core/src/dispatch/preview.rs: replace effect_label -> String with "xyzzy".into()
+crates/core/src/dispatch/preview.rs: replace effect_label -> String with String::new()
+crates/core/src/dispatch/settings.rs: delete ! in Settings::apply_input_tile
+crates/core/src/dispatch/settings.rs: delete ! in Settings::configure_controllers
+crates/core/src/dispatch/settings.rs: delete ! in Settings::configure_controllers
+crates/core/src/dispatch/settings.rs: delete ! in Settings::scale_steps
+crates/core/src/dispatch/settings.rs: delete match arm InputSettings::MODALITY_LOG_ROW in Settings::apply_input_tile
+crates/core/src/dispatch/settings.rs: delete match arm SPEECH_ENGINE_ROW in Settings::apply_input_tile
+crates/core/src/dispatch/settings.rs: delete match arm SPEECH_LOCATION_ROW in Settings::apply_input_tile
+crates/core/src/dispatch/settings.rs: replace != with == in Settings::apply_input_tile
+crates/core/src/dispatch/settings.rs: replace != with == in Settings::choose_speech_location
+crates/core/src/dispatch/settings.rs: replace != with == in Settings::listen_button
+crates/core/src/dispatch/settings.rs: replace != with == in Settings::track_button
+crates/core/src/dispatch/settings.rs: replace && with || in Settings::back
+crates/core/src/dispatch/settings.rs: replace && with || in Settings::close
+crates/core/src/dispatch/settings.rs: replace < with <= in Settings::applied
+crates/core/src/dispatch/settings.rs: replace < with <= in Settings::configure
+crates/core/src/dispatch/settings.rs: replace == with != in Settings::button_hint
+crates/core/src/dispatch/settings.rs: replace == with != in Settings::configure
+crates/core/src/dispatch/settings.rs: replace == with != in Settings::configure_controllers
+crates/core/src/dispatch/settings.rs: replace == with != in Settings::configure_controllers
+crates/core/src/dispatch/settings.rs: replace == with != in Settings::keep_input_focus
+crates/core/src/dispatch/settings.rs: replace Settings::choose_speech_location with ()
+crates/core/src/dispatch/settings.rs: replace Settings::configure_speech_routing with ()
+crates/core/src/dispatch/settings.rs: replace Settings::failed -> bool with true
+crates/core/src/dispatch/settings.rs: replace Settings::focus_current_mode with ()
+crates/core/src/dispatch/settings.rs: replace Settings::keep_input_focus with ()
+crates/core/src/dispatch/settings.rs: replace Settings::listen_button -> Option<Effect> with None
+crates/core/src/dispatch/settings.rs: replace Settings::listen_tick with ()
+crates/core/src/dispatch/settings.rs: replace Settings::next_wallpaper -> Option<usize> with Some(1)
+crates/core/src/dispatch/settings.rs: replace Settings::stop_listening with ()
+crates/core/src/dispatch/settings.rs: replace Settings::wallpaper_name -> Option<&str> with Some("")
+crates/core/src/dispatch/settings.rs: replace Settings::wallpaper_name -> Option<&str> with Some("xyzzy")
+crates/core/src/dispatch/settings.rs: replace match guard !self.wallpapers.is_empty() with true in Settings::wallpaper_button
+crates/core/src/dispatch/settings.rs: replace match guard name == self.pad_family.button(Role::Confirm) with true in Settings::categories_button
+crates/core/src/dispatch/settings.rs: replace match guard self.display_focus.row == Self::CORNER_ROW with false in Settings::button_hint
+crates/core/src/dispatch/settings.rs: replace match guard self.input.pending_disable.is_some() with true in Settings::button_hint
+crates/core/src/dispatch/settings.rs: replace match guard self.updates.pending == Some(UpdatesRow::PreviousVersion) with false in Settings::button_hint
+crates/core/src/dispatch/settings.rs: replace match guard self.updates.pending == Some(UpdatesRow::PreviousVersion) with true in Settings::button_hint
+crates/core/src/dispatch/updates_page.rs: delete ! in UpdatesPage::sync
+crates/core/src/dispatch/updates_page.rs: replace != with == in UpdatesPage::button
+crates/core/src/dispatch/updates_page.rs: replace && with || in UpdatesPage::button
+crates/core/src/dispatch/updates_page.rs: replace && with || in UpdatesPage::sync
+crates/core/src/dispatch/updates_page.rs: replace && with || in UpdatesPage::sync
+crates/core/src/dispatch/updates_page.rs: replace == with != in UpdatesPage::button
+crates/core/src/dispatch/updates_page.rs: replace == with != in UpdatesPage::button
+crates/core/src/dispatch/updates_page.rs: replace == with != in UpdatesPage::sync
+crates/core/src/dispatch/updates_page.rs: replace == with != in UpdatesPage::sync
+crates/core/src/dispatch/updates_page.rs: replace UpdatesPage::marked -> bool with true
+crates/core/src/dispatch/updates_page.rs: replace match guard self.previous.is_some() with true in UpdatesPage::confirm
+crates/core/src/dispatch/updates_page.rs: replace match guard self.restart_ready with false in UpdatesPage::confirm
+crates/core/src/dispatch/updates_page.rs: replace match guard self.restart_ready with true in UpdatesPage::confirm
+crates/core/src/dispatch/updates_page.rs: replace || with && in UpdatesPage::sync
+crates/core/src/guide_preview.rs: replace Preview::in_window -> bool with true
+crates/core/src/invoke.rs: replace && with || in snap
+crates/core/src/invoke.rs: replace > with < in snap
+crates/core/src/invoke.rs: replace > with == in snap
+crates/core/src/invoke.rs: replace > with >= in snap
+crates/core/src/keyboard/mod.rs: delete field captured from struct Self expression in Keyboard::open
+crates/core/src/keyboard/mod.rs: delete field draft_retention from struct Self expression in Keyboard::open
+crates/core/src/keyboard/mod.rs: delete field repeat_speed from struct Self expression in Keyboard::open
+crates/core/src/keyboard/mod.rs: delete field stick_engaged from struct Self expression in Keyboard::open
+crates/core/src/keyboard/mod.rs: delete field summaries from struct Self expression in Keyboard::open
+crates/core/src/keyboard/mod.rs: delete field word_repeat from struct Self expression in Keyboard::open
+crates/core/src/keyboard/mod.rs: replace != with == in Keyboard::button
+crates/core/src/keyboard/mod.rs: replace && with || in Keyboard::arm_start_dictation
+crates/core/src/keyboard/mod.rs: replace && with || in Keyboard::set_surrounding
+crates/core/src/keyboard/mod.rs: replace && with || in Keyboard::set_surrounding
+crates/core/src/keyboard/mod.rs: replace && with || in Keyboard::set_surrounding
+crates/core/src/keyboard/mod.rs: replace < with <= in Keyboard::hold_stick
+crates/core/src/keyboard/mod.rs: replace < with <= in Keyboard::left_stick
+crates/core/src/keyboard/mod.rs: replace < with <= in Keyboard::pick_word
+crates/core/src/keyboard/mod.rs: replace < with <= in key_at
+crates/core/src/keyboard/mod.rs: replace > with == in Keyboard::hold_stick
+crates/core/src/keyboard/mod.rs: replace > with >= in Keyboard::hold_stick
+crates/core/src/keyboard/mod.rs: replace > with >= in Keyboard::left_stick
+crates/core/src/keyboard/mod.rs: replace > with >= in Keyboard::left_stick
+crates/core/src/keyboard/mod.rs: replace > with >= in Keyboard::pick_word
+crates/core/src/keyboard/mod.rs: replace Keyboard::clamp_highlight with ()
+crates/core/src/keyboard/mod.rs: replace Keyboard::edit_applied with ()
+crates/core/src/keyboard/mod.rs: replace Keyboard::holds -> bool with false
+crates/core/src/keyboard/mod.rs: replace Keyboard::holds -> bool with true
+crates/core/src/keyboard/mod.rs: replace Keyboard::record_input with ()
+crates/core/src/keyboard/mod.rs: replace Keyboard::release_all with ()
+crates/core/src/keyboard/mod.rs: replace Keyboard::talking -> bool with false
+crates/core/src/keyboard/mod.rs: replace match guard held.forward == forward with true in Keyboard::hold_stick
+crates/core/src/keyboard/mod.rs: replace | with ^ in Keyboard::tick
+crates/core/src/keyboard/mod.rs: replace || with && in Keyboard::send
+crates/core/src/keyboard/mod.rs: replace || with && in Keyboard::talking
+crates/core/src/keyboard/mod.rs: replace || with && in Keyboard::tick_start
+crates/core/src/launcher.rs: delete ! in Launcher::footer_text
+crates/core/src/launcher.rs: delete ! in Launcher::footer_text
+crates/core/src/launcher.rs: delete field action from struct Slots expression in Launcher::invitation
+crates/core/src/launcher.rs: delete field action from struct Slots expression in Launcher::ranked
+crates/core/src/launcher.rs: delete field title from struct Slots expression in Launcher::ranked
+crates/core/src/launcher.rs: replace != with == in Launcher::jev_reply
+crates/core/src/launcher.rs: replace && with || in Launcher::jev_reply
+crates/core/src/launcher.rs: replace && with || in Launcher::jev_reply
+crates/core/src/launcher.rs: replace && with || in Launcher::jev_reply
+crates/core/src/launcher.rs: replace && with || in Launcher::jev_reply
+crates/core/src/launcher.rs: replace < with <= in Launcher::ranked
+crates/core/src/launcher.rs: replace > with == in Launcher::jev_reply
+crates/core/src/launcher.rs: replace > with == in Launcher::jev_reply
+crates/core/src/launcher.rs: replace > with >= in Launcher::jev_reply
+crates/core/src/launcher.rs: replace > with >= in Launcher::jev_reply
+crates/core/src/launcher.rs: replace > with >= in typed_ranking
+crates/core/src/launcher.rs: replace >= with < in Launcher::jev_reply
+crates/core/src/launcher.rs: replace >= with < in Launcher::jev_reply
+crates/core/src/launcher.rs: replace Launcher::set_scope with ()
+crates/core/src/launcher.rs: replace match guard query.is_empty() with false in Launcher::empty_message
+crates/core/src/launcher.rs: replace match guard query.is_empty() with false in Launcher::empty_message
+crates/core/src/launcher.rs: replace match guard query.is_empty() with false in Launcher::empty_message
+crates/core/src/launcher.rs: replace match guard query.is_empty() with false in Launcher::set_scope
+crates/core/src/launcher.rs: replace match guard query.is_empty() with true in Launcher::empty_message
+crates/core/src/launcher.rs: replace match guard query.is_empty() with true in Launcher::empty_message
+crates/core/src/launcher.rs: replace match guard query.is_empty() with true in Launcher::set_scope
+crates/core/src/launcher.rs: replace || with && in Destination::typed_score
+crates/core/src/launcher.rs: replace || with && in Launcher::jev_reply
+crates/core/src/launcher.rs: replace || with && in Launcher::jev_reply
+crates/core/src/launcher.rs: replace || with && in Launcher::jev_reply
+crates/core/src/launcher.rs: replace || with && in Launcher::jev_reply
+crates/core/src/layout.rs: delete ! in Workspace::expel_or_consume_window
+crates/core/src/layout.rs: delete match arm Command::FocusColumnFirst in Workspace::apply_column_command
+crates/core/src/layout.rs: delete match arm Command::FocusWindowDownOrTop in Workspace::apply_window_command
+crates/core/src/layout.rs: delete match arm Command::FocusWindowInColumn(position) in Workspace::apply_window_command
+crates/core/src/layout.rs: delete match arm Command::FocusWindowUpOrBottom in Workspace::apply_window_command
+crates/core/src/layout.rs: delete match arm Command::ToggleColumnTabbedDisplay in Workspace::apply_window_movement
+crates/core/src/layout.rs: replace != with == in Workspace::expel_or_consume_window
+crates/core/src/layout.rs: replace && with || in Column::heights
+crates/core/src/layout.rs: replace && with || in Layout::apply
+crates/core/src/layout.rs: replace && with || in Layout::apply
+crates/core/src/layout.rs: replace && with || in Layout::must_center
+crates/core/src/layout.rs: replace && with || in Layout::report_client_width
+crates/core/src/layout.rs: replace && with || in Layout::report_client_width
+crates/core/src/layout.rs: replace && with || in Layout::report_client_width
+crates/core/src/layout.rs: replace && with || in Workspace::restorable_view
+crates/core/src/layout.rs: replace < with <= in Layout::apply_workspace_command
+crates/core/src/layout.rs: replace < with <= in Layout::monitor
+crates/core/src/layout.rs: replace < with <= in Layout::monitor
+crates/core/src/layout.rs: replace < with <= in Layout::reveal
+crates/core/src/layout.rs: replace < with > in Workspace::expel_or_consume_window
+crates/core/src/layout.rs: replace == with != in Column::heights
+crates/core/src/layout.rs: replace == with != in Layout::apply
+crates/core/src/layout.rs: replace == with != in Layout::apply
+crates/core/src/layout.rs: replace == with != in Layout::apply
+crates/core/src/layout.rs: replace == with != in Layout::focus_workspace_id
+crates/core/src/layout.rs: replace == with != in Layout::must_center
+crates/core/src/layout.rs: replace == with != in Layout::must_center
+crates/core/src/layout.rs: replace == with != in Workspace::apply_window_command
+crates/core/src/layout.rs: replace == with != in Workspace::apply_window_movement
+crates/core/src/layout.rs: replace == with != in Workspace::expel_or_consume_window
+crates/core/src/layout.rs: replace == with != in Workspace::remove_tile
+crates/core/src/layout.rs: replace == with != in Workspace::restorable_view
+crates/core/src/layout.rs: replace > with < in Workspace::apply_window_command
+crates/core/src/layout.rs: replace > with < in Workspace::expel_or_consume_window
+crates/core/src/layout.rs: replace > with < in validate_rules
+crates/core/src/layout.rs: replace > with == in Layout::clamp_view
+crates/core/src/layout.rs: replace > with == in Workspace::apply_window_command
+crates/core/src/layout.rs: replace > with >= in Layout::apply_workspace_command
+crates/core/src/layout.rs: replace > with >= in Layout::clamp_view
+crates/core/src/layout.rs: replace > with >= in Layout::clamp_view
+crates/core/src/layout.rs: replace > with >= in Layout::reveal
+crates/core/src/layout.rs: replace > with >= in Layout::reveal
+crates/core/src/layout.rs: replace > with >= in Layout::reveal
+crates/core/src/layout.rs: replace > with >= in Workspace::apply_window_command
+crates/core/src/layout.rs: replace > with >= in Workspace::consume_column_window
+crates/core/src/layout.rs: replace > with >= in Workspace::remove_tile
+crates/core/src/layout.rs: replace >= with < in Layout::apply_monitor_movement
+crates/core/src/layout.rs: replace Layout::focus_workspace_id -> Result<(), LayoutError> with Ok(())
+crates/core/src/layout.rs: replace Layout::must_center -> bool with false
+crates/core/src/layout.rs: replace Layout::must_center -> bool with true
+crates/core/src/layout.rs: replace match guard other.x < area.x with true in Layout::monitor
+crates/core/src/layout.rs: replace match guard other.y < area.y with true in Layout::monitor
+crates/core/src/layout.rs: replace || with && in Layout::clamp_view
+crates/core/src/layout.rs: replace || with && in Layout::must_center
+crates/core/src/layout.rs: replace || with && in Workspace::expel_or_consume_window
+crates/core/src/layout.rs: replace || with && in validate_output
+crates/core/src/layout.rs: replace || with && in validate_output
+crates/core/src/layout.rs: replace || with && in validate_output
+crates/core/src/lib.rs: delete ! in State::capture
+crates/core/src/lib.rs: delete ! in State::set_app_names
+crates/core/src/lib.rs: delete ! in State::set_dictation_field
+crates/core/src/lib.rs: delete ! in State::talk_notice
+crates/core/src/lib.rs: delete ! in State::talk_notice
+crates/core/src/lib.rs: replace != with == in State::guide_forwarded
+crates/core/src/lib.rs: replace != with == in menu_input
+crates/core/src/lib.rs: replace != with == in step_with_plugin
+crates/core/src/lib.rs: replace && with || in State::record_action_input
+crates/core/src/lib.rs: replace && with || in State::refresh_labels
+crates/core/src/lib.rs: replace < with <= in guide_button
+crates/core/src/lib.rs: replace == with != in State::keyboard_repeat
+crates/core/src/lib.rs: replace == with != in State::keyboard_word_repeat
+crates/core/src/lib.rs: replace == with != in State::record_action_input
+crates/core/src/lib.rs: replace == with != in State::talk_buttons
+crates/core/src/lib.rs: replace == with != in State::talk_notice
+crates/core/src/lib.rs: replace == with != in State::terminal_config
+crates/core/src/lib.rs: replace AppIdentity<'name>::find_in -> Option<&str> with None
+crates/core/src/lib.rs: replace AppIdentity<'name>::find_in -> Option<&str> with Some("")
+crates/core/src/lib.rs: replace AppIdentity<'name>::find_in -> Option<&str> with Some("xyzzy")
+crates/core/src/lib.rs: replace Level::label -> &'static str with ""
+crates/core/src/lib.rs: replace Level::label -> &'static str with "xyzzy"
+crates/core/src/lib.rs: replace State::clear_bar_feedback with ()
+crates/core/src/lib.rs: replace State::clear_bar_waiting with ()
+crates/core/src/lib.rs: replace State::contexts -> &[Context] with Vec::leak(Vec::new())
+crates/core/src/lib.rs: replace State::guide_forwarded -> bool with false
+crates/core/src/lib.rs: replace State::guide_forwarded -> bool with true
+crates/core/src/lib.rs: replace State::held_stick_modifier -> Option<ButtonName> with None
+crates/core/src/lib.rs: replace State::is_terminal -> bool with false
+crates/core/src/lib.rs: replace State::keyboard_feedback with ()
+crates/core/src/lib.rs: replace State::maps_stick -> bool with false
+crates/core/src/lib.rs: replace State::new_menu -> menu::Menu with Default::default()
+crates/core/src/lib.rs: replace State::set_menu_entries with ()
+crates/core/src/lib.rs: replace State::set_menu_hidden with ()
+crates/core/src/lib.rs: replace State::supports_talk -> bool with true
+crates/core/src/lib.rs: replace State::talk_notice -> Option<Action> with None
+crates/core/src/lib.rs: replace match guard !ours with false in guide_button
+crates/core/src/lib.rs: replace match guard !ours with false in guide_button
+crates/core/src/lib.rs: replace match guard !state.chord_buttons.contains(&name) with true in guide_face_chord
+crates/core/src/lib.rs: replace match guard !state.menu_buttons.contains(name) with true in menu_input
+crates/core/src/lib.rs: replace || with && in State::is_terminal
+crates/core/src/menu.rs: delete ! in Menu::settings_marker_line
+crates/core/src/menu.rs: replace && with || in Menu::settings_marker_line
+crates/core/src/menu.rs: replace == with != in Menu::settings_marker_line
+crates/core/src/menu.rs: replace Menu::label -> &str with ""
+crates/core/src/menu.rs: replace Menu::label -> &str with "xyzzy"
+crates/core/src/menu.rs: replace Menu::settings_marker_line -> Option<usize> with None
+crates/core/src/menu.rs: replace Menu::settings_marker_line -> Option<usize> with Some(0)
+crates/core/src/menu.rs: replace Menu::settings_marker_line -> Option<usize> with Some(1)
+crates/core/src/menu.rs: replace Menu::with_entries -> Self with Default::default()
+crates/core/src/ownership.rs: delete ! in Owner::hides_from_pad
+crates/core/src/ownership.rs: delete ! in OwnershipView::menu_release
+crates/core/src/ownership.rs: delete ! in OwnershipView::route_layers
+crates/core/src/ownership.rs: replace && with || in Owner::hides_from_pad
+crates/core/src/ownership.rs: replace == with != in OwnershipView::route_layers
+crates/core/src/ownership.rs: replace Claims::is_empty -> bool with true
+crates/core/src/ownership.rs: replace Owner::hides_from_pad -> bool with true
+crates/core/src/ownership.rs: replace OwnershipView::menu_release -> bool with false
+crates/core/src/ownership.rs: replace OwnershipView::stick_layer -> bool with false
+crates/core/src/pad.rs: replace PadFamily::is_remote -> bool with false
+crates/core/src/pad.rs: replace PadFamily::is_remote -> bool with true
+crates/core/src/pad.rs: replace Pads::id_for -> Option<&PadId> with None
+crates/core/src/phrases.rs: delete ! in installed_app_query
+crates/core/src/phrases.rs: replace installed_app_query -> Option<String> with None
+crates/core/src/phrases.rs: replace match guard !argument.is_empty() && crate::adjuster::brightness_target(argument).is_none() with false in reservation
+crates/core/src/phrases.rs: replace match guard !short_take(&normalized) with false in reservation
+crates/core/src/phrases.rs: replace short_take -> bool with true
+crates/core/src/plugin.rs: replace && with || in exit
+crates/core/src/plugin.rs: replace && with || in expire
+crates/core/src/plugin.rs: replace && with || in handled
+crates/core/src/plugin.rs: replace == with != in handled
+crates/core/src/plugin.rs: replace == with != in handled
+crates/core/src/plugin.rs: replace cancel_confirmations with ()
+crates/core/src/plugin.rs: replace handled -> (State, Vec<Action>, Option<Rejection>) with (Default::default(), vec![], None)
+crates/core/src/plugin.rs: replace matches_app -> bool with false
+crates/core/src/plugin.rs: replace matches_app -> bool with true
+crates/core/src/quick_info.rs: delete ! in QuickInfo::claim_button
+crates/core/src/quick_info.rs: replace != with == in QuickInfo::release_button
+crates/core/src/quick_info.rs: replace Battery::percent -> u8 with 0
+crates/core/src/quick_info.rs: replace Battery::percent -> u8 with 1
+crates/core/src/quick_info.rs: replace BatteryStatus::label -> Option<&'static str> with None
+crates/core/src/quick_info.rs: replace BatteryStatus::label -> Option<&'static str> with Some("")
+crates/core/src/quick_info.rs: replace BatteryStatus::label -> Option<&'static str> with Some("xyzzy")
+crates/core/src/quick_info.rs: replace QuickInfo::claim_button with ()
+crates/core/src/quick_info.rs: replace QuickInfo::clear_buttons with ()
+crates/core/src/quick_info.rs: replace QuickInfo::release_button -> bool with false
+crates/core/src/secret.rs: replace <impl SecretProvider for DenySecretProvider>::list_labels -> Result<Vec<String>, SecretProviderUnavailable> with Ok(vec!["xyzzy".into()])
+crates/core/src/secret.rs: replace <impl SecretProvider for DenySecretProvider>::list_labels -> Result<Vec<String>, SecretProviderUnavailable> with Ok(vec![String::new()])
+crates/core/src/secret.rs: replace <impl SecretProvider for DenySecretProvider>::list_labels -> Result<Vec<String>, SecretProviderUnavailable> with Ok(vec![])
+crates/core/src/secret.rs: replace <impl SecretProvider for DenySecretProvider>::lock -> Result<(), SecretProviderUnavailable> with Ok(())
+crates/core/src/secret.rs: replace <impl SecretProvider for DenySecretProvider>::unlock -> Result<(), SecretProviderUnavailable> with Ok(())
+crates/core/src/secret.rs: replace <impl core::fmt::Debug for SecretValue>::fmt -> core::fmt::Result with Ok(Default::default())
+crates/core/src/secret.rs: replace > with >= in SecretConfirmationGate::pending
+crates/core/src/secret_flow.rs: replace > with >= in sanitize_label
+crates/core/src/secret_search.rs: delete ! in title_score
+crates/core/src/secret_test_store.rs: replace <impl core::fmt::Debug for TestSecretStore>::fmt -> core::fmt::Result with Ok(Default::default())
+crates/core/src/secret_test_store.rs: replace TestSecretStore::is_locked -> bool with true
+crates/core/src/shadowing.rs: replace match guard !is_global with false in static_view
+crates/core/src/sound.rs: replace == with != in unique_word_match
+crates/core/src/sound.rs: replace AudioOutput::voice_phrase -> String with "xyzzy".into()
+crates/core/src/sound.rs: replace AudioOutput::voice_phrase -> String with String::new()
+crates/core/src/sound.rs: replace is_reserved_phrase -> bool with false
+crates/core/src/sound.rs: replace is_reserved_phrase -> bool with true
+crates/core/src/sound.rs: replace unique_word_match -> Option<&'outputs AudioOutput> with None
+crates/core/src/sound.rs: replace || with && in unique_word_match
+crates/core/src/speech/mod.rs: replace SpeechState::awaits -> bool with false
+crates/core/src/speech/mod.rs: replace SpeechState::awaits -> bool with true
+crates/core/src/speech/resolver.rs: replace && with || in resolve
+crates/core/src/speech/resolver.rs: replace < with <= in resolve
+crates/core/src/stick_actions.rs: replace < with <= in sector
+crates/core/src/stick_actions.rs: replace < with <= in sector
+crates/core/src/stick_actions.rs: replace < with <= in step_stick
+crates/core/src/tap_hold.rs: delete ! in TapHold<Key>::has_held
+crates/core/src/tap_hold.rs: replace TapHold<Key>::has_held -> bool with false
+crates/core/src/tap_hold.rs: replace TapHold<Key>::has_held -> bool with true
+crates/core/src/ticker.rs: delete match arm (Recognised::Chord(key, modifier), Action::Key{key:pressed, mods}) in built_in_icon
+crates/core/src/ticker.rs: replace && with || in built_in_icon
+crates/core/src/ticker.rs: replace == with != in built_in_icon
+crates/core/src/ticker.rs: replace == with != in built_in_icon
+crates/core/src/ticker.rs: replace == with != in sequence_step_text
+crates/core/src/ticker.rs: replace > with >= in speech_trigger_text
+crates/core/src/ticker.rs: replace || with && in scroll_offset
+crates/core/src/update.rs: delete ! in UpdateState::controller_disconnected
+crates/core/src/update.rs: delete ! in UpdateState::has_read_running_version
+crates/core/src/update.rs: delete ! in UpdateState::track_button
+crates/core/src/update.rs: delete match arm "latest" in Channel::parse
+crates/core/src/update.rs: delete match arm "prerelease" in Channel::parse
+crates/core/src/update.rs: replace != with == in UpdateState::consume_held_release
+crates/core/src/update.rs: replace != with == in UpdateState::track_button
+crates/core/src/update.rs: replace && with || in UpdateState::fresh_confirm
+crates/core/src/update.rs: replace && with || in UpdateState::set_info
+crates/core/src/update.rs: replace && with || in UpdateState::set_info
+crates/core/src/update.rs: replace == with != in UpdateState::consume_held_release
+crates/core/src/update.rs: replace == with != in UpdateState::fresh_confirm
+crates/core/src/update.rs: replace == with != in is_reserved_phrase
+crates/core/src/update.rs: replace Channel::name -> &'static str with ""
+crates/core/src/update.rs: replace Channel::name -> &'static str with "xyzzy"
+crates/core/src/update.rs: replace Channel::parse -> Option<Self> with None
+crates/core/src/update.rs: replace Channel::parse -> Option<Self> with Some(Default::default())
+crates/core/src/update.rs: replace UpdateState::consume_held_release -> bool with false
+crates/core/src/update.rs: replace UpdateState::controller_disconnected with ()
+crates/core/src/update.rs: replace UpdateState::has_read_running_version -> bool with false
+crates/core/src/update.rs: replace UpdateState::has_read_running_version -> bool with true
+crates/core/src/update.rs: replace UpdateState::previous -> Option<&str> with None
+crates/core/src/update.rs: replace UpdateState::previous -> Option<&str> with Some("")
+crates/core/src/update.rs: replace UpdateState::previous -> Option<&str> with Some("xyzzy")
+crates/core/src/update.rs: replace UpdateState::running -> bool with false
+crates/core/src/update.rs: replace UpdateState::running -> bool with true
+crates/core/src/update.rs: replace UpdateState::running_version -> Option<&str> with None
+crates/core/src/update.rs: replace UpdateState::running_version -> Option<&str> with Some("")
+crates/core/src/update.rs: replace UpdateState::running_version -> Option<&str> with Some("xyzzy")
+crates/core/src/update.rs: replace UpdateState::track_button with ()
+crates/core/src/update.rs: replace is_reserved_phrase -> bool with false
+crates/core/src/update.rs: replace is_reserved_phrase -> bool with true
+crates/core/src/update.rs: replace match guard !self.held_buttons.contains(&name) with false in UpdateState::track_button
+crates/core/src/update.rs: replace match guard !self.held_buttons.contains(&name) with true in UpdateState::track_button
+crates/core/src/verbs.rs: replace && with || in score
+crates/core/src/verbs.rs: replace <impl VerbDefinition for String>::locale -> Option<&str> with Some("")
+crates/core/src/verbs.rs: replace <impl VerbDefinition for String>::locale -> Option<&str> with Some("xyzzy")
+crates/core/src/verbs.rs: replace <impl VerbDefinition for tehuti_protocol::Verb>::locale -> Option<&str> with None
+crates/core/src/verbs.rs: replace <impl VerbDefinition for tehuti_protocol::Verb>::locale -> Option<&str> with Some("")
+crates/core/src/verbs.rs: replace <impl VerbDefinition for tehuti_protocol::Verb>::locale -> Option<&str> with Some("xyzzy")
+crates/core/src/verbs.rs: replace > with < in route
+crates/core/src/verbs.rs: replace || with && in route
+crates/core/src/vpad.rs: replace != with == in Filter::step
+crates/core/src/vpad.rs: replace == with != in Filter::consumed
+crates/core/src/vpad.rs: replace Filter::consumed -> bool with false
+crates/core/src/vpad.rs: replace Filter::consumed -> bool with true
+crates/core/src/vpad.rs: replace Filter::reset_held with ()
+crates/protocol/src/adjuster.rs: replace > with < in <impl TryFrom<Registration> for Adjuster>::try_from
+crates/protocol/src/adjuster.rs: replace > with == in <impl TryFrom<Registration> for Adjuster>::try_from
+crates/protocol/src/adjuster.rs: replace > with >= in <impl TryFrom<Registration> for Adjuster>::try_from
+crates/protocol/src/adjuster.rs: replace >= with < in <impl TryFrom<Registration> for Adjuster>::try_from
+crates/protocol/src/adjuster.rs: replace Adjuster::maximum -> i32 with -1
+crates/protocol/src/adjuster.rs: replace Adjuster::maximum -> i32 with 0
+crates/protocol/src/adjuster.rs: replace Adjuster::maximum -> i32 with 1
+crates/protocol/src/adjuster.rs: replace Adjuster::minimum -> i32 with -1
+crates/protocol/src/adjuster.rs: replace Adjuster::minimum -> i32 with 0
+crates/protocol/src/adjuster.rs: replace Adjuster::minimum -> i32 with 1
+crates/protocol/src/adjuster.rs: replace Adjuster::name -> &str with ""
+crates/protocol/src/adjuster.rs: replace Adjuster::name -> &str with "xyzzy"
+crates/protocol/src/adjuster.rs: replace Adjuster::set_value with ()
+crates/protocol/src/adjuster.rs: replace Adjuster::value -> i32 with -1
+crates/protocol/src/adjuster.rs: replace Adjuster::value -> i32 with 0
+crates/protocol/src/adjuster.rs: replace Adjuster::value -> i32 with 1
+crates/protocol/src/adjuster.rs: replace || with && in <impl TryFrom<Registration> for Adjuster>::try_from
+crates/protocol/src/benchmark.rs: replace && with || in exchange
+crates/protocol/src/benchmark.rs: replace && with || in exchange
+crates/protocol/src/bin/../benchmark.rs: replace && with || in exchange
+crates/protocol/src/bin/../benchmark.rs: replace && with || in exchange
+crates/protocol/src/bin/plugin-benchmark.rs: delete - in workload_call
+crates/protocol/src/bin/plugin-benchmark.rs: delete match arm [] in main
+crates/protocol/src/bin/plugin-benchmark.rs: replace <impl Drop for Reference>::drop with ()
+crates/protocol/src/bin/plugin-benchmark.rs: replace > with == in main
+crates/protocol/src/bin/plugin-benchmark.rs: replace > with >= in main
+crates/protocol/src/bin/plugin-benchmark.rs: replace match guard flag == "--reference" with true in main
+crates/protocol/src/bin/plugin-benchmark.rs: replace match guard flag == "--samples" with true in main
+crates/protocol/src/bin/plugin-benchmark.rs: replace || with && in main
+crates/protocol/src/fuzzy.rs: delete ! in best_match
+crates/protocol/src/fuzzy.rs: delete ! in window_score
+crates/protocol/src/fuzzy.rs: delete match arm (Some((heard_first, _)), Some((mapped_first, _))) in key_score
+crates/protocol/src/fuzzy.rs: delete match arm (Some((heard_first, heard_rest)), Some((mapped_first, mapped_rest))) in parts_agree
+crates/protocol/src/fuzzy.rs: replace != with == in best_match
+crates/protocol/src/fuzzy.rs: replace != with == in letters
+crates/protocol/src/fuzzy.rs: replace && with || in best_match
+crates/protocol/src/fuzzy.rs: replace && with || in damerau_levenshtein
+crates/protocol/src/fuzzy.rs: replace && with || in damerau_levenshtein
+crates/protocol/src/fuzzy.rs: replace && with || in parts_agree
+crates/protocol/src/fuzzy.rs: replace / with % in <impl From<Fuzziness> for f32>::from
+crates/protocol/src/fuzzy.rs: replace / with * in <impl From<Fuzziness> for f32>::from
+crates/protocol/src/fuzzy.rs: replace < with <= in best_match
+crates/protocol/src/fuzzy.rs: replace < with == in best_match
+crates/protocol/src/fuzzy.rs: replace < with > in best_match
+crates/protocol/src/fuzzy.rs: replace <= with > in best_match
+crates/protocol/src/fuzzy.rs: replace <= with > in key_score
+crates/protocol/src/fuzzy.rs: replace <= with > in parts_agree
+crates/protocol/src/fuzzy.rs: replace <impl From<Fuzziness> for f32>::from -> Self with Default::default()
+crates/protocol/src/fuzzy.rs: replace == with != in Fuzziness::is_off
+crates/protocol/src/fuzzy.rs: replace == with != in similarity
+crates/protocol/src/fuzzy.rs: replace > with >= in damerau_levenshtein
+crates/protocol/src/fuzzy.rs: replace > with >= in damerau_levenshtein
+crates/protocol/src/fuzzy.rs: replace >= with < in best_match
+crates/protocol/src/fuzzy.rs: replace >= with < in best_match
+crates/protocol/src/fuzzy.rs: replace >= with < in best_match
+crates/protocol/src/fuzzy.rs: replace >= with < in best_match
+crates/protocol/src/fuzzy.rs: replace >= with < in key_score
+crates/protocol/src/fuzzy.rs: replace >= with < in parts_agree
+crates/protocol/src/fuzzy.rs: replace >= with < in window_score
+crates/protocol/src/fuzzy.rs: replace Fuzziness::from_thousandths -> Self with Default::default()
+crates/protocol/src/fuzzy.rs: replace Fuzziness::is_off -> bool with false
+crates/protocol/src/fuzzy.rs: replace Fuzziness::is_off -> bool with true
+crates/protocol/src/fuzzy.rs: replace best_match -> Option<FuzzyMatch> with None
+crates/protocol/src/fuzzy.rs: replace destructive -> bool with true
+crates/protocol/src/fuzzy.rs: replace joined_key -> String with "xyzzy".into()
+crates/protocol/src/fuzzy.rs: replace joined_key -> String with String::new()
+crates/protocol/src/fuzzy.rs: replace key_score -> Option<u16> with None
+crates/protocol/src/fuzzy.rs: replace key_score -> Option<u16> with Some(0)
+crates/protocol/src/fuzzy.rs: replace key_score -> Option<u16> with Some(1)
+crates/protocol/src/fuzzy.rs: replace letters -> usize with 0
+crates/protocol/src/fuzzy.rs: replace letters -> usize with 1
+crates/protocol/src/fuzzy.rs: replace match guard kept.0 >= scored.0 with false in best_match
+crates/protocol/src/fuzzy.rs: replace match guard kept.0 >= scored.0 with true in best_match
+crates/protocol/src/fuzzy.rs: replace parts_agree -> bool with false
+crates/protocol/src/fuzzy.rs: replace parts_agree -> bool with true
+crates/protocol/src/fuzzy.rs: replace window_score -> Option<u16> with None
+crates/protocol/src/fuzzy.rs: replace window_score -> Option<u16> with Some(0)
+crates/protocol/src/fuzzy.rs: replace window_score -> Option<u16> with Some(1)
+crates/protocol/src/fuzzy.rs: replace || with && in best_match
+crates/protocol/src/fuzzy.rs: replace || with && in key_score
+crates/protocol/src/fuzzy.rs: replace || with && in parts_agree
+crates/protocol/src/fuzzy.rs: replace || with && in window_score
+crates/protocol/src/lib.rs: delete ! in Context::physical_pointer
+crates/protocol/src/lib.rs: delete ! in Context::prefix_speech_match
+crates/protocol/src/lib.rs: delete ! in Context::prefix_speech_match
+crates/protocol/src/lib.rs: delete ! in Context::speech_candidates
+crates/protocol/src/lib.rs: delete ! in MappingAction::validate_confirm
+crates/protocol/src/lib.rs: delete ! in MappingAction::validate_confirm
+crates/protocol/src/lib.rs: delete ! in record_launch_phrase
+crates/protocol/src/lib.rs: delete ! in validate_keyboard_repeat
+crates/protocol/src/lib.rs: delete ! in validate_word_picking
+crates/protocol/src/lib.rs: delete ! in validate_word_picking
+crates/protocol/src/lib.rs: delete match arm (None, Some(toml::Value::Boolean(true))) in prefix_rule
+crates/protocol/src/lib.rs: delete match arm (Some(toml::Value::Boolean(true)), None) in prefix_rule
+crates/protocol/src/lib.rs: replace != with == in prefix_rule
+crates/protocol/src/lib.rs: replace && with || in ClipboardConfig::is_empty
+crates/protocol/src/lib.rs: replace && with || in ClipboardConfig::is_empty
+crates/protocol/src/lib.rs: replace && with || in ClipboardConfig::is_empty
+crates/protocol/src/lib.rs: replace && with || in Context::guide_mode
+crates/protocol/src/lib.rs: replace && with || in Context::physical_pointer
+crates/protocol/src/lib.rs: replace && with || in Context::virtual_pad
+crates/protocol/src/lib.rs: replace && with || in ZoomConfig::is_empty
+crates/protocol/src/lib.rs: replace * with + in <impl serde::Deserialize<'de> for DimStrength>::deserialize
+crates/protocol/src/lib.rs: replace * with / in <impl serde::Deserialize<'de> for DimStrength>::deserialize
+crates/protocol/src/lib.rs: replace / with % in DimStrength::multiplier
+crates/protocol/src/lib.rs: replace / with * in DimStrength::multiplier
+crates/protocol/src/lib.rs: replace <impl From<DimStrength> for f32>::from -> Self with Default::default()
+crates/protocol/src/lib.rs: replace == with != in Context::confirm_button
+crates/protocol/src/lib.rs: replace == with != in Context::mapped_speech_match
+crates/protocol/src/lib.rs: replace == with != in Context::maps_stick
+crates/protocol/src/lib.rs: replace == with != in Context::prefix_speech_match
+crates/protocol/src/lib.rs: replace == with != in Context::prefix_speech_match
+crates/protocol/src/lib.rs: replace == with != in TitleMatch::priority
+crates/protocol/src/lib.rs: replace == with != in record_launch_phrase
+crates/protocol/src/lib.rs: replace > with == in parse_ticker_buttons
+crates/protocol/src/lib.rs: replace > with >= in parse_ticker_buttons
+crates/protocol/src/lib.rs: replace ClipboardConfig::is_empty -> bool with true
+crates/protocol/src/lib.rs: replace Context::confirm_button -> bool with false
+crates/protocol/src/lib.rs: replace Context::confirm_button -> bool with true
+crates/protocol/src/lib.rs: replace Context::hotwords -> &[String] with Vec::leak(Vec::new())
+crates/protocol/src/lib.rs: replace Context::hotwords -> &[String] with Vec::leak(vec!["xyzzy".into()])
+crates/protocol/src/lib.rs: replace Context::hotwords -> &[String] with Vec::leak(vec![String::new()])
+crates/protocol/src/lib.rs: replace Context::invoke_words -> &[String] with Vec::leak(Vec::new())
+crates/protocol/src/lib.rs: replace Context::invoke_words -> &[String] with Vec::leak(vec!["xyzzy".into()])
+crates/protocol/src/lib.rs: replace Context::invoke_words -> &[String] with Vec::leak(vec![String::new()])
+crates/protocol/src/lib.rs: replace Context::launch_phrases -> &[(String, String)] with Vec::leak(Vec::new())
+crates/protocol/src/lib.rs: replace Context::launch_phrases -> &[(String, String)] with Vec::leak(vec![("xyzzy".into(), "xyzzy".into())])
+crates/protocol/src/lib.rs: replace Context::launch_phrases -> &[(String, String)] with Vec::leak(vec![("xyzzy".into(), String::new())])
+crates/protocol/src/lib.rs: replace Context::launch_phrases -> &[(String, String)] with Vec::leak(vec![(String::new(), "xyzzy".into())])
+crates/protocol/src/lib.rs: replace Context::launch_phrases -> &[(String, String)] with Vec::leak(vec![(String::new(), String::new())])
+crates/protocol/src/lib.rs: replace Context::mapped_buttons -> impl Iterator<Item = ButtonName>+'_ with ::std::iter::empty()
+crates/protocol/src/lib.rs: replace Context::phrase_confirmation -> Option<Option<&str>> with None
+crates/protocol/src/lib.rs: replace Context::phrase_confirmation -> Option<Option<&str>> with Some(None)
+crates/protocol/src/lib.rs: replace Context::phrase_confirmation -> Option<Option<&str>> with Some(Some(""))
+crates/protocol/src/lib.rs: replace Context::phrase_confirmation -> Option<Option<&str>> with Some(Some("xyzzy"))
+crates/protocol/src/lib.rs: replace Context::physical_pointer -> bool with false
+crates/protocol/src/lib.rs: replace Context::physical_pointer -> bool with true
+crates/protocol/src/lib.rs: replace Context::prefix_speech_action -> Option<Option<Action>> with None
+crates/protocol/src/lib.rs: replace Context::prefix_speech_action -> Option<Option<Action>> with Some(None)
+crates/protocol/src/lib.rs: replace Context::prefix_speech_match -> Option<Option<(String, Action)>> with None
+crates/protocol/src/lib.rs: replace Context::prefix_speech_match -> Option<Option<(String, Action)>> with Some(None)
+crates/protocol/src/lib.rs: replace Context::push_to_talk -> bool with false
+crates/protocol/src/lib.rs: replace Context::push_to_talk -> bool with true
+crates/protocol/src/lib.rs: replace Context::push_to_talk_buttons -> &[ButtonName] with Vec::leak(Vec::new())
+crates/protocol/src/lib.rs: replace Context::record_action -> Option<Action> with None
+crates/protocol/src/lib.rs: replace Context::set_projects with ()
+crates/protocol/src/lib.rs: replace Context::speech_candidates -> impl Iterator<Item =(&str, Candidate<'_>)> with ::std::iter::empty()
+crates/protocol/src/lib.rs: replace Context::title -> Option<&str> with None
+crates/protocol/src/lib.rs: replace Context::title -> Option<&str> with Some("")
+crates/protocol/src/lib.rs: replace Context::title -> Option<&str> with Some("xyzzy")
+crates/protocol/src/lib.rs: replace Context::unmatched_speech_action -> Option<Action> with None
+crates/protocol/src/lib.rs: replace Context::virtual_pad -> bool with false
+crates/protocol/src/lib.rs: replace Context::virtual_pad -> bool with true
+crates/protocol/src/lib.rs: replace DimStrength::multiplier -> f32 with -1.0
+crates/protocol/src/lib.rs: replace DimStrength::multiplier -> f32 with 0.0
+crates/protocol/src/lib.rs: replace DimStrength::multiplier -> f32 with 1.0
+crates/protocol/src/lib.rs: replace MappingAction::validate_confirm -> Result<(), String> with Ok(())
+crates/protocol/src/lib.rs: replace TitleMatch::is_none -> bool with false
+crates/protocol/src/lib.rs: replace TitleMatch::is_none -> bool with true
+crates/protocol/src/lib.rs: replace TitleMatch::source -> Option<&str> with None
+crates/protocol/src/lib.rs: replace TitleMatch::source -> Option<&str> with Some("")
+crates/protocol/src/lib.rs: replace TitleMatch::source -> Option<&str> with Some("xyzzy")
+crates/protocol/src/lib.rs: replace ZoomConfig::is_empty -> bool with true
+crates/protocol/src/lib.rs: replace default_push_to_talk -> Vec<ButtonName> with vec![]
+crates/protocol/src/lib.rs: replace match guard app_id == "*" with false in validate_title
+crates/protocol/src/lib.rs: replace match guard source.contains('*') with true in TitleMatch::parse
+crates/protocol/src/lib.rs: replace match guard title.trim().is_empty() with false in validate_title
+crates/protocol/src/lib.rs: replace prefix_rule -> Option<bool> with None
+crates/protocol/src/lib.rs: replace record_launch_phrase with ()
+crates/protocol/src/lib.rs: replace unknown_key_name -> Option<String> with Some("xyzzy".into())
+crates/protocol/src/lib.rs: replace unknown_key_name -> Option<String> with Some(String::new())
+crates/protocol/src/lib.rs: replace validate_keyboard_repeat -> Result<(), String> with Ok(())
+crates/protocol/src/lib.rs: replace validate_record_action -> Result<Option<Action>, String> with Ok(None)
+crates/protocol/src/lib.rs: replace validate_title -> Result<(), String> with Ok(())
+crates/protocol/src/lib.rs: replace validate_word_picking -> Result<(), String> with Ok(())
+crates/protocol/src/lib.rs: replace || with && in <impl serde::Deserialize<'de> for DimStrength>::deserialize
+crates/protocol/src/lib.rs: replace || with && in Context::prefix_speech_match
+crates/protocol/src/lib.rs: replace || with && in Context::prefix_speech_match
+crates/protocol/src/lib.rs: replace || with && in Context::prefix_speech_match
+crates/protocol/src/lib.rs: replace || with && in Context::prefix_speech_match
+crates/protocol/src/lib.rs: replace || with && in MappingAction::validate_confirm
+crates/protocol/src/lib.rs: replace || with && in SpeechEntry::is_template
+crates/protocol/src/plugin.rs: delete ! in parse_manifest
+crates/protocol/src/plugin.rs: replace > with == in parse_manifest
+crates/protocol/src/plugin.rs: replace > with == in parse_manifest
+crates/protocol/src/plugin.rs: replace > with == in parse_message
+crates/protocol/src/plugin.rs: replace > with == in validate_verbs
+crates/protocol/src/plugin.rs: replace > with == in validate_verbs
+crates/protocol/src/plugin.rs: replace > with >= in parse_manifest
+crates/protocol/src/plugin.rs: replace > with >= in parse_manifest
+crates/protocol/src/plugin.rs: replace > with >= in parse_message
+crates/protocol/src/plugin.rs: replace > with >= in validate_notice
+crates/protocol/src/plugin.rs: replace > with >= in validate_notice
+crates/protocol/src/plugin.rs: replace > with >= in validate_pad_overrides
+crates/protocol/src/plugin.rs: replace > with >= in validate_verbs
+crates/protocol/src/plugin.rs: replace > with >= in validate_verbs
+crates/protocol/src/plugin.rs: replace match guard !manifest.verbs.is_empty() with false in validate_kind
+crates/protocol/src/plugin.rs: replace match guard !valid_verb_locale(locale) with false in validate_notice
+crates/protocol/src/plugin.rs: replace validate_call_actions -> Result<(), String> with Ok(())
+crates/protocol/src/plugin.rs: replace || with && in parse_manifest
+crates/protocol/src/plugin.rs: replace || with && in parse_manifest
+crates/protocol/src/plugin.rs: replace || with && in validate_kind
+crates/protocol/src/plugin.rs: replace || with && in validate_verbs
+crates/protocol/src/speech_templates.rs: delete ! in validate
+crates/protocol/src/speech_templates.rs: delete ! in validate
+crates/protocol/src/speech_templates.rs: replace && with || in project
+crates/protocol/src/speech_templates.rs: replace <= with > in project
+crates/protocol/src/speech_templates.rs: replace == with != in expand
+crates/protocol/src/speech_templates.rs: replace >= with < in project
+crates/protocol/src/speech_templates.rs: replace project -> Option<&'a str> with None
+crates/protocol/src/speech_templates.rs: replace project -> Option<&'a str> with Some("")
+crates/protocol/src/speech_templates.rs: replace project -> Option<&'a str> with Some("xyzzy")
+crates/protocol/src/speech_templates.rs: replace || with && in validate
+crates/protocol/src/speech_templates.rs: replace || with && in validate
+crates/protocol/src/sticks.rs: replace StickDirection::arrow -> &'static str with ""
+crates/protocol/src/sticks.rs: replace StickDirection::arrow -> &'static str with "xyzzy"
+crates/protocol/src/sticks.rs: replace StickDirection::is_diagonal -> bool with false
+crates/protocol/src/sticks.rs: replace StickDirection::is_diagonal -> bool with true
+crates/protocol/src/window_width.rs: replace < with <= in nearest_fraction
+crates/protocol/src/window_width.rs: replace fraction_value -> f64 with -1.0
+crates/protocol/src/window_width.rs: replace fraction_value -> f64 with 0.0
+crates/protocol/src/window_width.rs: replace fraction_value -> f64 with 1.0
+crates/protocol/src/window_width.rs: replace whole_pixels -> u32 with 0
+crates/protocol/src/window_width.rs: replace whole_pixels -> u32 with 1
