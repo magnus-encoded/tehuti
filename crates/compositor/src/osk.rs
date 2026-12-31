@@ -1,6 +1,9 @@
 //! Native-resolution artwork for the on-screen keyboard, docked just above the bar.
 
-use crate::text_faults::{Kind as Fault, Surface};
+use crate::{
+    screen_buffer::Sheet,
+    text_faults::{Kind as Fault, Surface},
+};
 use smithay::{
     backend::renderer::{
         ImportMem, Renderer,
@@ -168,11 +171,10 @@ fn raster(keyboard: &Keyboard, width: i32, height: i32, scale: i32) -> Option<Me
     let row_height = usize::try_from(tehuti_core::bar::HEIGHT)
         .ok()?
         .saturating_mul(unit);
-    let pass = crate::text_faults::begin(Surface::Keyboard);
     let mut canvas = Canvas {
         width: width_usize,
         height: height_usize,
-        pixels: vec![0; width_usize.checked_mul(height_usize)?.checked_mul(4)?],
+        pixels: Sheet::begin(Surface::Keyboard, (width_usize, height_usize))?,
     };
     canvas.rectangle(0, 0, width_usize, height_usize, BACKGROUND);
     draw_draft(&mut canvas, keyboard, row_height, unit);
@@ -205,7 +207,7 @@ fn raster(keyboard: &Keyboard, width: i32, height: i32, scale: i32) -> Option<Me
             canvas.text(start, top, right, row_height, &text, glyph);
         }
     }
-    let drawing = crate::screen_buffer::Judged::new(pass, canvas.pixels);
+    let drawing = canvas.pixels.finish();
     Some(crate::screen_buffer::text(&drawing, (width, height), scale))
 }
 
@@ -303,7 +305,7 @@ fn draw_draft(canvas: &mut Canvas, keyboard: &Keyboard, row_height: usize, unit:
 struct Canvas {
     width: usize,
     height: usize,
-    pixels: Vec<u8>,
+    pixels: Sheet,
 }
 
 impl Canvas {
@@ -416,11 +418,10 @@ mod tests {
     }
 
     fn bare(width: usize) -> Canvas {
-        let _pass = crate::text_faults::begin(Surface::Keyboard);
         Canvas {
             width,
             height: 40,
-            pixels: vec![0; width.saturating_mul(160)],
+            pixels: Sheet::begin(Surface::Keyboard, (width, 40)).expect("sheet"),
         }
     }
 

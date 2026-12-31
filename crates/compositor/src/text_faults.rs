@@ -100,7 +100,7 @@ impl Pass {
 }
 
 #[must_use]
-pub fn begin(surface: Surface) -> Pass {
+pub(crate) fn begin(surface: Surface) -> Pass {
     LOG.with_borrow_mut(|log| {
         let _previous = log.insert(surface, BTreeMap::new());
     });
@@ -108,7 +108,7 @@ pub fn begin(surface: Surface) -> Pass {
 }
 
 #[must_use]
-pub fn resume(surface: Surface) -> Pass {
+pub(crate) fn resume(surface: Surface) -> Pass {
     LOG.with_borrow_mut(|log| {
         let _kept = log.entry(surface).or_default();
     });

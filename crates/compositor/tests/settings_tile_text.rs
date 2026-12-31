@@ -163,3 +163,21 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn three_line_names_with_accents_and_parentheses_are_clear() -> TestResult {
+    let names = [
+        "CONTRÔLEUR (ÉTÉ), SPELKONTROLL (ÅÄÖ), ÇÉÅ (ÖÇ)",
+        "ÖVERST (ÅÇ), ÅRETS (ÇÖ), ÉÅÖÇ (ÅÅ),",
+        "QQQQQQQQ,;() ÅÅÅÅÅÅÅÅÅÅ ÖÖÖÖÖÖÖÖÖÖ",
+    ];
+    for size in [(1280, 720), (3840, 2160)] {
+        for name in names {
+            for origin in [Origin::Usb, Origin::Streamed] {
+                let _picture = Picture::draw(&input_page(&[name], origin), size)?;
+                assert_eq!(faults_of(Surface::Settings), [], "{name:?} at {size:?}");
+            }
+        }
+    }
+    Ok(())
+}
