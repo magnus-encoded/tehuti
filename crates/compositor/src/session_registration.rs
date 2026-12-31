@@ -142,11 +142,11 @@ impl Registration {
         let cancel = Arc::new(AtomicBool::new(false));
         let mut plan = start_plan(socket, display);
         let last = plan.split_off(plan.len().saturating_sub(1));
-        warn(&plan, &runner, &cancel);
+        warn(&plan, runner.as_ref(), &cancel);
         let (run, cancelled) = (Arc::clone(&runner), Arc::clone(&cancel));
         let target = std::thread::Builder::new()
             .name("session-target".into())
-            .spawn(move || warn(&last, &run, &cancelled))
+            .spawn(move || warn(&last, run.as_ref(), &cancelled))
             .inspect_err(|error| crate::outside::notice(format!("systemctl: {error}")))
             .ok();
         Self {
