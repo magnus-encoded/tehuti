@@ -43,25 +43,29 @@ enum Step {
     OlderAnswer,
     NewerPhrase,
     FocusMoved,
+    PadLost,
     SessionEnded,
 }
 
-const TABLE: [(Stage, Step, Stage); 16] = [
+const TABLE: [(Stage, Step, Stage); 19] = [
     (Stage::Quiet, Step::TalkPressed, Stage::Recording),
     (Stage::Recording, Step::ReleasedEarly, Stage::TooShort),
     (Stage::Recording, Step::Released, Stage::Writing),
     (Stage::Recording, Step::FocusMoved, Stage::Dropped),
+    (Stage::Recording, Step::PadLost, Stage::Dropped),
     (Stage::Writing, Step::CommandWritten, Stage::Ran),
     (Stage::Writing, Step::WordsWritten, Stage::Held),
     (Stage::Writing, Step::WritingFailed, Stage::Failed),
     (Stage::Writing, Step::TalkPressed, Stage::Dropped),
     (Stage::Writing, Step::FocusMoved, Stage::Dropped),
+    (Stage::Writing, Step::PadLost, Stage::Dropped),
     (Stage::Held, Step::ModelPicked, Stage::Ran),
     (Stage::Held, Step::ModelDeclined, Stage::Unmatched),
     (Stage::Held, Step::ModelSilent, Stage::Unmatched),
     (Stage::Held, Step::NewerPhrase, Stage::Unmatched),
     (Stage::Held, Step::TalkPressed, Stage::Unmatched),
     (Stage::Held, Step::FocusMoved, Stage::Unmatched),
+    (Stage::Held, Step::PadLost, Stage::Unmatched),
     (Stage::Held, Step::SessionEnded, Stage::Unmatched),
 ];
 
@@ -131,6 +135,7 @@ impl Step {
             Self::OlderAnswer => "answer to an older phrase",
             Self::NewerPhrase => "a newer phrase comes in",
             Self::FocusMoved => "focus moves",
+            Self::PadLost => "controller disconnects",
             Self::SessionEnded => "session ends",
         }
     }
@@ -251,6 +256,7 @@ impl Desktop {
             | Step::OlderAnswer
             | Step::NewerPhrase
             | Step::FocusMoved
+            | Step::PadLost
             | Step::SessionEnded => true,
         }
     }
@@ -288,6 +294,12 @@ impl Desktop {
                 self.app = 1_usize.saturating_sub(self.app);
                 self.focus();
             }
+            Step::PadLost => {
+                self.compositor.speech_input(SpeechInput::Disconnected);
+                self.compositor
+                    .controller_input(tehuti_core::controller::Input::Disconnected);
+                self.talk_down = false;
+            }
             Step::SessionEnded => drop(self.compositor.end_modality_log()),
         }
     }
@@ -302,6 +314,22 @@ impl Desktop {
         .into_iter()
         .filter_map(|(present, stage)| present.then_some(stage))
         .collect()
+    }
+
+    fn failure_notice(&self) -> Option<String> {
+        self.compositor.visible_notice_text().filter(|text| {
+            [Stage::TooShort, Stage::Failed]
+                .iter()
+                .any(|end| end.notice() == Some(text))
+        })
+    }
+
+    fn let_notices_expire(&mut self) {
+        if !self.talk_down {
+            self.compositor.handle(&Event::Tick {
+                elapsed: Duration::from_secs(4),
+            });
+        }
     }
 
     fn lines(&self) -> Vec<SpeechOutcome> {
@@ -374,12 +402,13 @@ fn play(steps: &[Step]) -> Result<Played, String> {
                 "step {index} {step:?}: the table gives the lines {lines:?}, the log has {logged:?}"
             ));
         }
-        let shown = desktop.compositor.visible_notice_text();
-        if notice.is_some() && shown.as_deref() != notice {
+        let shown = desktop.failure_notice();
+        if shown.as_deref() != notice {
             return Err(format!(
                 "step {index} {step:?}: the table shows {notice:?}, the desktop {shown:?}"
             ));
         }
+        desktop.let_notices_expire();
     }
     played.lines = desktop.lines().len();
     Ok(played)
@@ -399,6 +428,7 @@ fn orders(length: core::ops::Range<usize>) -> impl Strategy<Value = Vec<Step>> {
         1 => Just(Step::OlderAnswer),
         1 => Just(Step::NewerPhrase),
         1 => Just(Step::FocusMoved),
+        1 => Just(Step::PadLost),
     ];
     prop::collection::vec(step, length)
 }
@@ -453,11 +483,11 @@ fn every_counted_phrase_ends_once() {
 #[test]
 fn every_row_of_the_phrase_table_is_reached() {
     let mut runner = TestRunner::deterministic();
+    let ends_while_held = vec![Step::TalkPressed, Step::Released, Step::WordsWritten];
     let reached: Vec<usize> = (0..64)
-        .flat_map(|_| {
-            let steps = orders(40..80).new_tree(&mut runner).unwrap().current();
-            play(&steps).unwrap().rows
-        })
+        .map(|_| orders(40..80).new_tree(&mut runner).unwrap().current())
+        .chain([ends_while_held])
+        .flat_map(|steps| play(&steps).unwrap().rows)
         .collect();
     let missed: Vec<_> = TABLE
         .iter()
