@@ -836,7 +836,7 @@ fn built_in_and_launcher_phrases_in_a_secret_field_write_no_words() {
     let text = lines.join("\n");
     assert!(!text.contains("zebraquartz"), "{text}");
     let takes = takes(&records(&lines));
-    assert!(!takes.is_empty());
+    assert_eq!(takes.len(), 4);
     assert!(
         takes.iter().all(|(_, _, outcome)| *outcome == Outcome::Typed),
         "{text}"

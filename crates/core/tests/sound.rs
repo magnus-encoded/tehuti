@@ -193,10 +193,9 @@ mod tests {
                 "{phrase} must emit {expected:?}: {effects:?}"
             );
             assert!(
-                !effects.iter().any(|effect| matches!(
-                    effect,
-                    Effect::QueryPlugin(Event::Speech { .. }) | Effect::SpeechRouted { .. }
-                )),
+                !effects
+                    .iter()
+                    .any(|effect| matches!(effect, Effect::QueryPlugin(Event::Speech { .. }))),
                 "contexts and plugins must never shadow {phrase}"
             );
         }

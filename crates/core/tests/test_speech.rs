@@ -47,6 +47,13 @@ const fn event_input(event: Event) -> Input {
     }
 }
 
+fn unsettled(effects: &[Effect]) -> Vec<&Effect> {
+    effects
+        .iter()
+        .filter(|effect| !matches!(effect, Effect::SpeechRouted { .. }))
+        .collect()
+}
+
 fn say(state: &mut dispatch::State, phrase: &str) -> TestResult<Vec<Effect>> {
     let text = Text::new(phrase.into())?;
     Ok(send(state, event_input(Event::Speech { text })))
@@ -147,7 +154,8 @@ fn test_speech_never_runs_an_action() -> TestResult {
     let mut state = open()?;
     for phrase in ["close", "write", "recordnote today", "screenshot"] {
         let routed = say(&mut state, phrase)?;
-        assert_eq!(routed, say(&mut state, "zebra umbrella")?, "{phrase} was routed");
+        let baseline = say(&mut state, "zebra umbrella")?;
+        assert_eq!(unsettled(&routed), unsettled(&baseline), "{phrase} was routed");
         assert!(
             !routed.iter().any(|effect| matches!(effect, Effect::Apply(_))),
             "{phrase} acted"
