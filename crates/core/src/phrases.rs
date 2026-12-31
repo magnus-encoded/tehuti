@@ -115,6 +115,8 @@ commands! {
     CONFIGURE: "configure", Whole, Some(Configure), CommandOverlay,
         ["configure", "configure this app", "configure context"]
         nb ["konfigurer", "konfigurer denne appen", "konfigurer kontekst"];
+    TEST_SPEECH: "test_speech", Whole, Some(Configure), Settings,
+        ["test speech"] nb ["test tale"];
     CONFIGURE_MIC: "configure_microphone", Whole, Some(Configure), Settings,
         ["configure microphone"] nb ["konfigurer mikrofon"];
     SCREENSHOT: Command::Screenshot.key(), Whole, Some(Screenshot), Menu, ["screenshot"];

@@ -23,6 +23,8 @@ pub use input_settings::{
 };
 pub use listening::{button_label, can_learn};
 
+mod test_speech;
+pub use test_speech::{GuideStep, TEST_SAMPLES, TestSpeech};
 mod settings;
 pub use settings::{Category, Page, Settings};
 mod updates_page;
@@ -564,7 +566,8 @@ impl State {
 
     #[must_use]
     pub fn overlay_owns_pad(&self) -> bool {
-        self.settings.listening_pad().is_some()
+        self.settings.test_speech.is_some()
+            || self.settings.listening_pad().is_some()
             || self.update.confirmation().is_some()
             || self.command_overlay.is_some()
             || !self.command_overlay_buttons.is_empty()
@@ -728,6 +731,7 @@ impl State {
             || crate::unit_verbs::new_request(phrase).is_some()
             || crate::phrases::saved_destination_name(phrase).is_some()
             || crate::spoken_keys::actions(phrase).is_some()
+            || crate::phrases::TEST_SPEECH.matches_sentence(phrase, crate::dictation::FINAL_PUNCTUATION)
             || crate::phrases::WALLPAPERS.matches_sentence(phrase, &['.'])
             || crate::words_to_type(phrase).is_some()
         {
@@ -2137,6 +2141,7 @@ fn run(mut state: State, mut effects: Vec<Effect>) -> (State, Vec<Effect>) {
 fn perform(state: &mut State, task: Task, effects: &mut Vec<Effect>) {
     if let Task::Route(Event::Tick { elapsed }) = &task {
         advance_take(state, *elapsed);
+        state.advance_sample(*elapsed);
     }
     match task {
         task @ (Task::ReadClock | Task::Supervise | Task::ConfirmSecret(_, _) | Task::PollSpeech(_)) => {
@@ -2455,6 +2460,9 @@ fn settings_event(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -
     }
     let start = effects.len();
     let handled = state.settings.event(event, effects);
+    if state.settings.test_speech.is_some() {
+        state.end_live_take();
+    }
     if core::mem::take(&mut state.settings.updates.install_requested) {
         update_request_notice(state.update.request_update(true), "NO UPDATE AVAILABLE", effects);
         state.sync_bar_update();
@@ -3213,6 +3221,9 @@ fn passthrough_talk_held(state: &State) -> bool {
 }
 
 fn controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
+    if state.test_event(&event, effects) {
+        return;
+    }
     if let Event::Button {
         name,
         state: ButtonState::Pressed,
@@ -3324,6 +3335,16 @@ fn passthrough_view_talk(state: &mut State) {
 }
 
 fn system_voice_request(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
+    if !state.keyboard.password_field_active()
+        && !state.keyboard.is_open()
+        && let Event::Speech { text } = event
+        && crate::phrases::TEST_SPEECH.matches_sentence(text.as_str(), crate::dictation::FINAL_PUNCTUATION)
+    {
+        state.settings.close(effects);
+        state.settings.open_test_speech(false);
+        state.end_live_take();
+        return true;
+    }
     !password_suppresses(state, event)
         && (capture_event(state, event, effects)
             || (!state.keyboard.is_open() && update_phrase(state, event, effects)))
@@ -3626,6 +3647,9 @@ fn advance_take(state: &mut State, elapsed: Duration) {
 }
 
 fn speech(state: &mut State, input: SpeechInput, effects: &mut Vec<Effect>) {
+    if state.test_input(&input) {
+        return;
+    }
     let input = match (input, &state.take) {
         (SpeechInput::Press, Take::ViewTapped { .. }) => {
             state.take = Take::Idle;

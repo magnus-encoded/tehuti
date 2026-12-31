@@ -110,7 +110,7 @@ struct Manifest {
     samples: Vec<Sample>,
 }
 
-fn load_samples(directory: &Path, selected: &[String]) -> Result<Vec<Sample>, Box<dyn Error>> {
+pub(super) fn load_samples(directory: &Path, selected: &[String]) -> Result<Vec<Sample>, Box<dyn Error>> {
     let mut manifest: Manifest = serde_json::from_slice(&fs::read(directory.join("samples.json"))?)?;
     if manifest.version != 1 {
         return Err(format!("unsupported sample version {}", manifest.version).into());
@@ -171,7 +171,7 @@ fn default_state() -> Result<(State, String), Box<dyn Error>> {
     Ok((state, prompt))
 }
 
-fn sample_directory(program: &Path) -> Option<PathBuf> {
+pub(super) fn sample_directory(program: &Path) -> Option<PathBuf> {
     let beside = program.parent()?.join("samples");
     if beside.is_dir() {
         return Some(beside);
@@ -238,7 +238,7 @@ fn check(options: &Options) -> Result<ExitCode, Box<dyn Error>> {
     Ok(result)
 }
 
-fn playback_duration(path: &Path) -> Duration {
+pub(super) fn playback_duration(path: &Path) -> Duration {
     let bytes = path.metadata().map_or(0, |metadata| metadata.len());
     Duration::from_millis(bytes / 32)
         .min(Duration::from_secs(60))

@@ -644,6 +644,21 @@ impl Canvas {
         if let Some((left, top)) = grid.origin(SPEECH_ENGINE_ROW, 0) {
             self.text(left, top.saturating_sub(28), "SPEECH ENGINE", 2, AMBER);
         }
+        let test = (SPEECH_ENGINE_ROW, SpeechEngine::OPTIONS.len());
+        if let Some((left, top)) = self.tile_frame(grid, test, focus, false) {
+            self.svg_icon(
+                (left.saturating_add(side / 4), top.saturating_add(8)),
+                side / 2,
+                "engine",
+                CYAN,
+            );
+            self.tile_text(
+                (left, top.saturating_add(side / 2), side, side / 2),
+                &["TEST SPEECH".into()],
+                14,
+                WHITE,
+            );
+        }
         for (column, engine) in SpeechEngine::OPTIONS.into_iter().enumerate() {
             let marked = engine == settings.input.speech_engine;
             if let Some((left, top)) = self.tile_frame(grid, (SPEECH_ENGINE_ROW, column), focus, marked) {

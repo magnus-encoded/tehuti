@@ -374,6 +374,11 @@ for another name; it never overwrites. The context file is edited in place, so
 its comments stay, and the previous file is kept as `context.toml.bak` (then
 `.bak.2`, and so on).
 
+Say “test speech” or “test tale” (Norwegian) to open **Test Speech**.
+The last tile under **Input → Speech engine** opens the same page.
+The page previews a phrase against the focused application without sending it
+to the application or a plugin. B returns to live speech.
+
 ### Type prefix
 
 `"type" = { text_after = true }` in `[speech]` makes a phrase that starts with
@@ -1097,7 +1102,8 @@ a context that names a paddle still loads there.
 
 ## Per-controller push-to-talk
 
-Pop the hood → Input lists Controller, Push to talk and Microphone. Left and
+Pop the hood → Input lists Controller, Push to talk, Microphone, Speech engine
+and Speech location when remote languages are available. Left and
 right browse controllers; Confirm applies the selection. Back cancels browsing.
 Push to talk edits the selected controller, or the last pad used when Controller
 is Auto. Choose Share, Menu or Context default. The saved button works in every

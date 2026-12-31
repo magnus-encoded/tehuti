@@ -34,6 +34,22 @@ fn with_variables(path: &str) -> Option<String> {
     Some(format!("{before}{value}{}", with_variables(rest)?))
 }
 
+fn has_settings(directory: &std::path::Path) -> io::Result<bool> {
+    let entries = match std::fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    for entry in entries {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_file() || kind.is_symlink() || (kind.is_dir() && has_settings(&entry.path())?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 const PRESSED: &str = "controller-pressed.json";
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -52,6 +68,18 @@ impl Store {
     #[must_use]
     pub const fn new(directory: PathBuf) -> Self {
         Self { directory }
+    }
+
+    pub(crate) fn mark_first_run(&self, state: &std::path::Path) -> io::Result<bool> {
+        if has_settings(&self.directory)? {
+            return Ok(false);
+        }
+        std::fs::create_dir_all(state)?;
+        match std::fs::File::create_new(state.join("speech-guide")) {
+            Ok(_) => Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 
     /// # Errors

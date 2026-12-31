@@ -43,6 +43,11 @@ pub fn preview_speech(context: &impl SpeechContext, phrase: &str) -> SpeechPrevi
     let event = Event::Speech { text };
     let mut state = context.speech_state();
     state.frames.clear();
+    if state.settings.test_speech.take().is_some() {
+        state.settings.open = false;
+        state.launcher = None;
+        state.overlay_stack = open_overlays(&state);
+    }
     let before = open_overlays(&state);
     let (mut state, mut effects) = run_tasks(state, vec![Task::Controller(event)], Vec::new());
     if let Some(Await::PluginActive(query)) = state.frames.last().and_then(|frame| frame.awaiting.as_ref()) {
@@ -70,12 +75,16 @@ fn outcome(state: &State, before: &[Overlay], mut effects: Vec<Effect>) -> Speec
     } else if before.contains(&Overlay::Settings) && !state.settings.open {
         "Close settings".into()
     } else if state.settings.open && !before.contains(&Overlay::Settings) {
-        match state.settings.page {
-            super::Page::Categories => "Settings".into(),
-            super::Page::Updates => format!("Updates {:?}", state.settings.updates.row),
-            super::Page::Display => "Display".into(),
-            super::Page::Input => "Input".into(),
-            super::Page::Wallpaper => "Wallpaper".into(),
+        if state.settings.test_speech.is_some() {
+            "Test speech".into()
+        } else {
+            match state.settings.page {
+                super::Page::Categories => "Settings".into(),
+                super::Page::Updates => format!("Updates {:?}", state.settings.updates.row),
+                super::Page::Display => "Display".into(),
+                super::Page::Input => "Input".into(),
+                super::Page::Wallpaper => "Wallpaper".into(),
+            }
         }
     } else if state.keyboard.is_open() && !before.contains(&Overlay::Keyboard) {
         "Keyboard".into()
