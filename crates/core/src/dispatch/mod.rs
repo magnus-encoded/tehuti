@@ -1612,15 +1612,26 @@ impl State {
 
 fn settle_ended(state: &mut State, effects: &mut Vec<Effect>) {
     for mut ended in state.core.take_ended() {
+        if let crate::plugin::Ending::Fell {
+            launcher: Some(request),
+            ..
+        } = &ended.ending
+        {
+            effects.push(Effect::OpenLauncher(request.clone()));
+        }
         let Some(held) = ended.transcript.take() else {
             continue;
         };
         let outcome = match ended.ending {
             crate::plugin::Ending::Took { plugin } => preview::SpeechOutcome::Plugin { plugin },
-            crate::plugin::Ending::Fell { actions } => preview::fallback_outcome(
+            crate::plugin::Ending::Fell { actions, launcher } => preview::fallback_outcome(
                 state,
                 held.text().as_str(),
-                actions.into_iter().map(Effect::Apply).collect(),
+                launcher
+                    .map(Effect::OpenLauncher)
+                    .into_iter()
+                    .chain(actions.into_iter().map(Effect::Apply))
+                    .collect(),
             ),
         };
         effects.push(held.settle(outcome, state.keyboard.password_field_active()));
@@ -1817,7 +1828,8 @@ fn plugin_reply(
     let (next, actions, rejection) =
         crate::plugin::step(state.core, crate::plugin::Input::Reply { key, result });
     state.core = next;
-    let mut effects: Vec<_> = actions.into_iter().map(Effect::PluginAction).collect();
+    let mut effects = Vec::new();
+    emit_actions(&mut state.quick_info, actions, Effect::PluginAction, &mut effects);
     effects.extend(rejection.map(Effect::PluginRejected));
     (state, effects)
 }
@@ -2094,7 +2106,10 @@ fn plugin_decision(core: &mut crate::State, event: Event, active: bool, effects:
 }
 
 /// The creation request for a "new <words>" phrase no context maps.
-fn unmapped_new_request(core: &crate::State, event: &Event) -> Option<crate::unit_verbs::LauncherRequest> {
+pub(crate) fn unmapped_new_request(
+    core: &crate::State,
+    event: &Event,
+) -> Option<crate::unit_verbs::LauncherRequest> {
     let Event::Speech { text } = event else {
         return None;
     };
@@ -2218,6 +2233,13 @@ fn finish_route(
     request: Option<(RequestKey, Vec<Permission>)>,
     effects: &mut Vec<Effect>,
 ) {
+    if route
+        && request.is_none()
+        && let Some(creation) = unmapped_new_request(&state.core, &event)
+    {
+        effects.push(Effect::OpenLauncher(creation));
+        return;
+    }
     let resolved_match = if let Event::Speech { text } = &event {
         crate::mapped_speech_match(
             crate::focused_context(&state.core),
@@ -2266,12 +2288,13 @@ fn finish_route(
             state.core.hold_transcript(&key, &mut frame.transcript);
         }
     }
-    emit_actions(&mut state.quick_info, actions, effects);
+    emit_actions(&mut state.quick_info, actions, Effect::Apply, effects);
 }
 
 fn emit_actions(
     quick_info: &mut crate::quick_info::QuickInfo,
     actions: Vec<Action>,
+    apply: fn(Action) -> Effect,
     effects: &mut Vec<Effect>,
 ) {
     for action in actions {
@@ -2279,7 +2302,7 @@ fn emit_actions(
             let item = quick_info.cycle();
             effects.push(Effect::ShowInfo(item));
         } else {
-            effects.push(Effect::Apply(action));
+            effects.push(apply(action));
         }
     }
 }
@@ -2343,7 +2366,7 @@ fn perform(state: &mut State, task: Task, effects: &mut Vec<Effect>) {
                 crate::plugin::Input::Exited { plugin },
             );
             state.core = next;
-            effects.extend(actions.into_iter().map(Effect::PluginAction));
+            emit_actions(&mut state.quick_info, actions, Effect::PluginAction, effects);
         }
     }
 }
@@ -2628,7 +2651,7 @@ fn stick_tick(
 ) -> bool {
     if !keyboard_open {
         let actions = core.stick_actions(elapsed, mouse.sticks.left, mouse.sticks.right);
-        emit_actions(quick_info, actions, effects);
+        emit_actions(quick_info, actions, Effect::Apply, effects);
     }
     let mapped = [
         core.maps_stick(tehuti_protocol::Stick::Left),
@@ -2897,7 +2920,7 @@ fn run_command_overlay_action(
         }
         EntryAction::Protocol(action) => {
             let actions = state.core.track_dictation(event, vec![action]);
-            emit_actions(&mut state.quick_info, actions, effects);
+            emit_actions(&mut state.quick_info, actions, Effect::Apply, effects);
         }
         EntryAction::OpenKeyboard => {
             state.keyboard.open();
@@ -2937,7 +2960,7 @@ fn run_command_overlay_action(
         EntryAction::Clipboard(verb) => {
             let actions = state.core.clipboard_actions(verb);
             let actions = state.core.track_dictation(event, actions);
-            emit_actions(&mut state.quick_info, actions, effects);
+            emit_actions(&mut state.quick_info, actions, Effect::Apply, effects);
         }
         EntryAction::None => {}
     }
