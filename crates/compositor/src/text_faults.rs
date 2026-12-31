@@ -58,6 +58,7 @@ pub enum Kind {
     Hidden,
     Edge,
     Overlap,
+    Bare,
     Unjudged,
 }
 
@@ -70,6 +71,7 @@ impl Kind {
             Self::Hidden => "hidden",
             Self::Edge => "edge",
             Self::Overlap => "overlap",
+            Self::Bare => "bare",
             Self::Unjudged => "unjudged",
         }
     }

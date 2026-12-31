@@ -37,6 +37,9 @@ const ARM: usize = 30;
 const GLYPH: usize = 32;
 const GLYPH_SIZE: (usize, usize) = (GLYPH, 20);
 const QUESTION_SIZE: usize = 30;
+const PLATE_HEIGHT: usize = 62;
+const PLATE_PADDING: usize = 32;
+const PLATE_SLACK: usize = 4;
 const LABEL_SIZE: usize = 26;
 const STATE_SIZE: usize = 18;
 const LIST_LEFT: usize = 640;
@@ -311,12 +314,7 @@ fn paint_diamonds(
         .saturating_sub(BAR_CLEARANCE)
         .saturating_sub(panel_height)
         .saturating_sub(40);
-    canvas.centred(
-        (REFERENCE.0, panel_top.saturating_add(35).saturating_mul(2)),
-        open.choice().question(),
-        QUESTION_SIZE,
-        WHITE,
-    );
+    paint_question(canvas, open.choice().question(), panel_top.saturating_sub(16));
     let first_centre = REFERENCE.0.saturating_sub(total) / 2;
     let centre_y = panel_top.saturating_add(84).saturating_add(diamond_height / 2);
     for (index, slots) in diamonds.iter().enumerate() {
@@ -329,6 +327,41 @@ fn paint_diamonds(
             paint_card(canvas, corner, &family.piece(slot.button()), entry);
         }
     }
+}
+
+fn paint_panel(canvas: &mut Canvas, (left, top, width, height): (usize, usize, usize, usize)) {
+    canvas.rounded_rectangle((left, top, width, height), 18, EDGE);
+    canvas.rounded_rectangle(
+        (
+            left.saturating_add(1),
+            top.saturating_add(1),
+            width.saturating_sub(2),
+            height.saturating_sub(2),
+        ),
+        17,
+        PANEL,
+    );
+}
+
+fn paint_question(canvas: &mut Canvas, question: &str, top: usize) {
+    let widest = REFERENCE.0.saturating_sub(PLATE_PADDING.saturating_mul(4));
+    let width = canvas
+        .unshortened_width(question, QUESTION_SIZE)
+        .saturating_add(PLATE_SLACK)
+        .min(widest);
+    let plate = width.saturating_add(PLATE_PADDING.saturating_mul(2));
+    let left = REFERENCE.0.saturating_sub(plate) / 2;
+    paint_panel(canvas, (left, top, plate, PLATE_HEIGHT));
+    canvas.ellipsized_line(
+        (
+            left.saturating_add(PLATE_PADDING),
+            top.saturating_add(12),
+            width,
+            QUESTION_SIZE.saturating_add(8),
+        ),
+        &[(question, WHITE)],
+        QUESTION_SIZE,
+    );
 }
 
 fn paint_card(canvas: &mut Canvas, corner: (usize, usize), glyph: &Piece, entry: Option<&Entry>) {
@@ -482,17 +515,7 @@ fn paint_list(canvas: &mut Canvas, open: &Open, family: PadFamily) {
         .saturating_sub(BAR_CLEARANCE)
         .saturating_sub(height)
         .saturating_sub(24);
-    canvas.rounded_rectangle((LIST_LEFT, top, LIST_WIDTH, height), 18, EDGE);
-    canvas.rounded_rectangle(
-        (
-            LIST_LEFT.saturating_add(1),
-            top.saturating_add(1),
-            LIST_WIDTH.saturating_sub(2),
-            height.saturating_sub(2),
-        ),
-        17,
-        PANEL,
-    );
+    paint_panel(canvas, (LIST_LEFT, top, LIST_WIDTH, height));
     canvas.ellipsized_line(
         (
             LIST_LEFT.saturating_add(32),

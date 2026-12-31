@@ -213,6 +213,20 @@ impl Canvas {
         judge.report(self.surface);
     }
 
+    fn bare(&self, (column, row): (usize, usize), strength: u8) -> bool {
+        let opacity = row
+            .saturating_mul(self.width)
+            .saturating_add(column)
+            .saturating_mul(4)
+            .saturating_add(3);
+        self.surface == Surface::Choice
+            && strength >= INK_SOLID
+            && self
+                .pixels
+                .get(opacity)
+                .is_some_and(|painted| *painted < INK_SOLID)
+    }
+
     fn is_mark(&self, character: char, pixels: f32) -> bool {
         self.font.metrics(character, pixels).advance_width < 0.5
     }
@@ -276,6 +290,7 @@ impl Canvas {
                     && column < self.width
                     && row < self.height;
                 judge.ink((column, row), alpha, inside, (self.width, self.height));
+                judge.find(Kind::Bare, inside && self.bare((column, row), alpha));
                 if inside {
                     self.blend(column, row, glyph.user_data, f32::from(alpha) / 255.0);
                 }
@@ -331,6 +346,7 @@ impl Canvas {
             for y in top_edge.max(clip.1)..bottom_edge.min(clip.3) {
                 for x in left_edge.max(clip.0)..right_edge.min(clip.2) {
                     judge.solid((x, y));
+                    judge.find(Kind::Bare, self.bare((x, y), u8::MAX));
                     self.blend(x, y, colour, 1.0);
                 }
             }
@@ -357,17 +373,28 @@ impl Canvas {
     }
 
     pub(crate) fn line_width(text: &str, size: usize) -> usize {
-        let Some(font) = FONT.as_ref() else {
-            return 0;
-        };
+        FONT.as_ref()
+            .map_or(0, |font| Self::reach(font, text, size as f32).ceil() as usize)
+    }
+
+    fn reach(font: &Font, text: &str, pixels: f32) -> f32 {
         let mut advance = 0.0;
         let mut right = 0.0_f32;
         for character in text.chars() {
-            let (extent, step) = Self::character_width(font, character, size as f32);
+            let (extent, step) = Self::character_width(font, character, pixels);
             right = right.max(advance + extent.max(step));
             advance += step;
         }
-        right.ceil() as usize
+        right
+    }
+
+    pub(crate) fn unshortened_width(&self, text: &str, size: usize) -> usize {
+        if self.scale.0 <= 0.0 {
+            return 0;
+        }
+        let pixels = size as f32 * self.scale.1;
+        let reach = Self::reach(self.font, text, pixels) + self.lead(&[(text, [0; 4])], pixels);
+        (reach / self.scale.0).ceil() as usize
     }
 
     pub(crate) fn ellipsized_line(
@@ -459,6 +486,14 @@ impl Canvas {
         self.draw_centred(Some(bounds), doubled, text, size, colour);
     }
 
+    fn judge_caption(&self, judge: &mut Judge<'_>, tile: &TileFace, pixel: (usize, usize), alpha: u8) {
+        if alpha >= INK_MIN {
+            let covered = self.rounded_coverage(tile.bounds, tile.radius, pixel.0, pixel.1, 1.0);
+            judge.find(Kind::Edge, covered < 1.0);
+        }
+        judge.find(Kind::Overlap, alpha >= INK_SOLID && tile.crowds(pixel));
+    }
+
     fn draw_centred(
         &mut self,
         bounds: Option<Bounds>,
@@ -502,12 +537,10 @@ impl Canvas {
                     && column < self.width
                     && row < self.height;
                 judge.ink((column, row), alpha, inside, (self.width, self.height));
-                if alpha >= INK_MIN
-                    && let Some(tile) = &face
-                {
-                    judge.touching |= self.rounded_coverage(tile.bounds, tile.radius, column, row, 1.0) < 1.0;
+                judge.find(Kind::Bare, inside && self.bare((column, row), alpha));
+                if let Some(tile) = &face {
+                    self.judge_caption(&mut judge, tile, (column, row), alpha);
                     if alpha >= INK_SOLID {
-                        judge.overlap |= tile.crowds((column, row));
                         caption.push((column, row));
                     }
                 }
@@ -1012,9 +1045,7 @@ fn extent(glyphs: &[GlyphPosition<[u8; 4]>]) -> (f32, f32, f32, f32) {
 /// Judges the ink of one text as it is drawn; the rules are in docs/text-faults.md.
 struct Judge<'text> {
     whole: &'text [(&'text str, [u8; 4])],
-    lost: bool,
-    touching: bool,
-    overlap: bool,
+    found: Vec<Kind>,
     previous: Vec<(usize, usize)>,
     previous_box: Option<Bounds>,
     current: Vec<(usize, usize)>,
@@ -1026,9 +1057,7 @@ impl<'text> Judge<'text> {
     const fn new(whole: &'text [(&'text str, [u8; 4])]) -> Self {
         Self {
             whole,
-            lost: false,
-            touching: false,
-            overlap: false,
+            found: Vec::new(),
             previous: Vec::new(),
             previous_box: None,
             current: Vec::new(),
@@ -1037,10 +1066,20 @@ impl<'text> Judge<'text> {
         }
     }
 
+    fn has(&self, kind: Kind) -> bool {
+        self.found.contains(&kind)
+    }
+
+    fn find(&mut self, kind: Kind, found: bool) {
+        if found && !self.has(kind) {
+            self.found.push(kind);
+        }
+    }
+
     fn ink(&mut self, pixel: (usize, usize), strength: u8, drawn: bool, (width, height): (usize, usize)) {
         if strength >= INK_MIN {
-            self.lost |= !drawn;
-            self.touching |= on_edge(pixel.0, pixel.1, width, height);
+            self.find(Kind::Cut, !drawn);
+            self.find(Kind::Edge, on_edge(pixel.0, pixel.1, width, height));
         }
         if strength >= INK_SOLID && drawn {
             self.solid(pixel);
@@ -1077,7 +1116,7 @@ impl<'text> Judge<'text> {
             .begins
             .take()
             .is_some_and(|left| self.previous_box.is_some_and(|before| left <= before.2));
-        self.overlap |= under_symbol || self.crosses(now);
+        self.find(Kind::Overlap, under_symbol || self.crosses(now));
         core::mem::swap(&mut self.previous, &mut self.current);
         self.current.clear();
         self.previous_box = Some(now);
@@ -1113,16 +1152,13 @@ impl<'text> Judge<'text> {
     }
 
     fn report(&self, surface: Surface) {
-        if self.lost || self.touching || self.overlap {
-            let text = join(self.whole);
-            for (found, kind) in [
-                (self.lost, Kind::Cut),
-                (self.touching, Kind::Edge),
-                (self.overlap, Kind::Overlap),
-            ] {
-                if found {
-                    note(surface, kind, &text);
-                }
+        if self.found.is_empty() {
+            return;
+        }
+        let text = join(self.whole);
+        for kind in [Kind::Cut, Kind::Edge, Kind::Overlap, Kind::Bare] {
+            if self.has(kind) {
+                note(surface, kind, &text);
             }
         }
     }
@@ -1258,6 +1294,24 @@ mod tests {
     }
 
     #[test]
+    fn a_choice_text_without_a_plate_is_reported() {
+        for plate in [false, true] {
+            let mut canvas = Canvas::named((1280, 720), Surface::Choice).expect("canvas");
+            if plate {
+                canvas.rectangle(100, 100, 400, 60, [0, 0, 0, 255]);
+            }
+            canvas.line((120, 110, 360, 40), &[("Force quit", WHITE)], 20);
+            canvas.centred((600, 260), "Wait", 20, WHITE);
+            let bare: Vec<_> = faults_of(Surface::Choice)
+                .into_iter()
+                .map(|fault| (fault.kind, fault.text))
+                .collect();
+            let expected = [(Kind::Bare, "Force quit".into()), (Kind::Bare, "Wait".into())];
+            assert_eq!(bare, if plate { &[][..] } else { &expected }, "plate {plate}");
+        }
+    }
+
+    #[test]
     fn every_canvas_text_call_reports_a_character_without_a_glyph() {
         let absent = "a\u{e000}b";
         for call in 0..5_usize {
@@ -1342,10 +1396,10 @@ mod tests {
             judge.ink(pixel, 255, true, size);
         }
         judge.glyph_done();
-        assert!(!judge.overlap, "boxes cross, pixels do not");
+        assert!(!judge.has(Kind::Overlap), "boxes cross, pixels do not");
         judge.ink((14, 10), 255, true, size);
         judge.glyph_done();
-        assert!(judge.overlap, "the same pixel");
+        assert!(judge.has(Kind::Overlap), "the same pixel");
     }
 
     #[test]
@@ -1392,39 +1446,42 @@ mod tests {
         let size = (100, 100);
         let mut fringe = Judge::new(&[("a", WHITE)]);
         fringe.ink((10, 10), 15, false, size);
-        assert!(!fringe.lost, "ink under 16 is fringe");
+        assert!(!fringe.has(Kind::Cut), "ink under 16 is fringe");
         fringe.ink((10, 10), 16, false, size);
-        assert!(fringe.lost, "ink from 16 that was not drawn is lost");
+        assert!(fringe.has(Kind::Cut), "ink from 16 that was not drawn is lost");
         let mut seen = Judge::new(&[("a", WHITE)]);
         seen.ink((10, 10), 255, true, size);
-        assert!(!seen.lost && !seen.touching, "drawn inside");
+        assert!(!seen.has(Kind::Cut) && !seen.has(Kind::Edge), "drawn inside");
         seen.ink((0, 10), 255, true, size);
-        assert!(seen.touching, "column zero touches the edge");
+        assert!(seen.has(Kind::Edge), "column zero touches the edge");
         let mut near = Judge::new(&[("ab", WHITE)]);
         near.ink((10, 10), 127, true, size);
         near.glyph_done();
         near.ink((10, 10), 255, true, size);
         near.glyph_done();
-        assert!(!near.overlap, "faint ink is not covering anything");
+        assert!(!near.has(Kind::Overlap), "faint ink is not covering anything");
         let mut over = Judge::new(&[("ab", WHITE)]);
         over.ink((10, 10), 128, true, size);
         over.glyph_done();
         over.ink((10, 10), 128, true, size);
         over.glyph_done();
-        assert!(over.overlap, "solid ink on solid ink");
+        assert!(over.has(Kind::Overlap), "solid ink on solid ink");
         let mut beside = Judge::new(&[("ab", WHITE)]);
         beside.ink((10, 10), 255, true, size);
         beside.glyph_done();
         beside.ink((11, 10), 255, true, size);
         beside.glyph_done();
-        assert!(!beside.overlap, "neighbouring columns are apart");
+        assert!(!beside.has(Kind::Overlap), "neighbouring columns are apart");
         let mut symbol = Judge::new(&[("a", WHITE)]);
         symbol.ink((10, 10), 255, true, size);
         symbol.glyph_done();
         symbol.begins_at(10);
         symbol.ink((12, 20), 255, true, size);
         symbol.glyph_done();
-        assert!(symbol.overlap, "a symbol that starts under the last ink");
+        assert!(
+            symbol.has(Kind::Overlap),
+            "a symbol that starts under the last ink"
+        );
     }
 
     proptest! {

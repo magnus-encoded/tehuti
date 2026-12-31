@@ -4,6 +4,7 @@ mod tests {
     use tehuti::{
         input::{SyntheticPad, route},
         state::Compositor,
+        text_faults::{Surface, faults_of},
     };
     use tehuti_core::{
         choice::{Choice, Entry, Open, Outcome, Slot},
@@ -281,6 +282,79 @@ mod tests {
             tehuti::choice::guide_raster(renamed, PadFamily::Letters, SIZE).ok_or("missing artwork")?
         );
         Ok(())
+    }
+
+    const PLATE: core::ops::Range<usize> = 532..594;
+
+    fn question_band(question: &str) -> Vec<[u8; 4]> {
+        let choice = Choice::yes_no(question, Entry::new("Wait"), Entry::new("Force quit"));
+        let pixels =
+            tehuti::choice::raster(&Open::new(choice), PadFamily::Letters, SIZE).expect("choice artwork");
+        pixels.as_chunks::<4>().0[PLATE.start * 1920..PLATE.end * 1920].to_vec()
+    }
+
+    #[test]
+    fn a_question_has_a_plate_behind_its_whole_text() {
+        for question in [
+            "Close?",
+            "Busy · Force quit closes all windows of this program",
+            "A long window title that a browser took from a page · Force quit closes all windows of this program",
+        ] {
+            let band = question_band(question);
+            let text: Vec<_> = band.iter().filter(|pixel| pixel[1] > 150).collect();
+            assert!(text.len() > 100, "{question:?} is drawn");
+            assert!(
+                text.iter().all(|pixel| pixel[3] >= 240),
+                "{question:?} on a plate"
+            );
+            assert_eq!(faults_of(Surface::Choice), [], "{question:?}");
+        }
+    }
+
+    #[test]
+    fn a_question_with_room_keeps_its_last_letter_at_every_size() {
+        for size in [(1280, 720), (1366, 768), (1920, 1080), (2560, 1440), (3840, 2160)] {
+            let picture = |question: &str| {
+                let choice = Choice::yes_no(question, Entry::new("Wait"), Entry::new("Force quit"));
+                tehuti::choice::raster(&Open::new(choice), PadFamily::Letters, size).expect("choice artwork")
+            };
+            assert!(
+                picture("Busy · Force quit closes all windows of this app")
+                    != picture("Busy · Force quit closes all windows of this apb"),
+                "the end of the question is drawn at {size:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_question_too_long_for_its_plate_is_shortened() {
+        let long = "Every window of this program ".repeat(9);
+        let band = question_band(&long);
+        assert_eq!(faults_of(Surface::Choice), [], "nothing is cut");
+        assert!(
+            band == question_band(&format!("{long}and more")),
+            "the end is an ellipsis"
+        );
+        assert!(
+            band.chunks(1920)
+                .all(|row| row[..30].iter().chain(&row[1890..]).all(|pixel| pixel[3] == 0)),
+            "the plate keeps a margin to the screen"
+        );
+        let ink: Vec<_> = band
+            .iter()
+            .enumerate()
+            .filter(|(_, pixel)| pixel[1] > 150)
+            .map(|(index, _)| (index % 1920, index / 1920))
+            .collect();
+        let end = ink.iter().map(|(column, _)| *column).max().expect("ink");
+        assert!((1700..1856).contains(&end), "the text fills the plate: {end}");
+        let dots: Vec<_> = ink
+            .iter()
+            .filter(|(column, _)| column + 24 > end)
+            .map(|(_, row)| *row)
+            .collect();
+        let (highest, lowest) = (dots.iter().min().expect("dots"), dots.iter().max().expect("dots"));
+        assert!(lowest - highest < 8, "only dots at the end: {highest}..{lowest}");
     }
 
     fn tap(compositor: &mut Compositor, pad: &mut SyntheticPad, name: ButtonName) -> std::io::Result<()> {
