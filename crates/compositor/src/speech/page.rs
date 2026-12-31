@@ -125,7 +125,7 @@ pub struct SpeechScreen {
 
 impl SpeechTrial {
     #[must_use]
-    pub(crate) fn action_label(&self) -> String {
+    pub fn action_label(&self) -> String {
         match &self.preview {
             SpeechPreview::Runs(command) => command.label.clone(),
             SpeechPreview::Plugin(name) => format!("Plugin · {name}"),
@@ -135,7 +135,7 @@ impl SpeechTrial {
     }
 
     #[must_use]
-    pub(crate) fn time_label(&self) -> String {
+    pub fn time_label(&self) -> String {
         self.run
             .as_ref()
             .map_or_else(|| "-".into(), |run| format!("{} ms", run.decode_ms))
