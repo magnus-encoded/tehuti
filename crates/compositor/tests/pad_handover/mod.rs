@@ -30,12 +30,12 @@ enum Step {
     GuideTapped,
     GuideHeld,
     ListAsked,
-    ListClosed,
+    BackPressed,
     PadLost,
     GameEnds,
 }
 
-const TABLE: [(Stage, Step, Stage); 44] = [
+const TABLE: [(Stage, Step, Stage); 49] = [
     (Stage::Game, Step::OtherFocused, Stage::OtherWindow),
     (Stage::Game, Step::FocusLeaves, Stage::FocusGap),
     (Stage::Game, Step::ViewHeld, Stage::TakenBack),
@@ -79,7 +79,12 @@ const TABLE: [(Stage, Step, Stage); 44] = [
     (Stage::NoWindowColumns, Step::OtherFocused, Stage::OtherColumns),
     (Stage::NoWindowColumns, Step::GuideTapped, Stage::NoWindow),
     (Stage::Menu, Step::GuideTapped, Stage::Game),
-    (Stage::CommandList, Step::ListClosed, Stage::Game),
+    (Stage::Menu, Step::GuideHeld, Stage::Game),
+    (Stage::Menu, Step::BackPressed, Stage::Game),
+    (Stage::Menu, Step::PadLost, Stage::Game),
+    (Stage::CommandList, Step::BackPressed, Stage::Game),
+    (Stage::CommandList, Step::GuideTapped, Stage::GameColumns),
+    (Stage::CommandList, Step::GuideHeld, Stage::Menu),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,6 +123,11 @@ impl Stage {
         }
     }
 
+    fn forwards(self, step: Step) -> bool {
+        matches!(step, Step::ViewHeld | Step::ViewTapped | Step::BackPressed)
+            && self.receiver() == Receiver::Game
+    }
+
     const fn hint(self) -> Option<&'static str> {
         match self {
             Self::Game | Self::FocusGap => Some("Pad -> app"),
@@ -139,17 +149,14 @@ impl Stage {
 
     const fn possible(self, step: Step) -> bool {
         match step {
-            Step::GameFocused
-            | Step::OtherFocused
-            | Step::FocusLeaves
+            Step::GameFocused | Step::OtherFocused | Step::FocusLeaves | Step::GameEnds => !self.covered(),
+            Step::GuideHeld | Step::ListAsked => self.covered() || matches!(self, Self::Game),
+            Step::HalfSecondPasses
             | Step::ViewHeld
             | Step::ViewTapped
-            | Step::PadLost
-            | Step::GameEnds => !self.covered(),
-            Step::HalfSecondPasses => true,
-            Step::GuideTapped => !matches!(self, Self::CommandList),
-            Step::GuideHeld | Step::ListAsked => matches!(self, Self::Game),
-            Step::ListClosed => matches!(self, Self::CommandList),
+            | Step::GuideTapped
+            | Step::BackPressed
+            | Step::PadLost => true,
         }
     }
 }
@@ -166,7 +173,7 @@ impl Step {
             Self::GuideTapped => "Guide tapped",
             Self::GuideHeld => "Guide held",
             Self::ListAsked => "command list asked for",
-            Self::ListClosed => "command list closed",
+            Self::BackPressed => "B pressed",
             Self::PadLost => "controller disconnects",
             Self::GameEnds => "game window goes",
         }
@@ -236,7 +243,7 @@ impl Desktop {
         forwarded
     }
 
-    fn perform(&mut self, step: Step) {
+    fn perform(&mut self, step: Step) -> bool {
         match step {
             Step::GameFocused => {
                 self.focus_windows();
@@ -252,21 +259,22 @@ impl Desktop {
             }
             Step::HalfSecondPasses => self.session.advance(500),
             Step::ViewHeld => {
-                let _forwarded = self.hold(ButtonName::Select, 500);
+                return self.hold(ButtonName::Select, 500);
             }
             Step::ViewTapped => {
-                let _forwarded = self.hold(ButtonName::Select, 0);
+                return self.hold(ButtonName::Select, 0);
             }
             Step::GuideTapped => {
-                let _forwarded = self.hold(ButtonName::Guide, 0);
+                let forwarded = self.hold(ButtonName::Guide, 0);
                 self.session.advance(4000);
+                return forwarded;
             }
             Step::GuideHeld => {
-                let _forwarded = self.hold(ButtonName::Guide, 500);
+                return self.hold(ButtonName::Guide, 500);
             }
             Step::ListAsked => self.session.say("what can i say"),
-            Step::ListClosed => {
-                let _forwarded = self.hold(ButtonName::East, 0);
+            Step::BackPressed => {
+                return self.hold(ButtonName::East, 0);
             }
             Step::PadLost => {
                 self.session.compositor.speech_input(SpeechInput::Disconnected);
@@ -275,6 +283,7 @@ impl Desktop {
             }
             Step::GameEnds => self.session.close_window(GAME),
         }
+        false
     }
 
     fn receiver(&mut self) -> Result<Receiver, String> {
@@ -317,7 +326,12 @@ fn play(steps: &[Step]) -> Result<Vec<usize>, String> {
         if !stage.possible(step) {
             continue;
         }
-        desktop.perform(step);
+        let forwarded = desktop.perform(step);
+        if forwarded != stage.forwards(step) {
+            return Err(format!(
+                "step {index} {step:?} in {stage:?}: its button reached the game: {forwarded}"
+            ));
+        }
         if let Some(row) = TABLE
             .iter()
             .position(|(from, cause, _)| (*from, *cause) == (stage, step))
@@ -348,7 +362,7 @@ fn orders(length: core::ops::Range<usize>) -> impl Strategy<Value = Vec<Step>> {
         5 => Just(Step::GuideTapped),
         3 => Just(Step::GuideHeld),
         3 => Just(Step::ListAsked),
-        5 => Just(Step::ListClosed),
+        5 => Just(Step::BackPressed),
         3 => Just(Step::PadLost),
         1 => Just(Step::GameEnds),
     ];

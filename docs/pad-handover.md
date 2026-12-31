@@ -54,9 +54,14 @@ stateDiagram-v2
     no_window_columns --> other_columns: other window gets focus
     no_window_columns --> no_window: Guide tapped
     menu --> game: Guide tapped
-    command_list --> game: command list closed
+    menu --> game: Guide held
+    menu --> game: B pressed
+    menu --> game: controller disconnects
+    command_list --> game: B pressed
+    command_list --> game_columns: Guide tapped
+    command_list --> menu: Guide held
 ```
 
-The states that end in `columns` are the columns level. While the system menu or the command list is open, the diagram follows only the events that close it. It leaves out opening them when Tehuti has the pad already. A tap on Guide takes in the four seconds after it, in which the face buttons still work together with Guide, and a hold on View takes half a second. That is why both end `focus_gap`.
+The states that end in `columns` are the columns level. The diagram opens the system menu and the command list only over the game, and while one of them is open it leaves out changes of focus. Guide itself never gets to the game. In `focus_gap` the game keeps the pad for half a second. A hold on View takes that half second, and a tap on Guide counts here with the four seconds in which a second button can follow it, so after either of them no window has the pad.
 
 The table behind the diagram is in `crates/compositor/tests/pad_handover/mod.rs`. Its tests play random orders of the events against the compositor and compare every step.
