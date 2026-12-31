@@ -738,8 +738,29 @@ impl Compositor {
             "notices": tehuti_core::overlay::STACK.into_iter().filter_map(|layer| self.overlay_notice(layer)).collect::<Vec<_>>(),
             "update": self.update_scene(),
             "update_confirmation": self.dispatch.update_confirmation_text(),
+            "text_faults": self.text_faults_scene(),
             "desktop_shown": self.desktop_shown(),
             "recording": self.recording_active()})
+    }
+
+    fn text_faults_scene(&self) -> Vec<serde_json::Value> {
+        let on_screen = self.surfaces_on_screen();
+        crate::text_faults::scene(|surface| on_screen.shows(surface))
+    }
+
+    fn surfaces_on_screen(&self) -> SurfacesOnScreen {
+        SurfacesOnScreen {
+            notice: self.visible_notice().is_some(),
+            settings: self.settings().open,
+            list: self
+                .choice_list()
+                .is_some_and(tehuti_core::choice_list::List::is_open),
+            choice: self.choice().is_some_and(tehuti_core::choice::Open::is_open)
+                || self.guide_preview().is_some(),
+            command_overlay: self.command_overlay().is_some(),
+            adjuster: self.adjuster().is_some_and(|gauge| !gauge.is_stepper()),
+            keyboard: self.on_screen_keyboard().is_open(),
+        }
     }
 
     fn speech_scene(&self) -> Option<serde_json::Value> {
@@ -3502,6 +3523,19 @@ impl Compositor {
                 let _hosts_rejection = self.dispatch(DispatchInput::RemoteHosts(vec![
                     "desk-pc".to_owned(),
                     "laptop.tail1234.ts.net".to_owned(),
+                ]));
+            }
+            Fixture::Names => {
+                self.microphone_listing = None;
+                self.configure_controllers(vec![
+                    pad(&"W".repeat(40), "xbox-1", Origin::Usb),
+                    pad("Åå Øø Ææ pad", "switch-2", Origin::Bluetooth),
+                    pad("Pad: (A+B) 100% \"x\" it's", "generic-3", Origin::Dongle),
+                ]);
+                let _rejection = self.dispatch(DispatchInput::Microphones(vec![
+                    mic("long-name", &"M".repeat(40)),
+                    mic("accents", "Åå Øø Ææ"),
+                    mic("marks", "Mic: (A+B) 100% \"x\" it's"),
                 ]));
             }
             Fixture::Update { version } => {
@@ -7340,6 +7374,37 @@ fn write_maximized(pending: &mut smithay::wayland::shell::xdg::ToplevelState, ma
     };
 }
 
+#[derive(Clone, Copy, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag per surface; docs/text-faults.md"
+)]
+struct SurfacesOnScreen {
+    notice: bool,
+    settings: bool,
+    list: bool,
+    choice: bool,
+    command_overlay: bool,
+    adjuster: bool,
+    keyboard: bool,
+}
+
+impl SurfacesOnScreen {
+    const fn shows(self, surface: crate::text_faults::Surface) -> bool {
+        use crate::text_faults::Surface;
+        match surface {
+            Surface::Bar | Surface::Ticker => true,
+            Surface::Notice => self.notice,
+            Surface::Settings => self.settings,
+            Surface::Launcher => !self.choice && self.list,
+            Surface::Choice => self.choice,
+            Surface::CommandOverlay => self.command_overlay,
+            Surface::Adjuster => self.adjuster,
+            Surface::Keyboard => self.keyboard,
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "state_focus_tests.rs"]
 mod focus_tests;
@@ -7390,6 +7455,95 @@ mod tests {
         let logged = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
         assert!(!logged.contains("hunter2"), "{logged}");
         assert!(logged.contains("bytes=22"), "{logged}");
+    }
+
+    fn only(surface: crate::text_faults::Surface) -> super::SurfacesOnScreen {
+        use crate::text_faults::Surface;
+        super::SurfacesOnScreen {
+            notice: surface == Surface::Notice,
+            settings: surface == Surface::Settings,
+            list: surface == Surface::Launcher,
+            choice: surface == Surface::Choice,
+            command_overlay: surface == Surface::CommandOverlay,
+            adjuster: surface == Surface::Adjuster,
+            keyboard: surface == Surface::Keyboard,
+        }
+    }
+
+    fn listed(compositor: &Compositor) -> Vec<String> {
+        compositor
+            .text_faults_scene()
+            .iter()
+            .filter_map(|entry| entry["surface"].as_str().map(str::to_owned))
+            .collect()
+    }
+
+    #[test]
+    fn each_surface_on_screen_lists_its_faults_under_its_own_name() {
+        use crate::text_faults::{Kind, Surface, begin, drawn, note, scene};
+        for surface in Surface::ALL {
+            crate::text_faults::forget_all();
+            let _pass = begin(surface);
+            note(surface, Kind::Missing, "x");
+            drawn(Surface::Ticker, true);
+            let shown = only(surface);
+            for other in Surface::ALL {
+                let expected = other == surface || matches!(other, Surface::Bar | Surface::Ticker);
+                assert_eq!(shown.shows(other), expected, "{surface:?} opens {other:?}");
+            }
+            let entries = scene(|candidate| shown.shows(candidate));
+            assert!(
+                entries.contains(
+                    &serde_json::json!({"surface": surface.name(), "text": "x", "fault": "missing"})
+                ),
+                "{surface:?}: {entries:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_compositor_opening_surfaces_puts_them_in_the_scene() {
+        use tehuti_core::{
+            choice::{Choice, Entry},
+            choice_list::{Candidate, Slots},
+        };
+        type Open = fn(&mut Compositor);
+        let opens: [(&str, Open); 4] = [
+            ("choice", |compositor| {
+                compositor.open_choice(Choice::yes_no("Approve?", Entry::new("Yes"), Entry::new("No")));
+            }),
+            ("launcher", |compositor| {
+                compositor.open_choice_list(Slots {
+                    title: "Choose".into(),
+                    candidates: vec![Candidate {
+                        name: "Example".into(),
+                        meta: None,
+                    }],
+                    action: "Open".into(),
+                    ..Slots::default()
+                });
+            }),
+            ("keyboard", |compositor| {
+                compositor.say(tehuti_protocol::Text::new("keyboard".into()).unwrap());
+            }),
+            ("command_overlay", |compositor| {
+                compositor.say(tehuti_protocol::Text::new("what can I say".into()).unwrap());
+            }),
+        ];
+        for (name, open) in opens {
+            let display: Display<Compositor> = Display::new().unwrap();
+            let mut compositor = Compositor::new(&display.handle()).unwrap();
+            crate::text_faults::forget_all();
+            assert!(
+                !listed(&compositor).iter().any(|listed| listed == name),
+                "{name} closed"
+            );
+            open(&mut compositor);
+            assert!(
+                listed(&compositor).iter().any(|listed| listed == name),
+                "{name} open"
+            );
+        }
     }
 
     #[test]

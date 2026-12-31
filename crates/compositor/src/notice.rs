@@ -1,11 +1,9 @@
 //! A fixed speech notice drawn above client surfaces without taking focus.
 
-use smithay::{
-    backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
-    utils::Transform,
-};
+use smithay::backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer};
 
 use crate::settings::canvas::Canvas;
+use crate::text_faults::Surface;
 
 const FONT_SIZE: usize = 20;
 const PADDING: usize = 8;
@@ -49,8 +47,8 @@ pub fn marked_notice_buffer(text: &str, marked_line: Option<usize>) -> MemoryRen
         i32::try_from(width).unwrap_or(64),
         i32::try_from(height).unwrap_or(32),
     );
-    let Some(mut canvas) = Canvas::new(size) else {
-        return MemoryRenderBuffer::new(Fourcc::Argb8888, size, 1, Transform::Normal, None);
+    let Some(mut canvas) = Canvas::named(size, Surface::Notice) else {
+        return crate::screen_buffer::blank(size);
     };
     canvas.reference(width, height);
     canvas.rectangle(0, 0, width, height, [32, 32, 32, 255]);
@@ -69,10 +67,10 @@ pub fn marked_notice_buffer(text: &str, marked_line: Option<usize>) -> MemoryRen
         );
         if marker == Some(row) {
             let centre = (line_width.saturating_add(2 * PADDING), top.saturating_add(14));
-            draw_dot(&mut canvas.pixels, width, centre);
+            draw_dot(canvas.pixels_mut(), width, centre);
         }
     }
-    MemoryRenderBuffer::from_slice(&canvas.pixels, Fourcc::Argb8888, size, 1, Transform::Normal, None)
+    crate::screen_buffer::text(&canvas.finish(), size, 1)
 }
 
 fn indented(line: &str) -> (usize, &str) {
@@ -101,9 +99,13 @@ fn draw_dot(pixels: &mut [u8], width: usize, centre: (usize, usize)) {
     }
 }
 
+fn image_of(pixels: Vec<u8>, side: u32) -> image::RgbaImage {
+    image::RgbaImage::from_raw(side, side, pixels).unwrap_or_else(|| image::RgbaImage::new(side, side))
+}
+
 fn mouse_notice_buffer() -> MemoryRenderBuffer {
     let pixels = mouse_notice_pixels().unwrap_or_else(|| vec![0; 48 * 48 * 4]);
-    MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (48, 48), 1, Transform::Normal, None)
+    crate::screen_buffer::picture(&image_of(pixels, 48), Fourcc::Argb8888, None)
 }
 
 fn mouse_notice_pixels() -> Option<Vec<u8>> {
@@ -175,5 +177,5 @@ pub fn cursor_buffer() -> MemoryRenderBuffer {
             }
         }
     }
-    MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (24, 24), 1, Transform::Normal, None)
+    crate::screen_buffer::picture(&image_of(pixels, 24), Fourcc::Argb8888, None)
 }

@@ -1,5 +1,6 @@
 """Pixel tolerance must not conceal small displaced details."""
 from pathlib import Path
+import argparse
 import runpy
 import tempfile
 import unittest
@@ -58,3 +59,56 @@ class LauncherLayout(unittest.TestCase):
         self.scene["launcher"]["layout"]["rows"] = [{"y": 150, "height": 400}]
         with self.assertRaisesRegex(AssertionError, "natural height"):
             self.check(self.scene)
+
+
+class TextFaults(unittest.TestCase):
+    def setUp(self):
+        self.check = runpy.run_path(str(Path(__file__).with_name("visual-tests")))["text_faults"]
+
+    def test_a_captured_screen_with_a_text_fault_fails(self):
+        scene = {"text_faults": [{"surface": "notice", "text": "Åpnet", "fault": "missing"}]}
+        found = self.check("notice", scene)
+        self.assertEqual(len(found), 1)
+        self.assertIn("notice", found[0])
+        self.assertIn("Åpnet", found[0])
+        self.assertIn("missing", found[0])
+
+    def test_a_screen_without_faults_passes(self):
+        self.assertEqual(self.check("bar", {"text_faults": []}), [])
+
+
+class FaultToRedJob(unittest.TestCase):
+    def setUp(self):
+        namespace = runpy.run_path(str(Path(__file__).with_name("visual-tests")))
+        self.capture, self.finish = namespace["capture_scene"], namespace["finish"]
+
+    def captured(self, directory, scene):
+        output = Path(directory)
+
+        def drive(command, *rest):
+            if command == "shot":
+                Path(rest[0]).write_bytes(b"picture")
+                return {}
+            return scene
+
+        faults, failures = [], []
+        self.capture(drive, argparse.Namespace(update=False), output, failures, faults, "notice-hard", lambda _: True)
+        return failures, faults
+
+    def test_a_scene_with_a_fault_ends_in_a_failing_exit(self):
+        fault = {"surface": "notice", "text": "Åpnet", "fault": "missing"}
+        with tempfile.TemporaryDirectory() as directory:
+            failures, faults = self.captured(directory, {"text_faults": [fault]})
+        self.assertEqual(len(faults), 1)
+        with self.assertRaises(SystemExit) as raised:
+            self.finish(failures, faults)
+        self.assertIn("Åpnet", str(raised.exception))
+
+    def test_a_scene_without_faults_ends_cleanly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            failures, faults = self.captured(directory, {"text_faults": []})
+        self.finish(failures, faults)
+
+    def test_a_picture_difference_alone_still_fails(self):
+        with self.assertRaises(SystemExit):
+            self.finish(["menu"], [])

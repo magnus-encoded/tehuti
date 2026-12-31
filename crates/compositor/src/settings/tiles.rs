@@ -271,7 +271,7 @@ fn truncate_with_dots(text: &str, max_width: usize, measure: &impl Fn(&str) -> u
     let characters: Vec<char> = text.chars().collect();
     for kept in (0..=characters.len()).rev() {
         let head: String = characters.iter().take(kept).collect();
-        let candidate = format!("{}..", head.trim_end());
+        let candidate = format!("{}…", head.trim_end());
         if measure(&candidate) <= max_width {
             return candidate;
         }
@@ -354,8 +354,8 @@ pub(super) fn wrap(
             if last.is_empty() {
                 drop(lines.pop());
             }
-        } else if measure("..") <= max_width {
-            lines.push("..".to_owned());
+        } else if measure("…") <= max_width {
+            lines.push("…".to_owned());
         }
     }
     lines
@@ -379,7 +379,7 @@ pub(super) fn fit_label(
         lines = wrap(name, max_width, room, &measure);
         if let Some(last) = lines.last_mut() {
             let with_state = |head: &str| measure(&format!("{head} {state}"));
-            let head = truncate_with_dots(last.trim_end_matches('.'), max_width, &with_state);
+            let head = truncate_with_dots(last.trim_end_matches(['.', '…']), max_width, &with_state);
             *last = format!("{head} {state}");
         }
     }
@@ -432,13 +432,37 @@ mod tests {
     }
 
     #[test]
+    fn shortened_text_ends_in_the_ellipsis_character_and_never_in_periods() {
+        let long = "STEELSERIES ARCTIS NOVA PRO WIRELESS MONO HEADSET EDITION";
+        let limit = text_width_limit(100);
+        let measure = |line: &str| tile_text_width(line, 8);
+        let fit = ellipsize(long, limit, measure);
+        assert!(fit.ends_with('\u{2026}') && !fit.contains(".."), "{fit}");
+        let lines = wrap(long, limit, 2, measure);
+        assert!(
+            lines.last().is_some_and(|line| line.ends_with('\u{2026}')),
+            "{lines:?}"
+        );
+        assert!(lines.iter().all(|line| !line.contains("..")), "{lines:?}");
+        let narrow = wrap("MMMMMMMMMMMMMMMM", measure("M"), 1, measure);
+        assert!(narrow.iter().all(|line| !line.contains("..")), "{narrow:?}");
+        let labels = page_label(long, "OFF", &["HEARS ITSELF"]);
+        assert!(labels.iter().all(|line| !line.contains("..")), "{labels:?}");
+        assert_eq!(
+            ellipsize("A path ending in ..", 10_000, measure),
+            "A path ending in ..",
+            "kept as written"
+        );
+    }
+
+    #[test]
     fn a_long_name_gives_way_to_its_state_and_source() {
         let long = "STEELSERIES ARCTIS NOVA PRO WIRELESS MONO HEADSET EDITION";
         let lines = page_label(long, "OFF", &["HEARS ITSELF"]);
         assert_eq!(lines.len(), LABEL_LINES);
         assert_eq!(lines.last().map(String::as_str), Some("HEARS ITSELF"));
         assert!(
-            lines.get(1).is_some_and(|line| line.ends_with(".. OFF")),
+            lines.get(1).is_some_and(|line| line.ends_with("… OFF")),
             "{lines:?}"
         );
         assert!(
@@ -565,7 +589,7 @@ mod tests {
             let fit = ellipsize(&text, limit, |line| tile_text_width(line, points));
             prop_assert!(tile_text_width(&fit, points) <= limit);
             if fit != text {
-                prop_assert!(fit.ends_with(".."));
+                prop_assert!(fit.ends_with('…'));
             }
         }
 

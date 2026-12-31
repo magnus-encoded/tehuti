@@ -1,20 +1,17 @@
 //! Artwork for the shared choice overlay: diamond, double diamond and list.
 
 use crate::settings::canvas::Canvas;
+use crate::text_faults::Surface;
 use core::fmt::Write;
 use smithay::{
-    backend::{
-        allocator::Fourcc,
-        renderer::{
-            ImportMem, Renderer,
-            element::{
-                Kind,
-                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
-            },
+    backend::renderer::{
+        ImportMem, Renderer,
+        element::{
+            Kind,
+            memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
         },
     },
     output::Output,
-    utils::Transform,
 };
 use tehuti_core::{
     choice::{Entry, Layout, Open, Slot},
@@ -100,22 +97,15 @@ impl Buffer {
         }) {
             self.cached = chords
                 .map_or_else(
-                    || raster(open, family, size),
-                    |set| guide_raster(set, family, size),
+                    || judged_raster(open, family, size),
+                    |set| judged_guide_raster(set, family, size),
                 )
-                .map(|pixels| Artwork {
+                .map(|drawing| Artwork {
                     chords,
                     open: open.clone(),
                     family,
                     size,
-                    buffer: MemoryRenderBuffer::from_slice(
-                        &pixels,
-                        Fourcc::Argb8888,
-                        size,
-                        1,
-                        Transform::Normal,
-                        None,
-                    ),
+                    buffer: crate::screen_buffer::text(&drawing, size, 1),
                 });
         }
         let Some(Artwork { buffer, .. }) = &self.cached else {
@@ -202,18 +192,26 @@ fn guide_svg(chords: tehuti_core::guide_preview::ChordSet) -> Option<String> {
 
 /// Guide action icons on four segments, with controller glyphs on their rims.
 #[must_use]
+pub fn guide_raster(
+    chords: tehuti_core::guide_preview::ChordSet,
+    family: PadFamily,
+    size: (i32, i32),
+) -> Option<Vec<u8>> {
+    judged_guide_raster(chords, family, size).map(crate::screen_buffer::Judged::into_bytes)
+}
+
 #[expect(
     clippy::cast_precision_loss,
     clippy::as_conversions,
     clippy::float_arithmetic,
     reason = "SVG reference coordinates scale to validated output dimensions"
 )]
-pub fn guide_raster(
+fn judged_guide_raster(
     chords: tehuti_core::guide_preview::ChordSet,
     family: PadFamily,
     size: (i32, i32),
-) -> Option<Vec<u8>> {
-    let mut canvas = Canvas::new(size)?;
+) -> Option<crate::screen_buffer::Judged> {
+    let mut canvas = Canvas::named(size, Surface::Choice)?;
     canvas.reference(REFERENCE.0, REFERENCE.1);
     let source = guide_svg(chords)?;
     let tree = resvg::usvg::Tree::from_str(&source, &resvg::usvg::Options::default()).ok()?;
@@ -223,11 +221,13 @@ pub fn guide_raster(
         resvg::tiny_skia::Transform::from_scale(size.0 as f32 / 1920.0, size.1 as f32 / 1080.0),
         &mut pixmap.as_mut(),
     );
-    canvas.pixels = pixmap
-        .pixels()
-        .iter()
-        .flat_map(|pixel| [pixel.blue(), pixel.green(), pixel.red(), pixel.alpha()])
-        .collect();
+    canvas.replace_pixels(
+        pixmap
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.blue(), pixel.green(), pixel.red(), pixel.alpha()])
+            .collect(),
+    );
     for ((x, y), button) in GUIDE_CENTRES
         .into_iter()
         .zip(tehuti_core::guide_preview::FACE_BUTTONS)
@@ -240,16 +240,20 @@ pub fn guide_raster(
             false,
         );
     }
-    Some(canvas.pixels)
+    Some(canvas.finish())
 }
 
 /// Premultiplied BGRA artwork covering an output of `size`, transparent around the choice.
 #[must_use]
 pub fn raster(open: &Open, family: PadFamily, size: (i32, i32)) -> Option<Vec<u8>> {
+    judged_raster(open, family, size).map(crate::screen_buffer::Judged::into_bytes)
+}
+
+fn judged_raster(open: &Open, family: PadFamily, size: (i32, i32)) -> Option<crate::screen_buffer::Judged> {
     if !open.is_open() {
         return None;
     }
-    let mut canvas = Canvas::new(size)?;
+    let mut canvas = Canvas::named(size, Surface::Choice)?;
     canvas.reference(REFERENCE.0, REFERENCE.1);
     match open.layout() {
         Layout::Diamond => paint_diamonds(&mut canvas, open, family, &[open.slots(family)]),
@@ -262,7 +266,7 @@ pub fn raster(open: &Open, family: PadFamily, size: (i32, i32)) -> Option<Vec<u8
         }
         Layout::List => paint_list(&mut canvas, open, family),
     }
-    Some(canvas.pixels)
+    Some(canvas.finish())
 }
 
 /// The rectangle a diamond slot's card fills, around a diamond centred at `centre`.
@@ -613,22 +617,9 @@ fn paint_scrollbar(canvas: &mut Canvas, top: usize, count: usize, visible: &core
 }
 
 fn paint_symbol(canvas: &mut Canvas, corner: (usize, usize), entry: &Entry) -> usize {
-    let Some(glyph) = entry
-        .symbol
-        .as_deref()
-        .and_then(|symbol| symbol.chars().next())
-        .and_then(crate::pictograms::glyph)
-    else {
+    let Some(symbol) = entry.symbol.as_deref().and_then(|symbol| symbol.chars().next()) else {
         return 0;
     };
-    for (column, row) in crate::pictograms::lit(glyph) {
-        canvas.rectangle(
-            corner.0.saturating_add(column.saturating_mul(4)),
-            corner.1.saturating_add(row.saturating_mul(4)),
-            4,
-            4,
-            [110, 198, 244, 255],
-        );
-    }
+    canvas.bitmap_glyph(corner, (symbol, 4), [110, 198, 244, 255]);
     GLYPH.saturating_add(14)
 }
