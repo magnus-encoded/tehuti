@@ -1,11 +1,11 @@
 //! Faults the drawing code notes while it draws text; the rules are in docs/text-faults.md.
 
-use std::{
-    cell::RefCell,
-    collections::{BTreeMap, BTreeSet},
-};
+use core::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const INK_MIN: u8 = 16;
+
+pub const OVERHANG: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
@@ -57,7 +57,7 @@ pub fn note(surface: &'static str, kind: Kind, text: &str) {
 }
 
 #[must_use]
-pub fn of(surface: &str) -> Vec<Fault> {
+pub fn faults_of(surface: &str) -> Vec<Fault> {
     LOG.with_borrow(|log| {
         log.iter()
             .filter(|(name, _)| **name == surface)
@@ -93,9 +93,9 @@ mod tests {
         begin("unit-surface");
         note("unit-surface", Kind::Cut, "text");
         note("unit-surface", Kind::Cut, "text");
-        assert_eq!(of("unit-surface").len(), 1, "one entry");
+        assert_eq!(faults_of("unit-surface").len(), 1, "one entry");
         begin("unit-surface");
-        assert!(of("unit-surface").is_empty(), "forgotten");
+        assert!(faults_of("unit-surface").is_empty(), "forgotten");
     }
 
     #[test]

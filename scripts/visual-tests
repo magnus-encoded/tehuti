@@ -222,7 +222,7 @@ steps = [{{ icon = "book", target = {{ kind = "action", value = {{ type = "notic
             drive("stop")
             socket = work / "crowd/tehuti-drive.sock"
             titles = ["W" * 40, "Åå Øø Ææ", "Notes: (a+b), 100% it's"] + [f"Window {number}" for number in range(11)]
-            windows = "; ".join(
+            windows = " ".join(
                 f"foot --config=/dev/null --override=csd.size=0 --title={json.dumps(title, ensure_ascii=False)} sleep 300 &"
                 for title in titles)
             drive("start", str(contexts), "--headless", "--size", "1280x720", "--", "sh", "-c", f"{windows} wait")

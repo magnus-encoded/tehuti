@@ -8,7 +8,7 @@ use smithay::{
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     utils::Transform,
 };
-use tehuti::text_faults::{Kind, of};
+use tehuti::text_faults::{Kind, faults_of};
 use tehuti_core::{
     Level, State,
     bar::{Bar, Segment, Tone},
@@ -86,45 +86,53 @@ fn draw_keyboard(keyboard: &Keyboard) -> TestResult {
 }
 
 fn missing(surface: &str) -> bool {
-    of(surface).iter().any(|fault| fault.kind == Kind::Missing)
+    faults_of(surface).iter().any(|fault| fault.kind == Kind::Missing)
 }
 
 #[test]
 fn a_character_without_a_glyph_is_reported() -> TestResult {
     let _buffer = tehuti::notice::notice_buffer(&format!("a{ABSENT}b"));
-    assert!(missing("notice"), "notice: {:?}", of("notice"));
+    assert!(missing("notice"), "notice: {:?}", faults_of("notice"));
     let _buffer = tehuti::notice::notice_buffer("Åå Øø Ææ ⏎ ← +");
-    assert!(of("notice").is_empty(), "drawn whole: {:?}", of("notice"));
+    assert!(
+        faults_of("notice").is_empty(),
+        "drawn whole: {:?}",
+        faults_of("notice")
+    );
 
     draw_bar(&columns_bar().with_windows(windows(2, ABSENT)), 1280)?;
-    assert!(missing("bar"), "bar: {:?}", of("bar"));
+    assert!(missing("bar"), "bar: {:?}", faults_of("bar"));
     draw_bar(&columns_bar().with_windows(windows(2, "Åå Øø Ææ ⏎")), 1280)?;
-    assert!(!missing("bar"), "bar drawn whole: {:?}", of("bar"));
+    assert!(!missing("bar"), "bar drawn whole: {:?}", faults_of("bar"));
 
     let entry = Entry {
         trigger: vec![Piece::Text(ABSENT.into())],
         result: vec![Piece::Key("⏎".into())],
     };
     let _strip = tehuti::ticker_strip::Strip::paint(&[entry]);
-    assert!(missing("ticker"), "ticker: {:?}", of("ticker"));
+    assert!(missing("ticker"), "ticker: {:?}", faults_of("ticker"));
     assert_eq!(
-        of("ticker").len(),
+        faults_of("ticker").len(),
         1,
         "the key symbol is known: {:?}",
-        of("ticker")
+        faults_of("ticker")
     );
 
     let mut keyboard = Keyboard::default();
     keyboard.open();
     keyboard.dictate(ABSENT);
     draw_keyboard(&keyboard)?;
-    assert!(missing("keyboard"), "keyboard: {:?}", of("keyboard"));
+    assert!(missing("keyboard"), "keyboard: {:?}", faults_of("keyboard"));
     keyboard.dictate("Åå");
     let mut plain = Keyboard::default();
     plain.open();
     plain.dictate("Åå Øø Ææ");
     draw_keyboard(&plain)?;
-    assert!(!missing("keyboard"), "keyboard drawn whole: {:?}", of("keyboard"));
+    assert!(
+        !missing("keyboard"),
+        "keyboard drawn whole: {:?}",
+        faults_of("keyboard")
+    );
     Ok(())
 }
 
@@ -132,9 +140,9 @@ fn a_character_without_a_glyph_is_reported() -> TestResult {
 fn shortened_bar_text_is_not_cut() -> TestResult {
     draw_bar(&columns_bar().with_windows(windows(3, &"W".repeat(60))), 1280)?;
     assert!(
-        of("bar").iter().all(|fault| fault.kind != Kind::Cut),
+        faults_of("bar").iter().all(|fault| fault.kind != Kind::Cut),
         "bar: {:?}",
-        of("bar")
+        faults_of("bar")
     );
     Ok(())
 }
@@ -153,21 +161,21 @@ fn status_without_room_on_the_bar_is_reported() -> TestResult {
         .with_feedback(feedback);
     draw_bar(&full, 1280)?;
     assert!(
-        of("bar").iter().all(|fault| fault.kind != Kind::Hidden),
+        faults_of("bar").iter().all(|fault| fault.kind != Kind::Hidden),
         "room enough: {:?}",
-        of("bar")
+        faults_of("bar")
     );
     draw_bar(&full, 120)?;
     assert!(
-        of("bar").iter().any(|fault| fault.kind == Kind::Hidden),
+        faults_of("bar").iter().any(|fault| fault.kind == Kind::Hidden),
         "no room: {:?}",
-        of("bar")
+        faults_of("bar")
     );
     draw_bar(&columns_bar().with_windows(windows(20, "Window")), 300)?;
     assert!(
-        of("bar").iter().all(|fault| fault.kind != Kind::Hidden),
+        faults_of("bar").iter().all(|fault| fault.kind != Kind::Hidden),
         "window chips may be left out: {:?}",
-        of("bar")
+        faults_of("bar")
     );
     Ok(())
 }

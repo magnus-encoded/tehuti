@@ -169,10 +169,10 @@ impl Canvas {
         for (text, colour) in runs {
             layout.append(&[self.font], &TextStyle::with_user_data(text, pixels, 0, *colour));
         }
-        let text: String = runs.iter().map(|(text, _)| *text).collect();
+        let whole: String = runs.iter().map(|(part, _)| *part).collect();
         let (mut outside, mut touching) = (false, false);
         for glyph in layout.glyphs() {
-            self.note_missing(glyph.parent, &text);
+            self.note_missing(glyph.parent, &whole);
             let (_, coverage) = self.font.rasterize_config(glyph.key);
             for (index, alpha) in coverage.into_iter().enumerate() {
                 let column =
@@ -184,7 +184,17 @@ impl Canvas {
                     && row >= (top as f32 * self.scale.1) as usize
                     && row < (top.saturating_add(height) as f32 * self.scale.1) as usize;
                 if alpha >= crate::text_faults::INK_MIN {
-                    outside |= !inside || column >= self.width || row >= self.height;
+                    let reach = crate::text_faults::OVERHANG;
+                    outside |= !(column.saturating_add(reach) >= (left as f32 * self.scale.0) as usize
+                        && column
+                            < ((left.saturating_add(width) as f32 * self.scale.0) as usize)
+                                .saturating_add(reach)
+                        && row.saturating_add(reach) >= (top as f32 * self.scale.1) as usize
+                        && row
+                            < ((top.saturating_add(height) as f32 * self.scale.1) as usize)
+                                .saturating_add(reach))
+                        || column >= self.width
+                        || row >= self.height;
                     touching |= crate::text_faults::on_edge(column, row, self.width, self.height);
                 }
                 if inside {
@@ -192,7 +202,7 @@ impl Canvas {
                 }
             }
         }
-        self.note_ink(&text, outside, touching);
+        self.note_ink(&whole, outside, touching);
         pen + runs
             .iter()
             .flat_map(|(text, _)| text.chars())
@@ -429,10 +439,11 @@ impl Canvas {
                 let column = origin_x.saturating_add(index.checked_rem(glyph.width).unwrap_or_default());
                 let row = origin_y.saturating_add(index.checked_div(glyph.width).unwrap_or_default());
                 if alpha >= crate::text_faults::INK_MIN {
-                    outside |= column < box_pixels.0
-                        || column >= box_pixels.2
-                        || row < box_pixels.1
-                        || row >= box_pixels.3
+                    let reach = crate::text_faults::OVERHANG;
+                    outside |= column.saturating_add(reach) < box_pixels.0
+                        || column >= box_pixels.2.saturating_add(reach)
+                        || row.saturating_add(reach) < box_pixels.1
+                        || row >= box_pixels.3.saturating_add(reach)
                         || column >= self.width
                         || row >= self.height;
                     touching |= crate::text_faults::on_edge(column, row, self.width, self.height);
@@ -765,7 +776,14 @@ impl Canvas {
                 let inside = column < (x.saturating_add(width) as f32 * self.scale.0) as usize
                     && row < (y.saturating_add(height) as f32 * self.scale.1) as usize;
                 if alpha >= crate::text_faults::INK_MIN {
-                    outside |= !inside || column >= self.width || row >= self.height;
+                    let reach = crate::text_faults::OVERHANG;
+                    outside |= column
+                        >= ((x.saturating_add(width) as f32 * self.scale.0) as usize).saturating_add(reach)
+                        || row
+                            >= ((y.saturating_add(height) as f32 * self.scale.1) as usize)
+                                .saturating_add(reach)
+                        || column >= self.width
+                        || row >= self.height;
                     touching |= crate::text_faults::on_edge(column, row, self.width, self.height);
                 }
                 if inside {
@@ -930,13 +948,13 @@ fn blend_pixel(pixel: &mut [u8], color: [u8; 4], alpha: u8) {
 #[cfg(test)]
 mod tests {
     use super::Canvas;
-    use crate::text_faults::{Kind, of};
+    use crate::text_faults::{Kind, faults_of};
     use proptest::prelude::*;
 
     const WHITE: [u8; 4] = [255; 4];
 
     fn kinds(surface: &str) -> Vec<Kind> {
-        of(surface).iter().map(|fault| fault.kind).collect()
+        faults_of(surface).iter().map(|fault| fault.kind).collect()
     }
 
     #[test]
@@ -954,7 +972,11 @@ mod tests {
         }
         let mut canvas = Canvas::named((1280, 720), "unit-missing").expect("canvas");
         canvas.line((100, 100, 400, 40), &[("Åå Øø Ææ ⏎ ← +", WHITE)], 20);
-        assert!(of("unit-missing").is_empty(), "{:?}", of("unit-missing"));
+        assert!(
+            faults_of("unit-missing").is_empty(),
+            "{:?}",
+            faults_of("unit-missing")
+        );
     }
 
     #[test]
@@ -962,20 +984,32 @@ mod tests {
         let long = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW";
         let mut canvas = Canvas::named((1280, 720), "unit-cut").expect("canvas");
         canvas.line((100, 100, 200, 40), &[(long, WHITE)], 20);
-        assert!(kinds("unit-cut").contains(&Kind::Cut), "{:?}", of("unit-cut"));
+        assert!(
+            kinds("unit-cut").contains(&Kind::Cut),
+            "{:?}",
+            faults_of("unit-cut")
+        );
         let mut canvas = Canvas::named((1280, 720), "unit-cut").expect("canvas");
         canvas.ellipsized_line((100, 100, 200, 40), &[(long, WHITE)], 20);
-        assert!(!kinds("unit-cut").contains(&Kind::Cut), "{:?}", of("unit-cut"));
+        assert!(
+            !kinds("unit-cut").contains(&Kind::Cut),
+            "{:?}",
+            faults_of("unit-cut")
+        );
         let mut canvas = Canvas::named((1280, 720), "unit-cut").expect("canvas");
         canvas.centred_within((100, 100, 40, 40), (240, 240), long, 20, WHITE);
         assert!(
             kinds("unit-cut").contains(&Kind::Cut),
             "tile: {:?}",
-            of("unit-cut")
+            faults_of("unit-cut")
         );
         let mut canvas = Canvas::named((1280, 720), "unit-edge").expect("canvas");
         canvas.text(0, 100, "W", 2, WHITE);
-        assert!(kinds("unit-edge").contains(&Kind::Edge), "{:?}", of("unit-edge"));
+        assert!(
+            kinds("unit-edge").contains(&Kind::Edge),
+            "{:?}",
+            faults_of("unit-edge")
+        );
     }
 
     proptest! {
@@ -983,7 +1017,7 @@ mod tests {
         fn text_shortened_by_an_ellipsis_is_never_cut(text in "[A-Za-z0-9 ]{0,60}", width in 40_usize..600) {
             let mut canvas = Canvas::named((1280, 720), "unit-prop").expect("canvas");
             canvas.ellipsized_line((100, 100, width, 40), &[(text.as_str(), WHITE)], 20);
-            prop_assert!(!kinds("unit-prop").contains(&Kind::Cut), "{:?}", of("unit-prop"));
+            prop_assert!(!kinds("unit-prop").contains(&Kind::Cut), "{:?}", faults_of("unit-prop"));
         }
     }
 }
