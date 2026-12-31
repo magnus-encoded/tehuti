@@ -855,9 +855,9 @@ for line in sys.stdin:
         });
     }
     session.say("zebra quartz umbrella");
-    let deadline = Instant::now().checked_add(Duration::from_secs(10)).unwrap();
+    let answer_deadline = Instant::now().checked_add(Duration::from_secs(10)).unwrap();
     while session.takes().is_empty() {
-        assert!(Instant::now() < deadline, "the plugin never answered");
+        assert!(Instant::now() < answer_deadline, "the plugin never answered");
         event_loop
             .dispatch(Duration::from_millis(5), &mut session.compositor)
             .unwrap();
