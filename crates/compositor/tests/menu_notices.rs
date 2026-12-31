@@ -1,4 +1,3 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 #![cfg(test)]
 
 use smithay::reexports::wayland_server::Display;
@@ -79,6 +78,7 @@ proptest::proptest! {
     }
 }
 
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 fn check_config_notice(text: &str) -> String {
     let directory = tempfile::tempdir().unwrap();
     let notice = menu_notice(directory.path(), text);

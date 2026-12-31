@@ -95,7 +95,6 @@ pub fn terminate(child: &mut Child, process_group: bool) {
 }
 
 #[cfg(test)]
-#[expect(clippy::disallowed_methods, reason = "test fixture")]
 mod tests {
     use super::*;
     use std::os::unix::process::ExitStatusExt;
@@ -117,6 +116,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn children_receive_term_and_stubborn_children_receive_kill() {
         for (handler, expected) in [("raise SystemExit(0)", Some(0)), ("pass", None)] {
             let directory = tempfile::tempdir().unwrap();

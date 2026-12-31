@@ -1,4 +1,3 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! GPU memory stays bounded while windows are created, resized and destroyed.
 
 #[cfg(test)]
@@ -320,6 +319,7 @@ mod gpu_memory_soak {
     }
 
     /// This process's GPU memory in MiB as `nvidia-smi` reports it, if it does.
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn gpu_mib() -> Option<u64> {
         let output = std::process::Command::new("nvidia-smi").output().ok()?;
         let pid = std::process::id().to_string();

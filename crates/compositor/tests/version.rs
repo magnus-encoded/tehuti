@@ -1,4 +1,3 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! Version queries work without a desktop or runtime directory.
 
 #[path = "../build_metadata.rs"]
@@ -22,6 +21,7 @@ mod version {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn version_flags_exit_before_starting_the_compositor() {
         for flag in ["--version", "-V"] {
             let output = Command::new(env!("CARGO_BIN_EXE_tehuti"))

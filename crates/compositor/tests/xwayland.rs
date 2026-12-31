@@ -1,4 +1,3 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 #[cfg(test)]
 mod xwayland {
     use std::path::PathBuf;
@@ -70,6 +69,7 @@ mod xwayland {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn child_environment_overrides_display_and_removes_it_in_wayland_only_mode() {
         let mut command = std::process::Command::new("application");
         let _command = command.env("DISPLAY", ":99");
@@ -85,6 +85,7 @@ mod xwayland {
         );
     }
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn x11_java_applications_are_told_that_windows_have_no_frame() {
         let mut command = std::process::Command::new("application");
         tehuti::child_process::set_display(&mut command, Some(std::ffi::OsStr::new(":2")));
@@ -134,6 +135,7 @@ mod xwayland {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn discovery_and_child_environments_work_without_inherited_x11_state() {
         use std::os::unix::fs::PermissionsExt as _;
         let directory = tempfile::tempdir().unwrap();
@@ -242,6 +244,7 @@ mod xwayland {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn x11_clients_receive_the_configured_keymap_and_layout_changes() {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "xwayland::isolated_keymap_probe", "--nocapture"])
@@ -257,6 +260,7 @@ mod xwayland {
         );
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn received_keymap(display: &str) -> Option<smithay::input::keyboard::xkb::Keymap> {
         use smithay::input::keyboard::xkb;
         let output = std::process::Command::new("xkbcomp")

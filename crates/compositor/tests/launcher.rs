@@ -1,4 +1,3 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 #[cfg(test)]
 mod tests {
     use smithay::reexports::wayland_server::Display;
@@ -6,6 +5,7 @@ mod tests {
     use tehuti_protocol::{ButtonName, ButtonState, Event, Text};
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn launcher_artwork_keeps_icons_with_ranked_routes_at_both_screen_sizes()
     -> Result<(), Box<dyn core::error::Error>> {
         const PROBE: &str = "TEHUTI_LAUNCHER_ICON_PROBE";

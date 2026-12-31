@@ -1,4 +1,3 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 #![cfg(test)]
 
 pub mod harness;
@@ -1205,6 +1204,7 @@ fn using_a_closing_window_ends_the_close() {
 struct StalledClient(std::process::Child);
 
 impl StalledClient {
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn start(session: &mut Session) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("display");

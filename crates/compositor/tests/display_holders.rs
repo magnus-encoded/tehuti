@@ -1,4 +1,3 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! The pad closes the program holding the display, and leaving the session warns about it.
 
 #[cfg(test)]
@@ -12,6 +11,7 @@ mod display_holders {
     const DEVICE: &str = "/dev/dri/card-example";
 
     /// Runs `probe` in a child test process with no user menu file or programs.
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn isolated(probe: &str) {
         let directory = tempfile::tempdir().unwrap();
         let output = std::process::Command::new(std::env::current_exe().unwrap())
@@ -99,6 +99,7 @@ mod display_holders {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn close_probe() {
         if std::env::var_os("TEHUTI_TEST_HOLDER_MENU").is_none() {
             return;

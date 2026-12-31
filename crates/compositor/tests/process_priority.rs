@@ -1,4 +1,3 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 #![cfg(test)]
 
 use core::time::Duration;
@@ -16,6 +15,7 @@ struct ChildGuard {
 }
 
 impl Drop for ChildGuard {
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn drop(&mut self) {
         let _stopped = Command::new(env!("CARGO_BIN_EXE_tehuti-drive"))
             .arg("--socket")
@@ -27,6 +27,7 @@ impl Drop for ChildGuard {
     }
 }
 
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 fn wait_for_scene(child: &mut Child, socket: &Path, log_path: &Path) {
     let deadline = std::time::Instant::now()
         .checked_add(Duration::from_secs(10))
@@ -57,6 +58,7 @@ fn wait_for_scene(child: &mut Child, socket: &Path, log_path: &Path) {
     }
 }
 
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 fn run_headless_session(nice_increment: Option<i32>) -> String {
     let root = tempfile::tempdir().unwrap();
     let config = root.path().join("config");

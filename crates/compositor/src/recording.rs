@@ -880,7 +880,6 @@ impl Drop for Encoder {
 }
 
 #[cfg(test)]
-#[expect(clippy::disallowed_methods, reason = "test fixture")]
 mod tests {
     use core::time::Duration;
 
@@ -952,6 +951,7 @@ mod tests {
     /// Runs the production command on real ffmpeg, with each pulse input replaced by a tone the
     /// way the pulse demuxer stamps it: on the wall clock, here starting 500 ms after `wall_start`.
     /// Returns where the tone begins in the recorded file.
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn tone_start_in_recording(folder: &std::path::Path) -> Duration {
         use std::io::Write as _;
         let wall_start = std::time::SystemTime::now()

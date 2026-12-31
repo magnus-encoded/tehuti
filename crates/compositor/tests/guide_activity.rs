@@ -1,4 +1,3 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 #![cfg(test)]
 
 use proptest::prelude::*;
@@ -194,6 +193,7 @@ proptest! {
 }
 
 #[test]
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 fn older_activity_logs_are_still_read() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("activity.jsonl");

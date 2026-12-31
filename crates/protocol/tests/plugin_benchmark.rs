@@ -1,4 +1,3 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 #[cfg(test)]
 mod tests {
     use core::time::Duration;
@@ -39,6 +38,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn button_and_axis_workloads_cross_headless_child_stdio() -> Result<(), Box<dyn core::error::Error>> {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_plugin-benchmark"))
             .args(["--samples", "2"])

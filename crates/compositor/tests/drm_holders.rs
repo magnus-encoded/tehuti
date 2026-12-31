@@ -1,4 +1,3 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! Holder detection on a fake `/proc`, and the busy-device message.
 
 use std::{fs, os::unix::fs::symlink, path::Path};
@@ -135,6 +134,7 @@ mod closing {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn terminate_ends_a_program_that_handles_the_signal_by_default() {
         let mut child = std::process::Command::new("sleep").arg("60").spawn().unwrap();
         tehuti::drm_holders::terminate(child.id()).unwrap();

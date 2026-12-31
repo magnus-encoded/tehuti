@@ -1,10 +1,10 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 use serde_json::Value;
 use std::{
     path::Path,
     process::{Command, Output},
 };
 
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 fn run_drive(socket: &Path, arguments: &[&str]) -> std::io::Result<Output> {
     Command::new(env!("CARGO_BIN_EXE_tehuti-drive"))
         .arg("--socket")
@@ -278,6 +278,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn typed_speech_startup_recovers_stale_fifos_and_preserves_other_files() {
         use std::os::unix::fs::FileTypeExt as _;
         for stale_fifo in [true, false] {
@@ -458,6 +459,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn headless_brightness_fixture_drives_and_captures_the_gauge() {
         let help = Command::new(env!("CARGO_BIN_EXE_tehuti-drive"))
             .arg("--help")

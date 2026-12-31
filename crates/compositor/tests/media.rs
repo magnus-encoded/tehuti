@@ -1,4 +1,3 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 #![cfg(test)]
 
 use core::time::Duration;
@@ -30,6 +29,7 @@ impl Drop for Bus {
 }
 
 impl Bus {
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn start() -> Self {
         let daemon = Command::new("dbus-daemon")
             .args(["--session", "--nofork", "--print-address=1"])

@@ -1,4 +1,3 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! Contexts reuse sections from `shared/<name>.toml` through `include = ["<name>"]`.
 
 #[cfg(test)]
@@ -24,6 +23,7 @@ mod shared_sections {
         loaded.iter().find(|context| context.app_id() == name)
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn share(directory: &Path, arguments: &[&str]) -> std::process::Output {
         Command::new(env!("CARGO_BIN_EXE_tehuti"))
             .arg("config")

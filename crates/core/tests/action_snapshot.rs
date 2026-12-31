@@ -1,10 +1,10 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 #[cfg(test)]
 mod tests {
     use std::path::Path;
     use std::process::Command;
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn snapshot_diff_reports_added_lost_and_renamed() -> Result<(), Box<dyn core::error::Error>> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let output = Command::new("python3")

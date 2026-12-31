@@ -22,6 +22,7 @@ fn mode(value: &str) -> Result<Mode, &'static str> {
     Mode::parse(Some(OsStr::new(value)))
 }
 
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 fn refused_start(variables: &[(&str, &str)]) -> String {
     let root = tempfile::tempdir().unwrap();
     let output = Process::new("timeout")

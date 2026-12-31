@@ -1,4 +1,3 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! Smoke test for the recorder's real encode path: the real `ffmpeg` records moving content for a
 //! few seconds, and the file and timeline are checked. Skipped where `ffmpeg` or `ffprobe` is absent.
 #[cfg(test)]
@@ -35,6 +34,7 @@ mod recording_smoke {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn a_real_ffmpeg_take_has_moving_frames_wall_length_and_a_stop_line() {
         if std::env::var_os(PROBE).is_some() {
             record_in_probe();
@@ -131,6 +131,7 @@ mod recording_smoke {
         );
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn check_take(folder: &Path, ffmpeg: &Path, ffprobe: &Path) {
         let video = folder.join("video.mp4");
         // 1. The frames in the file differ from each other.

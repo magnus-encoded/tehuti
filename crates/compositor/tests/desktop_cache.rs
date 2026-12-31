@@ -1,10 +1,10 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! Desktop entry cache reads use the startup snapshot.
 
 #[cfg(test)]
 mod desktop_cache {
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn cache_reads_do_not_rescan_removed_entries() {
         let directory = tempfile::tempdir().unwrap();
         let applications = directory.path().join("applications");

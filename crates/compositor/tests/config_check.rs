@@ -1,4 +1,3 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! `tehuti --check-config` reports what the real parsers reject and what routing never reaches.
 
 #[cfg(test)]
@@ -8,6 +7,7 @@ mod config_check {
     use tehuti::config_check::{Severity, check};
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn check_config_rejects_an_empty_title_pattern() {
         let directory = tempfile::tempdir().unwrap();
         write(
@@ -190,6 +190,7 @@ order = 1
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn neovim_example_context_passes_check_config() {
         let directory = tempfile::tempdir().unwrap();
         write(
@@ -211,6 +212,7 @@ order = 1
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn tmux_example_passes_check_config_with_no_errors_or_warnings() {
         let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
         let report = check(&examples);
@@ -483,6 +485,7 @@ order = 1
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn reserved_unit_verbs_warn_but_unrelated_phrases_remain_reachable() {
         let directory = tempfile::tempdir().unwrap();
         write(
@@ -518,6 +521,7 @@ order = 1
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn invalid_window_widths_are_errors_and_valid_ones_are_not() {
         for bad in ["\"3/2\"", "\"0/3\"", "\"two\"", "1.5", "0.0", "-5", "0"] {
             let directory = tempfile::tempdir().unwrap();
@@ -566,6 +570,7 @@ order = 1
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn generated_contexts_without_gated_fields_pass_the_current_parser() {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/fixtures/generate-context");
         for parser in ["supertux2", "mgba"] {
@@ -603,6 +608,7 @@ order = 1
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn the_binary_exits_non_zero_on_errors_and_zero_on_warnings() {
         let directory = broken_config();
         let output = Command::new(env!("CARGO_BIN_EXE_tehuti"))
@@ -629,6 +635,7 @@ order = 1
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn the_default_directory_is_tehuti_under_the_config_home() {
         let config_home = tempfile::tempdir().unwrap();
         write(config_home.path(), "tehuti/broken/context.toml", "not toml [");
@@ -679,6 +686,7 @@ const TAKEN_FIRST: [&str; 4] = [
     clippy::tests_outside_test_module,
     reason = "the acceptance check runs it by its exact top-level name"
 )]
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 fn check_config_warns_on_context_phrases_the_core_takes_first() {
     let directory = tempfile::tempdir().unwrap();
     let speech = TAKEN_FIRST

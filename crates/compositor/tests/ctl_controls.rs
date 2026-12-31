@@ -1,4 +1,3 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 use serde_json::json;
 use tests::isolated;
 
@@ -676,6 +675,7 @@ mod tests {
         clippy::redundant_pub_crate,
         reason = "only the top-level acceptance tests share this fixture"
     )]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     pub(super) fn isolated(check: impl FnOnce(&mut Session)) {
         if std::env::var_os("TEHUTI_CTL_CONTROLS_TEST").is_none() {
             let root = tempfile::tempdir().unwrap();
@@ -851,6 +851,7 @@ fi
             assert!(!self.root.join("tehuti/wallpaper").exists());
         }
 
+        #[expect(clippy::disallowed_methods, reason = "test subprocess")]
         pub(super) fn run(&mut self, words: &[&str]) -> Output {
             let mut child = Command::new(env!("CARGO_BIN_EXE_tehuti"))
                 .args(["ctl", "--socket"])

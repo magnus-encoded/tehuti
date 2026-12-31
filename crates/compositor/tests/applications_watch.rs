@@ -1,4 +1,3 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 //! The launcher table follows edits to the applications directories.
 
 #![cfg(test)]
@@ -17,6 +16,7 @@ const PACKAGES: [(&str, &str); 3] = [
     (SNAP, "Fern"),
 ];
 
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 fn isolated(settings: &[Option<&str>], check: impl FnOnce(&Path)) {
     if let Some(root) = env::var_os("TEHUTI_TEST_DATA_ROOT") {
         check(Path::new(&root));

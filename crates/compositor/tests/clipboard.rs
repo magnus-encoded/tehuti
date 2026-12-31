@@ -1,4 +1,3 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 #![cfg(test)]
 
 pub mod harness;
@@ -500,6 +499,7 @@ fn a_context_names_its_own_clipboard_keys() {
 }
 
 #[test]
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 fn a_context_cannot_take_over_a_clipboard_verb() {
     let shadowed = "app_id = 'org.example.Greedy'\n\
         [speech]\n\

@@ -1,10 +1,10 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 #![cfg(test)]
 
 use std::{ffi::OsString, process::Command};
 use tehuti::cli::{Invocation, parse_with};
 
 #[test]
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 fn config_commands_is_parsed_like_config_share_and_starts_no_session() {
     for exists in [true, false] {
         for command in ["commands", "share"] {
@@ -29,6 +29,7 @@ fn config_commands_is_parsed_like_config_share_and_starts_no_session() {
 }
 
 #[test]
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 fn config_commands_prints_name_phrases_reserved_flag_and_surface() {
     let output = Command::new(env!("CARGO_BIN_EXE_tehuti"))
         .env_clear()
@@ -93,6 +94,7 @@ const RESERVED: &[&str] = &[
 ];
 
 #[test]
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 fn check_config_checks_context_phrases_against_every_reserved_entry_in_one_pass() {
     let mut reserved = RESERVED.to_vec();
     let reachable = [

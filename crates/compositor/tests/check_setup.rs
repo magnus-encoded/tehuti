@@ -1,4 +1,3 @@
-#![expect(clippy::disallowed_methods, reason = "test harness starts isolated processes")]
 #![cfg(test)]
 
 use std::{
@@ -55,6 +54,7 @@ fn machine() -> tempfile::TempDir {
     directory
 }
 
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 fn command(root: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_tehuti"));
     let _configured = command
@@ -157,6 +157,7 @@ fn check_setup_tells_a_failing_recorder_from_a_silent_one() {
 }
 
 #[test]
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 fn check_setup_needs_no_runtime_directory_or_running_session() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
