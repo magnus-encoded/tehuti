@@ -182,6 +182,7 @@ impl Step {
 
 const GAME: &str = "org.example.Game";
 const OTHER: &str = "org.example.Other";
+const DOUBLE_TAP_MILLIS: u64 = 300;
 const DOCUMENT: &str = include_str!("../../../../docs/pad-handover.md");
 
 struct Desktop {
@@ -337,6 +338,9 @@ fn play(steps: &[Step]) -> Result<Vec<usize>, String> {
             continue;
         }
         let forwarded = desktop.perform(step);
+        if step == Step::ViewTapped && stage.receiver() != Receiver::Game {
+            desktop.session.advance(DOUBLE_TAP_MILLIS);
+        }
         if forwarded != stage.forwards(step) {
             return Err(format!(
                 "step {index} {step:?} in {stage:?}: its button reached the game: {forwarded}"

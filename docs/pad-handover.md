@@ -62,6 +62,6 @@ stateDiagram-v2
     command_list --> menu: Guide held
 ```
 
-The states that end in `columns` are the columns level. The diagram opens the system menu and the command list only over the game, and while one of them is open it leaves out changes of focus. Guide itself never gets to the game. In `focus_gap` the game keeps the pad for half a second. A hold on View takes that half second, and a tap on Guide counts here with the four seconds in which a second button can follow it, so after either of them no window has the pad.
+The states that end in `columns` are the columns level. The diagram opens the system menu and the command list only over the game, and while one of them is open it leaves out changes of focus. Guide itself never gets to the game. Two quick taps on View outside the game start mouse mode, which the diagram leaves out. In `focus_gap` the game keeps the pad for half a second. A hold on View takes that half second, and a tap on Guide counts here with the four seconds in which a second button can follow it, so after either of them no window has the pad.
 
 The table behind the diagram is in `crates/compositor/tests/pad_handover/mod.rs`. Its tests play random orders of the events against the compositor and compare every step.
