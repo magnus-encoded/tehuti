@@ -1388,11 +1388,10 @@ const NEEDS_MORE_WORDS: [&str; 15] = [
     "send and stay to",
     "send and stay",
 ];
-const NEEDS_THE_APPLICATION: [&str; 4] = ["copy", "cut", "paste", "select all"];
 
 fn in_a_plain_application(phrase: &str) -> (tehuti::modality_log::SpeechOutcome, Outcome) {
     use tehuti::modality_log::SpeechOutcome::{Matched, Unmatched};
-    if NEEDS_MORE_WORDS.contains(&phrase) || NEEDS_THE_APPLICATION.contains(&phrase) {
+    if NEEDS_MORE_WORDS.contains(&phrase) {
         (Unmatched, Outcome::Failed)
     } else {
         (Matched, Outcome::Verb { verb: String::new() })
