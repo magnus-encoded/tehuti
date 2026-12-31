@@ -325,15 +325,9 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
             .collect()
     }
 
-    #[test]
-    fn a_take_the_resolver_holds_gives_one_line_in_each_log() {
-        use tehuti::{
-            modality_log::{FileSink, Recorder, SpeechOutcome, Stamp},
-            speech_log::{Line, Outcome, Record},
-        };
-        use tehuti_core::speech::SpeechInput;
+    fn start_both_logs(rig: &mut Rig) -> (PathBuf, PathBuf) {
+        use tehuti::modality_log::{FileSink, Recorder, Stamp};
 
-        let mut rig = rig(Vec::new());
         let speech_path = rig.directory.path().join("speech.jsonl");
         let switch = rig.directory.path().join("modality-log");
         std::fs::write(&switch, "on\n").unwrap();
@@ -347,18 +341,36 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
                 unix_ms: 1,
             },
         ));
+        (speech_path, modality_path)
+    }
+
+    fn say_as_a_take(compositor: &mut Compositor, words: &str) {
+        use tehuti_core::speech::SpeechInput;
+
         for input in [SpeechInput::Available, SpeechInput::Press, SpeechInput::Release] {
             if input == SpeechInput::Release {
-                rig.compositor.handle(&Event::Tick {
+                compositor.handle(&Event::Tick {
                     elapsed: Duration::from_millis(300),
                 });
             }
-            rig.compositor.speech_input(input);
+            compositor.speech_input(input);
         }
-        rig.compositor.speech_input(SpeechInput::Transcript {
+        compositor.speech_input(SpeechInput::Transcript {
             session: 0,
-            text: tehuti_protocol::Text::new("zebra quartz umbrella".into()).unwrap(),
+            text: tehuti_protocol::Text::new(words.into()).unwrap(),
         });
+    }
+
+    #[test]
+    fn a_take_the_resolver_holds_gives_one_line_in_each_log() {
+        use tehuti::{
+            modality_log::SpeechOutcome,
+            speech_log::{Line, Outcome, Record},
+        };
+
+        let mut rig = rig(Vec::new());
+        let (speech_path, modality_path) = start_both_logs(&mut rig);
+        say_as_a_take(&mut rig.compositor, "zebra quartz umbrella");
         assert!(rig.compositor.speech_resolver_waiting());
         for _ in 0..5 {
             rig.compositor.handle(&Event::Tick {

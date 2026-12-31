@@ -9075,10 +9075,13 @@ proptest! {
         prop_assert_eq!(state.core().pending_decisions(), 0);
         let settled = settled(&world.trace);
         prop_assert_eq!(settled.len(), 2, "one outcome per admitted transcript");
-        prop_assert_ne!(settled[0].0, settled[1].0);
+        prop_assert_eq!(settled.iter().map(|(number, _)| *number).collect::<Vec<_>>(), vec![None, None], "injected phrases carry no number");
         let plugins: Vec<_> = settled.iter().map(|(_, outcome)| plugin_of(outcome)).collect();
         let expected = order.map(|plugin| (first_answers == (plugin == 1)).then_some(plugin));
         prop_assert_eq!(plugins, expected.to_vec());
+        for (_, outcome) in &settled {
+            prop_assert!(plugin_of(outcome).is_some() || matches!(outcome, preview::SpeechOutcome::Ran(_)), "a take no plugin answered settles as the fallback command: {:?}", outcome);
+        }
     }
 }
 
