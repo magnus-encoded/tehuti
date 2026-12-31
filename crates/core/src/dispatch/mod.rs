@@ -1119,6 +1119,14 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
         state.passthrough_buttons.clear();
         state.passthrough_ptt = false;
         release_held_keys(&mut state, &mut released);
+    }
+    if matches!(
+        &input,
+        Input::Event {
+            event: Event::Focus { .. },
+            ..
+        } | Input::ControllerDisconnected
+    ) {
         if state.pending_read.is_pending() {
             state.pending_read = crate::adjuster::PendingRead::Idle;
         }
@@ -1141,7 +1149,6 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
     );
     let ticks = matches!(input, Input::Tick { .. });
     let is_event = matches!(input, Input::Event { .. });
-    let spoken = state.admitted_number(&input);
     let (mut state, mut routed) = step_input(state, input);
     let mut effects = released;
     effects.append(&mut routed);
@@ -1156,7 +1163,7 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
         (state, effects)
     };
     if ticks || (is_event && state.frames.len() <= depth) {
-        state.drain_unclaimed(spoken, &mut effects);
+        state.drain_admitted(&mut effects);
     }
     (state, effects)
 }
@@ -1550,33 +1557,6 @@ fn run_tasks(mut state: State, tasks: Vec<Task>, effects: Vec<Effect>) -> (State
 impl State {
     fn holds_transcript(&self) -> bool {
         self.frames.last().is_some_and(|frame| frame.transcript.is_held())
-    }
-
-    fn admitted_number(&self, input: &Input) -> Option<u64> {
-        let Input::Event {
-            event: Event::Speech { text },
-            ..
-        } = input
-        else {
-            return None;
-        };
-        self.admitted
-            .iter()
-            .find(|held| held.holds(text))
-            .and_then(transcript::Held::number)
-    }
-
-    fn drain_unclaimed(&mut self, spoken: Option<u64>, effects: &mut Vec<Effect>) {
-        let Some(number) = spoken else {
-            self.drain_admitted(effects);
-            return;
-        };
-        let (own, later) = core::mem::take(&mut self.admitted)
-            .into_iter()
-            .partition(|held| held.number() == Some(number));
-        self.admitted = own;
-        self.drain_admitted(effects);
-        self.admitted = later;
     }
 
     fn drain_admitted(&mut self, effects: &mut Vec<Effect>) {

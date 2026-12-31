@@ -120,11 +120,6 @@ impl Held {
     }
 
     #[must_use]
-    pub fn number(&self) -> Option<u64> {
-        self.0.as_ref().and_then(Transcript::number)
-    }
-
-    #[must_use]
     pub fn holds(&self, text: &Text) -> bool {
         self.0.as_ref().is_some_and(|held| held.text() == text)
     }
