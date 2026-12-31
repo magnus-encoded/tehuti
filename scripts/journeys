@@ -180,7 +180,7 @@ def play(journey, binaries, output, work, result):
     finally:
         if result["result"] == "failed":
             stop(drive, result)
-        for log in (runtime / "session.log", runtime / "state/tehuti/modality.jsonl"):
+        for log in (runtime / "session.log", work / "runtime/state/tehuti/modality.jsonl"):
             if log.exists():
                 shutil.copyfile(log, output / log.name)
     result["result"] = "passed"
