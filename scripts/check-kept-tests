@@ -30,7 +30,8 @@ def git(*command):
 
 
 def ends_function(line, indent):
-    whole = RUST_FN.match(line) and line.rstrip().endswith((";", "}"))
+    found = RUST_FN.match(line)
+    whole = found and found[1] == indent and line.rstrip().endswith((";", "}"))
     return whole or line == indent + "}" or (line.startswith(indent + ")") and line.endswith(";"))
 
 
