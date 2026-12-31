@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Fail when a change removes or thins an existing test without giving the reason.
+
+Usage: check-kept-tests [BASE_COMMIT]   (default: COMMENT_LINT_BASE, then origin/main)
+A commit line "Changed-test: NAME: REASON" accepts one test.
+"""
+import ast
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from typing import NamedTuple
+
+RUST_FN = re.compile(r"^(\s*)(?:pub(?:\([a-z ]+\))? )?(?:(?:async|const|unsafe) )*fn (\w+)")
+RUST_TEST = re.compile(r"#\[(?:\w+::)*test\b")
+RUST_IGNORE = re.compile(r"#\[(?:cfg_attr\(.*)?\bignore\b")
+RUST_CHECK = re.compile(r"\b(?:\w+_)?assert\w*!|\bpanic!|\bunreachable!|\.(?:unwrap_err|expect_err)\(|#\[should_panic")
+REASON = re.compile(r"^Changed-test: *(\w+): *(\S.*\S)", re.MULTILINE)
+
+
+class Test(NamedTuple):
+    checks: int
+    ignored: bool
+    text: str
+
+
+def git(*command):
+    return subprocess.run(["git", *command], check=True, capture_output=True, text=True, errors="replace").stdout
+
+
+def ends_function(line, indent):
+    found = RUST_FN.match(line)
+    whole = found and found[1] == indent and line.rstrip().endswith((";", "}"))
+    return whole or line == indent + "}" or (line.startswith(indent + ")") and line.endswith(";"))
+
+
+def rust_tests(source):
+    lines = source.splitlines()
+    index = 0
+    while index < len(lines):
+        found = RUST_FN.match(lines[index])
+        if not found:
+            index += 1
+            continue
+        first = index
+        while first and lines[first - 1].strip() and not lines[first - 1].rstrip().endswith((";", "}", "{")):
+            first -= 1
+        last = index
+        while last < len(lines) - 1 and not ends_function(lines[last], found[1]):
+            last += 1
+        attributes = "\n".join(lines[first:index])
+        if RUST_TEST.search(attributes):
+            text = "\n".join(lines[first:last + 1])
+            yield found[2], Test(len(RUST_CHECK.findall(text)), bool(RUST_IGNORE.search(attributes)), " ".join(text.split()))
+        index = last + 1
+
+
+def python_tests(source):
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
+            calls = [part.func for part in ast.walk(node) if isinstance(part, ast.Call)]
+            checks = sum(isinstance(call, ast.Attribute) and call.attr.startswith("assert") for call in calls)
+            checks += sum(isinstance(part, ast.Assert) for part in ast.walk(node))
+            skipped = any("skip" in ast.unparse(mark) for mark in node.decorator_list)
+            yield node.name, Test(checks, skipped, ast.unparse(node))
+
+
+def tests_at(revision, files):
+    present = set(git("ls-tree", "-r", "--name-only", "--full-tree", revision).splitlines())
+    tests = {}
+    for path in files:
+        if path in present:
+            read = rust_tests if path.endswith(".rs") else python_tests
+            for name, test in read(git("show", f"{revision}:{path}")):
+                tests.setdefault(name, []).append(test)
+    return tests
+
+
+def compare(before, after):
+    """Return the tests that need a reason, as name to finding, and the names of the other edited tests."""
+    thinner, edited = {}, []
+    for name, old in before.items():
+        new = after.get(name, [])
+        old_checks, new_checks = (sorted((test.checks for test in tests), reverse=True) for tests in (old, new))
+        if len(new) < len(old):
+            thinner[name] = "removed"
+        elif sum(test.ignored for test in new) > sum(test.ignored for test in old):
+            thinner[name] = "ignored"
+        elif any(now < then for then, now in zip(old_checks, new_checks)):
+            before, now = (" and ".join(map(str, checks)) for checks in (old_checks, new_checks))
+            thinner[name] = f"{before} assertions before, {now} now"
+        elif sorted(new) != sorted(old):
+            edited.append(name)
+    return thinner, edited
+
+
+def main(base):
+    base = git("merge-base", base, "HEAD").strip()
+    changed = git("diff", "--name-only", "--no-renames", base, "HEAD").splitlines()
+    files = [path for path in changed if path.endswith((".rs", ".py"))]
+    thinner, edited = compare(tests_at(base, files), tests_at("HEAD", files))
+    reasons = dict(REASON.findall(git("log", "--format=%B", f"{base}..HEAD")))
+    lines = [f"{name}: {finding}. Reason: {reasons.get(name, 'MISSING')}" for name, finding in thinner.items()]
+    lines += [f"{name}: edited, with no fewer assertions" for name in edited]
+    print("\n".join(f"check-kept-tests: {line}" for line in lines) or "check-kept-tests: every existing test is kept")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary and lines:
+        with Path(summary).open("a", encoding="utf-8") as page:
+            page.write("### Existing tests this change touches\n\n" + "".join(f"- {line}\n" for line in lines))
+    if thinner.keys() - reasons.keys():
+        print('check-kept-tests: put the check back, or add "Changed-test: NAME: REASON" to a commit message.')
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main((sys.argv[1:] or [os.environ.get("COMMENT_LINT_BASE") or "origin/main"])[0]))
