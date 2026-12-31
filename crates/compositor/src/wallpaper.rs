@@ -101,12 +101,10 @@ impl Wallpaper {
                 *channel = u8::try_from(u16::from(*channel).saturating_mul(alpha) / 255)?;
             }
         }
-        let buffer = MemoryRenderBuffer::from_slice(
+        let buffer = crate::screen_buffer::picture(
             pixels.as_raw(),
             Fourcc::Abgr8888,
             (size.w, size.h),
-            1,
-            Transform::Normal,
             Some(vec![Rectangle::from_size((size.w, size.h).into())]),
         );
         let _previous = self.buffers.insert((size.w, size.h), buffer.clone());

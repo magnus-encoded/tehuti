@@ -1,20 +1,17 @@
 //! Artwork for the shared choice overlay: diamond, double diamond and list.
 
 use crate::settings::canvas::Canvas;
+use crate::text_faults::Surface;
 use core::fmt::Write;
 use smithay::{
-    backend::{
-        allocator::Fourcc,
-        renderer::{
-            ImportMem, Renderer,
-            element::{
-                Kind,
-                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
-            },
+    backend::renderer::{
+        ImportMem, Renderer,
+        element::{
+            Kind,
+            memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
         },
     },
     output::Output,
-    utils::Transform,
 };
 use tehuti_core::{
     choice::{Entry, Layout, Open, Slot},
@@ -108,14 +105,7 @@ impl Buffer {
                     open: open.clone(),
                     family,
                     size,
-                    buffer: MemoryRenderBuffer::from_slice(
-                        &pixels,
-                        Fourcc::Argb8888,
-                        size,
-                        1,
-                        Transform::Normal,
-                        None,
-                    ),
+                    buffer: crate::screen_buffer::text(Surface::Choice, &pixels, size, 1),
                 });
         }
         let Some(Artwork { buffer, .. }) = &self.cached else {
@@ -213,7 +203,7 @@ pub fn guide_raster(
     family: PadFamily,
     size: (i32, i32),
 ) -> Option<Vec<u8>> {
-    let mut canvas = Canvas::named(size, "choice")?;
+    let mut canvas = Canvas::named(size, Surface::Choice)?;
     canvas.reference(REFERENCE.0, REFERENCE.1);
     let source = guide_svg(chords)?;
     let tree = resvg::usvg::Tree::from_str(&source, &resvg::usvg::Options::default()).ok()?;
@@ -249,7 +239,7 @@ pub fn raster(open: &Open, family: PadFamily, size: (i32, i32)) -> Option<Vec<u8
     if !open.is_open() {
         return None;
     }
-    let mut canvas = Canvas::named(size, "choice")?;
+    let mut canvas = Canvas::named(size, Surface::Choice)?;
     canvas.reference(REFERENCE.0, REFERENCE.1);
     match open.layout() {
         Layout::Diamond => paint_diamonds(&mut canvas, open, family, &[open.slots(family)]),
@@ -613,22 +603,9 @@ fn paint_scrollbar(canvas: &mut Canvas, top: usize, count: usize, visible: &core
 }
 
 fn paint_symbol(canvas: &mut Canvas, corner: (usize, usize), entry: &Entry) -> usize {
-    let Some(glyph) = entry
-        .symbol
-        .as_deref()
-        .and_then(|symbol| symbol.chars().next())
-        .and_then(crate::pictograms::glyph)
-    else {
+    let Some(symbol) = entry.symbol.as_deref().and_then(|symbol| symbol.chars().next()) else {
         return 0;
     };
-    for (column, row) in crate::pictograms::lit(glyph) {
-        canvas.rectangle(
-            corner.0.saturating_add(column.saturating_mul(4)),
-            corner.1.saturating_add(row.saturating_mul(4)),
-            4,
-            4,
-            [110, 198, 244, 255],
-        );
-    }
+    canvas.bitmap_glyph(corner, (symbol, 4), [110, 198, 244, 255]);
     GLYPH.saturating_add(14)
 }

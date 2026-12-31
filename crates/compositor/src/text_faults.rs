@@ -5,7 +5,49 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const INK_MIN: u8 = 16;
 
-pub const OVERHANG: usize = 2;
+pub const INK_SOLID: u8 = 128;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Surface {
+    Bar,
+    Ticker,
+    Notice,
+    Settings,
+    Launcher,
+    Choice,
+    CommandOverlay,
+    Adjuster,
+    Keyboard,
+}
+
+impl Surface {
+    pub const ALL: [Self; 9] = [
+        Self::Bar,
+        Self::Ticker,
+        Self::Notice,
+        Self::Settings,
+        Self::Launcher,
+        Self::Choice,
+        Self::CommandOverlay,
+        Self::Adjuster,
+        Self::Keyboard,
+    ];
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Bar => "bar",
+            Self::Ticker => "ticker",
+            Self::Notice => "notice",
+            Self::Settings => "settings",
+            Self::Launcher => "launcher",
+            Self::Choice => "choice",
+            Self::CommandOverlay => "command_overlay",
+            Self::Adjuster => "adjuster",
+            Self::Keyboard => "keyboard",
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
@@ -13,6 +55,8 @@ pub enum Kind {
     Cut,
     Hidden,
     Edge,
+    Overlap,
+    Unjudged,
 }
 
 impl Kind {
@@ -23,57 +67,76 @@ impl Kind {
             Self::Cut => "cut",
             Self::Hidden => "hidden",
             Self::Edge => "edge",
+            Self::Overlap => "overlap",
+            Self::Unjudged => "unjudged",
         }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Fault {
-    pub surface: &'static str,
+    pub surface: Surface,
     pub text: String,
     pub kind: Kind,
 }
 
-type Log = BTreeMap<&'static str, BTreeSet<Fault>>;
+type Log = BTreeMap<Surface, BTreeMap<Kind, BTreeSet<String>>>;
 
 thread_local! {
     static LOG: RefCell<Log> = const { RefCell::new(BTreeMap::new()) };
 }
 
-pub fn begin(surface: &'static str) {
+pub fn begin(surface: Surface) {
     LOG.with_borrow_mut(|log| {
-        let _previous = log.insert(surface, BTreeSet::new());
+        let _previous = log.insert(surface, BTreeMap::new());
     });
 }
 
-pub fn note(surface: &'static str, kind: Kind, text: &str) {
+pub fn note(surface: Surface, kind: Kind, text: &str) {
     LOG.with_borrow_mut(|log| {
-        let _new = log.entry(surface).or_default().insert(Fault {
-            surface,
-            text: text.to_owned(),
-            kind,
-        });
+        let texts = log.entry(surface).or_default().entry(kind).or_default();
+        if !texts.contains(text) {
+            let _new = texts.insert(text.to_owned());
+        }
     });
 }
 
-#[must_use]
-pub fn faults_of(surface: &str) -> Vec<Fault> {
-    LOG.with_borrow(|log| {
-        log.iter()
-            .filter(|(name, _)| **name == surface)
-            .flat_map(|(_, faults)| faults.iter().cloned())
-            .collect()
-    })
+pub fn sealed(surface: Surface) {
+    let judged = LOG.with_borrow(|log| log.contains_key(&surface));
+    if !judged {
+        note(surface, Kind::Unjudged, "drawn without a judged canvas");
+    }
+}
+
+fn listed(log: &Log, surface: Surface) -> Vec<Fault> {
+    log.get(&surface)
+        .into_iter()
+        .flat_map(|kinds| {
+            kinds.iter().flat_map(move |(kind, texts)| {
+                texts.iter().map(move |text| Fault {
+                    surface,
+                    text: text.clone(),
+                    kind: *kind,
+                })
+            })
+        })
+        .collect()
 }
 
 #[must_use]
-pub fn scene(shown: impl Fn(&str) -> bool) -> Vec<serde_json::Value> {
+pub fn faults_of(surface: Surface) -> Vec<Fault> {
+    LOG.with_borrow(|log| listed(log, surface))
+}
+
+#[must_use]
+pub fn scene(shown: impl Fn(Surface) -> bool) -> Vec<serde_json::Value> {
     LOG.with_borrow(|log| {
-        log.iter()
-            .filter(|(name, _)| shown(name))
-            .flat_map(|(_, faults)| faults.iter())
+        Surface::ALL
+            .into_iter()
+            .filter(|surface| shown(*surface))
+            .flat_map(|surface| listed(log, surface))
             .map(|fault| {
-                serde_json::json!({"surface": fault.surface, "text": fault.text, "fault": fault.kind.as_str()})
+                serde_json::json!({"surface": fault.surface.name(), "text": fault.text, "fault": fault.kind.as_str()})
             })
             .collect()
     })
@@ -90,24 +153,24 @@ mod tests {
 
     #[test]
     fn a_new_drawing_forgets_the_old_list_and_a_repeat_is_listed_once() {
-        begin("unit-surface");
-        note("unit-surface", Kind::Cut, "text");
-        note("unit-surface", Kind::Cut, "text");
-        assert_eq!(faults_of("unit-surface").len(), 1, "one entry");
-        begin("unit-surface");
-        assert!(faults_of("unit-surface").is_empty(), "forgotten");
+        begin(Surface::Notice);
+        note(Surface::Notice, Kind::Cut, "text");
+        note(Surface::Notice, Kind::Cut, "text");
+        assert_eq!(faults_of(Surface::Notice).len(), 1, "one entry");
+        begin(Surface::Notice);
+        assert!(faults_of(Surface::Notice).is_empty(), "forgotten");
     }
 
     #[test]
     fn the_scene_lists_only_the_surfaces_on_screen() {
-        begin("unit-shown");
-        begin("unit-closed");
-        note("unit-shown", Kind::Missing, "a");
-        note("unit-closed", Kind::Missing, "b");
-        let entries = scene(|name| name == "unit-shown");
+        begin(Surface::Bar);
+        begin(Surface::Settings);
+        note(Surface::Bar, Kind::Missing, "a");
+        note(Surface::Settings, Kind::Missing, "b");
+        let entries = scene(|surface| surface == Surface::Bar);
         assert_eq!(
             entries,
-            vec![serde_json::json!({"surface": "unit-shown", "text": "a", "fault": "missing"})]
+            vec![serde_json::json!({"surface": "bar", "text": "a", "fault": "missing"})]
         );
     }
 }

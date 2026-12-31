@@ -8,7 +8,7 @@ use smithay::{
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     utils::Transform,
 };
-use tehuti::text_faults::{Kind, faults_of};
+use tehuti::text_faults::{Kind, Surface, faults_of};
 use tehuti_core::{
     Level, State,
     bar::{Bar, Segment, Tone},
@@ -85,53 +85,68 @@ fn draw_keyboard(keyboard: &Keyboard) -> TestResult {
     Ok(())
 }
 
-fn missing(surface: &str) -> bool {
+fn missing(surface: Surface) -> bool {
     faults_of(surface).iter().any(|fault| fault.kind == Kind::Missing)
 }
 
 #[test]
 fn a_character_without_a_glyph_is_reported() -> TestResult {
     let _absent = tehuti::notice::notice_buffer(&format!("a{ABSENT}b"));
-    assert!(missing("notice"), "notice: {:?}", faults_of("notice"));
+    assert!(
+        missing(Surface::Notice),
+        "notice: {:?}",
+        faults_of(Surface::Notice)
+    );
     let _whole = tehuti::notice::notice_buffer("Åå Øø Ææ ⏎ ← +");
     assert!(
-        faults_of("notice").is_empty(),
+        faults_of(Surface::Notice).is_empty(),
         "drawn whole: {:?}",
-        faults_of("notice")
+        faults_of(Surface::Notice)
     );
 
     draw_bar(&columns_bar().with_windows(windows(2, ABSENT)), 1280)?;
-    assert!(missing("bar"), "bar: {:?}", faults_of("bar"));
+    assert!(missing(Surface::Bar), "bar: {:?}", faults_of(Surface::Bar));
     draw_bar(&columns_bar().with_windows(windows(2, "Åå Øø Ææ ⏎")), 1280)?;
-    assert!(!missing("bar"), "bar drawn whole: {:?}", faults_of("bar"));
+    assert!(
+        !missing(Surface::Bar),
+        "bar drawn whole: {:?}",
+        faults_of(Surface::Bar)
+    );
 
     let entry = Entry {
         trigger: vec![Piece::Text(ABSENT.into())],
         result: vec![Piece::Key("⏎".into())],
     };
     let _strip = tehuti::ticker_strip::Strip::paint(&[entry]);
-    assert!(missing("ticker"), "ticker: {:?}", faults_of("ticker"));
+    assert!(
+        missing(Surface::Ticker),
+        "ticker: {:?}",
+        faults_of(Surface::Ticker)
+    );
     assert_eq!(
-        faults_of("ticker").len(),
+        faults_of(Surface::Ticker).len(),
         1,
         "the key symbol is known: {:?}",
-        faults_of("ticker")
+        faults_of(Surface::Ticker)
     );
 
     let mut keyboard = Keyboard::default();
     keyboard.open();
     keyboard.dictate(ABSENT);
     draw_keyboard(&keyboard)?;
-    assert!(missing("keyboard"), "keyboard: {:?}", faults_of("keyboard"));
-    keyboard.dictate("Åå");
+    assert!(
+        missing(Surface::Keyboard),
+        "keyboard: {:?}",
+        faults_of(Surface::Keyboard)
+    );
     let mut plain = Keyboard::default();
     plain.open();
     plain.dictate("Åå Øø Ææ");
     draw_keyboard(&plain)?;
     assert!(
-        !missing("keyboard"),
+        !missing(Surface::Keyboard),
         "keyboard drawn whole: {:?}",
-        faults_of("keyboard")
+        faults_of(Surface::Keyboard)
     );
     Ok(())
 }
@@ -140,9 +155,11 @@ fn a_character_without_a_glyph_is_reported() -> TestResult {
 fn shortened_bar_text_is_not_cut() -> TestResult {
     draw_bar(&columns_bar().with_windows(windows(3, &"W".repeat(60))), 1280)?;
     assert!(
-        faults_of("bar").iter().all(|fault| fault.kind != Kind::Cut),
+        faults_of(Surface::Bar)
+            .iter()
+            .all(|fault| fault.kind != Kind::Cut),
         "bar: {:?}",
-        faults_of("bar")
+        faults_of(Surface::Bar)
     );
     Ok(())
 }
@@ -161,46 +178,27 @@ fn status_without_room_on_the_bar_is_reported() -> TestResult {
         .with_feedback(feedback);
     draw_bar(&full, 1280)?;
     assert!(
-        faults_of("bar").iter().all(|fault| fault.kind != Kind::Hidden),
+        faults_of(Surface::Bar)
+            .iter()
+            .all(|fault| fault.kind != Kind::Hidden),
         "room enough: {:?}",
-        faults_of("bar")
+        faults_of(Surface::Bar)
     );
     draw_bar(&full, 120)?;
     assert!(
-        faults_of("bar").iter().any(|fault| fault.kind == Kind::Hidden),
+        faults_of(Surface::Bar)
+            .iter()
+            .any(|fault| fault.kind == Kind::Hidden),
         "no room: {:?}",
-        faults_of("bar")
+        faults_of(Surface::Bar)
     );
     draw_bar(&columns_bar().with_windows(windows(20, "Window")), 300)?;
     assert!(
-        faults_of("bar").iter().all(|fault| fault.kind != Kind::Hidden),
+        faults_of(Surface::Bar)
+            .iter()
+            .all(|fault| fault.kind != Kind::Hidden),
         "window chips may be left out: {:?}",
-        faults_of("bar")
-    );
-    Ok(())
-}
-
-#[test]
-fn every_file_that_draws_glyphs_notes_faults() -> TestResult {
-    let sources = ["pictograms.rs", "key_symbols.rs"];
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut silent = Vec::new();
-    for entry in std::fs::read_dir(root)? {
-        let path = entry?.path();
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or_default();
-        if path.extension().is_some_and(|extension| extension == "rs") && !sources.contains(&name) {
-            let code = std::fs::read_to_string(&path)?;
-            if (code.contains("fn glyph(") || code.contains("font8x8")) && !code.contains("text_faults") {
-                silent.push(name.to_owned());
-            }
-        }
-    }
-    assert!(
-        silent.is_empty(),
-        "these files draw glyphs and note no faults: {silent:?}"
+        faults_of(Surface::Bar)
     );
     Ok(())
 }

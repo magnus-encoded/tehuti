@@ -1,6 +1,7 @@
 //! The mapping ticker drawn once per entry list into a small coloured strip, so the
 //! bar only copies a window of it as the ticker scrolls.
 
+use crate::text_faults::Surface;
 use tehuti_core::ticker::{Direction, Entry, Piece, Rgb, Shape};
 
 /// The strip's height in logical pixels: a 12 pixel symbol, with text centred on it.
@@ -55,7 +56,7 @@ impl Strip {
             .map(entry_width)
             .fold(0usize, usize::saturating_add)
             .saturating_add(ENTRY_GAP.saturating_mul(entries.len().saturating_sub(1)));
-        crate::text_faults::begin("ticker");
+        crate::text_faults::begin(Surface::Ticker);
         let mut strip = Self {
             font,
             width,
@@ -178,24 +179,13 @@ impl Strip {
     fn text(&mut self, text: &str, mut left: usize, top: usize, colour: Rgb) -> usize {
         for character in text.chars().filter(|character| *character != '\u{fe0f}') {
             if character.is_ascii() || character.is_alphabetic() {
-                let (coverage, missing) = crate::bar_font::drawn(character, self.font, false);
-                if missing {
-                    crate::text_faults::note(
-                        "ticker",
-                        crate::text_faults::Kind::Missing,
-                        &character.to_string(),
-                    );
-                }
+                let coverage = crate::bar_font::drawn(Surface::Ticker, character, self.font, false, text);
                 for (index, alpha) in coverage.into_iter().enumerate() {
                     if alpha > 0 {
                         let column = left.saturating_add(index % 8);
                         let row = index / 8;
-                        if column >= self.width || row >= HEIGHT {
-                            crate::text_faults::note(
-                                "ticker",
-                                crate::text_faults::Kind::Cut,
-                                &character.to_string(),
-                            );
+                        if alpha >= crate::text_faults::INK_MIN && (column >= self.width || row >= HEIGHT) {
+                            crate::text_faults::note(Surface::Ticker, crate::text_faults::Kind::Cut, text);
                         }
                         let Rgb(red, green, blue) = colour;
                         let Rgb(back_red, back_green, back_blue) =
@@ -223,14 +213,9 @@ impl Strip {
                         );
                     }
                 }
-            } else if let Some(glyph) = crate::pictograms::glyph(character) {
-                self.bitmap(glyph, left, top, colour);
             } else {
-                crate::text_faults::note(
-                    "ticker",
-                    crate::text_faults::Kind::Missing,
-                    &character.to_string(),
-                );
+                let glyph = crate::glyph_ink::bitmap(Surface::Ticker, character, text);
+                self.bitmap(glyph, (left, top), colour, text);
             }
             left = left.saturating_add(8);
         }
@@ -238,14 +223,19 @@ impl Strip {
     }
 
     fn character(&mut self, character: char, left: usize, top: usize, colour: Rgb) {
-        if let Some(glyph) = crate::pictograms::glyph(character) {
-            self.bitmap(glyph, left, top, colour);
-        }
+        let mut buffer = [0; 4];
+        let context: &str = character.encode_utf8(&mut buffer);
+        let glyph = crate::glyph_ink::bitmap(Surface::Ticker, character, context);
+        self.bitmap(glyph, (left, top), colour, context);
     }
 
-    fn bitmap(&mut self, glyph: [u8; 8], left: usize, top: usize, colour: Rgb) {
+    fn bitmap(&mut self, glyph: [u8; 8], (left, top): (usize, usize), colour: Rgb, context: &str) {
         for (column, row) in crate::pictograms::lit(glyph) {
-            self.set(left.saturating_add(column), top.saturating_add(row), colour);
+            let (x, y) = (left.saturating_add(column), top.saturating_add(row));
+            if x >= self.width || y >= HEIGHT {
+                crate::text_faults::note(Surface::Ticker, crate::text_faults::Kind::Cut, context);
+            }
+            self.set(x, y, colour);
         }
     }
 
@@ -373,8 +363,7 @@ fn bright(colour: Rgb) -> bool {
 }
 
 fn label_width(label: &str) -> usize {
-    crate::pictograms::glyphs(label)
-        .count()
+    crate::pictograms::glyph_count(label)
         .saturating_mul(8)
         .saturating_add(4)
 }
@@ -389,12 +378,12 @@ fn pieces_width(pieces: &[Piece]) -> usize {
 
 fn piece_width(piece: &Piece) -> usize {
     match piece {
-        Piece::Text(text) | Piece::Dim(text) => crate::pictograms::glyphs(text).count().saturating_mul(8),
+        Piece::Text(text) | Piece::Dim(text) => crate::pictograms::glyph_count(text).saturating_mul(8),
         Piece::Glyph { .. } => HEIGHT,
         Piece::Chip(label) | Piece::Key(label) => label_width(label),
         Piece::Icon { icon, fallback } => {
             if crate::pictograms::drawable(icon) {
-                crate::pictograms::glyphs(icon).count().saturating_mul(8)
+                crate::pictograms::glyph_count(icon).saturating_mul(8)
             } else {
                 pieces_width(fallback)
             }
@@ -504,5 +493,36 @@ mod tests {
             result: fallback,
         }]);
         assert_eq!(unknown, plain, "the fallback is drawn instead");
+    }
+
+    #[test]
+    fn ticker_ink_past_the_strip_is_cut_and_ink_inside_is_not() {
+        let strip = |width: usize| Strip {
+            font: tehuti_core::bar::Font::Bitmap,
+            width,
+            pixels: vec![None; width * HEIGHT],
+        };
+        let kinds = || {
+            crate::text_faults::faults_of(Surface::Ticker)
+                .iter()
+                .map(|fault| fault.kind)
+                .collect::<Vec<_>>()
+        };
+        crate::text_faults::begin(Surface::Ticker);
+        let _end = strip(80).text("Hello \u{23ce}", 0, TEXT_TOP, Rgb::WHITE);
+        assert!(kinds().is_empty(), "fits: {:?}", kinds());
+        let _end = strip(20).text("Hello", 0, TEXT_TOP, Rgb::WHITE);
+        assert!(
+            kinds().contains(&crate::text_faults::Kind::Cut),
+            "letters: {:?}",
+            kinds()
+        );
+        crate::text_faults::begin(Surface::Ticker);
+        let _end = strip(20).text("\u{23ce}\u{23ce}\u{23ce}", 0, TEXT_TOP, Rgb::WHITE);
+        assert!(
+            kinds().contains(&crate::text_faults::Kind::Cut),
+            "symbols: {:?}",
+            kinds()
+        );
     }
 }

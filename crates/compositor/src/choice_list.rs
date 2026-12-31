@@ -1,19 +1,16 @@
 //! Native-resolution ranked choice artwork and its cached overlay element.
 
 use crate::settings::canvas::Canvas;
+use crate::text_faults::Surface;
 use smithay::{
-    backend::{
-        allocator::Fourcc,
-        renderer::{
-            ImportMem, Renderer,
-            element::{
-                Kind,
-                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
-            },
+    backend::renderer::{
+        ImportMem, Renderer,
+        element::{
+            Kind,
+            memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
         },
     },
     output::Output,
-    utils::Transform,
 };
 use tehuti_core::{
     choice_list::{Choice, List},
@@ -136,14 +133,7 @@ impl Buffer {
                 family,
                 size,
                 scale,
-                buffer: MemoryRenderBuffer::from_slice(
-                    &pixels,
-                    Fourcc::Argb8888,
-                    size,
-                    1,
-                    Transform::Normal,
-                    None,
-                ),
+                buffer: crate::screen_buffer::text(Surface::Launcher, &pixels, size, 1),
             });
         }
         let Some(Artwork { buffer, .. }) = &self.cached else {
@@ -191,10 +181,10 @@ fn raster_with_icons(
     }
     let (width, height, left, top) = panel_geometry(list, size, scale)?;
     let natural = content_height(list);
-    let mut canvas = Canvas::named((width.checked_mul(3)?, height), "launcher")?;
+    let mut canvas = Canvas::named((width.checked_mul(3)?, height), Surface::Launcher)?;
     canvas.reference(1920, natural);
     let _layout = paint(&mut canvas, list, family, natural, icons);
-    let mut output = Canvas::new(size)?;
+    let mut output = Canvas::continuing(size, Surface::Launcher)?;
     let stride = usize::try_from(size.0).ok()?.checked_mul(4)?;
     let row_bytes = usize::try_from(width).ok()?.checked_mul(4)?;
     for row in 0..usize::try_from(height).ok()? {
@@ -408,7 +398,7 @@ fn paint_footer(canvas: &mut Canvas, list: &List, y: usize, footer_top: usize) {
 #[must_use]
 pub fn scene(list: &List, family: PadFamily, size: (i32, i32)) -> Option<serde_json::Value> {
     let (width, height, left, top) = panel_geometry(list, size, 1)?;
-    let mut canvas = Canvas::named(size, "launcher-scene")?;
+    let mut canvas = Canvas::continuing(size, Surface::Launcher)?;
     canvas.reference(1920, 1080);
     canvas.trace = true;
     let mut layout = paint(&mut canvas, list, family, content_height(list), &[]);

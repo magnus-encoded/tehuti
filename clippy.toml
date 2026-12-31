@@ -7,3 +7,16 @@ allowed-idents-below-min-chars = ["x", "y", "z"]
 too-many-lines-threshold = 60
 cognitive-complexity-threshold = 15
 msrv = "1.100"
+
+disallowed-methods = [
+    { path = "fontdue::Font::rasterize", reason = "rasterise through glyph_ink, which notes what it cannot draw; docs/text-faults.md" },
+    { path = "fontdue::Font::rasterize_config", reason = "rasterise through glyph_ink, which notes what it cannot draw; docs/text-faults.md" },
+    { path = "fontdue::Font::rasterize_indexed", reason = "rasterise through glyph_ink, which notes what it cannot draw; docs/text-faults.md" },
+    { path = "fontdue::Font::rasterize_subpixel", reason = "rasterise through glyph_ink, which notes what it cannot draw; docs/text-faults.md" },
+    { path = "fontdue::Font::rasterize_config_subpixel", reason = "rasterise through glyph_ink, which notes what it cannot draw; docs/text-faults.md" },
+    { path = "fontdue::Font::rasterize_indexed_subpixel", reason = "rasterise through glyph_ink, which notes what it cannot draw; docs/text-faults.md" },
+    { path = "font8x8::UnicodeFonts::get", reason = "look a glyph up through glyph_ink, which notes what is missing; docs/text-faults.md" },
+    { path = "font8x8::UnicodeFonts::get_font", reason = "look a glyph up through glyph_ink, which notes what is missing; docs/text-faults.md" },
+    { path = "smithay::backend::renderer::element::memory::MemoryRenderBuffer::from_slice", reason = "make buffers through screen_buffer, so text is judged; docs/text-faults.md" },
+    { path = "smithay::backend::renderer::element::memory::MemoryRenderBuffer::new", reason = "make buffers through screen_buffer, so text is judged; docs/text-faults.md" },
+]

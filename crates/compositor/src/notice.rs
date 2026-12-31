@@ -1,11 +1,9 @@
 //! A fixed speech notice drawn above client surfaces without taking focus.
 
-use smithay::{
-    backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
-    utils::Transform,
-};
+use smithay::backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer};
 
 use crate::settings::canvas::Canvas;
+use crate::text_faults::Surface;
 
 const FONT_SIZE: usize = 20;
 const PADDING: usize = 8;
@@ -49,8 +47,8 @@ pub fn marked_notice_buffer(text: &str, marked_line: Option<usize>) -> MemoryRen
         i32::try_from(width).unwrap_or(64),
         i32::try_from(height).unwrap_or(32),
     );
-    let Some(mut canvas) = Canvas::named(size, "notice") else {
-        return MemoryRenderBuffer::new(Fourcc::Argb8888, size, 1, Transform::Normal, None);
+    let Some(mut canvas) = Canvas::named(size, Surface::Notice) else {
+        return crate::screen_buffer::blank(size);
     };
     canvas.reference(width, height);
     canvas.rectangle(0, 0, width, height, [32, 32, 32, 255]);
@@ -72,7 +70,7 @@ pub fn marked_notice_buffer(text: &str, marked_line: Option<usize>) -> MemoryRen
             draw_dot(&mut canvas.pixels, width, centre);
         }
     }
-    MemoryRenderBuffer::from_slice(&canvas.pixels, Fourcc::Argb8888, size, 1, Transform::Normal, None)
+    crate::screen_buffer::text(Surface::Notice, &canvas.pixels, size, 1)
 }
 
 fn indented(line: &str) -> (usize, &str) {
@@ -103,7 +101,7 @@ fn draw_dot(pixels: &mut [u8], width: usize, centre: (usize, usize)) {
 
 fn mouse_notice_buffer() -> MemoryRenderBuffer {
     let pixels = mouse_notice_pixels().unwrap_or_else(|| vec![0; 48 * 48 * 4]);
-    MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (48, 48), 1, Transform::Normal, None)
+    crate::screen_buffer::picture(&pixels, Fourcc::Argb8888, (48, 48), None)
 }
 
 fn mouse_notice_pixels() -> Option<Vec<u8>> {
@@ -175,5 +173,5 @@ pub fn cursor_buffer() -> MemoryRenderBuffer {
             }
         }
     }
-    MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (24, 24), 1, Transform::Normal, None)
+    crate::screen_buffer::picture(&pixels, Fourcc::Argb8888, (24, 24), None)
 }

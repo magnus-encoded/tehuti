@@ -1,17 +1,14 @@
 use crate::settings::canvas::Canvas;
+use crate::text_faults::Surface;
 use smithay::{
-    backend::{
-        allocator::Fourcc,
-        renderer::{
-            ImportMem, Renderer,
-            element::{
-                Kind,
-                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
-            },
+    backend::renderer::{
+        ImportMem, Renderer,
+        element::{
+            Kind,
+            memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
         },
     },
     output::Output,
-    utils::Transform,
 };
 use tehuti_core::{
     command_overlay::{CommandOverlay, Group, Item},
@@ -83,14 +80,7 @@ impl Buffer {
             self.cached = raster(&overlay, size).map(|pixels| Artwork {
                 overlay,
                 size,
-                buffer: MemoryRenderBuffer::from_slice(
-                    &pixels,
-                    Fourcc::Argb8888,
-                    size,
-                    1,
-                    Transform::Normal,
-                    None,
-                ),
+                buffer: crate::screen_buffer::text(Surface::CommandOverlay, &pixels, size, 1),
             });
         }
         let Some(Artwork { buffer, .. }) = &self.cached else {
@@ -117,7 +107,7 @@ impl Buffer {
 #[must_use]
 pub fn raster(overlay: impl core::borrow::Borrow<CommandOverlay>, size: (i32, i32)) -> Option<Vec<u8>> {
     let overlay = overlay.borrow();
-    let mut canvas = Canvas::named(size, "command_overlay")?;
+    let mut canvas = Canvas::named(size, Surface::CommandOverlay)?;
     canvas.reference(REFERENCE.0, REFERENCE.1);
     draw_panel(&mut canvas);
 

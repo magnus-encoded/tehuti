@@ -62,7 +62,9 @@ pub mod scale;
 
 pub mod bar;
 mod bar_font;
+pub mod glyph_ink;
 pub mod pictograms;
+pub mod screen_buffer;
 pub mod text_faults;
 pub mod ticker_strip;
 mod workspace_feedback;

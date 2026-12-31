@@ -1,10 +1,7 @@
 //! Couch-readable settings artwork.
 
 use core::time::Duration;
-use smithay::{
-    backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
-    utils::Transform,
-};
+use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 use tehuti_core::{
     dispatch::{Category, Page, Settings, UpdatesPage, UpdatesRow},
     ticker::Piece,
@@ -152,6 +149,7 @@ pub(crate) mod canvas;
 mod input_icons;
 mod pages;
 mod tiles;
+use crate::text_faults::Surface;
 use canvas::Canvas;
 
 impl Canvas {
@@ -406,7 +404,7 @@ fn draw(
     size: (i32, i32),
     hint: &[Piece],
 ) -> Option<MemoryRenderBuffer> {
-    let mut canvas = Canvas::named(size, "settings")?;
+    let mut canvas = Canvas::named(size, Surface::Settings)?;
     canvas.rectangle(0, 0, WIDTH, HEIGHT, [20, 14, 8, 255]);
     canvas.rectangle(48, 52, 6, 80, CYAN);
     canvas.text(80, 54, "TEHUTI / SYSTEM", 3, CYAN);
@@ -445,13 +443,11 @@ fn draw(
             canvas.footer(hint, 654, CYAN);
         }
     }
-    Some(MemoryRenderBuffer::from_slice(
+    Some(crate::screen_buffer::text(
+        Surface::Settings,
         &canvas.pixels,
-        Fourcc::Argb8888,
         size,
         1,
-        Transform::Normal,
-        None,
     ))
 }
 

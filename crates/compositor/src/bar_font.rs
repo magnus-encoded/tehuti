@@ -33,25 +33,20 @@ fn load(path: &std::path::Path) -> std::io::Result<Font> {
     reason = "the text raster stays private to the compositor"
 )]
 pub(crate) fn mono_raster(character: char, pixels: f32) -> Option<(fontdue::Metrics, Vec<u8>)> {
-    let font = MONO.as_ref()?;
-    (font.lookup_glyph_index(character) != 0).then(|| font.rasterize(character, pixels))
-}
-
-/// Coverage in a fixed cell, sharing a baseline across every character.
-#[expect(
-    clippy::redundant_pub_crate,
-    reason = "the text raster stays private to the compositor"
-)]
-pub(crate) fn coverage(character: char, choice: tehuti_core::bar::Font, large: bool) -> Vec<u8> {
-    drawn(character, choice, large).0
+    crate::glyph_ink::raster(MONO.as_ref()?, character, pixels)
 }
 
 #[expect(
     clippy::redundant_pub_crate,
     reason = "the text raster stays private to the compositor"
 )]
-pub(crate) fn drawn(character: char, choice: tehuti_core::bar::Font, large: bool) -> (Vec<u8>, bool) {
-    let mut missing = false;
+pub(crate) fn drawn(
+    surface: crate::text_faults::Surface,
+    character: char,
+    choice: tehuti_core::bar::Font,
+    large: bool,
+    context: &str,
+) -> Vec<u8> {
     let (width, height, size, baseline) = if large {
         (16usize, 24usize, 20.0, 18i32)
     } else {
@@ -59,10 +54,8 @@ pub(crate) fn drawn(character: char, choice: tehuti_core::bar::Font, large: bool
     };
     let mut pixels = vec![0; width.saturating_mul(height)];
     if choice == tehuti_core::bar::Font::LiberationMono
-        && let Some(font) = &*MONO
-        && font.lookup_glyph_index(character) != 0
+        && let Some((metrics, bitmap)) = mono_raster(character, size)
     {
-        let (metrics, bitmap) = font.rasterize(character, size);
         let left = width.saturating_sub(metrics.width) / 2;
         let top = baseline
             .saturating_sub(metrics.ymin)
@@ -85,11 +78,8 @@ pub(crate) fn drawn(character: char, choice: tehuti_core::bar::Font, large: bool
         let top = if large { 4usize } else { 2 };
         let glyph = if character == '…' {
             [0, 0, 0, 0, 0, 0, 42, 0]
-        } else if let Some(glyph) = crate::pictograms::glyph(character) {
-            glyph
         } else {
-            missing = true;
-            [255, 129, 129, 129, 129, 129, 129, 255]
+            crate::glyph_ink::bitmap(surface, character, context)
         };
         for (column, row) in crate::pictograms::lit(glyph) {
             for vertical in 0..scale {
@@ -105,5 +95,5 @@ pub(crate) fn drawn(character: char, choice: tehuti_core::bar::Font, large: bool
             }
         }
     }
-    (pixels, missing)
+    pixels
 }

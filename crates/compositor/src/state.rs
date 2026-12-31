@@ -743,22 +743,22 @@ impl Compositor {
     fn text_faults_scene(&self) -> Vec<serde_json::Value> {
         let choice_open =
             self.choice().is_some_and(tehuti_core::choice::Open::is_open) || self.guide_preview().is_some();
+        use crate::text_faults::Surface;
         crate::text_faults::scene(|surface| match surface {
-            "bar" => true,
-            "ticker" => self.voice_bar().ticker().is_some(),
-            "notice" => self.visible_notice().is_some(),
-            "settings" => self.settings().open,
-            "launcher" => {
+            Surface::Bar => true,
+            Surface::Ticker => self.voice_bar().ticker().is_some(),
+            Surface::Notice => self.visible_notice().is_some(),
+            Surface::Settings => self.settings().open,
+            Surface::Launcher => {
                 !choice_open
                     && self
                         .choice_list()
                         .is_some_and(tehuti_core::choice_list::List::is_open)
             }
-            "choice" => choice_open,
-            "command_overlay" => self.command_overlay().is_some(),
-            "adjuster" => self.adjuster().is_some_and(|gauge| !gauge.is_stepper()),
-            "keyboard" => self.on_screen_keyboard().is_open(),
-            _ => false,
+            Surface::Choice => choice_open,
+            Surface::CommandOverlay => self.command_overlay().is_some(),
+            Surface::Adjuster => self.adjuster().is_some_and(|gauge| !gauge.is_stepper()),
+            Surface::Keyboard => self.on_screen_keyboard().is_open(),
         })
     }
 

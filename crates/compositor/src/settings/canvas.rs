@@ -1,6 +1,9 @@
 //! Native-resolution coverage rasterisation for settings artwork.
 
 use core::time::Duration;
+use std::collections::HashSet;
+
+use crate::text_faults::{INK_MIN, INK_SOLID, Kind, Surface, note, on_edge};
 use fontdue::{
     Font, FontSettings,
     layout::{CoordinateSystem, Layout, LayoutSettings, TextStyle},
@@ -28,7 +31,7 @@ pub(crate) struct Canvas {
     height: usize,
     scale: (f32, f32),
     font: &'static Font,
-    surface: &'static str,
+    surface: Surface,
 }
 
 pub(super) static FONT: std::sync::LazyLock<Option<Font>> = std::sync::LazyLock::new(|| {
@@ -48,16 +51,16 @@ pub(super) static FONT: std::sync::LazyLock<Option<Font>> = std::sync::LazyLock:
     reason = "coverage rasterisation uses fractional physical pixels"
 )]
 impl Canvas {
-    pub(crate) fn new(size: (i32, i32)) -> Option<Self> {
-        Self::named(size, "canvas")
+    pub(crate) fn named(size: (i32, i32), surface: Surface) -> Option<Self> {
+        crate::text_faults::begin(surface);
+        Self::continuing(size, surface)
     }
 
-    pub(crate) fn named(size: (i32, i32), surface: &'static str) -> Option<Self> {
+    pub(crate) fn continuing(size: (i32, i32), surface: Surface) -> Option<Self> {
         let width = usize::try_from(size.0).ok().filter(|value| *value > 0)?;
         let height = usize::try_from(size.1).ok().filter(|value| *value > 0)?;
         let length = width.checked_mul(height)?.checked_mul(4)?;
         let font = FONT.as_ref()?;
-        crate::text_faults::begin(surface);
         Some(Self {
             pixels: vec![0; length],
             glyphs: Vec::new(),
@@ -118,6 +121,7 @@ impl Canvas {
     ) {
         let pixels = size as f32 * self.scale.1;
         let mut pen = bounds.0 as f32 * self.scale.0;
+        let mut judge = Judge::new(runs);
         let mut text_runs: Vec<(&str, [u8; 4])> = Vec::new();
         for (text, colour) in runs {
             let mut rest: &str = text;
@@ -129,10 +133,10 @@ impl Canvas {
                 if !before.is_empty() {
                     text_runs.push((before, *colour));
                 }
-                pen = self.font_runs(bounds, &text_runs, pixels, pen);
+                pen = self.font_runs(bounds, (text_runs.as_slice(), pixels, pen), &mut judge);
                 text_runs.clear();
                 if let Some(glyph) = Self::symbol(self.font, symbol) {
-                    pen = self.key_symbol(bounds, (symbol, glyph), *colour, pixels, pen);
+                    pen = self.key_symbol(bounds, (glyph, *colour, pixels, pen), &mut judge);
                 }
                 rest = after.get(symbol.len_utf8()..).unwrap_or_default();
             }
@@ -140,7 +144,8 @@ impl Canvas {
                 text_runs.push((rest, *colour));
             }
         }
-        let _end = self.font_runs(bounds, &text_runs, pixels, pen);
+        let _end = self.font_runs(bounds, (text_runs.as_slice(), pixels, pen), &mut judge);
+        judge.report(self.surface);
     }
 
     fn symbol(font: &Font, character: char) -> Option<[u8; 8]> {
@@ -149,60 +154,55 @@ impl Canvas {
             .flatten()
     }
 
+    fn clip(&self, (left, top, width, height): (usize, usize, usize, usize)) -> (usize, usize, usize, usize) {
+        (
+            (left as f32 * self.scale.0) as usize,
+            (top as f32 * self.scale.1) as usize,
+            ((left.saturating_add(width)) as f32 * self.scale.0) as usize,
+            ((top.saturating_add(height)) as f32 * self.scale.1) as usize,
+        )
+    }
+
     fn font_runs(
         &mut self,
         bounds: (usize, usize, usize, usize),
-        runs: &[(&str, [u8; 4])],
-        pixels: f32,
-        pen: f32,
+        (runs, pixels, pen): (&[(&str, [u8; 4])], f32, f32),
+        judge: &mut Judge,
     ) -> f32 {
         if runs.is_empty() {
             return pen;
         }
-        let (left, top, width, height) = bounds;
         let mut layout = Layout::new(CoordinateSystem::PositiveYDown);
         layout.reset(&LayoutSettings {
             x: pen,
-            y: top as f32 * self.scale.1,
+            y: bounds.1 as f32 * self.scale.1,
             ..LayoutSettings::default()
         });
         for (text, colour) in runs {
             layout.append(&[self.font], &TextStyle::with_user_data(text, pixels, 0, *colour));
         }
-        let whole: String = runs.iter().map(|(part, _)| *part).collect();
-        let (mut outside, mut touching) = (false, false);
+        let clip = self.clip(bounds);
+        let whole = judge.whole;
         for glyph in layout.glyphs() {
-            self.note_missing(glyph.parent, &whole);
-            let (_, coverage) = self.font.rasterize_config(glyph.key);
+            let coverage = crate::glyph_ink::outline(self.surface, self.font, glyph, || join(whole));
             for (index, alpha) in coverage.into_iter().enumerate() {
                 let column =
                     (glyph.x as usize).saturating_add(index.checked_rem(glyph.width).unwrap_or_default());
                 let row =
                     (glyph.y as usize).saturating_add(index.checked_div(glyph.width).unwrap_or_default());
-                let inside = column >= (left as f32 * self.scale.0) as usize
-                    && column < (left.saturating_add(width) as f32 * self.scale.0) as usize
-                    && row >= (top as f32 * self.scale.1) as usize
-                    && row < (top.saturating_add(height) as f32 * self.scale.1) as usize;
-                if alpha >= crate::text_faults::INK_MIN {
-                    let reach = crate::text_faults::OVERHANG;
-                    outside |= !(column.saturating_add(reach) >= (left as f32 * self.scale.0) as usize
-                        && column
-                            < ((left.saturating_add(width) as f32 * self.scale.0) as usize)
-                                .saturating_add(reach)
-                        && row.saturating_add(reach) >= (top as f32 * self.scale.1) as usize
-                        && row
-                            < ((top.saturating_add(height) as f32 * self.scale.1) as usize)
-                                .saturating_add(reach))
-                        || column >= self.width
-                        || row >= self.height;
-                    touching |= crate::text_faults::on_edge(column, row, self.width, self.height);
-                }
+                let inside = column >= clip.0
+                    && column < clip.2
+                    && row >= clip.1
+                    && row < clip.3
+                    && column < self.width
+                    && row < self.height;
+                judge.ink((column, row), alpha, inside, (self.width, self.height));
                 if inside {
                     self.blend(column, row, glyph.user_data, f32::from(alpha) / 255.0);
                 }
             }
+            judge.glyph_done();
         }
-        self.note_ink(&whole, outside, touching);
         pen + runs
             .iter()
             .flat_map(|(text, _)| text.chars())
@@ -213,72 +213,47 @@ impl Canvas {
     fn key_symbol(
         &mut self,
         bounds: (usize, usize, usize, usize),
-        (shown, glyph): (char, [u8; 8]),
-        colour: [u8; 4],
-        pixels: f32,
-        pen: f32,
+        (glyph, colour, pixels, pen): ([u8; 8], [u8; 4], f32, f32),
+        judge: &mut Judge,
     ) -> f32 {
-        let (left, top, width, height) = bounds;
         let block = symbol_block(pixels);
         let ascent = self
             .font
             .horizontal_line_metrics(pixels)
             .map_or(pixels * 0.9, |metrics| metrics.ascent);
-        let cell_top = block.mul_add(-7.0, (top as f32).mul_add(self.scale.1, ascent));
-        let clip = (
-            (left as f32 * self.scale.0) as usize,
-            (left.saturating_add(width) as f32 * self.scale.0) as usize,
-            (top as f32 * self.scale.1) as usize,
-            (top.saturating_add(height) as f32 * self.scale.1) as usize,
-        );
+        let cell_top = block.mul_add(-7.0, (bounds.1 as f32).mul_add(self.scale.1, ascent));
+        let clip = self.clip(bounds);
         let edge = |origin: f32, cell: usize| block.mul_add(cell as f32, origin).round().max(0.0) as usize;
-        let (mut outside, mut touching) = (false, false);
+        let size = (self.width, self.height);
+        if let Some((first, _)) = crate::glyph_ink::ink_columns(glyph) {
+            judge.begins_at(edge(pen, first.saturating_add(1)));
+        }
         for (column, row) in crate::pictograms::lit(glyph) {
             let column = column.saturating_add(1);
             let (left_edge, right_edge) = (edge(pen, column), edge(pen, column.saturating_add(1)));
             let (top_edge, bottom_edge) = (edge(cell_top, row), edge(cell_top, row.saturating_add(1)));
-            outside |= left_edge < clip.0
-                || right_edge > clip.1
-                || top_edge < clip.2
-                || bottom_edge > clip.3
-                || right_edge > self.width
-                || bottom_edge > self.height;
-            touching |= crate::text_faults::on_edge(left_edge, top_edge, self.width, self.height)
-                || crate::text_faults::on_edge(
-                    right_edge.saturating_sub(1),
-                    bottom_edge.saturating_sub(1),
-                    self.width,
-                    self.height,
-                );
-            for y in top_edge.max(clip.2)..bottom_edge.min(clip.3) {
-                for x in left_edge.max(clip.0)..right_edge.min(clip.1) {
+            let inside = left_edge >= clip.0
+                && right_edge <= clip.2
+                && top_edge >= clip.1
+                && bottom_edge <= clip.3
+                && right_edge <= self.width
+                && bottom_edge <= self.height;
+            judge.ink((left_edge, top_edge), u8::MAX, inside, size);
+            judge.ink(
+                (right_edge.saturating_sub(1), bottom_edge.saturating_sub(1)),
+                u8::MAX,
+                inside,
+                size,
+            );
+            for y in top_edge.max(clip.1)..bottom_edge.min(clip.3) {
+                for x in left_edge.max(clip.0)..right_edge.min(clip.2) {
+                    judge.solid((x, y));
                     self.blend(x, y, colour, 1.0);
                 }
             }
         }
-        let text = shown.to_string();
-        if outside {
-            crate::text_faults::note(self.surface, crate::text_faults::Kind::Cut, &text);
-        }
-        if touching {
-            crate::text_faults::note(self.surface, crate::text_faults::Kind::Edge, &text);
-        }
+        judge.glyph_done();
         pen + symbol_advance(pixels)
-    }
-
-    fn note_missing(&self, character: char, text: &str) {
-        if !character.is_control() && self.font.lookup_glyph_index(character) == 0 {
-            crate::text_faults::note(self.surface, crate::text_faults::Kind::Missing, text);
-        }
-    }
-
-    fn note_ink(&self, text: &str, outside: bool, touching: bool) {
-        if outside {
-            crate::text_faults::note(self.surface, crate::text_faults::Kind::Cut, text);
-        }
-        if touching {
-            crate::text_faults::note(self.surface, crate::text_faults::Kind::Edge, text);
-        }
     }
 
     pub(crate) fn covers(character: char) -> bool {
@@ -398,13 +373,9 @@ impl Canvas {
         size: usize,
         colour: [u8; 4],
     ) {
-        let box_pixels = (
-            (bounds.0 as f32 * self.scale.0) as usize,
-            (bounds.1 as f32 * self.scale.1) as usize,
-            (bounds.0.saturating_add(bounds.2) as f32 * self.scale.0) as usize,
-            (bounds.1.saturating_add(bounds.3) as f32 * self.scale.1) as usize,
-        );
-        let (mut outside, mut touching) = (false, false);
+        let clip = self.clip(bounds);
+        let whole = [(text, colour)];
+        let mut judge = Judge::new(&whole);
         let centre = (doubled.0 as f32 / 2.0, doubled.1 as f32 / 2.0);
         let mut layout = Layout::new(CoordinateSystem::PositiveYDown);
         layout.append(
@@ -431,27 +402,26 @@ impl Canvas {
             .mul_add(self.scale.1, -f32::midpoint(top, bottom))
             .round();
         for glyph in glyphs {
-            let (_, coverage) = self.font.rasterize_config(glyph.key);
+            let coverage = crate::glyph_ink::outline(self.surface, self.font, glyph, || text.to_owned());
             let origin_x = (glyph.x + offset_x).max(0.0) as usize;
             let origin_y = (glyph.y + offset_y).max(0.0) as usize;
-            self.note_missing(glyph.parent, text);
             for (index, alpha) in coverage.into_iter().enumerate() {
                 let column = origin_x.saturating_add(index.checked_rem(glyph.width).unwrap_or_default());
                 let row = origin_y.saturating_add(index.checked_div(glyph.width).unwrap_or_default());
-                if alpha >= crate::text_faults::INK_MIN {
-                    let reach = crate::text_faults::OVERHANG;
-                    outside |= column.saturating_add(reach) < box_pixels.0
-                        || column >= box_pixels.2.saturating_add(reach)
-                        || row.saturating_add(reach) < box_pixels.1
-                        || row >= box_pixels.3.saturating_add(reach)
-                        || column >= self.width
-                        || row >= self.height;
-                    touching |= crate::text_faults::on_edge(column, row, self.width, self.height);
+                let inside = column >= clip.0
+                    && column < clip.2
+                    && row >= clip.1
+                    && row < clip.3
+                    && column < self.width
+                    && row < self.height;
+                judge.ink((column, row), alpha, inside, (self.width, self.height));
+                if inside {
+                    self.blend(column, row, glyph.user_data, f32::from(alpha) / 255.0);
                 }
-                self.blend(column, row, glyph.user_data, f32::from(alpha) / 255.0);
             }
+            judge.glyph_done();
         }
-        self.note_ink(text, outside, touching);
+        judge.report(self.surface);
     }
 
     pub(crate) fn bgra_image_box(&mut self, x: usize, y: usize, side: usize, image: &image::DynamicImage) {
@@ -493,7 +463,7 @@ impl Canvas {
 
     /// The glyphs of `text` in the bar font `choice` at `pixels` physical pixels: left bearing, bottom bearing,
     /// width, height, coverage and advance. The bitmap font grows in whole-pixel blocks.
-    fn sample_glyphs(text: &str, choice: tehuti_core::bar::Font, pixels: f32) -> Vec<Glyph> {
+    fn sample_glyphs(&self, text: &str, choice: tehuti_core::bar::Font, pixels: f32) -> Vec<Glyph> {
         let block = (pixels / 12.0).floor().max(1.0) as usize;
         let cell = (block.saturating_mul(8), block.saturating_mul(12));
         text.chars()
@@ -503,8 +473,14 @@ impl Canvas {
                     .flatten();
                 mono.map_or_else(
                     || {
-                        let samples =
-                            crate::bar_font::coverage(character, tehuti_core::bar::Font::Bitmap, false);
+                        let mut buffer = [0; 4];
+                        let samples = crate::bar_font::drawn(
+                            self.surface,
+                            character,
+                            tehuti_core::bar::Font::Bitmap,
+                            false,
+                            character.encode_utf8(&mut buffer),
+                        );
                         let mut scaled = vec![0_u8; cell.0.saturating_mul(cell.1)];
                         for (slot, coverage) in scaled.iter_mut().enumerate() {
                             let column = slot
@@ -550,11 +526,13 @@ impl Canvas {
         colour: [u8; 4],
     ) {
         let pixels = size as f32 * self.scale.1;
-        let glyphs = Self::sample_glyphs(text, choice, pixels);
+        let glyphs = self.sample_glyphs(text, choice, pixels);
         let total: f32 = glyphs.iter().map(|glyph| glyph.5).sum();
         let mut pen = (centre.0 as f32).mul_add(self.scale.0, -(total / 2.0));
         let top = (centre.1 as f32).mul_add(self.scale.1, -(pixels / 2.0));
         let bitmapped = choice != tehuti_core::bar::Font::LiberationMono;
+        let whole = [(text, colour)];
+        let mut judge = Judge::new(&whole);
         for (xmin, ymin, width, height, bitmap, advance) in glyphs {
             let glyph_top = if bitmapped {
                 top + (pixels - height as f32) / 2.0
@@ -569,12 +547,21 @@ impl Canvas {
                 let row = index.checked_div(width).unwrap_or(0);
                 let left = (pen + xmin as f32 + column as f32).round();
                 let line = (glyph_top + row as f32).round();
-                if left >= 0.0 && line >= 0.0 {
+                let inside = left >= 0.0 && line >= 0.0;
+                judge.ink(
+                    (left.max(0.0) as usize, line.max(0.0) as usize),
+                    *coverage,
+                    inside && (left as usize) < self.width && (line as usize) < self.height,
+                    (self.width, self.height),
+                );
+                if inside {
                     self.blend(left as usize, line as usize, colour, f32::from(*coverage) / 255.0);
                 }
             }
+            judge.glyph_done();
             pen += advance;
         }
+        judge.report(self.surface);
     }
 
     /// A sine wave `width` wide from `start` (left, middle), with a cycle for about every 15 Hz.
@@ -766,32 +753,69 @@ impl Canvas {
             &[self.font],
             &TextStyle::new(text, scale as f32 * 8.0 * self.scale.1, 0),
         );
-        let (mut outside, mut touching) = (false, false);
+        let whole = [(text, color)];
+        let mut judge = Judge::new(&whole);
+        let right = (x.saturating_add(width) as f32 * self.scale.0) as usize;
+        let bottom = (y.saturating_add(height) as f32 * self.scale.1) as usize;
         for glyph in layout.glyphs() {
-            self.note_missing(glyph.parent, text);
-            let (_, coverage) = self.font.rasterize_config(glyph.key);
+            let coverage = crate::glyph_ink::outline(self.surface, self.font, glyph, || text.to_owned());
             for (index, alpha) in coverage.into_iter().enumerate() {
                 let column = (glyph.x as usize).saturating_add(index.checked_rem(glyph.width).unwrap_or(0));
                 let row = (glyph.y as usize).saturating_add(index.checked_div(glyph.width).unwrap_or(0));
-                let inside = column < (x.saturating_add(width) as f32 * self.scale.0) as usize
-                    && row < (y.saturating_add(height) as f32 * self.scale.1) as usize;
-                if alpha >= crate::text_faults::INK_MIN {
-                    let reach = crate::text_faults::OVERHANG;
-                    outside |= column
-                        >= ((x.saturating_add(width) as f32 * self.scale.0) as usize).saturating_add(reach)
-                        || row
-                            >= ((y.saturating_add(height) as f32 * self.scale.1) as usize)
-                                .saturating_add(reach)
-                        || column >= self.width
-                        || row >= self.height;
-                    touching |= crate::text_faults::on_edge(column, row, self.width, self.height);
-                }
+                let inside = column < right && row < bottom && column < self.width && row < self.height;
+                judge.ink((column, row), alpha, inside, (self.width, self.height));
                 if inside {
                     self.blend(column, row, color, f32::from(alpha) / 255.0);
                 }
             }
+            judge.glyph_done();
         }
-        self.note_ink(text, outside, touching);
+        judge.report(self.surface);
+    }
+
+    pub(crate) fn bitmap_glyph(
+        &mut self,
+        corner: (usize, usize),
+        (character, cell): (char, usize),
+        colour: [u8; 4],
+    ) {
+        let mut buffer = [0; 4];
+        let context: &str = character.encode_utf8(&mut buffer);
+        let glyph = crate::glyph_ink::bitmap(self.surface, character, context);
+        let whole = [(context, colour)];
+        let mut judge = Judge::new(&whole);
+        let size = (self.width, self.height);
+        for (column, row) in crate::pictograms::lit(glyph) {
+            let left = (corner.0.saturating_add(column.saturating_mul(cell)) as f32 * self.scale.0) as usize;
+            let top = (corner.1.saturating_add(row.saturating_mul(cell)) as f32 * self.scale.1) as usize;
+            let right = (corner
+                .0
+                .saturating_add(column.saturating_add(1).saturating_mul(cell))
+                as f32
+                * self.scale.0)
+                .ceil() as usize;
+            let bottom = (corner
+                .1
+                .saturating_add(row.saturating_add(1).saturating_mul(cell)) as f32
+                * self.scale.1)
+                .ceil() as usize;
+            let inside = right <= self.width && bottom <= self.height;
+            judge.ink((left, top), u8::MAX, inside, size);
+            judge.ink(
+                (right.saturating_sub(1), bottom.saturating_sub(1)),
+                u8::MAX,
+                inside,
+                size,
+            );
+            self.rectangle(
+                corner.0.saturating_add(column.saturating_mul(cell)),
+                corner.1.saturating_add(row.saturating_mul(cell)),
+                cell,
+                cell,
+                colour,
+            );
+        }
+        judge.report(self.surface);
     }
 
     pub(crate) fn thumbnail(&mut self, x: usize, y: usize, image: &image::RgbaImage, locked: bool) {
@@ -847,6 +871,88 @@ impl Canvas {
     clippy::as_conversions,
     reason = "glyph widths are bounded by the rasterised font size"
 )]
+/// Judges the ink of one text as it is drawn; the rules are in docs/text-faults.md.
+struct Judge<'text> {
+    whole: &'text [(&'text str, [u8; 4])],
+    lost: bool,
+    touching: bool,
+    overlap: bool,
+    previous: HashSet<(usize, usize)>,
+    previous_right: usize,
+    current: HashSet<(usize, usize)>,
+    current_right: usize,
+    begins: Option<usize>,
+}
+
+impl<'text> Judge<'text> {
+    fn new(whole: &'text [(&'text str, [u8; 4])]) -> Self {
+        Self {
+            whole,
+            lost: false,
+            touching: false,
+            overlap: false,
+            previous: HashSet::new(),
+            previous_right: 0,
+            current: HashSet::new(),
+            current_right: 0,
+            begins: None,
+        }
+    }
+
+    fn ink(&mut self, at: (usize, usize), strength: u8, drawn: bool, (width, height): (usize, usize)) {
+        if strength >= INK_MIN {
+            self.lost |= !drawn;
+            self.touching |= on_edge(at.0, at.1, width, height);
+        }
+        if strength >= INK_SOLID && drawn {
+            self.solid(at);
+        }
+    }
+
+    fn solid(&mut self, at: (usize, usize)) {
+        self.current_right = self.current_right.max(at.0);
+        let _new = self.current.insert(at);
+    }
+
+    fn begins_at(&mut self, left: usize) {
+        self.begins = Some(left);
+    }
+
+    fn glyph_done(&mut self) {
+        if self.current.is_empty() {
+            self.begins = None;
+            return;
+        }
+        let under_symbol = self
+            .begins
+            .take()
+            .is_some_and(|left| !self.previous.is_empty() && left <= self.previous_right);
+        self.overlap |= under_symbol || !self.current.is_disjoint(&self.previous);
+        self.previous = core::mem::take(&mut self.current);
+        self.previous_right = self.current_right;
+        self.current_right = 0;
+    }
+
+    fn report(&self, surface: Surface) {
+        if self.lost || self.touching || self.overlap {
+            let text = join(self.whole);
+            for (found, kind) in [
+                (self.lost, Kind::Cut),
+                (self.touching, Kind::Edge),
+                (self.overlap, Kind::Overlap),
+            ] {
+                if found {
+                    note(surface, kind, &text);
+                }
+            }
+        }
+    }
+}
+
+fn join(runs: &[(&str, [u8; 4])]) -> String {
+    runs.iter().map(|(part, _)| *part).collect()
+}
+
 #[expect(
     clippy::float_arithmetic,
     reason = "font layout measures fractional physical pixels"
@@ -947,77 +1053,152 @@ fn blend_pixel(pixel: &mut [u8], color: [u8; 4], alpha: u8) {
 
 #[cfg(test)]
 mod tests {
-    use super::Canvas;
-    use crate::text_faults::{Kind, faults_of};
+    use super::{Canvas, Judge};
+    use crate::text_faults::{Kind, Surface, faults_of};
     use proptest::prelude::*;
 
     const WHITE: [u8; 4] = [255; 4];
+    const SURFACE: Surface = Surface::Settings;
 
-    fn kinds(surface: &str) -> Vec<Kind> {
-        faults_of(surface).iter().map(|fault| fault.kind).collect()
+    fn kinds() -> Vec<Kind> {
+        faults_of(SURFACE).iter().map(|fault| fault.kind).collect()
+    }
+
+    fn canvas() -> Canvas {
+        Canvas::named((1280, 720), SURFACE).expect("canvas")
     }
 
     #[test]
     fn every_canvas_text_call_reports_a_character_without_a_glyph() {
         let absent = "a\u{e000}b";
-        for call in 0..4_usize {
-            let mut canvas = Canvas::named((1280, 720), "unit-missing").expect("canvas");
+        for call in 0..5_usize {
+            let mut canvas = canvas();
             match call {
                 0 => canvas.line((100, 100, 400, 40), &[(absent, WHITE)], 20),
                 1 => canvas.text(100, 100, absent, 2, WHITE),
                 2 => canvas.text_box((100, 100, 400, 40), absent, 2, WHITE),
-                _ => canvas.centred((400, 200), absent, 20, WHITE),
+                3 => canvas.centred((400, 200), absent, 20, WHITE),
+                _ => canvas.sample_text(
+                    (400, 200),
+                    absent,
+                    tehuti_core::bar::Font::LiberationMono,
+                    20,
+                    WHITE,
+                ),
             }
-            assert!(kinds("unit-missing").contains(&Kind::Missing), "call {call}");
+            assert!(kinds().contains(&Kind::Missing), "call {call}");
         }
-        let mut canvas = Canvas::named((1280, 720), "unit-missing").expect("canvas");
-        canvas.line((100, 100, 400, 40), &[("Åå Øø Ææ ⏎ ← +", WHITE)], 20);
-        assert!(
-            faults_of("unit-missing").is_empty(),
-            "{:?}",
-            faults_of("unit-missing")
+        let mut whole = canvas();
+        whole.line(
+            (100, 100, 400, 40),
+            &[(
+                "\u{c5}\u{e5} \u{d8}\u{f8} \u{c6}\u{e6} \u{23ce} \u{2190} +",
+                WHITE,
+            )],
+            20,
         );
+        assert!(faults_of(SURFACE).is_empty(), "{:?}", faults_of(SURFACE));
+    }
+
+    #[test]
+    fn a_variation_selector_is_not_a_missing_character() {
+        let mut canvas = canvas();
+        canvas.line((100, 100, 400, 40), &[("A\u{fe0f}B", WHITE)], 20);
+        canvas.centred((400, 200), "A\u{fe0f}B", 20, WHITE);
+        assert!(faults_of(SURFACE).is_empty(), "{:?}", faults_of(SURFACE));
     }
 
     #[test]
     fn text_outside_its_box_is_reported_and_shortened_text_is_not() {
         let long = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW";
-        let mut first = Canvas::named((1280, 720), "unit-cut").expect("canvas");
+        let mut first = canvas();
         first.line((100, 100, 200, 40), &[(long, WHITE)], 20);
-        assert!(
-            kinds("unit-cut").contains(&Kind::Cut),
-            "{:?}",
-            faults_of("unit-cut")
-        );
-        let mut second = Canvas::named((1280, 720), "unit-cut").expect("canvas");
+        assert!(kinds().contains(&Kind::Cut), "{:?}", faults_of(SURFACE));
+        let mut second = canvas();
         second.ellipsized_line((100, 100, 200, 40), &[(long, WHITE)], 20);
-        assert!(
-            !kinds("unit-cut").contains(&Kind::Cut),
-            "{:?}",
-            faults_of("unit-cut")
-        );
-        let mut third = Canvas::named((1280, 720), "unit-cut").expect("canvas");
+        assert!(!kinds().contains(&Kind::Cut), "{:?}", faults_of(SURFACE));
+        let mut third = canvas();
         third.centred_within((100, 100, 40, 40), (240, 240), long, 20, WHITE);
-        assert!(
-            kinds("unit-cut").contains(&Kind::Cut),
-            "tile: {:?}",
-            faults_of("unit-cut")
-        );
-        let mut fourth = Canvas::named((1280, 720), "unit-edge").expect("canvas");
+        assert!(kinds().contains(&Kind::Cut), "tile: {:?}", faults_of(SURFACE));
+        let mut fourth = canvas();
         fourth.text(0, 100, "W", 2, WHITE);
+        assert!(kinds().contains(&Kind::Edge), "{:?}", faults_of(SURFACE));
+    }
+
+    #[test]
+    fn ink_beside_the_box_edge_is_not_cut_and_ink_past_it_is() {
+        let mut fits = canvas();
+        fits.line((100, 100, 40, 40), &[("W", WHITE)], 20);
+        assert!(!kinds().contains(&Kind::Cut), "fits: {:?}", faults_of(SURFACE));
+        let mut narrow = canvas();
+        narrow.line((100, 100, 10, 40), &[("W", WHITE)], 20);
+        assert!(kinds().contains(&Kind::Cut), "narrow: {:?}", faults_of(SURFACE));
+    }
+
+    #[test]
+    fn a_key_symbol_after_text_is_apart_and_one_drawn_over_text_is_reported() {
+        let mut apart = canvas();
+        apart.line((100, 100, 400, 40), &[("it's: \u{21e7} \u{232b}", WHITE)], 20);
         assert!(
-            kinds("unit-edge").contains(&Kind::Edge),
-            "{:?}",
-            faults_of("unit-edge")
+            !kinds().contains(&Kind::Overlap),
+            "apart: {:?}",
+            faults_of(SURFACE)
         );
+    }
+
+    #[test]
+    fn the_judge_separates_fringe_from_lost_ink_and_overlap_from_neighbours() {
+        let size = (100, 100);
+        let mut fringe = Judge::new(&[("a", WHITE)]);
+        fringe.ink((10, 10), 15, false, size);
+        assert!(!fringe.lost, "ink under 16 is fringe");
+        fringe.ink((10, 10), 16, false, size);
+        assert!(fringe.lost, "ink from 16 that was not drawn is lost");
+        let mut seen = Judge::new(&[("a", WHITE)]);
+        seen.ink((10, 10), 255, true, size);
+        assert!(!seen.lost && !seen.touching, "drawn inside");
+        seen.ink((0, 10), 255, true, size);
+        assert!(seen.touching, "column zero touches the edge");
+        let mut near = Judge::new(&[("ab", WHITE)]);
+        near.ink((10, 10), 127, true, size);
+        near.glyph_done();
+        near.ink((10, 10), 255, true, size);
+        near.glyph_done();
+        assert!(!near.overlap, "faint ink is not covering anything");
+        let mut over = Judge::new(&[("ab", WHITE)]);
+        over.ink((10, 10), 128, true, size);
+        over.glyph_done();
+        over.ink((10, 10), 128, true, size);
+        over.glyph_done();
+        assert!(over.overlap, "solid ink on solid ink");
+        let mut beside = Judge::new(&[("ab", WHITE)]);
+        beside.ink((10, 10), 255, true, size);
+        beside.glyph_done();
+        beside.ink((11, 10), 255, true, size);
+        beside.glyph_done();
+        assert!(!beside.overlap, "neighbouring columns are apart");
+        let mut symbol = Judge::new(&[("a", WHITE)]);
+        symbol.ink((10, 10), 255, true, size);
+        symbol.glyph_done();
+        symbol.begins_at(10);
+        symbol.ink((12, 20), 255, true, size);
+        symbol.glyph_done();
+        assert!(symbol.overlap, "a symbol that starts under the last ink");
     }
 
     proptest! {
         #[test]
         fn text_shortened_by_an_ellipsis_is_never_cut(text in "[A-Za-z0-9 ]{0,60}", width in 40_usize..600) {
-            let mut canvas = Canvas::named((1280, 720), "unit-prop").expect("canvas");
+            let mut canvas = canvas();
             canvas.ellipsized_line((100, 100, width, 40), &[(text.as_str(), WHITE)], 20);
-            prop_assert!(!kinds("unit-prop").contains(&Kind::Cut), "{:?}", faults_of("unit-prop"));
+            prop_assert!(!kinds().contains(&Kind::Cut), "{:?}", faults_of(SURFACE));
+        }
+
+        #[test]
+        fn ordinary_text_never_overlaps_itself(text in "[A-Za-z0-9.,:;'() %+-]{0,50}") {
+            let mut canvas = canvas();
+            canvas.line((100, 100, 1000, 40), &[(text.as_str(), WHITE)], 20);
+            prop_assert!(!kinds().contains(&Kind::Overlap), "{:?}", faults_of(SURFACE));
         }
     }
 }

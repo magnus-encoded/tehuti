@@ -1,18 +1,14 @@
 //! A continuous value gauge above the bar.
 
 use smithay::{
-    backend::{
-        allocator::Fourcc,
-        renderer::{
-            ImportMem, Renderer,
-            element::{
-                Kind,
-                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
-            },
+    backend::renderer::{
+        ImportMem, Renderer,
+        element::{
+            Kind,
+            memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
         },
     },
     output::Output,
-    utils::Transform,
 };
 use tehuti_core::adjuster::Gauge;
 
@@ -65,13 +61,11 @@ impl Buffer {
             self.cached = raster_for(gauge, directions).map(|pixels| CachedGauge {
                 gauge: gauge.clone(),
                 zoom_directions: directions,
-                buffer: MemoryRenderBuffer::from_slice(
+                buffer: crate::screen_buffer::text(
+                    crate::text_faults::Surface::Adjuster,
                     &pixels,
-                    Fourcc::Argb8888,
                     (WIDTH, HEIGHT),
                     1,
-                    Transform::Normal,
-                    None,
                 ),
             });
         }
@@ -103,7 +97,8 @@ pub fn raster(gauge: &Gauge) -> Option<Vec<u8>> {
 }
 
 fn raster_for(gauge: &Gauge, zoom_directions: Option<(bool, bool)>) -> Option<Vec<u8>> {
-    let mut canvas = crate::settings::canvas::Canvas::named((WIDTH, HEIGHT), "adjuster")?;
+    let mut canvas =
+        crate::settings::canvas::Canvas::named((WIDTH, HEIGHT), crate::text_faults::Surface::Adjuster)?;
     canvas.reference(280, 224);
     canvas.rectangle(0, 0, 280, 224, [32, 32, 32, 255]);
     let foreground = [240, 236, 229, 255];
