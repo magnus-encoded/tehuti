@@ -1,5 +1,5 @@
 //! Workspace membership for windows outside the column strip.
-use super::{Command, Layout, LayoutError, WindowId, WindowRules};
+use super::{Command, Layout, LayoutError, WindowId, WindowKind, WindowRules};
 
 impl Layout {
     pub(super) fn contains_helper(&self, identity: WindowId) -> bool {
@@ -109,14 +109,30 @@ impl Layout {
         Ok(true)
     }
 
-    fn promote_helper(
+    /// # Errors
+    /// The window cannot be added to the layout.
+    pub fn open_helper(&mut self, identity: WindowId) -> Result<bool, LayoutError> {
+        let Some((output, workspace)) = self.find_helper(identity) else {
+            return Ok(false);
+        };
+        let rules = self.take_helper(identity, output, workspace)?;
+        self.add_window(
+            identity,
+            WindowRules {
+                kind: WindowKind::Ordinary,
+                ..rules
+            },
+        )?;
+        Ok(true)
+    }
+
+    fn take_helper(
         &mut self,
         identity: WindowId,
         output: usize,
         workspace: usize,
-    ) -> Result<(), LayoutError> {
-        let rules = self
-            .outputs
+    ) -> Result<WindowRules, LayoutError> {
+        self.outputs
             .get_mut(output)
             .and_then(|output| output.workspaces.get_mut(workspace))
             .and_then(|workspace| {
@@ -126,7 +142,16 @@ impl Layout {
                     .position(|(window, _)| *window == identity)?;
                 Some(workspace.helpers.remove(position).1)
             })
-            .ok_or(LayoutError::UnknownWindow(identity))?;
+            .ok_or(LayoutError::UnknownWindow(identity))
+    }
+
+    fn promote_helper(
+        &mut self,
+        identity: WindowId,
+        output: usize,
+        workspace: usize,
+    ) -> Result<(), LayoutError> {
+        let rules = self.take_helper(identity, output, workspace)?;
         let position = self.insert_window(identity, &rules, output, workspace);
         if let Some(target) = self
             .outputs

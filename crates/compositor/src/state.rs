@@ -6468,9 +6468,9 @@ impl CompositorHandler for Compositor {
             self.report_fixed_width(&root, &window);
             let previous_size = window.replace_committed_size(geometry.size);
             self.record_committed_size(&root, &window, previous_size, geometry.size);
-            let membership_changed = window
-                .toplevel()
-                .is_some_and(|toplevel| self.update_helper(toplevel));
+            let membership_changed = window.toplevel().is_some_and(|toplevel| {
+                self.update_helper(toplevel, previous.is_some_and(|(_, shown)| shown))
+            });
             if membership_changed {
                 self.place_layout();
             } else if previous_size != geometry.size || previous != Some((geometry, window.mapped())) {
@@ -6572,11 +6572,13 @@ impl Compositor {
             .unwrap_or(true)
     }
 
-    fn update_helper(&mut self, surface: &ToplevelSurface) -> bool {
-        match self
-            .placement
-            .set_helper(surface.wl_surface(), Self::is_helper(surface))
-        {
+    fn update_helper(&mut self, surface: &ToplevelSurface, shown: bool) -> bool {
+        let key = surface.wl_surface();
+        let changed = match (Self::is_helper(surface), shown) {
+            (false, false) => self.placement.open_helper(key),
+            (helper, _) => self.placement.set_helper(key, helper),
+        };
+        match changed {
             Ok(changed) => changed,
             Err(error) => {
                 tracing::warn!(%error, "helper membership failed");
@@ -6754,7 +6756,10 @@ impl XdgShellHandler for Compositor {
     }
 
     fn title_changed(&mut self, surface: ToplevelSurface) {
-        if self.update_helper(&surface) {
+        let shown = self
+            .window_for_root(surface.wl_surface())
+            .is_some_and(LayoutWindow::mapped);
+        if self.update_helper(&surface, shown) {
             self.place_layout();
         }
         self.sync_destination_windows();

@@ -332,4 +332,90 @@ mod helper_windows {
         }
         thread.join().unwrap();
     }
+
+    fn open_windows(
+        stream: UnixStream,
+        title: &str,
+        ready: &mpsc::Sender<()>,
+        commands: &mpsc::Receiver<()>,
+    ) {
+        let connection = Connection::from_socket(stream).unwrap();
+        let (globals, mut queue) = registry_queue_init::<App>(&connection).unwrap();
+        let handle = queue.handle();
+        let compositor: WlCompositor = globals.bind(&handle, 1..=4, ()).unwrap();
+        let wm_base: XdgWmBase = globals.bind(&handle, 2..=6, ()).unwrap();
+        let shm: WlShm = globals.bind(&handle, 1..=1, ()).unwrap();
+        let mut app = App::default();
+        let mut open = |early: &str, late: &str| {
+            let surface = compositor.create_surface(&handle, ());
+            let window = wm_base.get_xdg_surface(&surface, &handle, ());
+            let toplevel = window.get_toplevel(&handle, ());
+            toplevel.set_title(early.into());
+            surface.commit();
+            let _configured = queue.roundtrip(&mut app).unwrap();
+            toplevel.set_title(late.into());
+            let _titled = queue.roundtrip(&mut app).unwrap();
+            draw(&shm, &surface, &handle, (800, 600));
+            let _shown = queue.roundtrip(&mut app).unwrap();
+            ready.send(()).unwrap();
+            while commands.try_recv().is_err() {
+                let _dispatched = queue.roundtrip(&mut app).unwrap();
+            }
+        };
+        open("Game", "Game");
+        open("Map", "Map");
+        open("", title);
+    }
+
+    fn opened_beside_the_focused_window(title: &'static str) {
+        use tehuti_core::layout::Command;
+
+        let mut display = Display::<Compositor>::new().unwrap();
+        let mut compositor = Compositor::new(&display.handle()).unwrap();
+        attach_output(&display, &mut compositor);
+        let (server, stream) = UnixStream::pair().unwrap();
+        let _client = display
+            .handle()
+            .insert_client(server, Arc::new(ClientState::default()))
+            .unwrap();
+        let (ready, stages) = mpsc::channel();
+        let (commands, receiver) = mpsc::channel();
+        let thread = thread::spawn(move || open_windows(stream, title, &ready, &receiver));
+        let started = Instant::now();
+        for count in 1..=3 {
+            while stages.try_recv().is_err() {
+                assert!(started.elapsed() < Duration::from_secs(20), "client timed out");
+                pump(&mut display, &mut compositor, Duration::from_millis(1));
+            }
+            let snapshot = compositor.layout_snapshot();
+            let output = &snapshot.outputs[0];
+            let columns: Vec<_> = output.workspaces[output.active_workspace]
+                .columns
+                .iter()
+                .map(|column| column.tiles[0].window)
+                .collect();
+            assert_eq!(columns.len(), count, "title {title:?}");
+            if count == 2 {
+                compositor.apply_layout_command(Command::FocusColumnFirst);
+            } else if count == 3 {
+                assert_eq!(snapshot.focused_window, Some(columns[1]), "title {title:?}");
+            }
+            commands.send(()).unwrap();
+        }
+        while !thread.is_finished() {
+            assert!(started.elapsed() < Duration::from_secs(20), "client timed out");
+            pump(&mut display, &mut compositor, Duration::from_millis(1));
+        }
+        thread.join().unwrap();
+    }
+
+    #[test]
+    fn a_window_titled_before_its_first_picture_opens_with_focus() {
+        opened_beside_the_focused_window("Editor");
+    }
+
+    #[test]
+    fn an_untitled_window_with_a_large_first_picture_opens_with_focus() {
+        opened_beside_the_focused_window("");
+    }
 }
