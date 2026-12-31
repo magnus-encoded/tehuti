@@ -104,6 +104,17 @@ jobs:
         with:
           name: visual-regression
           path: visual-results/
+      - name: Play journeys
+        if: always()
+        run: |
+          sudo apt-get install -y libgtk-3-bin
+          scripts/journeys target/debug journey-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: journeys
+          path: journey-results/
+          if-no-files-found: error
   i686:
     if: github.event_name != 'pull_request' || !contains(fromJSON('["edited","labeled","unlabeled"]'), github.event.action)
     runs-on: ubuntu-latest

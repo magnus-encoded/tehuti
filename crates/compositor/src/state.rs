@@ -1545,7 +1545,12 @@ impl Compositor {
         }
     }
 
-    fn settle_speech(&mut self, number: u64, said: &tehuti_core::Said, outcome: &tehuti_core::SpeechOutcome) {
+    fn settle_speech(
+        &mut self,
+        number: Option<u64>,
+        said: &tehuti_core::Said,
+        outcome: &tehuti_core::SpeechOutcome,
+    ) {
         use crate::modality_log::SpeechOutcome as Logged;
         use crate::speech_log::Outcome;
         use tehuti_core::{Said, SpeechOutcome};
@@ -1563,6 +1568,7 @@ impl Compositor {
         if let Some(log) = self.modality_log.as_mut() {
             log.speech(logged, self.speech_context.as_deref(), stamp);
         }
+        let Some(number) = number else { return };
         let Some(index) = self.speech_takes.iter().position(|(taken, _)| *taken == number) else {
             return;
         };
@@ -4312,7 +4318,7 @@ impl Compositor {
                 said,
                 outcome,
             } => {
-                if let Some(number) = number {
+                if number.is_some() || matches!(self.driver_clock, crate::driver::Clock::Synthetic) {
                     self.settle_speech(number, &said, &outcome);
                 }
                 if let tehuti_core::Said::Words {

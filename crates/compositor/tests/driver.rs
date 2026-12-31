@@ -7,6 +7,30 @@ mod tests {
     };
 
     #[test]
+    fn driver_speech_records_the_routed_outcome_in_the_private_log() {
+        let directory = tempfile::tempdir().unwrap();
+        let display = Display::<Compositor>::new().unwrap();
+        let mut compositor = Compositor::new(&display.handle()).unwrap();
+        let log = directory.path().join("modality.jsonl");
+        let switch = tehuti::display_mode_store::Store::new(directory.path().join("modality-log"));
+        compositor.load_modality_log(switch, log.clone());
+        let mut driver = Driver::bind(directory.path(), tehuti::backend::Backend::Nested).unwrap();
+        let _reply = driver
+            .execute(
+                &mut compositor,
+                Request::Say {
+                    text: "keyboard".into(),
+                },
+            )
+            .unwrap();
+        let records = std::fs::read_to_string(log).unwrap();
+        assert!(records.lines().any(|line| {
+            let record: serde_json::Value = serde_json::from_str(line).unwrap();
+            record["name"] == "speech" && record["outcome"] == "matched"
+        }));
+    }
+
+    #[test]
     fn nested_framebuffer_captures_have_the_same_orientation_as_headless_captures() {
         use smithay::utils::Transform;
         let directory = tempfile::tempdir().unwrap();

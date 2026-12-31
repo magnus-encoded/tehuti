@@ -1,0 +1,17 @@
+intent = "Show the desktop by voice. Unrecognised words leave the window alone."
+components = [
+    "crates/core/src/phrases.rs",
+    "crates/core/src/desktop.rs",
+    "crates/compositor/src/state.rs",
+    "crates/compositor/src/modality_log/mod.rs",
+]
+client = ["foot", "--config=/dev/null", "--app-id=org.example.Notes", "--title=Notes", "cat"]
+steps = [
+    { scene = { "/windows/0/mapped" = true, "/windows/0/visible" = true, "/windows/0/focused" = true } },
+    { say = "show desktop" },
+    { scene = { "/desktop_shown" = true, "/windows/0/mapped" = true, "/windows/0/visible" = false } },
+    { speech_outcomes = ["matched"] },
+    { say = "velvet tulip marmalade" },
+    { unchanged = "/windows" },
+    { speech_outcomes = ["matched", "unmatched"] },
+]
