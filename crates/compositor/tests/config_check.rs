@@ -803,16 +803,21 @@ fn saying_runs_the_context_action(phrase: &str) -> Result<bool, proptest::test_r
     use tehuti_protocol::{Event, Text};
 
     let escaped = phrase.replace('\\', "\\\\").replace('"', "\\\"");
-    let spoken = phrase.replace("<name>", "sample");
-    let action = if spoken == phrase {
-        "key = 'enter'"
-    } else {
-        "text = 'probe {name}'"
-    };
-    let context = tehuti_protocol::parse_context(&format!(
-        "app_id = 'editor'\n[buttons]\n[speech]\n\"{escaped}\" = {{ {action} }}"
+    let templates = [("<name>", "sample"), ("<project>", "sample"), ("<number>", "5")];
+    let sample = templates.iter().find_map(|(suffix, value)| {
+        phrase.strip_suffix(suffix).map(|prefix| {
+            (
+                format!("{prefix}{value}"),
+                format!("text = 'probe {{{}}}'", &suffix[1..suffix.len() - 1]),
+            )
+        })
+    });
+    let (spoken, mapped) = sample.unwrap_or_else(|| (phrase.to_owned(), "key = 'enter'".to_owned()));
+    let mut context = tehuti_protocol::parse_context(&format!(
+        "app_id = 'editor'\n[buttons]\n[speech]\n\"{escaped}\" = {{ {mapped} }}"
     ))
     .map_err(proptest::test_runner::TestCaseError::fail)?;
+    context.set_projects(vec![("sample".into(), "/sample".into())]);
     let Some(action) = context.speech_action(&spoken) else {
         return Ok(true);
     };

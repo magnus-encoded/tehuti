@@ -74,17 +74,21 @@ pub fn context_phrase_runs(phrase: &str) -> bool {
             other => vec![other],
         })
         .collect();
-    let spoken = with_sample_names(phrase);
-    let action = if spoken == phrase {
-        "key = 'enter'"
-    } else {
-        "text = 'probe {name}'"
-    };
-    let Ok(context) = tehuti_protocol::parse_context(&format!(
-        "app_id = 'probe'\n[buttons]\n[speech]\n\"{escaped}\" = {{ {action} }}"
+    let sample = TEMPLATES.iter().find_map(|(suffix, slot, value)| {
+        phrase
+            .strip_suffix(suffix)
+            .map(|prefix| (format!("{prefix}{value}"), *slot))
+    });
+    let (spoken, mapped) = sample.map_or_else(
+        || (phrase.to_owned(), "key = 'enter'".to_owned()),
+        |(spoken, slot)| (spoken, format!("text = 'probe {slot}'")),
+    );
+    let Ok(mut context) = tehuti_protocol::parse_context(&format!(
+        "app_id = 'probe'\n[buttons]\n[speech]\n\"{escaped}\" = {{ {mapped} }}"
     )) else {
         return true;
     };
+    context.set_projects(vec![("sample".into(), "/sample".into())]);
     let Some(action) = context.speech_action(&spoken) else {
         return true;
     };
@@ -103,20 +107,11 @@ pub fn context_phrase_runs(phrase: &str) -> bool {
     }
 }
 
-fn with_sample_names(phrase: &str) -> String {
-    let mut spoken = String::new();
-    let mut rest = phrase;
-    while let Some((before, after)) = rest.split_once('<') {
-        let Some((_name, tail)) = after.split_once('>') else {
-            break;
-        };
-        spoken.push_str(before);
-        spoken.push_str("sample");
-        rest = tail;
-    }
-    spoken.push_str(rest);
-    spoken
-}
+const TEMPLATES: [(&str, &str, &str); 3] = [
+    ("<name>", "{name}", "sample"),
+    ("<project>", "{project}", "sample"),
+    ("<number>", "{number}", "5"),
+];
 
 fn outcome(state: &State, before: &[Overlay], mut effects: Vec<Effect>) -> SpeechPreview {
     let label = if let Some(request) = &state.core.confirmation {
