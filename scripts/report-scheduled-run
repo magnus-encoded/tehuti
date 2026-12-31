@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Open or update one issue when a scheduled workflow run did not succeed."""
+import os
+import subprocess
+
+
+def run(command):
+    return subprocess.run(command, check=True, text=True, capture_output=True).stdout.strip()
+
+
+def report(name, conclusion, url, gh=run):
+    if conclusion == "success":
+        return
+    title = f"Scheduled job {name} does not pass"
+    found = gh(["gh", "issue", "list", "--state", "open", "--search", f'"{title}" in:title',
+                "--json", "number,title", "--jq", f'map(select(.title == "{title}"))[0].number // empty'])
+    text = f"[This run]({url}) of `{name}` ended with `{conclusion}`."
+    if found:
+        gh(["gh", "issue", "comment", found, "--body", text])
+        return
+    body = f"### Repro\n\n{text}\n\n### Goal\n\nThe scheduled job passes, and what it found is repaired."
+    gh(["gh", "issue", "create", "--title", title, "--body", body,
+        "--label", "needs-triage", "--label", "found-by-factory"])
+
+
+if __name__ == "__main__":
+    report(os.environ["NAME"], os.environ["CONCLUSION"], os.environ["URL"])
