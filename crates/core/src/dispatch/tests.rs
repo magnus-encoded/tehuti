@@ -7296,7 +7296,8 @@ proptest! {
         for mic in &state.settings().input.microphones.clone() {
             world.trace.clear();
             let name = mic.spoken_name();
-            let shared = state.settings().input.controllers.iter().any(|pad| pad.spoken_name() == name);
+            let shared = state.settings().input.controllers.iter()
+                .any(|pad| [pad.spoken_name(), tehuti_protocol::normalize_phrase(&pad.name)].contains(&name));
             state = say(&mut world, state, &format!("{name}{} off", if shared { " mic" } else { "" }));
             prop_assert!(!input_effects(&world).is_empty());
             prop_assert!(!state.settings().input.microphone_enabled(&mic.name));
