@@ -8980,3 +8980,107 @@ fn a_single_tap_on_view_as_the_talk_button_shows_how_to_talk_after_the_double_ta
     assert!(transcribes(&world), "the next hold talks");
     assert!(!world.trace.contains(&Effect::MouseMode(true)));
 }
+
+fn settled(trace: &[Effect]) -> Vec<(u64, preview::SpeechOutcome)> {
+    trace
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::SpeechRouted { id, outcome, .. } => Some((*id, outcome.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn plugin_phrase_world(plugin: usize, request_id: u64) -> (World, State, RequestKey) {
+    let context =
+        tehuti_protocol::parse_context("app_id = 'plug'\n[buttons]\n[speech]\nhello = { text = 'fallback' }")
+            .unwrap();
+    let key = RequestKey { plugin, request_id };
+    let world = World {
+        plugin_active: true,
+        request: Some((key, vec![Permission::Text])),
+        ..World::default()
+    };
+    (world, configured(vec![context], "plug"), key)
+}
+
+fn text_action(text: &str) -> Action {
+    Action::Text {
+        text: Text::new(text.into()).unwrap(),
+    }
+}
+
+proptest! {
+    #[test]
+    fn a_plugin_phrase_settles_once_however_the_request_ends(plugin in 0_usize..8, ending in 0_u8..3) {
+        let (mut world, state, key) = plugin_phrase_world(plugin, 1);
+        let state = world.run(state, speech_event("hello"));
+        prop_assert!(settled(&world.trace).is_empty(), "a waiting request has not settled");
+        world.trace.clear();
+        let state = match ending {
+            0 => world.run(state, Input::PluginReply { key, result: Ok(vec![text_action("plugin")]) }),
+            1 => world.run(state, Input::PluginReply { key, result: Ok(vec![]) }),
+            _ => world.run(state, Input::Tick { elapsed: crate::plugin::SPEECH_BUDGET }),
+        };
+        prop_assert_eq!(state.core().pending_decisions(), 0);
+        let expected = if ending == 0 {
+            preview::SpeechOutcome::Plugin { plugin }
+        } else {
+            preview::SpeechOutcome::Typed
+        };
+        let settled = settled(&world.trace);
+        prop_assert_eq!(settled.len(), 1, "exactly one outcome");
+        prop_assert_eq!(&settled[0].1, &expected);
+        prop_assert_eq!(
+            world.trace.contains(&Effect::PluginAction(text_action("fallback"))),
+            ending != 0,
+            "the effects show the fallback exactly when the outcome is not the plugin's"
+        );
+    }
+
+    #[test]
+    fn a_newer_take_leaves_the_waiting_request_to_settle_in_its_own_order(first_answers in prop::bool::ANY) {
+        let (mut world, state, first) = plugin_phrase_world(1, 1);
+        let state = world.run(state, speech_event("hello"));
+        let second = RequestKey { plugin: 2, request_id: 2 };
+        world.request = Some((second, vec![Permission::Text]));
+        let state = world.run(state, speech_event("hello"));
+        prop_assert!(settled(&world.trace).is_empty());
+        prop_assert_eq!(state.core().pending_decisions(), 2);
+        let (state, order) = if first_answers {
+            let state = world.run(state, Input::PluginReply { key: first, result: Ok(vec![text_action("one")]) });
+            (world.run(state, Input::PluginReply { key: second, result: Ok(vec![]) }), [1, 2])
+        } else {
+            let state = world.run(state, Input::PluginReply { key: second, result: Ok(vec![text_action("two")]) });
+            (world.run(state, Input::Tick { elapsed: crate::plugin::SPEECH_BUDGET }), [2, 1])
+        };
+        prop_assert_eq!(state.core().pending_decisions(), 0);
+        let settled = settled(&world.trace);
+        prop_assert_eq!(settled.len(), 2, "one outcome per admitted transcript");
+        prop_assert_ne!(settled[0].0, settled[1].0);
+        let plugins: Vec<_> = settled.iter().map(|(_, outcome)| outcome.clone()).collect();
+        let expected = order.map(|plugin| if first_answers == (plugin == 1) {
+            preview::SpeechOutcome::Plugin { plugin }
+        } else {
+            preview::SpeechOutcome::Typed
+        });
+        prop_assert_eq!(plugins, expected.to_vec());
+    }
+}
+
+#[test]
+fn a_context_reload_settles_waiting_transcripts_as_nothing() {
+    let (mut world, mut state, _) = plugin_phrase_world(0, 1);
+    state = world.run(state, speech_event("hello"));
+    assert_eq!(state.core().pending_decisions(), 1);
+    let dropped = state.replace_core(crate::State::default());
+    assert_eq!(dropped.len(), 1);
+    assert!(matches!(
+        &dropped[0],
+        Effect::SpeechRouted {
+            outcome: preview::SpeechOutcome::Nothing,
+            ..
+        }
+    ));
+    assert_eq!(state.core().pending_decisions(), 0);
+}

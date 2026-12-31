@@ -121,7 +121,7 @@ fn routed(context: &impl SpeechContext, phrase: &str) -> Result<Vec<Effect>, Spe
             effects.clear();
             resume(&mut state, Input::PluginRequest(None), &mut effects);
         }
-        (state, effects) = run(state, effects);
+        effects = run(state, effects).1;
     }
     Ok(effects)
 }

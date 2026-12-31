@@ -552,6 +552,8 @@ impl State {
             quick_info: crate::quick_info::QuickInfo::default(),
             command_overlay: None,
             command_overlay_buttons: Vec::new(),
+            admitted: Vec::new(),
+            next_transcript: 0,
         }
     }
 
