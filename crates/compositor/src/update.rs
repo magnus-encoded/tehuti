@@ -424,12 +424,10 @@ fn run_update_script(
     channel: Option<&str>,
     rollback: bool,
 ) -> ActionResult {
-    let mut request = Program::Update.at_path(script).telling(&[
-        "not installed",
-        "no asset",
-        "no release",
-        "to roll back to",
-    ]);
+    let mut request =
+        Program::Update
+            .at_path(script)
+            .telling(&["not installed", "no asset", "to roll back to"]);
     if rollback {
         let _arg = request.arg("--rollback");
     }
@@ -499,6 +497,42 @@ fn normalize_tag(raw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_update_gives_the_cause_not_the_line_beside_it() {
+        let root = tempfile::tempdir().unwrap();
+        let script = root.path().join("tehuti-update");
+        for (body, cause) in [
+            (
+                "echo 'curl: (6) Could not resolve host: api.example.test' >&2; echo '2026-12-31 no release found for a/b'",
+                "curl: (6) Could not resolve host: api.example.test",
+            ),
+            (
+                "echo 'newer pre-release v2 exists'; echo 'tehuti.tar.gz checksum mismatch; not installed'",
+                "tehuti.tar.gz checksum mismatch; not installed",
+            ),
+            (
+                "echo 'newer pre-release v2 exists'; echo \"v1 has no asset matching 'x86_64'\"",
+                "v1 has no asset matching 'x86_64'",
+            ),
+            (
+                "echo 'no release with a x86_64 build found for a/b'",
+                "no release with a x86_64 build found for a/b",
+            ),
+            (
+                "echo 'no tehuti.prev to roll back to'",
+                "no tehuti.prev to roll back to",
+            ),
+        ] {
+            fs::write(&script, format!("#!/bin/sh\n{body}\nexit 1\n")).unwrap();
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+            let result = run_update_script(&script, root.path(), root.path(), None, false);
+            let ActionResult::Failed { reason, .. } = result else {
+                panic!("{body} succeeded");
+            };
+            assert_eq!(reason, format!("tehuti-update: exit status: 1: {cause}"));
+        }
+    }
 
     #[test]
     fn parse_check_output_detects_newer_release_and_respects_skip() {
