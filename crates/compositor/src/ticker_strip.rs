@@ -495,34 +495,28 @@ mod tests {
         assert_eq!(unknown, plain, "the fallback is drawn instead");
     }
 
-    #[test]
-    fn ticker_ink_past_the_strip_is_cut_and_ink_inside_is_not() {
-        let strip = |width: usize| Strip {
+    fn faults_after(text: &str, width: usize) -> Vec<crate::text_faults::Kind> {
+        crate::text_faults::begin(Surface::Ticker);
+        let mut strip = Strip {
             font: tehuti_core::bar::Font::Bitmap,
             width,
-            pixels: vec![None; width * HEIGHT],
+            pixels: vec![None; width.saturating_mul(HEIGHT)],
         };
-        let kinds = || {
-            crate::text_faults::faults_of(Surface::Ticker)
-                .iter()
-                .map(|fault| fault.kind)
-                .collect::<Vec<_>>()
-        };
-        crate::text_faults::begin(Surface::Ticker);
-        let _end = strip(80).text("Hello \u{23ce}", 0, TEXT_TOP, Rgb::WHITE);
-        assert!(kinds().is_empty(), "fits: {:?}", kinds());
-        let _end = strip(20).text("Hello", 0, TEXT_TOP, Rgb::WHITE);
+        let _end = strip.text(text, 0, TEXT_TOP, Rgb::WHITE);
+        crate::text_faults::faults_of(Surface::Ticker)
+            .iter()
+            .map(|fault| fault.kind)
+            .collect()
+    }
+
+    #[test]
+    fn ticker_ink_past_the_strip_is_cut_and_ink_inside_is_not() {
+        use crate::text_faults::Kind;
+        assert!(faults_after("Hello \u{23ce}", 80).is_empty(), "fits");
+        assert!(faults_after("Hello", 20).contains(&Kind::Cut), "letters");
         assert!(
-            kinds().contains(&crate::text_faults::Kind::Cut),
-            "letters: {:?}",
-            kinds()
-        );
-        crate::text_faults::begin(Surface::Ticker);
-        let _end = strip(20).text("\u{23ce}\u{23ce}\u{23ce}", 0, TEXT_TOP, Rgb::WHITE);
-        assert!(
-            kinds().contains(&crate::text_faults::Kind::Cut),
-            "symbols: {:?}",
-            kinds()
+            faults_after("\u{23ce}\u{23ce}\u{23ce}", 20).contains(&Kind::Cut),
+            "symbols"
         );
     }
 }

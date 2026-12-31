@@ -424,7 +424,7 @@ mod tests {
         Canvas {
             width,
             height: 40,
-            pixels: vec![0; width * 40 * 4],
+            pixels: vec![0; width.saturating_mul(160)],
         }
     }
 
@@ -435,20 +435,19 @@ mod tests {
             .collect()
     }
 
+    fn typed(start: usize, end: usize, text: &str, size: usize) -> Vec<Fault> {
+        let mut canvas = bare(100);
+        canvas.text(start, 0, end, 16, text, size);
+        kinds()
+    }
+
     #[test]
     fn keyboard_text_that_does_not_fit_or_touches_the_edge_is_reported() {
-        let mut fits = bare(100);
-        fits.text(10, 0, 90, 16, "-", 1);
-        assert!(kinds().is_empty(), "fits: {:?}", kinds());
-        let mut long = bare(100);
-        long.text(0, 0, 20, 16, "WWWW", 2);
-        assert!(kinds().contains(&Fault::Cut), "long: {:?}", kinds());
-        let mut left = bare(100);
-        left.text(0, 0, 90, 16, "-", 1);
-        assert!(kinds().contains(&Fault::Edge), "left: {:?}", kinds());
-        let mut right = bare(100);
-        right.text(94, 0, 100, 16, "-", 1);
-        assert!(kinds().contains(&Fault::Edge), "right: {:?}", kinds());
-        assert!(!kinds().contains(&Fault::Cut), "right is drawn: {:?}", kinds());
+        assert!(typed(10, 90, "-", 1).is_empty(), "fits");
+        assert!(typed(0, 20, "WWWW", 2).contains(&Fault::Cut), "long");
+        assert!(typed(0, 90, "-", 1).contains(&Fault::Edge), "left");
+        let right = typed(94, 100, "-", 1);
+        assert!(right.contains(&Fault::Edge), "right: {right:?}");
+        assert!(!right.contains(&Fault::Cut), "right is drawn: {right:?}");
     }
 }

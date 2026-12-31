@@ -866,11 +866,6 @@ impl Canvas {
     }
 }
 
-#[expect(
-    clippy::cast_precision_loss,
-    clippy::as_conversions,
-    reason = "glyph widths are bounded by the rasterised font size"
-)]
 /// Judges the ink of one text as it is drawn; the rules are in docs/text-faults.md.
 struct Judge<'text> {
     whole: &'text [(&'text str, [u8; 4])],
@@ -899,22 +894,22 @@ impl<'text> Judge<'text> {
         }
     }
 
-    fn ink(&mut self, at: (usize, usize), strength: u8, drawn: bool, (width, height): (usize, usize)) {
+    fn ink(&mut self, pixel: (usize, usize), strength: u8, drawn: bool, (width, height): (usize, usize)) {
         if strength >= INK_MIN {
             self.lost |= !drawn;
-            self.touching |= on_edge(at.0, at.1, width, height);
+            self.touching |= on_edge(pixel.0, pixel.1, width, height);
         }
         if strength >= INK_SOLID && drawn {
-            self.solid(at);
+            self.solid(pixel);
         }
     }
 
-    fn solid(&mut self, at: (usize, usize)) {
-        self.current_right = self.current_right.max(at.0);
-        let _new = self.current.insert(at);
+    fn solid(&mut self, pixel: (usize, usize)) {
+        self.current_right = self.current_right.max(pixel.0);
+        let _new = self.current.insert(pixel);
     }
 
-    fn begins_at(&mut self, left: usize) {
+    const fn begins_at(&mut self, left: usize) {
         self.begins = Some(left);
     }
 
@@ -934,10 +929,16 @@ impl<'text> Judge<'text> {
     }
 
     fn report(&self, surface: Surface) {
-        if self.lost || self.touching || self.overlap {
+        let two_dots = self
+            .whole
+            .iter()
+            .rev()
+            .find(|(part, _)| !part.is_empty())
+            .is_some_and(|(part, _)| part.ends_with("..") && !part.ends_with("..."));
+        if self.lost || self.touching || self.overlap || two_dots {
             let text = join(self.whole);
             for (found, kind) in [
-                (self.lost, Kind::Cut),
+                (self.lost || two_dots, Kind::Cut),
                 (self.touching, Kind::Edge),
                 (self.overlap, Kind::Overlap),
             ] {
@@ -953,6 +954,11 @@ fn join(runs: &[(&str, [u8; 4])]) -> String {
     runs.iter().map(|(part, _)| *part).collect()
 }
 
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::as_conversions,
+    reason = "glyph widths are bounded by the rasterised font size"
+)]
 #[expect(
     clippy::float_arithmetic,
     reason = "font layout measures fractional physical pixels"
@@ -1098,6 +1104,31 @@ mod tests {
             20,
         );
         assert!(faults_of(SURFACE).is_empty(), "{:?}", faults_of(SURFACE));
+    }
+
+    #[test]
+    fn a_text_ending_in_two_periods_reads_as_a_cut_ellipsis() {
+        let mut two = canvas();
+        two.centred((400, 200), "MMMMMM..", 20, WHITE);
+        assert!(
+            kinds().contains(&Kind::Cut),
+            "two periods: {:?}",
+            faults_of(SURFACE)
+        );
+        let mut three = canvas();
+        three.centred((400, 200), "MMMMMM...", 20, WHITE);
+        assert!(
+            !kinds().contains(&Kind::Cut),
+            "three periods: {:?}",
+            faults_of(SURFACE)
+        );
+        let mut one = canvas();
+        one.centred((400, 200), "MMMMMM\u{2026}", 20, WHITE);
+        assert!(
+            !kinds().contains(&Kind::Cut),
+            "an ellipsis: {:?}",
+            faults_of(SURFACE)
+        );
     }
 
     #[test]

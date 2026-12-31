@@ -9,10 +9,8 @@ use fontdue::{Font, Metrics, layout::GlyphPosition};
 
 use crate::text_faults::{Kind, Surface, note};
 
-/// The box drawn for a character nothing can draw.
 const ABSENT: [u8; 8] = [255, 129, 129, 129, 129, 129, 129, 255];
 
-/// Characters that have no ink of their own, so a font without them lacks nothing.
 #[must_use]
 pub const fn invisible(character: char) -> bool {
     character.is_control()
@@ -22,7 +20,6 @@ pub const fn invisible(character: char) -> bool {
         )
 }
 
-/// Whether some table holds an 8x8 bitmap for `character`; draws nothing.
 #[must_use]
 pub fn has_bitmap(character: char) -> bool {
     table(character).is_some()
@@ -35,7 +32,7 @@ fn table(character: char) -> Option<[u8; 8]> {
         .or_else(|| crate::key_symbols::glyph(character))
 }
 
-/// The 8x8 ink of `character`; a box, and a `missing` fault for `context`, when no table has it.
+#[must_use]
 pub fn bitmap(surface: Surface, character: char, context: &str) -> [u8; 8] {
     table(character).unwrap_or_else(|| {
         if invisible(character) {
@@ -46,7 +43,6 @@ pub fn bitmap(surface: Surface, character: char, context: &str) -> [u8; 8] {
     })
 }
 
-/// The coverage of a laid out glyph of `font`; a character the font lacks is a `missing` fault for `context`.
 pub fn outline<User: Copy>(
     surface: Surface,
     font: &Font,
@@ -59,13 +55,11 @@ pub fn outline<User: Copy>(
     font.rasterize_config(glyph.key).1
 }
 
-/// One glyph of `font` at `pixels`, or `None` when the font has none; the caller then asks for a `bitmap`.
 #[must_use]
 pub fn raster(font: &Font, character: char, pixels: f32) -> Option<(Metrics, Vec<u8>)> {
     (font.lookup_glyph_index(character) != 0).then(|| font.rasterize(character, pixels))
 }
 
-/// The first and last lit column of a bitmap.
 #[must_use]
 pub fn ink_columns(glyph: [u8; 8]) -> Option<(usize, usize)> {
     let all = glyph.into_iter().fold(0u8, |sum, row| sum | row);

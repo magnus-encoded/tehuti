@@ -741,9 +741,9 @@ impl Compositor {
     }
 
     fn text_faults_scene(&self) -> Vec<serde_json::Value> {
+        use crate::text_faults::Surface;
         let choice_open =
             self.choice().is_some_and(tehuti_core::choice::Open::is_open) || self.guide_preview().is_some();
-        use crate::text_faults::Surface;
         crate::text_faults::scene(|surface| match surface {
             Surface::Bar => true,
             Surface::Ticker => self.voice_bar().ticker().is_some(),

@@ -1143,7 +1143,7 @@ mod tests {
             font: tehuti_core::bar::Font::Bitmap,
             width,
             height: 48,
-            pixels: vec![0; width * 48 * 4],
+            pixels: vec![0; width.saturating_mul(192)],
         }
     }
 
@@ -1154,32 +1154,28 @@ mod tests {
             .collect()
     }
 
+    fn drawn_at(character: char, left: usize, offset: usize) -> Vec<crate::text_faults::Kind> {
+        let mut canvas = bare(400);
+        let _shows = canvas.draw_glyph(character, left, 12, 1, offset);
+        kinds()
+    }
+
     #[test]
     fn a_glyph_inked_on_the_edge_or_past_it_is_reported_and_one_inside_is_not() {
         use crate::text_faults::Kind as Fault;
-        let mut inside = bare(400);
-        let _shown = inside.draw_glyph('-', 100, 12, 1, 0);
-        assert!(kinds().is_empty(), "inside: {:?}", kinds());
-        let mut left = bare(400);
-        let _shown = left.draw_glyph('-', 0, 12, 1, 0);
-        assert!(kinds().contains(&Fault::Edge), "left: {:?}", kinds());
-        let mut right = bare(400);
-        let _shown = right.draw_glyph('-', 388, 12, 1, 0);
-        assert!(kinds().contains(&Fault::Edge), "right: {:?}", kinds());
-        assert!(!kinds().contains(&Fault::Cut), "right is drawn: {:?}", kinds());
-        let mut past = bare(400);
-        let _shown = past.draw_glyph('-', 395, 12, 1, 0);
-        assert!(kinds().contains(&Fault::Cut), "past: {:?}", kinds());
-        let mut flush = bare(400);
-        let _shown = flush.draw_glyph(' ', 399, 12, 1, 0);
-        assert!(kinds().is_empty(), "a space has no ink: {:?}", kinds());
+        assert!(drawn_at('-', 100, 0).is_empty(), "inside");
+        assert!(drawn_at('-', 0, 0).contains(&Fault::Edge), "left");
+        let right = drawn_at('-', 388, 0);
+        assert!(right.contains(&Fault::Edge), "right: {right:?}");
+        assert!(!right.contains(&Fault::Cut), "right is drawn: {right:?}");
+        assert!(drawn_at('-', 395, 0).contains(&Fault::Cut), "past");
+        assert!(drawn_at(' ', 399, 0).is_empty(), "a space has no ink");
     }
 
     #[test]
     fn a_scrolled_glyph_is_judged_unscrolled() {
-        let mut scrolled = bare(400);
-        let _shown = scrolled.draw_glyph('-', 50, 12, 1, 100);
-        assert!(kinds().is_empty(), "scrolled out: {:?}", kinds());
+        assert!(drawn_at('-', 50, 100).is_empty(), "scrolled out");
+        assert!(drawn_at('-', 100, 100).is_empty(), "scrolled to the edge");
     }
 
     #[test]
