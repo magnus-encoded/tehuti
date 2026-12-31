@@ -6468,9 +6468,10 @@ impl CompositorHandler for Compositor {
             self.report_fixed_width(&root, &window);
             let previous_size = window.replace_committed_size(geometry.size);
             self.record_committed_size(&root, &window, previous_size, geometry.size);
-            let membership_changed = window.toplevel().is_some_and(|toplevel| {
-                self.update_helper(toplevel, previous.is_some_and(|(_, shown)| shown))
-            });
+            let membership_changed = window
+                .toplevel()
+                .is_some_and(|toplevel| self.update_helper(toplevel));
+            window.note_shown();
             if membership_changed {
                 self.place_layout();
             } else if previous_size != geometry.size || previous != Some((geometry, window.mapped())) {
@@ -6572,11 +6573,18 @@ impl Compositor {
             .unwrap_or(true)
     }
 
-    fn update_helper(&mut self, surface: &ToplevelSurface, shown: bool) -> bool {
+    fn update_helper(&mut self, surface: &ToplevelSurface) -> bool {
         let key = surface.wl_surface();
-        let changed = match (Self::is_helper(surface), shown) {
-            (false, false) => self.placement.open_helper(key),
-            (helper, _) => self.placement.set_helper(key, helper),
+        let helper = Self::is_helper(surface);
+        let opening = !helper
+            && self.placement.is_helper(key)
+            && self
+                .window_for_root(key)
+                .is_some_and(|window| !window.has_been_shown());
+        let changed = if opening {
+            self.placement.open_helper(key).map(|()| true)
+        } else {
+            self.placement.set_helper(key, helper)
         };
         match changed {
             Ok(changed) => changed,
@@ -6756,10 +6764,7 @@ impl XdgShellHandler for Compositor {
     }
 
     fn title_changed(&mut self, surface: ToplevelSurface) {
-        let shown = self
-            .window_for_root(surface.wl_surface())
-            .is_some_and(LayoutWindow::mapped);
-        if self.update_helper(&surface, shown) {
+        if self.update_helper(&surface) {
             self.place_layout();
         }
         self.sync_destination_windows();

@@ -190,11 +190,16 @@ impl<Key: Clone + Eq, Window> Placement<Key, Window> {
         self.layout.focus_workspace_id(workspace)
     }
 
-    pub(crate) fn open_helper(&mut self, key: &Key) -> Result<bool, LayoutError> {
+    pub(crate) fn is_helper(&self, key: &Key) -> bool {
+        self.identity(key)
+            .is_some_and(|identity| self.layout.contains_helper(WindowId(identity)))
+    }
+
+    pub(crate) fn open_helper(&mut self, key: &Key) -> Result<(), LayoutError> {
         self.entries
             .iter()
             .find(|entry| &entry.key == key)
-            .map_or(Ok(false), |entry| self.layout.open_helper(entry.identity))
+            .map_or(Ok(()), |entry| self.layout.open_helper(entry.identity))
     }
 
     pub(crate) fn set_helper(&mut self, key: &Key, helper: bool) -> Result<bool, LayoutError> {
