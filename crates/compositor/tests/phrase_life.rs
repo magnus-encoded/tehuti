@@ -334,7 +334,7 @@ fn play(steps: &[Step]) -> Result<Played, String> {
     let mut played = Played::default();
     let mut stage = Stage::Quiet;
     let mut lines = Vec::new();
-    for (at, step) in steps.iter().copied().chain([Step::SessionEnded]).enumerate() {
+    for (index, step) in steps.iter().copied().chain([Step::SessionEnded]).enumerate() {
         if !desktop.possible(step) {
             continue;
         }
@@ -347,7 +347,7 @@ fn play(steps: &[Step]) -> Result<Played, String> {
         while let Some((row, (_, _, next))) = TABLE
             .iter()
             .enumerate()
-            .find(|(_, (from, on, _))| (*from, *on) == (stage, step))
+            .find(|(_, (from, cause, _))| (*from, *cause) == (stage, step))
         {
             played.rows.push(row);
             stage = *next;
@@ -365,19 +365,19 @@ fn play(steps: &[Step]) -> Result<Played, String> {
         let found = desktop.stages();
         if found != expected {
             return Err(format!(
-                "step {at} {step:?}: the table says {expected:?}, the desktop {found:?}"
+                "step {index} {step:?}: the table says {expected:?}, the desktop {found:?}"
             ));
         }
         let logged = desktop.lines();
         if logged != lines {
             return Err(format!(
-                "step {at} {step:?}: the table gives the lines {lines:?}, the log has {logged:?}"
+                "step {index} {step:?}: the table gives the lines {lines:?}, the log has {logged:?}"
             ));
         }
         let shown = desktop.compositor.visible_notice_text();
         if notice.is_some() && shown.as_deref() != notice {
             return Err(format!(
-                "step {at} {step:?}: the table shows {notice:?}, the desktop {shown:?}"
+                "step {index} {step:?}: the table shows {notice:?}, the desktop {shown:?}"
             ));
         }
     }
@@ -406,7 +406,7 @@ fn orders() -> impl Strategy<Value = Vec<Step>> {
 fn diagram() -> String {
     let arrows = TABLE
         .iter()
-        .map(|(from, on, next)| format!("    {} --> {}: {}\n", from.name(), next.name(), on.name()));
+        .map(|(from, cause, next)| format!("    {} --> {}: {}\n", from.name(), next.name(), cause.name()));
     let ends = [
         Stage::Ran,
         Stage::Unmatched,
