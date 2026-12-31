@@ -95,7 +95,7 @@ def observe(kind, expected, work, scene):
 
 
 def wait_for(kind, expected, work, drive):
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + float(os.environ.get("JOURNEY_WAIT_SECONDS", "30"))
     while True:
         scene = drive("scene", "--json")
         try:

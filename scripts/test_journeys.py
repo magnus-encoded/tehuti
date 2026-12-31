@@ -1,3 +1,4 @@
+import os
 import json
 from pathlib import Path
 import shutil
@@ -39,7 +40,8 @@ echo '{}'
             f'intent = "Check the level"\ncomponents = ["{component}"]\nsteps = [{steps}]\n{extra}')
 
     def play(self):
-        run = subprocess.run([self.runner, self.root, self.output], text=True, capture_output=True, timeout=20)
+        run = subprocess.run([self.runner, self.root, self.output], text=True, capture_output=True, timeout=20,
+                             env={**os.environ, "JOURNEY_WAIT_SECONDS": "1"})
         self.assertTrue((self.output / "feature-map.json").exists(), run.stderr)
         self.report = json.loads((self.output / "feature-map.json").read_text())
         self.rows = self.report["journeys"]
