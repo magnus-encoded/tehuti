@@ -37,8 +37,18 @@ pub struct SpeechCommand {
 
 #[must_use]
 pub fn preview_speech(context: &impl SpeechContext, phrase: &str) -> SpeechPreview {
+    match route(context, phrase) {
+        Ok((state, before, effects)) => outcome(&state, &before, effects),
+        Err(preview) => preview,
+    }
+}
+
+fn route(
+    context: &impl SpeechContext,
+    phrase: &str,
+) -> Result<(State, Vec<Overlay>, Vec<Effect>), SpeechPreview> {
     let Ok(text) = Text::new(phrase.into()) else {
-        return SpeechPreview::Nothing;
+        return Err(SpeechPreview::Nothing);
     };
     let event = Event::Speech { text };
     let mut state = context.speech_state();
@@ -53,14 +63,14 @@ pub fn preview_speech(context: &impl SpeechContext, phrase: &str) -> SpeechPrevi
             state.frames.last().and_then(|frame| frame.awaiting.as_ref())
         {
             if *route && let Some(name) = owner {
-                return SpeechPreview::Plugin(name);
+                return Err(SpeechPreview::Plugin(name));
             }
             effects.clear();
             resume(&mut state, Input::PluginRequest(None), &mut effects);
             effects.retain(|effect| !matches!(effect, Effect::SpeechRouted { .. }));
         }
     }
-    outcome(&state, &before, effects)
+    Ok((state, before, effects))
 }
 
 #[must_use]
@@ -101,10 +111,7 @@ pub fn context_phrase_runs(phrase: &str) -> bool {
     );
     core.set_window_focused(true);
     let desktop = State::new(core);
-    match preview_speech(&desktop, &spoken) {
-        SpeechPreview::Runs(command) => command.effects.contains(&Effect::Apply(action)),
-        SpeechPreview::Types | SpeechPreview::Plugin(_) | SpeechPreview::Nothing => false,
-    }
+    route(&desktop, &spoken).is_ok_and(|(_, _, effects)| effects.contains(&Effect::Apply(action)))
 }
 
 const TEMPLATES: [(&str, &str, &str); 3] = [

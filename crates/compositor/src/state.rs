@@ -1377,9 +1377,8 @@ impl Compositor {
         match tehuti_core::preview_speech(self, text) {
             SpeechPreview::Runs(_) | SpeechPreview::Plugin(_) => SpeechOutcome::Matched,
             SpeechPreview::Types if keyboard_open => SpeechOutcome::Dictated,
-            SpeechPreview::Types if self.dispatch.speech_falls_through(text) => SpeechOutcome::Unmatched,
-            SpeechPreview::Types => SpeechOutcome::Matched,
-            SpeechPreview::Nothing => SpeechOutcome::Unmatched,
+            SpeechPreview::Types if !self.dispatch.speech_falls_through(text) => SpeechOutcome::Matched,
+            SpeechPreview::Types | SpeechPreview::Nothing => SpeechOutcome::Unmatched,
         }
     }
 
