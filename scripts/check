@@ -28,6 +28,7 @@ python3 -m unittest discover -s scripts -p 'test_check_adr_numbers.py'
 scripts/forbidden-paths
 scripts/prose-lint
 scripts/comment-lint
+scripts/check-kept-tests
 scripts/test-forbidden-paths
 scripts/test-check-obligation-gaps
 scripts/test-check-red-test
