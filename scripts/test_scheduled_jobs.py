@@ -14,6 +14,7 @@ WORKFLOWS = ROOT / ".github/workflows"
 
 def part(folder, number, missed=(), end="2026-12-28T16:00:00Z"):
     outcomes = [{"scenario": "Baseline", "summary": "Success"}]
+    outcomes += [{"scenario": {"Mutant": {"name": "lib.rs:1:1: caught"}}, "summary": "CaughtMutant"}]
     outcomes += [{"scenario": {"Mutant": {"name": name}}, "summary": "MissedMutant"} for name in missed]
     totals = {"total_mutants": len(missed) + 1, "caught": 1, "timeout": 0, "unviable": 0, "missed": len(missed)}
     path = folder / f"mutants-{number}"
@@ -44,11 +45,27 @@ class ScheduledJobs(unittest.TestCase):
         text, code = RESULT["check"](self.folder, 2, self.known)
         self.assertEqual(code, 1)
         self.assertIn("part 1 left no result", text)
-        self.assertNotIn("Detected now", text)
+        self.assertNotIn("Not among the survivors", text)
         part(self.folder, 1, end=None)
         text, code = RESULT["check"](self.folder, 2, self.known)
         self.assertEqual(code, 1)
         self.assertIn("part 1 stopped before the end", text)
+
+    def test_a_result_that_is_cut_off_or_empty_fails_and_says_so(self):
+        part(self.folder, 0, ["lib.rs:9:4: replace == with != in talk", "lib.rs:9:4: replace + with - in talk"])
+        path = self.folder / "mutants-0/outcomes.json"
+        whole = json.loads(path.read_text())
+        none = {**whole, "outcomes": whole["outcomes"][:1], "total_mutants": 0}
+        for content, reason in (
+            (json.dumps({**whole, "outcomes": whole["outcomes"][:1]}), "part 0 lists 0 of its 3 mutants"),
+            (path.read_text()[:40], "part 0 left an unreadable result"),
+            ("", "part 0 left an unreadable result"),
+            (json.dumps(none), "no mutants were tested"),
+        ):
+            path.write_text(content)
+            text, code = RESULT["check"](self.folder, 1, self.known)
+            self.assertEqual(code, 1)
+            self.assertIn(reason, text)
 
     def test_the_workflow_runs_every_part(self):
         workflow = (WORKFLOWS / "mutants.yml").read_text()

@@ -14,31 +14,43 @@ def survivors(outcomes):
     return Counter(re.sub(r"^([^:]+):\d+:\d+: ", r"\1: ", name) for name in names)
 
 
-def unfinished(folder, parts):
-    problems = []
+def tested(run):
+    return sum(item["scenario"] != "Baseline" for item in run["outcomes"])
+
+
+def read_parts(folder, parts):
+    runs, problems = [], []
     for part in range(parts):
         path = folder / f"mutants-{part}" / "outcomes.json"
-        if not path.exists():
+        try:
+            run = json.loads(path.read_text())
+        except FileNotFoundError:
             problems.append(f"part {part} left no result")
-        elif not json.loads(path.read_text())["end_time"]:
+            continue
+        except ValueError:
+            problems.append(f"part {part} left an unreadable result")
+            continue
+        runs.append(run)
+        if not run["end_time"]:
             problems.append(f"part {part} stopped before the end")
-    return problems
+        elif tested(run) != run["total_mutants"]:
+            problems.append(f"part {part} lists {tested(run)} of its {run['total_mutants']} mutants")
+    if not any(run["total_mutants"] for run in runs):
+        problems.append("no mutants were tested")
+    return runs, problems
 
 
 def check(folder, parts, known_file):
-    problems = unfinished(folder, parts)
-    runs = [json.loads(path.read_text()) for path in sorted(folder.glob("mutants-*/outcomes.json"))]
+    runs, problems = read_parts(folder, parts)
     found = sum((survivors(run["outcomes"]) for run in runs), Counter())
     known = Counter(known_file.read_text().splitlines())
     gone = Counter() if problems else known - found
     counts = {key: sum(run[key] for run in runs) for key in ("total_mutants", "caught", "timeout", "unviable", "missed")}
     lines = [", ".join(f"{key.replace('_', ' ')} {value}" for key, value in counts.items())]
-    for title, names in (("New survivors", found - known), ("Detected now, remove from the known list", gone)):
+    for title, names in (("New survivors", found - known), ("Not among the survivors, remove from the known list", gone)):
         if names:
             lines += ["", f"{title} ({names.total()}):", *(f"- `{name}`" for name in sorted(names.elements()))]
     lines += [f"- {problem}" for problem in problems]
-    if not counts["total_mutants"]:
-        problems.append("no mutants were tested")
     return "\n".join(lines), int(bool(problems or found - known))
 
 
