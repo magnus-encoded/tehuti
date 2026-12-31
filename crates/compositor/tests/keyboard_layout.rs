@@ -729,6 +729,7 @@ fn no_key_stays_down_across_a_layout_change() {
     assert_eq!(client.entries[1].1, Vec::<u8>::new());
 }
 
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 fn check_context(source: &str) -> (bool, String) {
     let directory = tempfile::tempdir().unwrap();
     std::fs::write(directory.path().join("context.toml"), source).unwrap();

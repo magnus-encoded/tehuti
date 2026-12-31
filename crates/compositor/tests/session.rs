@@ -5,6 +5,7 @@ mod tests {
     use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn launcher_sets_session_environment_and_ends_on_logout() -> Result<(), Box<dyn core::error::Error>> {
         let home = tempfile::tempdir()?;
         let fake = home.path().join("fake compositor");
@@ -35,6 +36,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn launcher_keeps_only_the_previous_log() -> Result<(), Box<dyn core::error::Error>> {
         let home = tempfile::tempdir()?;
         for tool in ["mkdir", "mv"] {
@@ -68,6 +70,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn launcher_respects_user_config_and_state_directories() -> Result<(), Box<dyn core::error::Error>> {
         let home = tempfile::tempdir()?;
         std::os::unix::fs::symlink("/bin/mkdir", home.path().join("mkdir"))?;
@@ -100,6 +103,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn installer_copies_only_the_launcher_and_session_entry() -> Result<(), Box<dyn core::error::Error>> {
         let destination = tempfile::tempdir()?;
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -132,6 +136,7 @@ mod tests {
         Ok(())
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn stubbed_launcher(
         exit_status: u8,
         with_systemctl: bool,
@@ -177,6 +182,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn installer_copies_the_session_target_unit() -> Result<(), Box<dyn core::error::Error>> {
         let destination = tempfile::tempdir()?;
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

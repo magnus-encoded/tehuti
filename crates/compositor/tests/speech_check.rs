@@ -95,6 +95,7 @@ fn fixture(
     Ok(program)
 }
 
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 fn check(
     cases: &[Value],
     replies: &Value,

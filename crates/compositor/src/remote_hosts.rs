@@ -1,7 +1,4 @@
 //! Hosts that could send a remote microphone, read from Tailscale when it runs.
-//!
-//! Tailscale is only read: Tehuti never installs or starts it. When it is
-//! missing, stopped or slow, the list stays empty and manual entry still works.
 
 use core::time::Duration;
 use std::io;
@@ -33,18 +30,12 @@ pub fn tailnet_peers(status: &serde_json::Value) -> Vec<String> {
     hosts
 }
 
-/// Lists tailnet peers off the event loop; an empty list when Tailscale is missing, stopped or hangs.
-#[must_use]
-pub fn list_remote_hosts() -> std::sync::mpsc::Receiver<Vec<String>> {
+pub(crate) fn list_remote_hosts() -> std::sync::mpsc::Receiver<io::Result<Vec<String>>> {
     let (sender, receiver) = std::sync::mpsc::channel();
     let spawned = std::thread::Builder::new()
         .name("remote-hosts".into())
         .spawn(move || {
-            let hosts = run_status().unwrap_or_else(|error| {
-                tracing::info!(%error, "no tailnet suggestions (install tailscale to get them)");
-                Vec::new()
-            });
-            let _sent = sender.send(hosts);
+            let _sent = sender.send(run_status());
         });
     if let Err(error) = spawned {
         tracing::warn!(%error, "remote host listing thread failed");
@@ -52,40 +43,25 @@ pub fn list_remote_hosts() -> std::sync::mpsc::Receiver<Vec<String>> {
     receiver
 }
 
+fn peers_or_none(listing: &serde_json::Value) -> Option<Vec<String>> {
+    let peers = listing.as_object()?.get("Peer");
+    peers
+        .is_none_or(|found| found.is_object() || found.is_null())
+        .then(|| tailnet_peers(listing))
+}
+
 fn run_status() -> io::Result<Vec<String>> {
-    let mut child = crate::child_process::command("tailscale")
-        .args(["status", "--json"])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()?;
-    let stdout = child.stdout.take();
-    let reader = std::thread::spawn(move || {
-        let mut output = Vec::new();
-        if let Some(mut stdout) = stdout {
-            let _read = io::Read::read_to_end(&mut stdout, &mut output);
-        }
-        output
-    });
-    let started = std::time::Instant::now();
-    while child.try_wait()?.is_none() {
-        if started.elapsed() >= Duration::from_secs(3) {
-            let _killed = child.kill();
-            let _reaped = child.wait();
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "tailscale timed out"));
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let output = reader
-        .join()
-        .map_err(|_panic| io::Error::other("tailscale reader panicked"))?;
-    let status = serde_json::from_slice(&output).map_err(io::Error::other)?;
-    Ok(tailnet_peers(&status))
+    let mut status = crate::outside::Program::Tailscale.invoke();
+    let _args = status.args(["status", "--json"]);
+    Ok(status.run(Duration::from_secs(3), |text| {
+        let listing: serde_json::Value = serde_json::from_str(text).ok()?;
+        peers_or_none(&listing)
+    })?)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::tailnet_peers;
+    use super::{peers_or_none, tailnet_peers};
 
     #[test]
     fn only_online_peers_are_suggested_by_magicdns_name() {
@@ -106,5 +82,9 @@ mod tests {
         let stopped = serde_json::json!({"BackendState": "Stopped", "Peer": null});
         assert_eq!(tailnet_peers(&stopped), none);
         assert_eq!(tailnet_peers(&serde_json::json!({})), none);
+        assert_eq!(peers_or_none(&stopped), Some(Vec::new()));
+        assert_eq!(peers_or_none(&serde_json::json!({})), Some(Vec::new()));
+        assert_eq!(peers_or_none(&serde_json::json!({"Peer": 7})), None);
+        assert_eq!(peers_or_none(&serde_json::json!([])), None);
     }
 }

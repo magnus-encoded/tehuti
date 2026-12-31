@@ -495,17 +495,12 @@ pub fn capture_sources(listing: &serde_json::Value) -> Vec<Microphone> {
     microphones
 }
 
-/// Lists capture sources off the event loop; an empty list when `pw-dump` fails or hangs.
-#[must_use]
-pub fn list_microphones() -> std::sync::mpsc::Receiver<Vec<Microphone>> {
+pub(crate) fn list_microphones() -> std::sync::mpsc::Receiver<io::Result<Vec<Microphone>>> {
     let (sender, receiver) = std::sync::mpsc::channel();
     let spawned = std::thread::Builder::new()
         .name("microphones".into())
         .spawn(move || {
-            let _sent = sender.send(run_pw_dump().unwrap_or_else(|error| {
-                tracing::warn!(%error, "microphone listing failed");
-                Vec::new()
-            }));
+            let _sent = sender.send(run_pw_dump());
         });
     if let Err(error) = spawned {
         tracing::warn!(%error, "microphone listing thread failed");
@@ -513,48 +508,21 @@ pub fn list_microphones() -> std::sync::mpsc::Receiver<Vec<Microphone>> {
     receiver
 }
 
+pub(crate) fn node_listing() -> io::Result<serde_json::Value> {
+    Ok(crate::outside::Program::Dump
+        .invoke()
+        .run(Duration::from_secs(3), |text| {
+            let nodes: serde_json::Value = serde_json::from_str(text).ok()?;
+            nodes
+                .as_array()?
+                .iter()
+                .all(serde_json::Value::is_object)
+                .then_some(nodes)
+        })?)
+}
+
 pub(crate) fn run_pw_dump() -> io::Result<Vec<Microphone>> {
-    let mut child = crate::child_process::command("pw-dump")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| io::Error::other("missing stdout"))?;
-    let (sender, receiver) = std::sync::mpsc::channel();
-    let _reader = std::thread::Builder::new()
-        .spawn(move || {
-            let _sent = sender.send(io::read_to_string(stdout));
-        })
-        .inspect_err(|_error| {
-            let _killed = child.kill();
-            let _reaped = child.wait();
-        })?;
-    let started = std::time::Instant::now();
-    loop {
-        if let Some(status) = child.try_wait()? {
-            if !status.success() {
-                return Err(io::Error::other(status.to_string()));
-            }
-            break;
-        }
-        if started.elapsed() >= Duration::from_secs(3) {
-            let _killed = child.kill();
-            let _reaped = child.wait();
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "timed out"));
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let output = receiver
-        .recv_timeout(Duration::from_secs(4).saturating_sub(started.elapsed()))
-        .map_err(io::Error::other)??;
-    let listing: serde_json::Value = serde_json::from_str(&output).map_err(io::Error::other)?;
-    if !listing.is_array() {
-        return Err(io::Error::other("expected a list of nodes"));
-    }
-    Ok(capture_sources(&listing))
+    Ok(capture_sources(&node_listing()?))
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@ mod tests {
 
     /// Runs `test` again in a child whose home, config and data directories are empty, so the
     /// process-wide wallpaper cache cannot pick up an installed wallpaper. True in the child.
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn clean_environment(test: &str, wallpapers: Option<&[u8]>) -> bool {
         if std::env::var_os("SCREENSHOT_CLEAN").is_some() {
             return true;
@@ -297,6 +298,7 @@ mod tests {
         );
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn isolated_probe(mode: &str) {
         let directory = tempfile::tempdir().unwrap();
         let pictures = directory.path().join("Chosen");

@@ -21,6 +21,22 @@ mod speech_process {
     }
 
     #[test]
+    fn a_recorder_diagnostic_reaches_the_notice_queue() {
+        let mut process = child(
+            r"import json, os, time
+assert os.environ['TEHUTI_PROGRAM_NOTICES'] == '1'
+print(json.dumps({'warning':'program failed','reason':'parec failed: device busy'}))
+print(json.dumps({'ready':True}), flush=True)
+time.sleep(30)",
+        );
+        wait_for(&mut process, &SpeechInput::Available);
+        assert_eq!(
+            process.take_notice().as_deref(),
+            Some("parec failed: device busy")
+        );
+    }
+
+    #[test]
     fn capture_start_carries_the_context_prompt_to_the_sidecar() {
         let mut process = child(
             "import sys,json,time\nprint('{\"ready\":true}', flush=True)\nc=json.loads(sys.stdin.readline())\nprint(json.dumps({'session':c['start'],'text':c['prompt']}), flush=True)\ntime.sleep(60)",

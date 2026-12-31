@@ -1,19 +1,15 @@
 //! Native-resolution artwork for the on-screen keyboard, docked just above the bar.
 
-use font8x8::UnicodeFonts;
+use crate::text_faults::{Kind as Fault, Surface};
 use smithay::{
-    backend::{
-        allocator::Fourcc,
-        renderer::{
-            ImportMem, Renderer,
-            element::{
-                Kind,
-                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
-            },
+    backend::renderer::{
+        ImportMem, Renderer,
+        element::{
+            Kind,
+            memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
         },
     },
     output::Output,
-    utils::Transform,
 };
 use tehuti_core::keyboard::{Key, Keyboard};
 use tehuti_protocol::KeyName;
@@ -135,14 +131,6 @@ fn label(key: Key, shifted: bool, symbols: bool) -> String {
     }
 }
 
-/// Bitmap for a label character: the vendored font, then the key symbols it lacks.
-fn glyph(character: char) -> Option<[u8; 8]> {
-    font8x8::BASIC_FONTS
-        .get(character)
-        .or_else(|| font8x8::LATIN_FONTS.get(character))
-        .or_else(|| crate::key_symbols::glyph(character))
-}
-
 /// Left and right pixel edges of each key, inside a side margin of eight logical pixels.
 #[must_use]
 pub fn key_spans(keys: &[tehuti_core::keyboard::Slot], width: usize, scale: usize) -> Vec<(usize, usize)> {
@@ -180,6 +168,7 @@ fn raster(keyboard: &Keyboard, width: i32, height: i32, scale: i32) -> Option<Me
     let row_height = usize::try_from(tehuti_core::bar::HEIGHT)
         .ok()?
         .saturating_mul(unit);
+    let pass = crate::text_faults::begin(Surface::Keyboard);
     let mut canvas = Canvas {
         width: width_usize,
         height: height_usize,
@@ -216,14 +205,8 @@ fn raster(keyboard: &Keyboard, width: i32, height: i32, scale: i32) -> Option<Me
             canvas.text(start, top, right, row_height, &text, glyph);
         }
     }
-    Some(MemoryRenderBuffer::from_slice(
-        &canvas.pixels,
-        Fourcc::Argb8888,
-        (width, height),
-        scale,
-        Transform::Normal,
-        None,
-    ))
+    let drawing = crate::screen_buffer::Judged::new(pass, canvas.pixels);
+    Some(crate::screen_buffer::text(&drawing, (width, height), scale))
 }
 
 /// The visible draft row, with character offsets relative to its text.
@@ -344,10 +327,18 @@ impl Canvas {
         let top = top.saturating_add(height.saturating_sub(advance) / 2);
         for (index, character) in text.chars().enumerate() {
             let left = start.saturating_add(index.saturating_mul(advance));
-            if left.saturating_add(advance) > end {
-                break;
+            let glyph = crate::glyph_ink::bitmap(Surface::Keyboard, character, text);
+            if let Some((first, last)) = crate::glyph_ink::ink_columns(glyph) {
+                let ink_left = left.saturating_add(first.saturating_mul(size));
+                let ink_right = left.saturating_add(last.saturating_add(1).saturating_mul(size));
+                if ink_right > end || ink_right > self.width {
+                    crate::text_faults::note(Surface::Keyboard, Fault::Cut, text);
+                    break;
+                }
+                if ink_left == 0 || ink_right >= self.width {
+                    crate::text_faults::note(Surface::Keyboard, Fault::Edge, text);
+                }
             }
-            let glyph = glyph(character).unwrap_or([255, 129, 129, 129, 129, 129, 129, 255]);
             for (row, bits) in glyph.into_iter().enumerate() {
                 for column in 0..8u32 {
                     if bits & (1u8 << column) != 0 {
@@ -404,10 +395,7 @@ mod tests {
                 for slot in *keys {
                     for (shifted, symbols) in [(false, false), (true, false), (false, true)] {
                         let text = label(slot.key, shifted, symbols);
-                        assert!(
-                            text.chars().all(|character| glyph(character).is_some()),
-                            "{text} renders"
-                        );
+                        assert!(text.chars().all(crate::glyph_ink::has_bitmap), "{text} renders");
                     }
                 }
             }
@@ -425,5 +413,37 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn bare(width: usize) -> Canvas {
+        let _pass = crate::text_faults::begin(Surface::Keyboard);
+        Canvas {
+            width,
+            height: 40,
+            pixels: vec![0; width.saturating_mul(160)],
+        }
+    }
+
+    fn kinds() -> Vec<Fault> {
+        crate::text_faults::faults_of(Surface::Keyboard)
+            .iter()
+            .map(|fault| fault.kind)
+            .collect()
+    }
+
+    fn typed(start: usize, end: usize, text: &str, size: usize) -> Vec<Fault> {
+        let mut canvas = bare(100);
+        canvas.text(start, 0, end, 16, text, size);
+        kinds()
+    }
+
+    #[test]
+    fn keyboard_text_that_does_not_fit_or_touches_the_edge_is_reported() {
+        assert!(typed(10, 90, "-", 1).is_empty(), "fits");
+        assert!(typed(0, 20, "WWWW", 2).contains(&Fault::Cut), "long");
+        assert!(typed(0, 90, "-", 1).contains(&Fault::Edge), "left");
+        let right = typed(94, 100, "-", 1);
+        assert!(right.contains(&Fault::Edge), "right: {right:?}");
+        assert!(!right.contains(&Fault::Cut), "right is drawn: {right:?}");
     }
 }

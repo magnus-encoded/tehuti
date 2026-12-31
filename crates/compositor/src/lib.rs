@@ -62,12 +62,15 @@ pub mod scale;
 
 pub mod bar;
 mod bar_font;
-pub mod pictograms;
+pub mod glyph_ink;
+mod pictograms;
+pub mod screen_buffer;
+pub mod text_faults;
 pub mod ticker_strip;
 mod workspace_feedback;
 
 pub mod frame;
-pub mod key_symbols;
+mod key_symbols;
 pub mod osk;
 pub mod overlays;
 pub mod pacing;
@@ -95,6 +98,7 @@ pub mod xwayland;
 
 pub mod child_process;
 pub mod launch;
+pub(crate) mod outside;
 
 pub mod speech_vocabulary;
 

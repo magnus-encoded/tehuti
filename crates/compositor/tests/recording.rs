@@ -831,6 +831,7 @@ mod recording {
         isolated("streaming");
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn playable_fragment(path: &Path) {
         let output = std::process::Command::new("/usr/bin/ffmpeg")
             .args([
@@ -858,6 +859,7 @@ mod recording {
         );
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn assert_playable(path: &Path) {
         let output = std::process::Command::new("/usr/bin/ffprobe")
             .args([
@@ -882,6 +884,7 @@ mod recording {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn progressing_ffmpeg_is_not_killed_after_thirty_virtual_seconds() {
         let folder = tempfile::tempdir().unwrap();
         let video = folder.path().join("video.mp4");
@@ -913,6 +916,7 @@ mod recording {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn stalled_ffmpeg_is_killed_after_thirty_virtual_seconds_and_fragment_stays_playable() {
         let folder = tempfile::tempdir().unwrap();
         let video = folder.path().join("video.mp4");
@@ -951,6 +955,7 @@ mod recording {
         isolated("housekeeping");
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn assert_top_left_marker(folder: &Path) {
         let output = std::process::Command::new("/usr/bin/ffmpeg")
             .args(["-v", "error", "-i"])
@@ -975,6 +980,7 @@ mod recording {
         }
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn assert_wall_duration(folder: &Path) {
         let timeline = std::fs::read_to_string(folder.join("timeline.jsonl")).unwrap();
         let elapsed_ms = timeline
@@ -1405,6 +1411,7 @@ Path(sys.argv[-1]).write_bytes(b'video')
         );
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn isolated_in(test: &str, mode: &str) {
         if matches!(mode, "duration" | "orientation" | "streaming") {
             for program in ["/usr/bin/ffmpeg", "/usr/bin/ffprobe"] {

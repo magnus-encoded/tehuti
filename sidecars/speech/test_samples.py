@@ -209,6 +209,39 @@ class SpeechContractTests(unittest.TestCase):
                 reply, = self.exchange(client, self.take(client))
                 self.assert_fallback(reply)
 
+    def test_remote_failures_explain_the_local_fallback(self):
+        with patch.dict(os.environ, TEHUTI_PROGRAM_NOTICES="1"), \
+                patch.object(speech, "REMOTE_FINAL_SECONDS", 0.15):
+            for path, reason in [
+                (str(self.directory / "missing.sock"), "not found"),
+                (self.server("busy"), "failed: busy"),
+                (self.server("cut-short"), "unreadable reply"),
+                (self.server("late"), "timed out"),
+            ]:
+                with self.subTest(reason=reason):
+                    client = self.client({"en": path})
+                    warning, reply = self.exchange(client, self.take(client))
+                    self.assertEqual(warning["warning"], "program failed")
+                    self.assertIn("remote recogniser", warning["reason"])
+                    self.assertIn(reason, warning["reason"])
+                    self.assert_fallback(reply)
+
+    def test_an_unreachable_remote_is_reported_once_until_it_answers(self):
+        path = str(self.directory / "real.sock")
+        client = self.client({"en": path})
+
+        def warnings():
+            return [message for message in self.exchange(client, self.take(client)) if "warning" in message]
+
+        with patch.dict(os.environ, TEHUTI_PROGRAM_NOTICES="1"):
+            self.assertEqual(len(warnings()), 1)
+            self.assertEqual(warnings(), [])
+            self.assertEqual(self.server("real"), path)
+            self.assertEqual(warnings(), [])
+            client.remotes = lambda: {"en": str(self.directory / "real.sock")}
+            os.unlink(path)
+            self.assertEqual(len(warnings()), 1)
+
     def test_contract_late_remote_reply_is_not_used(self):
         client = self.client({"en": self.server("late"), "no": self.server("real", "no")})
 

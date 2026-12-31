@@ -41,6 +41,7 @@ use wayland_protocols::xdg::shell::client::{
 
 const WINDOW: (i32, i32) = (320, 240);
 
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 fn clean_home(test: &str) -> Option<PathBuf> {
     if let Some(pictures) = std::env::var_os("CAPTURE_PICTURES") {
         return Some(PathBuf::from(pictures));

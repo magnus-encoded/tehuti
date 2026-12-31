@@ -19,6 +19,7 @@ use tehuti::{
 };
 use tehuti_core::layout::Command as LayoutCommand;
 
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 fn restore_probe(entries: &[&str]) -> (tempfile::TempDir, Command) {
     let root = tempfile::tempdir().unwrap();
     let applications = root.path().join("applications");
@@ -168,6 +169,7 @@ impl Desktop {
     }
 }
 
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 fn save_desktop() -> Saved {
     let mut desktop = Desktop::new("before");
     let mut clients = Vec::new();

@@ -2,6 +2,7 @@ use std::process::{Command, Stdio};
 
 const QUIET: &str = "TEHUTI_OBLIGATION_QUIET";
 
+#[expect(clippy::disallowed_methods, reason = "test subprocess")]
 pub(super) fn quietly(case: &str, body: impl FnOnce()) {
     // libwayland logs each protocol error to stderr, which splits the `test <case> ... ok` line: https://gitlab.freedesktop.org/wayland/wayland/-/blob/main/src/wayland-util.c
     if std::env::var_os(QUIET).is_some() {

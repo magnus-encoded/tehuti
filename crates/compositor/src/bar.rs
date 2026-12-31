@@ -3,19 +3,16 @@
 #[path = "corner_symbols.rs"]
 mod corner_symbols;
 
+use crate::text_faults::Surface;
 use smithay::{
-    backend::{
-        allocator::Fourcc,
-        renderer::{
-            ImportMem, Renderer,
-            element::{
-                Kind,
-                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
-            },
+    backend::renderer::{
+        ImportMem, Renderer,
+        element::{
+            Kind,
+            memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
         },
     },
     output::Output,
-    utils::Transform,
 };
 use tehuti_core::{
     bar::{Bar, Segment, Tone},
@@ -37,6 +34,7 @@ struct Key {
     update_marker: bool,
     chips: Vec<Chip>,
     corner_start: usize,
+    status_from: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -153,6 +151,7 @@ impl Buffer {
             update_marker: bar.update_marker(),
             chips: layout.chips.clone(),
             corner_start: layout.corner_start,
+            status_from: bar.indicator_segments().start,
         };
         if self.key.as_ref() != Some(&key) {
             self.image = raster(
@@ -494,6 +493,14 @@ const TICKER_MIN_WIDTH: usize = 32;
 /// How many bar units each ticker pixel covers, so the phrases stay readable in a 1080p recording.
 const TICKER_ZOOM: usize = 2;
 
+fn hidden_reading(reading: &Reading) {
+    crate::text_faults::note(
+        Surface::Bar,
+        crate::text_faults::Kind::Hidden,
+        &format!("{reading:?}"),
+    );
+}
+
 const fn colour(tone: Tone) -> [u8; 4] {
     match tone {
         Tone::Unfocused => [55, 43, 34, 255],
@@ -511,6 +518,8 @@ fn raster(
     strip: Option<&crate::ticker_strip::Strip>,
 ) -> Option<MemoryRenderBuffer> {
     let height_usize = usize::try_from(height).ok()?;
+    let pass = crate::text_faults::begin(Surface::Bar);
+    crate::text_faults::drawn(Surface::Ticker, false);
     let mut canvas = Canvas {
         font: key.font,
         width: layout.width,
@@ -539,18 +548,25 @@ fn raster(
     if let (Some((_, offset)), Some(strip)) = (&key.ticker, strip) {
         canvas.ticker(strip, *offset, layout.ticker, unit);
     }
+    let mut shown = vec![false; key.segments.len()];
     for chip in layout.chips.iter().rev() {
         if let Some(segment) = key.segments.get(chip.index) {
-            canvas.segment_chip(key.level, layout, chip, segment);
+            let drawn = canvas.segment_chip(key.level, layout, chip, segment);
+            if let Some(slot) = shown.get_mut(chip.index) {
+                *slot = drawn;
+            }
         }
     }
-    Some(MemoryRenderBuffer::from_slice(
-        &canvas.pixels,
-        Fourcc::Argb8888,
+    for (index, segment) in key.segments.iter().enumerate().skip(key.status_from) {
+        if !shown.get(index).copied().unwrap_or(false) {
+            crate::text_faults::note(Surface::Bar, crate::text_faults::Kind::Hidden, &segment.text);
+        }
+    }
+    let drawing = crate::screen_buffer::Judged::new(pass, canvas.pixels);
+    Some(crate::screen_buffer::text(
+        &drawing,
         (key.width, height),
         key.scale,
-        Transform::Normal,
-        None,
     ))
 }
 
@@ -567,6 +583,13 @@ const fn text_edge(tone: Tone) -> TextEdge {
     }
 }
 
+#[derive(Default)]
+struct Tally {
+    inked: bool,
+    lost: bool,
+    touching: bool,
+}
+
 struct Canvas {
     font: tehuti_core::bar::Font,
     width: usize,
@@ -575,7 +598,13 @@ struct Canvas {
 }
 
 impl Canvas {
-    fn segment_chip(&mut self, level: tehuti_core::Level, layout: &Layout, chip: &Chip, segment: &Segment) {
+    fn segment_chip(
+        &mut self,
+        level: tehuti_core::Level,
+        layout: &Layout,
+        chip: &Chip,
+        segment: &Segment,
+    ) -> bool {
         let unit = layout.unit;
         if level == tehuti_core::Level::Columns {
             let limit = chip.scroll.saturating_add(chip.clip);
@@ -593,7 +622,9 @@ impl Canvas {
                     unit,
                     chip.scroll,
                     text_edge(segment.tone),
-                );
+                )
+            } else {
+                false
             }
         } else {
             self.chip(
@@ -603,10 +634,18 @@ impl Canvas {
                 layout.arrow,
                 layout.corner_start,
                 unit,
-            );
+            )
         }
     }
-    fn chip(&mut self, start: usize, end: usize, segment: &Segment, arrow: usize, limit: usize, unit: usize) {
+    fn chip(
+        &mut self,
+        start: usize,
+        end: usize,
+        segment: &Segment,
+        arrow: usize,
+        limit: usize,
+        unit: usize,
+    ) -> bool {
         let background = colour(segment.tone);
         self.rectangle(start, end, background);
         let half = self.height.div_ceil(2).max(1);
@@ -628,7 +667,7 @@ impl Canvas {
             unit,
             0,
             text_edge(segment.tone),
-        );
+        )
     }
 
     fn pixel(&mut self, column: usize, row: usize, colour: [u8; 4]) {
@@ -671,7 +710,7 @@ impl Canvas {
     }
 
     fn text(&mut self, text: &str, start: usize, end: usize, unit: usize) {
-        self.scrolled_text(text, (start, end), unit, 0, TextEdge::Start);
+        let _drawn = self.scrolled_text(text, (start, end), unit, 0, TextEdge::Start);
     }
 
     fn corner(&mut self, readings: &[Reading], start: usize, end: usize, unit: usize) {
@@ -713,11 +752,15 @@ impl Canvas {
             Reading::Battery(_) | Reading::Brightness(_) => {
                 if symbol_span <= available {
                     self.corner_symbol(reading, start, unit);
-                } else if ellipsis_span <= available {
-                    self.glyph('…', start, unit);
+                } else {
+                    hidden_reading(reading);
+                    if ellipsis_span <= available {
+                        self.glyph('…', start, unit);
+                    }
                 }
             }
             Reading::Sound { .. } | Reading::Mic { .. } => {
+                hidden_reading(reading);
                 if ellipsis_span <= available {
                     self.glyph('…', start, unit);
                 }
@@ -728,6 +771,7 @@ impl Canvas {
     fn corner_squeezed(&mut self, readings: &[Reading], start: usize, limit: usize, unit: usize) {
         let ellipsis_span = GLYPH_WIDTH.saturating_mul(unit);
         if limit.saturating_sub(start) < ellipsis_span {
+            readings.iter().for_each(hidden_reading);
             return;
         }
         let divider_span = DIVIDER_SLOT.saturating_mul(unit);
@@ -760,6 +804,7 @@ impl Canvas {
             drawn = drawn.saturating_add(1);
             last_symbol_only = symbol_only;
         }
+        readings.iter().skip(drawn.max(1)).for_each(hidden_reading);
         if drawn > 0 {
             self.corner_ellipsis(cursor, limit, last_symbol_only, unit);
         } else if let Some(first) = readings.first() {
@@ -800,10 +845,12 @@ impl Canvas {
                     self.corner_symbol(reading, start, unit);
                     self.corner_ellipsis(start.saturating_add(symbol_span), limit, true, unit);
                 } else {
+                    hidden_reading(reading);
                     self.glyph('…', start, unit);
                 }
             }
             Reading::Sound { .. } | Reading::Mic { .. } => {
+                hidden_reading(reading);
                 self.glyph('…', start, unit);
             }
         }
@@ -885,49 +932,78 @@ impl Canvas {
 
     fn glyph(&mut self, character: char, left: usize, unit: usize) {
         let top = self.height.saturating_sub(24usize.saturating_mul(unit)) / 2;
-        self.draw_glyph(character, left, top, unit, 0);
+        let _visible = self.draw_glyph(character, left, top, unit, 0);
     }
 
-    fn draw_glyph(&mut self, character: char, left: usize, top: usize, unit: usize, offset: usize) {
-        for (sample, alpha) in crate::bar_font::coverage(character, self.font, true)
-            .into_iter()
-            .enumerate()
-        {
-            if alpha == 0 {
-                continue;
+    fn draw_glyph(&mut self, character: char, left: usize, top: usize, unit: usize, offset: usize) -> bool {
+        let mut buffer = [0; 4];
+        let context: &str = character.encode_utf8(&mut buffer);
+        let coverage = crate::bar_font::drawn(Surface::Bar, character, self.font, true, context);
+        let mut tally = Tally::default();
+        for (sample, alpha) in coverage.into_iter().enumerate() {
+            if alpha != 0 {
+                let cell = (
+                    left.saturating_add((sample % 16).saturating_mul(unit)),
+                    top.saturating_add((sample / 16).saturating_mul(unit)),
+                );
+                self.blit(cell, (alpha, unit, offset), &mut tally);
             }
-            for vertical in 0..unit {
-                for horizontal in 0..unit {
-                    if let Some(column) = left
-                        .saturating_add((sample % 16).saturating_mul(unit))
-                        .saturating_add(horizontal)
-                        .checked_sub(offset)
-                    {
-                        let row = top
-                            .saturating_add((sample / 16).saturating_mul(unit))
-                            .saturating_add(vertical);
-                        self.blend(column, row, alpha);
+        }
+        if tally.lost {
+            crate::text_faults::note(Surface::Bar, crate::text_faults::Kind::Cut, context);
+        }
+        if tally.touching {
+            crate::text_faults::note(Surface::Bar, crate::text_faults::Kind::Edge, context);
+        }
+        tally.inked || character.is_whitespace()
+    }
+
+    fn blit(
+        &mut self,
+        (left, top): (usize, usize),
+        (alpha, unit, offset): (u8, usize, usize),
+        tally: &mut Tally,
+    ) {
+        for vertical in 0..unit {
+            for horizontal in 0..unit {
+                let shifted = left.saturating_add(horizontal).checked_sub(offset);
+                let row = top.saturating_add(vertical);
+                let drawn = shifted.is_some_and(|column| column < self.width) && row < self.height;
+                if alpha >= crate::text_faults::INK_MIN {
+                    tally.inked |= drawn;
+                    if offset == 0 {
+                        tally.lost |= !drawn;
+                        tally.touching |= shifted
+                            .is_some_and(|column| column == 0 || column.saturating_add(1) >= self.width);
                     }
+                }
+                if let Some(column) = shifted {
+                    self.blend(column, row, alpha);
                 }
             }
         }
     }
 
-    fn draw_chars<I>(&mut self, chars: I, start: usize, unit: usize, offset: usize)
+    fn draw_chars<I>(&mut self, chars: I, start: usize, unit: usize, offset: usize) -> usize
     where
         I: IntoIterator<Item = char>,
     {
         let advance = GLYPH_WIDTH.saturating_mul(unit);
         let top = self.height.saturating_sub(24usize.saturating_mul(unit)) / 2;
+        let mut shown = 0usize;
         for (index, character) in chars.into_iter().enumerate() {
-            self.draw_glyph(
+            let visible = self.draw_glyph(
                 character,
                 start.saturating_add(index.saturating_mul(advance)),
                 top,
                 unit,
                 offset,
             );
+            if visible && character != '…' {
+                shown = shown.saturating_add(1);
+            }
         }
+        shown
     }
 
     fn scrolled_text(
@@ -937,28 +1013,25 @@ impl Canvas {
         unit: usize,
         offset: usize,
         edge: TextEdge,
-    ) {
+    ) -> bool {
         let (start, end) = clip;
         let advance = GLYPH_WIDTH.saturating_mul(unit);
         let capacity = end.saturating_sub(start).checked_div(advance).unwrap_or_default();
         if capacity == 0 {
-            return;
+            return text.is_empty();
         }
         let count = text.chars().count();
         if count <= capacity {
-            self.draw_chars(text.chars(), start, unit, offset);
-            return;
+            return self.draw_chars(text.chars(), start, unit, offset) == count;
         }
         let kept = capacity.saturating_sub(1);
-        match edge {
-            TextEdge::Start => {
-                self.draw_chars(
-                    text.chars().take(kept).chain(core::iter::once('…')),
-                    start,
-                    unit,
-                    offset,
-                );
-            }
+        let shown = match edge {
+            TextEdge::Start => self.draw_chars(
+                text.chars().take(kept).chain(core::iter::once('…')),
+                start,
+                unit,
+                offset,
+            ),
             TextEdge::End => {
                 let skip = count.saturating_sub(kept);
                 self.draw_chars(
@@ -966,9 +1039,10 @@ impl Canvas {
                     start,
                     unit,
                     offset,
-                );
+                )
             }
-        }
+        };
+        kept > 0 && shown == kept
     }
 
     fn blend(&mut self, column: usize, row: usize, alpha: u8) {
@@ -1005,6 +1079,7 @@ impl Canvas {
         if end.saturating_sub(start) < TICKER_MIN_WIDTH.saturating_mul(unit) || unit == 0 {
             return;
         }
+        crate::text_faults::drawn(Surface::Ticker, true);
         let zoom = unit.saturating_mul(TICKER_ZOOM);
         let height = crate::ticker_strip::HEIGHT.saturating_mul(zoom);
         let top = self.height.saturating_sub(height) / 2;
@@ -1062,5 +1137,117 @@ mod tests {
             .filter(|row| row.iter().any(|byte| *byte != 0))
             .count();
         assert_eq!(rows, crate::ticker_strip::HEIGHT * 2);
+    }
+
+    fn bare(width: usize) -> Canvas {
+        let _pass = crate::text_faults::begin(Surface::Bar);
+        Canvas {
+            font: tehuti_core::bar::Font::Bitmap,
+            width,
+            height: 48,
+            pixels: vec![0; width.saturating_mul(192)],
+        }
+    }
+
+    fn kinds() -> Vec<crate::text_faults::Kind> {
+        crate::text_faults::faults_of(Surface::Bar)
+            .iter()
+            .map(|fault| fault.kind)
+            .collect()
+    }
+
+    fn drawn_at(character: char, left: usize, offset: usize) -> Vec<crate::text_faults::Kind> {
+        let mut canvas = bare(400);
+        let _shows = canvas.draw_glyph(character, left, 12, 1, offset);
+        kinds()
+    }
+
+    #[test]
+    fn a_glyph_inked_on_the_edge_or_past_it_is_reported_and_one_inside_is_not() {
+        use crate::text_faults::Kind as Fault;
+        assert!(drawn_at('-', 100, 0).is_empty(), "inside");
+        assert!(drawn_at('-', 0, 0).contains(&Fault::Edge), "left");
+        let right = drawn_at('-', 388, 0);
+        assert!(right.contains(&Fault::Edge), "right: {right:?}");
+        assert!(!right.contains(&Fault::Cut), "right is drawn: {right:?}");
+        assert!(drawn_at('-', 395, 0).contains(&Fault::Cut), "past");
+        assert!(drawn_at(' ', 399, 0).is_empty(), "a space has no ink");
+    }
+
+    #[test]
+    fn a_scrolled_glyph_is_judged_unscrolled() {
+        assert!(drawn_at('-', 50, 100).is_empty(), "scrolled out");
+        assert!(drawn_at('-', 100, 100).is_empty(), "scrolled to the edge");
+    }
+
+    #[test]
+    fn a_blank_glyph_that_is_not_a_space_does_not_show() {
+        let mut canvas = bare(400);
+        assert!(canvas.draw_glyph('-', 100, 12, 1, 0), "ink shows");
+        assert!(canvas.draw_glyph(' ', 100, 12, 1, 0), "a space shows");
+        assert!(
+            !canvas.draw_glyph('\u{fe0f}', 100, 12, 1, 0),
+            "a selector is blank"
+        );
+        assert!(
+            kinds().is_empty(),
+            "blank is not a fault by itself: {:?}",
+            kinds()
+        );
+    }
+
+    #[test]
+    fn a_status_squeezed_to_an_ellipsis_alone_is_not_shown() {
+        let mut canvas = bare(400);
+        assert!(
+            !canvas.scrolled_text("RECORDING", (0, 16), 1, 0, TextEdge::Start),
+            "room for the ellipsis only"
+        );
+        assert!(
+            canvas.scrolled_text("RECORDING", (0, 48), 1, 0, TextEdge::Start),
+            "two letters and the ellipsis"
+        );
+        assert!(
+            canvas.scrolled_text("RECORDING", (0, 300), 1, 0, TextEdge::End),
+            "whole"
+        );
+    }
+
+    #[test]
+    fn every_squeeze_of_the_corner_notes_the_readings_it_hides() {
+        use crate::text_faults::Kind as Fault;
+        let hidden = || kinds().iter().filter(|kind| **kind == Fault::Hidden).count();
+        let mut single = bare(400);
+        single.corner(&[Reading::Sound { muted: false }], 0, 20, 1);
+        assert_eq!(hidden(), 1, "single symbol: {:?}", kinds());
+        let mut battery = bare(400);
+        battery.corner(&[Reading::Battery(50)], 0, 20, 1);
+        assert_eq!(hidden(), 1, "single battery: {:?}", kinds());
+        let mut fits = bare(400);
+        fits.corner(&[Reading::Battery(50)], 0, 120, 1);
+        assert_eq!(hidden(), 0, "room: {:?}", kinds());
+        let mut several = bare(400);
+        several.corner(
+            &[
+                Reading::Mic { muted: false },
+                Reading::Sound { muted: false },
+                Reading::Battery(50),
+            ],
+            0,
+            68,
+            1,
+        );
+        assert_eq!(hidden(), 2, "the readings after the first: {:?}", kinds());
+        let mut none = bare(400);
+        none.corner(
+            &[Reading::Mic { muted: false }, Reading::Sound { muted: false }],
+            0,
+            18,
+            1,
+        );
+        assert_eq!(hidden(), 2, "no room for an ellipsis: {:?}", kinds());
+        let mut first = bare(400);
+        first.corner(&[Reading::Battery(50), Reading::Mic { muted: false }], 0, 38, 1);
+        assert!(hidden() >= 1, "the first reading squeezed: {:?}", kinds());
     }
 }

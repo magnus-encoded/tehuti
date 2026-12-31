@@ -6,6 +6,7 @@ use std::{
     process::Command,
 };
 
+#[expect(clippy::disallowed_methods, reason = "build metadata only")]
 fn main() -> Result<(), Box<dyn Error>> {
     let mut stdout = io::stdout().lock();
     let (hash, paths) = build_metadata::git_metadata(|arguments| {

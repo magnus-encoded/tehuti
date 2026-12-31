@@ -1,10 +1,7 @@
 //! Couch-readable settings artwork.
 
 use core::time::Duration;
-use smithay::{
-    backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
-    utils::Transform,
-};
+use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 use tehuti_core::{
     dispatch::{Category, Page, Settings, UpdatesPage, UpdatesRow},
     ticker::Piece,
@@ -167,6 +164,7 @@ mod input_icons;
 mod pages;
 mod speech;
 mod tiles;
+use crate::text_faults::Surface;
 use canvas::Canvas;
 
 impl Canvas {
@@ -422,14 +420,14 @@ fn draw(
     hint: &[Piece],
     test: Option<&crate::speech::SpeechScreen>,
 ) -> Option<MemoryRenderBuffer> {
-    let mut canvas = Canvas::new(size)?;
+    let mut canvas = Canvas::named(size, Surface::Settings)?;
     canvas.rectangle(0, 0, WIDTH, HEIGHT, [20, 14, 8, 255]);
     canvas.rectangle(48, 52, 6, 80, CYAN);
     canvas.text(80, 54, "TEHUTI / SYSTEM", 3, CYAN);
     if let Some(screen) = test {
         canvas.test_speech(screen);
         canvas.footer(hint, 654, CYAN);
-        return Some(finish(&canvas, size));
+        return Some(finish(canvas, size));
     }
     canvas.text(80, 92, page_title(settings), 6, WHITE);
     canvas.rectangle(80, 166, 1120, 2, CYAN);
@@ -466,11 +464,11 @@ fn draw(
             canvas.footer(hint, 654, CYAN);
         }
     }
-    Some(finish(&canvas, size))
+    Some(finish(canvas, size))
 }
 
-fn finish(canvas: &Canvas, size: (i32, i32)) -> MemoryRenderBuffer {
-    MemoryRenderBuffer::from_slice(&canvas.pixels, Fourcc::Argb8888, size, 1, Transform::Normal, None)
+fn finish(canvas: Canvas, size: (i32, i32)) -> MemoryRenderBuffer {
+    crate::screen_buffer::text(&canvas.finish(), size, 1)
 }
 
 #[cfg(test)]

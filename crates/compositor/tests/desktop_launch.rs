@@ -5,6 +5,7 @@ mod desktop_launch {
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn launch_passes_the_entry_id_and_compositor_socket_without_shell_expansion() {
         let directory = tempfile::tempdir().unwrap();
         let executable = directory.path().join("gtk-launch");
