@@ -33,4 +33,4 @@ An issue with `ready-for-agent` has exactly one kind. `scripts/check-issue-kind`
 | `repair` | Repairs anything older. | `found-by-factory` or `found-by-user`, and a "Repro" section. |
 | `prevention` | A check or a type that stops a kind of bug. | The number of a bug or issue, or a link to a run, that shows the kind. |
 
-`feature` and `feature-repair` together are at most 10 of the last 50 issues that are finished or ready. Issues that say "Part of" the same issue count once.
+`feature` and `feature-repair` together are at most 10 of the last 50 issues that are finished or ready. Finished or ready issues that say "Part of" the same issue count once. An issue closed as not planned does not count, and one with a feature kind and another kind counts as a feature.

@@ -60,6 +60,18 @@ class IssueKind(unittest.TestCase):
         features = [issue(300 + number, "feature", body="Part of #8.", closed="2026-12-02T00:00:00Z") for number in range(9)]
         self.assertFalse(self.problems(ready("feature"), history(0) + features))
 
+    def test_a_feature_cannot_avoid_the_share(self):
+        for body in ("Part of #3.", "Part of #999.", "Part of #1000."):
+            self.assertTrue(self.problems(ready("feature", body=body), history(10)), body)
+        mixed = [issue(500, "feature", "repair", closed="2026-12-02T00:00:00Z")]
+        self.assertTrue(self.problems(ready("feature"), history(9, 49) + mixed))
+
+    def test_only_finished_and_ready_issues_count(self):
+        dropped = {**issue(600, "feature", "ready-for-agent"), "stateReason": "NOT_PLANNED", "closedAt": "2026-12-03T00:00:00Z"}
+        idle = issue(601, "feature", closed=None)
+        self.assertFalse(self.problems(ready("feature"), [*history(9, 49), dropped, idle]))
+        self.assertFalse(self.problems(ready("feature", number=5), history(10)))
+
 
 if __name__ == "__main__":
     unittest.main()

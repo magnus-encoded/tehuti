@@ -27,13 +27,12 @@ def unit(issue):
 
 
 def share(issue, others):
-    counted = [other for other in others if other["number"] != issue["number"] and len(names(other) & KINDS) == 1
+    counted = [other for other in others if other["number"] != issue["number"] and names(other) & KINDS
                and (other["stateReason"] == "COMPLETED" or other["state"] == "OPEN" and "ready-for-agent" in names(other))]
     counted.sort(key=lambda other: (other["closedAt"] or "9999", other["number"]), reverse=True)
     units = {}
     for other in counted:
         units[unit(other)] = units.get(unit(other), False) or bool(names(other) & NEW)
-    units = {key: new for key, new in units.items() if key != unit(issue)}
     return sum(list(units.values())[:WINDOW])
 
 
