@@ -53,6 +53,10 @@ impl Transcript {
         &self.text
     }
 
+    pub(super) fn reroute(&mut self, text: &Text) {
+        self.text.clone_from(text);
+    }
+
     pub fn note(&mut self, routed: Routed) {
         self.routed = routed;
     }

@@ -12,6 +12,10 @@ use std::{
 use tehuti::{
     display_mode_store::Store,
     modality_log::{FileSink, Stamp},
+    speech::{
+        resolver::{ApiKey, OptIn, Resolver, Transport},
+        resolver_worker::{Link, Reply, Worker},
+    },
     speech_log::{self, Backend, Correction, Line, Outcome, Record, SkipReason, TakeLog, report},
     state::{ClientState, Compositor},
 };
@@ -1504,6 +1508,107 @@ const NOTES: &str = "app_id = 'notes'\n[buttons]\n[speech]\n'other phrase' = { n
 const NOTES_TYPING: &str = "app_id = 'notes'\nunmatched_speech = 'type'\n[buttons]\n[speech]\n";
 const NOTES_MAPPED: &str =
     "app_id = 'notes'\n[buttons]\n[speech]\n'zebra quartz umbrella' = { notify = 'fallback' }\n";
+
+struct ModelChoice(&'static str);
+
+impl Transport for ModelChoice {
+    fn post(&self, _: &ApiKey, _: &str, _: Duration) -> std::io::Result<String> {
+        Ok(serde_json::json!({
+            "answers": {"command": {"choice": self.0, "confidence": 0.95, "probabilities": {}}}
+        })
+        .to_string())
+    }
+}
+
+fn model_session(choice: &'static str) -> (Session, PathBuf, mpsc::Receiver<Reply>) {
+    let mut session = Session::new();
+    session.contexts(&[NOTES]);
+    session.focus("notes");
+    let path = start_modality(&mut session.compositor, session.root.path());
+    let opt_in = OptIn::stored_at(Store::new(session.root.path().join("resolver")));
+    opt_in.set(true).unwrap();
+    let resolver = Resolver::new(ModelChoice(choice), ApiKey::new("key".into()));
+    let (sender, replies) = mpsc::channel();
+    let worker = Worker::spawn(resolver, move |reply| sender.send(reply).is_ok()).unwrap();
+    session
+        .compositor
+        .set_speech_resolver(Link::new(worker, opt_in, None));
+    (session, path, replies)
+}
+
+#[test]
+fn a_command_the_model_chose_is_logged_as_the_command_it_ran() {
+    use tehuti::modality_log::SpeechOutcome::Matched;
+
+    let (mut session, path, replies) = model_session("other phrase");
+    session.say(UNKNOWN);
+    session.compositor.handle(&Event::Tick {
+        elapsed: Duration::from_millis(5),
+    });
+    let reply = replies.recv_timeout(Duration::from_secs(5)).unwrap();
+    session.compositor.resolver_replied(&reply);
+    assert_eq!(session.compositor.visible_notice_text().as_deref(), Some("other"));
+    assert_eq!(finish_modality(&mut session.compositor, &path), vec![Matched]);
+    assert!(matches!(
+        session.records().as_slice(),
+        [Record::Take { transcript: Some(words), outcome: Outcome::Verb { verb }, .. }]
+            if words == UNKNOWN && verb == "other phrase"
+    ));
+}
+
+#[test]
+fn a_phrase_the_model_leaves_alone_is_logged_as_unmatched() {
+    use tehuti::modality_log::SpeechOutcome::{Matched, Unmatched};
+
+    for scenario in ["declined", "late", "replaced"] {
+        let choice = if scenario == "declined" {
+            "no command fits"
+        } else {
+            "other phrase"
+        };
+        let (mut session, path, replies) = model_session(choice);
+        session.say(UNKNOWN);
+        session.compositor.handle(&Event::Tick {
+            elapsed: Duration::from_millis(5),
+        });
+        assert!(session.takes().is_empty(), "{scenario}");
+        let reply = replies.recv_timeout(Duration::from_secs(5)).unwrap();
+        if scenario == "late" {
+            session.compositor.abandon_stale_resolver(
+                Instant::now().checked_add(Duration::from_secs(2)).unwrap(),
+                Duration::from_secs(1),
+            );
+        } else if scenario == "replaced" {
+            session.say("velvet lantern marble");
+        }
+        session.compositor.resolver_replied(&reply);
+        if scenario == "replaced" {
+            assert_eq!(taken_outcomes(&session), vec![Outcome::Failed]);
+            let newer = replies.recv_timeout(Duration::from_secs(5)).unwrap();
+            session.compositor.resolver_replied(&newer);
+            assert_eq!(
+                finish_modality(&mut session.compositor, &path),
+                vec![Unmatched, Matched]
+            );
+            assert_eq!(
+                taken_outcomes(&session),
+                vec![
+                    Outcome::Failed,
+                    Outcome::Verb {
+                        verb: "other phrase".into()
+                    }
+                ]
+            );
+        } else {
+            assert_eq!(
+                finish_modality(&mut session.compositor, &path),
+                vec![Unmatched],
+                "{scenario}"
+            );
+            assert_eq!(taken_outcomes(&session), vec![Outcome::Failed], "{scenario}");
+        }
+    }
+}
 
 fn write_plugin(replies: &[&str]) -> tempfile::TempDir {
     use std::os::unix::fs::PermissionsExt as _;
