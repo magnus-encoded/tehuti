@@ -1917,8 +1917,18 @@ impl Compositor {
 
     /// Closes the modality log's session span, handing back its file.
     pub fn end_modality_log(&mut self) -> Option<crate::modality_log::FileSink> {
+        self.close_held_phrase();
         let stamp = self.modality_stamp();
         self.modality_log.take().map(|log| log.end(stamp))
+    }
+
+    fn close_held_phrase(&mut self) {
+        if self.speech_resolver_abandon().is_some() {
+            self.dispatch.resume_resolved_speech(None);
+            let _rejection = self.dispatch(DispatchInput::Tick {
+                elapsed: core::time::Duration::ZERO,
+            });
+        }
     }
 
     #[must_use]
@@ -2028,6 +2038,7 @@ impl Compositor {
         if let Some(older) = superseded {
             self.settle_turn(&older, None, tehuti_core::speech::resolver::Resolution::Dictate);
         }
+        self.dispatch.claim_for_resolver(text);
         if !queued {
             tracing::warn!("speech resolver stopped; dictating as before");
             let held = self.speech_resolver_abandon();
@@ -2110,15 +2121,18 @@ impl Compositor {
         {
             tracing::warn!(%error, "speech turn log not written");
         }
-        if self.speech_context != waiting.target {
+        let text = if self.speech_context == waiting.target {
+            let spoken = match resolution {
+                Resolution::Run(command) => command,
+                Resolution::Offer(_) | Resolution::Dictate => waiting.transcript.clone(),
+            };
+            tehuti_protocol::Text::new(spoken).ok()
+        } else {
             tracing::warn!("focus moved while speech was held; the utterance is discarded");
-            return;
-        }
-        let spoken = match resolution {
-            Resolution::Run(command) => command,
-            Resolution::Offer(_) | Resolution::Dictate => waiting.transcript.clone(),
+            None
         };
-        if let Ok(text) = tehuti_protocol::Text::new(spoken) {
+        self.dispatch.resume_resolved_speech(text.as_ref());
+        if let Some(text) = text {
             self.set_rerouting(true);
             self.handle(&Event::Speech { text });
             self.set_rerouting(false);

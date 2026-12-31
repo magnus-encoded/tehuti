@@ -379,8 +379,8 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
         }
         assert_eq!(
             lines(&speech_path).len(),
-            1,
-            "the take settles once while the model thinks"
+            0,
+            "the take stays open while the model thinks"
         );
         let mut turns = 0_u32;
         while rig.compositor.speech_resolver_waiting() {
@@ -392,7 +392,7 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
             elapsed: Duration::from_millis(5),
         });
         drop(rig.compositor.end_modality_log());
-        assert_eq!(speech_outcomes(&modality_path), vec![SpeechOutcome::Unmatched]);
+        assert_eq!(speech_outcomes(&modality_path), vec![SpeechOutcome::Matched]);
         let takes: Vec<Outcome> = lines(&speech_path)
             .iter()
             .filter_map(
@@ -404,8 +404,8 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
             .collect();
         assert_eq!(
             takes,
-            vec![Outcome::Failed],
-            "the model's answer adds no second line"
+            vec![Outcome::Verb { verb: "mute".into() }],
+            "the model's answer settles the original take once"
         );
     }
 

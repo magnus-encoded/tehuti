@@ -477,6 +477,7 @@ pub struct State {
     command_overlay: Option<crate::command_overlay::Selection>,
     command_overlay_buttons: Vec<ButtonName>,
     admitted: Vec<transcript::Held>,
+    resolving: transcript::Held,
     next_transcript: u64,
 }
 
@@ -553,6 +554,7 @@ impl State {
             command_overlay: None,
             command_overlay_buttons: Vec::new(),
             admitted: Vec::new(),
+            resolving: transcript::Held::default(),
             next_transcript: 0,
         }
     }
@@ -1575,6 +1577,19 @@ impl State {
         found.unwrap_or_else(|| {
             transcript::Transcript::new(None, text.clone(), self.keyboard.password_field_active())
         })
+    }
+
+    pub fn claim_for_resolver(&mut self, text: &tehuti_protocol::Text) {
+        self.resolving = transcript::Held::new(self.claim_transcript(text));
+    }
+
+    pub fn resume_resolved_speech(&mut self, text: Option<&tehuti_protocol::Text>) {
+        if let Some(mut transcript) = self.resolving.take() {
+            if let Some(text) = text {
+                transcript.reroute(text);
+            }
+            self.admitted.insert(0, transcript::Held::new(transcript));
+        }
     }
 
     fn admit(&mut self, text: tehuti_protocol::Text) -> u64 {
