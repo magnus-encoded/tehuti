@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 pub mod harness;
+mod pad_handover;
 mod window_closing;
 
 use std::{
