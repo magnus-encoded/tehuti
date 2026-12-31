@@ -12,8 +12,9 @@ import subprocess
 import sys
 from typing import NamedTuple
 
-RUST_FN = re.compile(r"^(\s*)(?:pub(?:\([a-z ]+\))? )?(?:async )?fn (\w+)")
+RUST_FN = re.compile(r"^(\s*)(?:pub(?:\([a-z ]+\))? )?(?:(?:async|const|unsafe) )*fn (\w+)")
 RUST_TEST = re.compile(r"#\[(?:\w+::)*test\b")
+RUST_IGNORE = re.compile(r"#\[(?:cfg_attr\(.*)?\bignore\b")
 RUST_CHECK = re.compile(r"\b(?:\w+_)?assert\w*!|\bpanic!|\bunreachable!|\.(?:unwrap_err|expect_err)\(|#\[should_panic")
 REASON = re.compile(r"^Changed-test: *(\w+): *(\S.*\S)", re.MULTILINE)
 
@@ -28,6 +29,11 @@ def git(*command):
     return subprocess.run(["git", *command], check=True, capture_output=True, text=True, errors="replace").stdout
 
 
+def ends_function(line, indent):
+    whole = RUST_FN.match(line) and line.rstrip().endswith((";", "}"))
+    return whole or line == indent + "}" or (line.startswith(indent + ")") and line.endswith(";"))
+
+
 def rust_tests(source):
     lines = source.splitlines()
     index = 0
@@ -40,12 +46,12 @@ def rust_tests(source):
         while first and lines[first - 1].strip() and not lines[first - 1].rstrip().endswith((";", "}", "{")):
             first -= 1
         last = index
-        while last < len(lines) - 1 and lines[last] != found[1] + "}":
+        while last < len(lines) - 1 and not ends_function(lines[last], found[1]):
             last += 1
         attributes = "\n".join(lines[first:index])
         if RUST_TEST.search(attributes):
             text = "\n".join(lines[first:last + 1])
-            yield found[2], Test(len(RUST_CHECK.findall(text)), "#[ignore" in attributes, " ".join(text.split()))
+            yield found[2], Test(len(RUST_CHECK.findall(text)), bool(RUST_IGNORE.search(attributes)), " ".join(text.split()))
         index = last + 1
 
 
@@ -75,13 +81,14 @@ def compare(before, after):
     thinner, edited = {}, []
     for name, old in before.items():
         new = after.get(name, [])
-        old_checks, new_checks = (sum(test.checks for test in tests) for tests in (old, new))
+        old_checks, new_checks = (sorted((test.checks for test in tests), reverse=True) for tests in (old, new))
         if len(new) < len(old):
             thinner[name] = "removed"
         elif sum(test.ignored for test in new) > sum(test.ignored for test in old):
             thinner[name] = "ignored"
-        elif new_checks < old_checks:
-            thinner[name] = f"{old_checks} assertions before, {new_checks} now"
+        elif any(now < then for then, now in zip(old_checks, new_checks)):
+            before, now = (" and ".join(map(str, checks)) for checks in (old_checks, new_checks))
+            thinner[name] = f"{before} assertions before, {now} now"
         elif sorted(new) != sorted(old):
             edited.append(name)
     return thinner, edited

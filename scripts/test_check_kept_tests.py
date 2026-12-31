@@ -73,6 +73,26 @@ class KeptTests(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn(finding, said)
 
+    def test_neighbours_and_namesakes_do_not_hide_a_test(self):
+        trait = "trait Door {\n    fn knock();\n    fn ring(\n        times: u8,\n    );\n}\n"
+        short = RUST.replace("fn closes() {\n        assert!(true);\n    }", "fn closes() { assert!(true); }\n\n    fn after() {\n    }")
+        cases = [
+            (trait + RUST, trait + RUST.replace('        assert!(true, "still open");\n', ""), "opens: 2 assertions before, 1 now"),
+            (short, short.replace("fn closes() { assert!(true); }", "fn closes() {}"), "closes: 1 assertions before, 0 now"),
+            (RUST, RUST.replace("fn closes", "#[cfg_attr(slow, ignore)]\n    fn closes"), "closes: ignored"),
+        ]
+        for before, after, finding in cases:
+            with self.subTest(finding):
+                self.base = self.commit({"a.rs": before})
+                code, said = self.check_change({"a.rs": after})
+                self.assertEqual(code, 1)
+                self.assertIn(finding, said)
+        self.base = self.commit({"a.rs": RUST, "b.rs": RUST})
+        thin = RUST.replace("        assert_eq!(1, 1);\n", "")
+        code, said = self.check_change({"a.rs": thin, "b.rs": RUST.replace("assert_eq!(1, 1);", "assert_eq!(1, 1); assert!(true);")})
+        self.assertEqual(code, 1)
+        self.assertIn("opens: 2 and 2 assertions before, 3 and 1 now", said)
+
     def test_a_reason_covers_only_the_test_it_names(self):
         shorter = {"a.rs": "mod tests {\n}\n"}
         code, said = self.check_change(shorter, "Drop it\n\nChanged-test: closes: windows close by themselves now")
