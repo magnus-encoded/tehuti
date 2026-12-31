@@ -74,12 +74,18 @@ pub fn context_phrase_runs(phrase: &str) -> bool {
             other => vec![other],
         })
         .collect();
+    let spoken = with_sample_names(phrase);
+    let action = if spoken == phrase {
+        "key = 'enter'"
+    } else {
+        "text = 'probe {name}'"
+    };
     let Ok(context) = tehuti_protocol::parse_context(&format!(
-        "app_id = 'probe'\n[buttons]\n[speech]\n\"{escaped}\" = {{ key = 'enter' }}"
+        "app_id = 'probe'\n[buttons]\n[speech]\n\"{escaped}\" = {{ {action} }}"
     )) else {
         return true;
     };
-    let Some(action) = context.speech_mappings().next().map(|mapping| mapping.action) else {
+    let Some(action) = context.speech_action(&spoken) else {
         return true;
     };
     let (mut core, _) = crate::step(
@@ -91,7 +97,7 @@ pub fn context_phrase_runs(phrase: &str) -> bool {
     );
     core.set_window_focused(true);
     let desktop = State::new(core);
-    match preview_speech(&desktop, &with_sample_names(phrase)) {
+    match preview_speech(&desktop, &spoken) {
         SpeechPreview::Runs(command) => command.effects.contains(&Effect::Apply(action)),
         SpeechPreview::Types | SpeechPreview::Plugin(_) | SpeechPreview::Nothing => false,
     }

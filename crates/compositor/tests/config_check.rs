@@ -803,11 +803,17 @@ fn saying_runs_the_context_action(phrase: &str) -> Result<bool, proptest::test_r
     use tehuti_protocol::{Event, Text};
 
     let escaped = phrase.replace('\\', "\\\\").replace('"', "\\\"");
+    let spoken = phrase.replace("<name>", "sample");
+    let action = if spoken == phrase {
+        "key = 'enter'"
+    } else {
+        "text = 'probe {name}'"
+    };
     let context = tehuti_protocol::parse_context(&format!(
-        "app_id = 'editor'\n[buttons]\n[speech]\n\"{escaped}\" = {{ key = 'enter' }}"
+        "app_id = 'editor'\n[buttons]\n[speech]\n\"{escaped}\" = {{ {action} }}"
     ))
     .map_err(proptest::test_runner::TestCaseError::fail)?;
-    let Some(action) = context.speech_mappings().next().map(|mapping| mapping.action) else {
+    let Some(action) = context.speech_action(&spoken) else {
         return Ok(true);
     };
     let (core, _) = tehuti_core::step(
@@ -822,8 +828,7 @@ fn saying_runs_the_context_action(phrase: &str) -> Result<bool, proptest::test_r
     let mut state = State::new(core);
     let mut input = Input::Event {
         event: Event::Speech {
-            text: Text::new(phrase.replace("<name>", "sample"))
-                .map_err(proptest::test_runner::TestCaseError::fail)?,
+            text: Text::new(spoken).map_err(proptest::test_runner::TestCaseError::fail)?,
         },
         elapsed: Duration::ZERO,
     };

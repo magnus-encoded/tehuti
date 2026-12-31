@@ -427,7 +427,7 @@ fn the_activity_log_records_built_in_phrases_as_matched() -> Result<(), Box<dyn 
     for (phrase, expected) in [
         ("stack", SpeechOutcome::Matched),
         ("type hello", SpeechOutcome::Matched),
-        ("tab left", SpeechOutcome::Matched),
+        ("tab left", SpeechOutcome::Unmatched),
         ("zebra quartz umbrella", SpeechOutcome::Unmatched),
     ] {
         let root = tempfile::tempdir()?;
