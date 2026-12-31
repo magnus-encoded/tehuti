@@ -4,7 +4,7 @@ use std::path::Path;
 use tehuti_core::{SpeechPreview, dispatch::TestSpeech};
 
 impl Testing {
-    pub fn load(&mut self, process: Option<&SpeechProcess>) {
+    pub(crate) fn load(&mut self, process: Option<&SpeechProcess>) {
         let directory = process
             .and_then(|process| process.command.first())
             .and_then(|command| check::sample_directory(Path::new(command)))
@@ -31,7 +31,7 @@ impl Testing {
             .find(|(sample, _)| sample.name == name)
     }
 
-    pub fn send(
+    pub(crate) fn send(
         &self,
         process: Option<&mut SpeechProcess>,
         page: &TestSpeech,
@@ -53,7 +53,7 @@ impl Testing {
                     prompt,
                     sample.map(|(sample, _)| sample.language.as_str()),
                     &[],
-                    playback.map(|(sample, _)| sample.name.as_str()),
+                    playback.map(|(played, _)| played.name.as_str()),
                 )
                 .inspect_err(|error| tracing::warn!(%error, "speech test failed"))
                 .ok()?;
@@ -61,7 +61,7 @@ impl Testing {
         Some(playback.map_or(Duration::ZERO, |(_, duration)| *duration))
     }
 
-    pub fn remember_run(&mut self, page: &TestSpeech, reply: &SpeechReply) {
+    pub(crate) fn remember_run(&mut self, page: &TestSpeech, reply: &SpeechReply) {
         if let SpeechInput::Transcript { session, .. } | SpeechInput::Failed { session, .. } = reply.input
             && page.session() == Some(session)
         {
@@ -69,7 +69,7 @@ impl Testing {
         }
     }
 
-    pub fn prepare(&mut self, page: Option<&TestSpeech>) {
+    pub(crate) fn prepare(&mut self, page: Option<&TestSpeech>) {
         if page.is_some() && self.samples.is_none() {
             self.load(None);
         }
@@ -81,7 +81,7 @@ impl Testing {
         }
     }
 
-    pub fn judge(
+    pub(crate) fn judge(
         &self,
         context: &impl tehuti_core::SpeechContext,
         page: &TestSpeech,
@@ -97,7 +97,7 @@ impl Testing {
         SpeechTrial::new(context, self.selected(page).map(|(sample, _)| sample), &reply)
     }
 
-    pub fn screen(&self, page: &TestSpeech, talk: String) -> SpeechScreen {
+    pub(crate) fn screen(&self, page: &TestSpeech, talk: String) -> SpeechScreen {
         SpeechScreen {
             selected: page.selected,
             talk,
@@ -125,7 +125,7 @@ pub struct SpeechScreen {
 
 impl SpeechTrial {
     #[must_use]
-    pub fn action_label(&self) -> String {
+    pub(crate) fn action_label(&self) -> String {
         match &self.preview {
             SpeechPreview::Runs(command) => command.label.clone(),
             SpeechPreview::Plugin(name) => format!("Plugin · {name}"),
@@ -135,7 +135,7 @@ impl SpeechTrial {
     }
 
     #[must_use]
-    pub fn time_label(&self) -> String {
+    pub(crate) fn time_label(&self) -> String {
         self.run
             .as_ref()
             .map_or_else(|| "-".into(), |run| format!("{} ms", run.decode_ms))
