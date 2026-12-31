@@ -870,9 +870,7 @@ for line in sys.stdin:
         outcome,
         Outcome::Plugin {
             plugin: "scribe".into()
-        },
-        "{:?}",
-        session.records()
+        }
     );
 }
 
