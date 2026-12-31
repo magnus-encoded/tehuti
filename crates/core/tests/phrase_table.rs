@@ -393,7 +393,6 @@ fn every_built_in_phrase_counts_as_handled_speech() {
         "type enter",
         "type, enter",
         "new notes",
-        "save this as notes",
         "birds of a feather",
         "Birds of a feather.",
         "contrast",

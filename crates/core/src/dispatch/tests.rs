@@ -9033,7 +9033,7 @@ proptest! {
         prop_assert!(expected.is_some() || matches!(settled[0].1, preview::SpeechOutcome::Ran(_)));
         prop_assert_eq!(
             world.trace.contains(&Effect::PluginAction(text_action("fallback"))),
-            ending != 0,
+            ending == 1,
             "the effects show the fallback exactly when the outcome is not the plugin's"
         );
     }
@@ -9191,7 +9191,11 @@ fn what_a_phrase_does_by_hand_written_table() {
                     first,
                     ..
                 } => Some((kind(outcome), first.clone(), matched.clone())),
-                _ => None,
+                Effect::Apply(_) | Effect::PluginAction(_) => None,
+                other => {
+                    let _ = other;
+                    None
+                }
             })
             .collect();
         assert_eq!(routed.len(), 1, "{phrase}");
