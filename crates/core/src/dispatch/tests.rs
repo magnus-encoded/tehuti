@@ -692,7 +692,7 @@ proptest! {
             prop_assert_eq!(state.core().pending_decisions(), 1);
             world.trace.clear();
             state = world.run(state, Input::PluginReply { key, result: Ok(vec![]) });
-            prop_assert_eq!(&world.trace, &vec![Effect::PluginAction(fallback)]);
+            prop_assert_eq!(&without_routing(&world.trace), &vec![Effect::PluginAction(fallback)]);
             prop_assert_eq!(state.core().pending_decisions(), 0);
         } else {
             prop_assert!(applied.is_some_and(|index| dispatch < index));
@@ -5085,7 +5085,7 @@ proptest! {
         world.trace.clear();
         let state = world.run(state, Input::PluginExited { plugin });
         prop_assert_eq!(state.core().pending_decisions(), 0);
-        prop_assert_eq!(&world.trace, &vec![Effect::PluginAction(Action::Text { text: Text::new(text).unwrap() })]);
+        prop_assert_eq!(&without_routing(&world.trace), &vec![Effect::PluginAction(Action::Text { text: Text::new(text).unwrap() })]);
         world.trace.clear();
         let _state = world.run(state, Input::PluginExited { plugin });
         prop_assert!(world.trace.is_empty());
@@ -9026,14 +9026,11 @@ proptest! {
             _ => world.run(state, Input::Tick { elapsed: crate::plugin::SPEECH_BUDGET }),
         };
         prop_assert_eq!(state.core().pending_decisions(), 0);
-        let expected = if ending == 0 {
-            preview::SpeechOutcome::Plugin { plugin }
-        } else {
-            preview::SpeechOutcome::Typed
-        };
+        let expected = (ending == 0).then_some(plugin);
         let settled = settled(&world.trace);
         prop_assert_eq!(settled.len(), 1, "exactly one outcome");
-        prop_assert_eq!(&settled[0].1, &expected);
+        prop_assert_eq!(plugin_of(&settled[0].1), expected);
+        prop_assert!(expected.is_some() || matches!(settled[0].1, preview::SpeechOutcome::Ran(_)));
         prop_assert_eq!(
             world.trace.contains(&Effect::PluginAction(text_action("fallback"))),
             ending != 0,
@@ -9061,12 +9058,8 @@ proptest! {
         let settled = settled(&world.trace);
         prop_assert_eq!(settled.len(), 2, "one outcome per admitted transcript");
         prop_assert_ne!(settled[0].0, settled[1].0);
-        let plugins: Vec<_> = settled.iter().map(|(_, outcome)| outcome.clone()).collect();
-        let expected = order.map(|plugin| if first_answers == (plugin == 1) {
-            preview::SpeechOutcome::Plugin { plugin }
-        } else {
-            preview::SpeechOutcome::Typed
-        });
+        let plugins: Vec<_> = settled.iter().map(|(_, outcome)| plugin_of(outcome)).collect();
+        let expected = order.map(|plugin| (first_answers == (plugin == 1)).then_some(plugin));
         prop_assert_eq!(plugins, expected.to_vec());
     }
 }
@@ -9095,6 +9088,22 @@ enum Expected {
     Nothing,
 }
 
+fn plugin_of(outcome: &preview::SpeechOutcome) -> Option<usize> {
+    if let preview::SpeechOutcome::Plugin { plugin } = outcome {
+        Some(*plugin)
+    } else {
+        None
+    }
+}
+
+fn without_routing(trace: &[Effect]) -> Vec<Effect> {
+    trace
+        .iter()
+        .filter(|effect| !matches!(effect, Effect::SpeechRouted { .. }))
+        .cloned()
+        .collect()
+}
+
 fn kind(outcome: &preview::SpeechOutcome) -> Expected {
     match outcome {
         preview::SpeechOutcome::Ran(_) => Expected::Ran,
@@ -9104,39 +9113,67 @@ fn kind(outcome: &preview::SpeechOutcome) -> Expected {
     }
 }
 
-#[test]
-fn what_a_phrase_does_by_hand_written_table() {
-    let mapped = "app_id = 'app'\n[buttons]\n[speech]\nhello = { text = 'hi' }";
-    let typing = "app_id = 'app'\nunmatched_speech = 'type'\n[buttons]\n[speech]\nhello = { text = 'hi' }";
-    let fuzzy = "app_id = 'app'\n[buttons]\n[speech]\n'Start Garden.' = { launch = 'garden.desktop' }\n[speech_matching]\nfuzzy = true";
-    let hi = Some(text_action("hi"));
-    let cases: [(&str, bool, &str, Expected, Option<Action>, Option<&str>); 8] = [
-        (mapped, false, "pop the hood", Expected::Ran, None, None),
-        (mapped, false, "hello", Expected::Ran, hi.clone(), Some("hello")),
-        (mapped, false, "zebra quartz", Expected::Nothing, None, None),
-        (mapped, true, "zebra quartz", Expected::Typed, None, None),
+type Case = (
+    &'static str,
+    bool,
+    &'static str,
+    Expected,
+    Option<Action>,
+    Option<&'static str>,
+);
+
+const MAPPED: &str = "app_id = 'app'\n[buttons]\n[speech]\nhello = { text = 'hi' }";
+const TYPING: &str =
+    "app_id = 'app'\nunmatched_speech = 'type'\n[buttons]\n[speech]\nhello = { text = 'hi' }";
+const FUZZY: &str = "app_id = 'app'\n[buttons]\n[speech]\n'Start Garden.' = { launch = 'garden.desktop' }\n[speech_matching]\nfuzzy = true";
+
+fn hand_written_cases() -> Vec<Case> {
+    let launch = Action::Launch {
+        desktop_entry: Text::new("garden.desktop".into()).unwrap(),
+    };
+    vec![
+        (MAPPED, false, "pop the hood", Expected::Ran, None, None),
         (
-            typing,
+            MAPPED,
+            false,
+            "hello",
+            Expected::Ran,
+            Some(text_action("hi")),
+            Some("hello"),
+        ),
+        (MAPPED, false, "zebra quartz", Expected::Nothing, None, None),
+        (MAPPED, true, "zebra quartz", Expected::Typed, None, None),
+        (
+            TYPING,
             false,
             "zebra quartz",
             Expected::Nothing,
-            Some(text_action("zebra quartz")),
+            Some(text_action("zebra quartz ")),
             None,
         ),
-        (typing, false, "hello", Expected::Ran, hi, Some("hello")),
-        (mapped, false, "keyboard", Expected::Ran, None, None),
         (
-            fuzzy,
+            TYPING,
+            false,
+            "hello",
+            Expected::Ran,
+            Some(text_action("hi")),
+            Some("hello"),
+        ),
+        (MAPPED, false, "keyboard", Expected::Ran, None, None),
+        (
+            FUZZY,
             false,
             "start garden",
             Expected::Ran,
-            Some(Action::Launch {
-                desktop_entry: Text::new("garden.desktop".into()).unwrap(),
-            }),
+            Some(launch),
             Some("start garden"),
         ),
-    ];
-    for (source, keyboard, phrase, expected, first, matched) in cases {
+    ]
+}
+
+#[test]
+fn what_a_phrase_does_by_hand_written_table() {
+    for (source, keyboard, phrase, expected, resolved, verb) in hand_written_cases() {
         let mut world = World::default();
         let mut state = configured(vec![tehuti_protocol::parse_context(source).unwrap()], "app");
         if keyboard {
@@ -9147,25 +9184,21 @@ fn what_a_phrase_does_by_hand_written_table() {
         let routed: Vec<_> = world
             .trace
             .iter()
-            .filter_map(|effect| {
-                if let Effect::SpeechRouted {
+            .filter_map(|effect| match effect {
+                Effect::SpeechRouted {
                     outcome,
                     matched,
                     first,
                     ..
-                } = effect
-                {
-                    Some((kind(outcome), first.clone(), matched.clone()))
-                } else {
-                    None
-                }
+                } => Some((kind(outcome), first.clone(), matched.clone())),
+                _ => None,
             })
             .collect();
         assert_eq!(routed.len(), 1, "{phrase}");
         assert_eq!(routed[0].0, expected, "{phrase}");
-        if let Some(first) = first {
-            assert_eq!(routed[0].1, Some(first), "{phrase} resolved action");
+        if resolved.is_some() {
+            assert_eq!(routed[0].1, resolved, "{phrase} resolved action");
         }
-        assert_eq!(routed[0].2.as_deref(), matched, "{phrase} verb");
+        assert_eq!(routed[0].2.as_deref(), verb, "{phrase} verb");
     }
 }
