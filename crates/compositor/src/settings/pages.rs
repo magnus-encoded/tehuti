@@ -3,7 +3,9 @@
 use super::{
     AMBER, CYAN, WHITE,
     canvas::{Arrow, Canvas},
-    tiles::{DISPLAY_SIDE, Grid, LABEL_LINES, VerticalScroll, ellipsize, fit_label, text_width_limit},
+    tiles::{
+        DISPLAY_SIDE, FOCUS_BORDER, Grid, LABEL_LINES, VerticalScroll, ellipsize, fit_label, text_width_limit,
+    },
 };
 use tehuti_core::{
     dispatch::{
@@ -68,7 +70,7 @@ impl Canvas {
         let side = grid.side();
         let focused = focus.row == cell.0 && focus.col == cell.1;
         let edge = if focused { CYAN } else { EDGE };
-        let thickness = if focused { 4 } else { 2 };
+        let thickness = if focused { FOCUS_BORDER } else { 2 };
         self.rounded_rectangle((x, y, side, side), TILE_RADIUS, edge);
         self.tile_face(
             (
@@ -156,7 +158,12 @@ impl Canvas {
             )
         };
         self.tile_lines(
-            (x, y.saturating_add(down), side, height),
+            (
+                x,
+                y.saturating_add(down.saturating_sub(FOCUS_BORDER / 2)),
+                side,
+                height,
+            ),
             &lines,
             points,
             pitch,
@@ -445,10 +452,11 @@ impl Canvas {
             corner
                 .1
                 .saturating_add(side)
-                .saturating_sub(side / 12)
+                .saturating_sub(FOCUS_BORDER)
+                .saturating_sub(points)
                 .saturating_mul(2),
         );
-        let fitted = ellipsize(text, text_width_limit(side), |line| {
+        let fitted = ellipsize(text, side.saturating_sub(TILE_RADIUS), |line| {
             self.measured_width(line, points)
         });
         self.centred_within((corner.0, corner.1, side, side), middle, &fitted, points, colour);

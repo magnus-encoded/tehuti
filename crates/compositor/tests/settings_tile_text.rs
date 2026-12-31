@@ -3,6 +3,8 @@
     reason = "acceptance checks use exact top-level names"
 )]
 
+use proptest::prelude::*;
+use tehuti::text_faults::{Surface, faults_of};
 use tehuti_core::{
     dispatch::{ControllerInfo, Origin, Page, Settings},
     tiles::Focus,
@@ -138,4 +140,26 @@ fn short_tile_names_are_drawn_whole() -> TestResult {
         assert!(whole.pixels != shorter.pixels, "{name:?} loses its last letter");
     }
     Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+
+    #[test]
+    fn every_caption_is_clear_of_its_tile_border(
+        lines in prop::collection::vec("[A-HK-MO-UX-Z0-9]{10}", 1..=3),
+    ) {
+        let name = lines.join(" ");
+        let mut settings = input_page(&[&name, &name], Origin::Streamed);
+        for row in [0, 1] {
+            settings.input.focus.row = row;
+            let picture = Picture::draw(&settings, (1280, 720)).expect("input page");
+            let faults = faults_of(Surface::Settings);
+            prop_assert!(faults.is_empty(), "{faults:?}");
+            if row == 1 {
+                let gap = picture.part((100, 459, 160, 460));
+                prop_assert!(gap.iter().flatten().all(|pixel| !bright(*pixel)), "ink below Enabled");
+            }
+        }
+    }
 }
