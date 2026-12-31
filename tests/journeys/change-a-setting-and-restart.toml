@@ -1,0 +1,20 @@
+intent = "Choose the Bitmap bar font with the pad and see it again after a restart."
+components = [
+    "crates/core/src/bar.rs",
+    "crates/compositor/src/settings/mod.rs",
+    "crates/compositor/src/state.rs",
+    "crates/compositor/src/main.rs",
+]
+steps = [
+    { scene = { "/bar_font" = "Liberation Mono" } },
+    { say = "open settings" },
+    { scene = { "/overlays/settings" = true } },
+    { press = "A" },
+    { press = "dpad_down" },
+    { press = "dpad_down" },
+    { press = "dpad_right" },
+    { press = "A" },
+    { scene = { "/bar_font" = "Bitmap" } },
+    { restart = true },
+    { scene = { "/bar_font" = "Bitmap", "/overlays/settings" = false } },
+]
