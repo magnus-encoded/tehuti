@@ -62,7 +62,43 @@ echo '{}'
 
     def test_every_shipped_journey_is_present(self):
         shipped = {path.stem for path in (Path(__file__).parent.parent / "tests/journeys").glob("*.toml")}
-        self.assertEqual(shipped, {"open-an-app", "speak-a-command"})
+        self.assertEqual(shipped, {"open-an-app", "speak-a-command", "close-with-unsaved-work",
+                                   "change-a-setting-and-restart", "first-run"})
+
+    def test_restart_reuses_the_profile_and_names_the_stand_in(self):
+        self.binary("ready", "echo ready")
+        self.binary("tehuti-drive", """
+case "$3" in
+    start)
+        mkdir "$(dirname "$2")"
+        touch "$(dirname "$2")/session.log"
+        shift 7
+        if [ -f "$HOME/started" ]; then
+            [ "$1" = --reuse ] && [ "$2" = "$(dirname "$HOME")/runtime" ] || exit 1
+            shift 2
+        fi
+        [ "$1" = --speech-stand-in ] && [ -x "$2" ] || exit 1
+        touch "$HOME/started" ;;
+    stop) touch "$HOME/stopped" ;;
+    scene) [ -f "$HOME/stopped" ] && echo '{"ready":true}' || echo '{}'; exit 0 ;;
+    shot) touch "$4" ;;
+    *) exit 1 ;;
+esac
+echo '{}'
+""")
+        self.journey("one", '{ restart = true }, { scene = { "/ready" = true } }',
+                     extra='speech_stand_in = "ready"')
+        run = self.play()
+        self.assertEqual(run.returncode, 0, run.stdout)
+        self.assertEqual(self.rows["one"]["speech_stand_in"], "ready")
+        self.assertIn("Speech stand-in ready (no recognition)", self.markdown)
+
+    def test_bad_restart_or_missing_stand_in_fails_before_start(self):
+        self.journey("bad", '{ restart = false }, { scene = { "/windows" = [] } }')
+        self.journey("missing", extra='speech_stand_in = "absent"')
+        self.assertNotEqual(self.play().returncode, 0)
+        self.assertIn("invalid restart", self.rows["bad"]["error"])
+        self.assertIn("invalid speech stand-in", self.rows["missing"]["error"])
 
     def test_an_error_while_stopping_keeps_the_failed_step(self):
         self.journey("first", '{ press = "guide" }, { scene = { "/level" = "Columns" } }')

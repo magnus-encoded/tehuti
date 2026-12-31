@@ -107,7 +107,7 @@ jobs:
       - name: Play journeys
         if: always()
         run: |
-          sudo apt-get install -y libgtk-3-bin
+          sudo apt-get install -y libgtk-3-bin python3-gi gir1.2-gtk-3.0
           scripts/journeys target/debug journey-results
       - uses: actions/upload-artifact@v4
         if: always()

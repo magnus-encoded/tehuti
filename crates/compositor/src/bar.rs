@@ -3,7 +3,7 @@
 #[path = "corner_symbols.rs"]
 mod corner_symbols;
 
-use crate::text_faults::Surface;
+use crate::{screen_buffer::Sheet, text_faults::Surface};
 use smithay::{
     backend::renderer::{
         ImportMem, Renderer,
@@ -518,13 +518,13 @@ fn raster(
     strip: Option<&crate::ticker_strip::Strip>,
 ) -> Option<MemoryRenderBuffer> {
     let height_usize = usize::try_from(height).ok()?;
-    let pass = crate::text_faults::begin(Surface::Bar);
+    let pixels = Sheet::begin(Surface::Bar, (layout.width, height_usize))?;
     crate::text_faults::drawn(Surface::Ticker, false);
     let mut canvas = Canvas {
         font: key.font,
         width: layout.width,
         height: height_usize,
-        pixels: vec![0; layout.width.checked_mul(height_usize)?.checked_mul(4)?],
+        pixels,
     };
     for pixel in canvas.pixels.as_chunks_mut::<4>().0 {
         pixel.copy_from_slice(&[30, 24, 20, 255]);
@@ -562,7 +562,7 @@ fn raster(
             crate::text_faults::note(Surface::Bar, crate::text_faults::Kind::Hidden, &segment.text);
         }
     }
-    let drawing = crate::screen_buffer::Judged::new(pass, canvas.pixels);
+    let drawing = canvas.pixels.finish();
     Some(crate::screen_buffer::text(
         &drawing,
         (key.width, height),
@@ -594,7 +594,7 @@ struct Canvas {
     font: tehuti_core::bar::Font,
     width: usize,
     height: usize,
-    pixels: Vec<u8>,
+    pixels: Sheet,
 }
 
 impl Canvas {
@@ -1126,7 +1126,7 @@ mod tests {
             font: tehuti_core::bar::Font::Bitmap,
             width: 400,
             height,
-            pixels: vec![0; 400 * height * 4],
+            pixels: Sheet::begin(Surface::Bar, (400, height)).expect("sheet"),
         };
         canvas.ticker(&strip, 0, (0, 400), 1);
         let rows = canvas
@@ -1140,12 +1140,11 @@ mod tests {
     }
 
     fn bare(width: usize) -> Canvas {
-        let _pass = crate::text_faults::begin(Surface::Bar);
         Canvas {
             font: tehuti_core::bar::Font::Bitmap,
             width,
             height: 48,
-            pixels: vec![0; width.saturating_mul(192)],
+            pixels: Sheet::begin(Surface::Bar, (width, 48)).expect("sheet"),
         }
     }
 

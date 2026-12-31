@@ -9,7 +9,55 @@ use smithay::{
     utils::{Buffer, Rectangle, Transform},
 };
 
-use crate::text_faults::Pass;
+use crate::text_faults::{Pass, Surface};
+
+#[derive(Debug)]
+pub struct Sheet {
+    pixels: Vec<u8>,
+    pass: Pass,
+}
+
+impl Sheet {
+    #[must_use]
+    pub fn begin(surface: Surface, size: (usize, usize)) -> Option<Self> {
+        Self::blank(crate::text_faults::begin(surface), size)
+    }
+
+    #[must_use]
+    pub fn resume(surface: Surface, size: (usize, usize)) -> Option<Self> {
+        Self::blank(crate::text_faults::resume(surface), size)
+    }
+
+    fn blank(pass: Pass, (width, height): (usize, usize)) -> Option<Self> {
+        let length = width.checked_mul(height)?.checked_mul(4)?;
+        Some(Self {
+            pixels: vec![0; length],
+            pass,
+        })
+    }
+
+    #[must_use]
+    pub fn finish(self) -> Judged {
+        Judged {
+            pixels: self.pixels,
+            pass: self.pass,
+        }
+    }
+}
+
+impl core::ops::Deref for Sheet {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.pixels
+    }
+}
+
+impl core::ops::DerefMut for Sheet {
+    fn deref_mut(&mut self) -> &mut [u8] {
+        &mut self.pixels
+    }
+}
 
 #[derive(Debug)]
 pub struct Judged {
@@ -18,11 +66,6 @@ pub struct Judged {
 }
 
 impl Judged {
-    #[must_use]
-    pub const fn new(pass: Pass, pixels: Vec<u8>) -> Self {
-        Self { pixels, pass }
-    }
-
     #[must_use]
     pub fn into_bytes(self) -> Vec<u8> {
         self.pixels
@@ -34,7 +77,7 @@ impl Judged {
     }
 
     #[must_use]
-    pub const fn surface(&self) -> crate::text_faults::Surface {
+    pub const fn surface(&self) -> Surface {
         self.pass.surface()
     }
 }

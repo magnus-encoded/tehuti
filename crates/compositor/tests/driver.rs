@@ -7,6 +7,17 @@ mod tests {
     };
 
     #[test]
+    fn scene_reports_the_current_bar_font_and_speech_readiness() {
+        let directory = tempfile::tempdir().unwrap();
+        let display = Display::<Compositor>::new().unwrap();
+        let mut compositor = Compositor::new(&display.handle()).unwrap();
+        let mut driver = Driver::bind(directory.path(), tehuti::backend::Backend::Nested).unwrap();
+        let scene = driver.execute(&mut compositor, Request::Scene).unwrap();
+        assert_eq!(scene["bar_font"], "Liberation Mono");
+        assert_eq!(scene["speech_ready"], false);
+    }
+
+    #[test]
     fn driver_speech_records_the_routed_outcome_in_the_private_log() {
         let directory = tempfile::tempdir().unwrap();
         let display = Display::<Compositor>::new().unwrap();

@@ -2,6 +2,8 @@
 
 One file per user-facing feature area. Each says what the user does, how to drive the same path with `scripts/verify-tehuti`, and what goes wrong.
 
+CI runs [scripts/journeys](../../../../scripts/journeys) against the built program using [tests/journeys](../../../../tests/journeys).
+
 ## Baseline
 
 Every recipe starts from a run that `launch` returned and `doctor` passed:

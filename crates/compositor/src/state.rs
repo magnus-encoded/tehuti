@@ -731,7 +731,8 @@ impl Compositor {
             "level": format!("{:?}", self.dispatch.core().level()), "launcher": launcher,
             "overlays": {"keyboard": self.on_screen_keyboard().is_open(), "settings": self.settings().open, "menu": self.dispatch.core().menu().is_some(), "command_overlay": self.command_overlay().is_some()},
             "command_overlay": command_overlay,
-            "test_speech": self.speech_scene(),
+            "choice": self.choice_scene(), "bar_font": self.voice_bar().font.label(),
+            "speech_ready": self.speech_ready(), "test_speech": self.speech_scene(),
             "keyboard": self.on_screen_keyboard().is_open(), "notice": self.visible_notice_text(), "bar": bar, "ticker": ticker,
             "menu_text": self.dispatch.core().menu().map(|menu| menu.clone().with_recording(self.recording_active()).text()),
             "notices": tehuti_core::overlay::STACK.into_iter().filter_map(|layer| self.overlay_notice(layer)).collect::<Vec<_>>(),
@@ -760,6 +761,16 @@ impl Compositor {
             adjuster: self.adjuster().is_some_and(|gauge| !gauge.is_stepper()),
             keyboard: self.on_screen_keyboard().is_open(),
         }
+    }
+
+    fn choice_scene(&self) -> Option<serde_json::Value> {
+        let choice = self.choice().filter(|open| open.is_open())?.choice();
+        let entries: Vec<_> = choice
+            .entries()
+            .iter()
+            .map(|entry| entry.label.as_str())
+            .collect();
+        Some(serde_json::json!({"question": choice.question(), "entries": entries}))
     }
 
     fn speech_scene(&self) -> Option<serde_json::Value> {
@@ -7628,6 +7639,56 @@ mod tests {
             assert!(
                 listed(&compositor).iter().any(|listed| listed == name),
                 "{name} open"
+            );
+        }
+    }
+
+    fn open_adjuster(compositor: &mut Compositor) {
+        let sysfs = tempfile::tempdir().unwrap();
+        let backend = crate::brightness::Backend::with_sysfs_and_ddc(sysfs.path().to_path_buf(), |_| {
+            Ok("VCP 10 C 128 255\n".into())
+        })
+        .unwrap();
+        compositor.set_brightness_backend(backend);
+        compositor.say(tehuti_protocol::Text::new("brightness".into()).unwrap());
+        for _attempt in 0..400 {
+            if compositor.adjuster().is_some() {
+                return;
+            }
+            compositor.handle(&Event::Tick {
+                elapsed: Duration::ZERO,
+            });
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("the adjuster did not open");
+    }
+
+    #[test]
+    fn an_open_notice_settings_page_and_adjuster_report_their_faults() {
+        use crate::text_faults::{Kind, Surface, begin, forget_all, note};
+        type Open = fn(&mut Compositor);
+        let opens: [(Surface, Open); 3] = [
+            (Surface::Notice, |compositor| compositor.show_notice("Hello")),
+            (Surface::Settings, |compositor| {
+                compositor.say(tehuti_protocol::Text::new("open settings".into()).unwrap());
+            }),
+            (Surface::Adjuster, open_adjuster),
+        ];
+        for (surface, open) in opens {
+            let display: Display<Compositor> = Display::new().unwrap();
+            let mut compositor = Compositor::new(&display.handle()).unwrap();
+            forget_all();
+            let _pass = begin(surface);
+            note(surface, Kind::Missing, "x");
+            let fault = serde_json::json!({"surface": surface.name(), "text": "x", "fault": "missing"});
+            assert!(
+                !compositor.text_faults_scene().contains(&fault),
+                "{surface:?} closed"
+            );
+            open(&mut compositor);
+            assert!(
+                compositor.text_faults_scene().contains(&fault),
+                "{surface:?} open"
             );
         }
     }
