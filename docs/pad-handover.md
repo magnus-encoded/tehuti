@@ -57,6 +57,6 @@ stateDiagram-v2
     command_list --> game: command list closed
 ```
 
-The states that end in `columns` are the columns level. While the system menu or the command list is open, the diagram follows only the events that close it. It leaves out opening them when Tehuti has the pad already.
+The states that end in `columns` are the columns level. While the system menu or the command list is open, the diagram follows only the events that close it. It leaves out opening them when Tehuti has the pad already. A tap on Guide takes in the four seconds after it, in which the face buttons still work together with Guide, and a hold on View takes half a second. That is why both end `focus_gap`.
 
 The table behind the diagram is in `crates/compositor/tests/pad_handover/mod.rs`. Its tests play random orders of the events against the compositor and compare every step.
