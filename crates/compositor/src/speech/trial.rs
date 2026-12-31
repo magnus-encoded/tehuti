@@ -15,7 +15,7 @@ pub struct Sample {
     pub expect: Expectation,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Expectation {
     Runs { phrase: String },
@@ -23,7 +23,7 @@ pub enum Expectation {
     Nothing,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SpeechTrial {
     pub expected: Option<Expectation>,
     pub transcript: String,
@@ -44,13 +44,13 @@ impl SpeechTrial {
                 ..
             } => ("", None),
             SpeechInput::Failed { reason, .. } => ("", Some(format!("{reason:?}"))),
+            SpeechInput::Unavailable => ("", Some("Speech unavailable".into())),
             SpeechInput::Press
             | SpeechInput::Release
             | SpeechInput::Tap
             | SpeechInput::Cancel
             | SpeechInput::Disconnected
             | SpeechInput::Available
-            | SpeechInput::Unavailable
             | SpeechInput::Interim { .. } => ("", Some("missing final reply".into())),
         };
         let preview = preview_speech(state, transcript);

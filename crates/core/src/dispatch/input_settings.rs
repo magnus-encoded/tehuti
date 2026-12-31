@@ -315,7 +315,7 @@ impl InputSettings {
                 Self::RECENTRE_COLUMN.saturating_add(1)
             },
             self.microphone_options().len(),
-            SpeechEngine::OPTIONS.len(),
+            SpeechEngine::OPTIONS.len().saturating_add(1),
             if self.remote_languages.is_empty() {
                 0
             } else {

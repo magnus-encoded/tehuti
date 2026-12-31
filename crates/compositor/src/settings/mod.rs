@@ -23,8 +23,9 @@ pub struct Artwork {
 
 /// What the artwork draws. Rasterising a frame takes about 100 ms on a slow CPU,
 /// so input bookkeeping such as held buttons never forces a redraw.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 struct View {
+    test: Option<crate::speech::SpeechScreen>,
     page: Page,
     category: Category,
     input: tehuti_core::dispatch::InputSettings,
@@ -50,6 +51,7 @@ struct View {
 impl View {
     fn from_settings(settings: &Settings, speech: &str, cpu_forced: bool) -> Self {
         Self {
+            test: None,
             page: settings.page,
             category: settings.category,
             input: settings.input.clone(),
@@ -88,11 +90,23 @@ impl Artwork {
         cpu_forced: bool,
         size: (i32, i32),
     ) -> Option<MemoryRenderBuffer> {
+        self.with_test(settings, speech, cpu_forced, size, None)
+    }
+
+    pub(crate) fn with_test(
+        &mut self,
+        settings: &Settings,
+        speech: &str,
+        cpu_forced: bool,
+        size: (i32, i32),
+        test: Option<crate::speech::SpeechScreen>,
+    ) -> Option<MemoryRenderBuffer> {
         if !settings.open {
             self.cached = None;
             return None;
         }
-        let view = View::from_settings(settings, speech, cpu_forced);
+        let mut view = View::from_settings(settings, speech, cpu_forced);
+        view.test = test;
         if self
             .cached
             .as_ref()
@@ -100,8 +114,8 @@ impl Artwork {
         {
             let mut drawn = settings.clone();
             drawn.remaining = view.remaining;
-            self.cached =
-                draw(&drawn, speech, cpu_forced, size, &view.hint).map(|buffer| (view, size, buffer));
+            self.cached = draw(&drawn, speech, cpu_forced, size, &view.hint, view.test.as_ref())
+                .map(|buffer| (view, size, buffer));
         }
         self.cached.as_ref().map(|(_, _, buffer)| buffer.clone())
     }
@@ -151,6 +165,7 @@ const DIM: [u8; 4] = [120, 116, 108, 255];
 pub(crate) mod canvas;
 mod input_icons;
 mod pages;
+mod speech;
 mod tiles;
 use canvas::Canvas;
 
@@ -385,7 +400,7 @@ pub fn buffer(settings: &Settings, speech: &str, size: (i32, i32)) -> Option<Mem
     if !settings.open {
         return None;
     }
-    draw(settings, speech, false, size, &settings.button_hint())
+    draw(settings, speech, false, size, &settings.button_hint(), None)
 }
 
 const fn page_title(settings: &Settings) -> &'static str {
@@ -405,11 +420,17 @@ fn draw(
     cpu_forced: bool,
     size: (i32, i32),
     hint: &[Piece],
+    test: Option<&crate::speech::SpeechScreen>,
 ) -> Option<MemoryRenderBuffer> {
     let mut canvas = Canvas::new(size)?;
     canvas.rectangle(0, 0, WIDTH, HEIGHT, [20, 14, 8, 255]);
     canvas.rectangle(48, 52, 6, 80, CYAN);
     canvas.text(80, 54, "TEHUTI / SYSTEM", 3, CYAN);
+    if let Some(screen) = test {
+        canvas.test_speech(screen);
+        canvas.footer(hint, 654, CYAN);
+        return Some(finish(&canvas, size));
+    }
     canvas.text(80, 92, page_title(settings), 6, WHITE);
     canvas.rectangle(80, 166, 1120, 2, CYAN);
     // The Input page names its first row at the left, so the hood label moves right, clear of any row heading.
@@ -445,14 +466,11 @@ fn draw(
             canvas.footer(hint, 654, CYAN);
         }
     }
-    Some(MemoryRenderBuffer::from_slice(
-        &canvas.pixels,
-        Fourcc::Argb8888,
-        size,
-        1,
-        Transform::Normal,
-        None,
-    ))
+    Some(finish(&canvas, size))
+}
+
+fn finish(canvas: &Canvas, size: (i32, i32)) -> MemoryRenderBuffer {
+    MemoryRenderBuffer::from_slice(&canvas.pixels, Fourcc::Argb8888, size, 1, Transform::Normal, None)
 }
 
 #[cfg(test)]

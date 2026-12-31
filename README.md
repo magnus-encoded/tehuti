@@ -154,6 +154,19 @@ engine**, choose Whisper (the default) or tinyasr for all local speech. Changing
 engines cancels the current take and restarts the speech sidecar. The marked
 tile shows your choice and **Speech runs on** shows what actually runs.
 
+Say **test speech** or choose **Test Speech** at the end of the Speech engine
+row. Press A to play the selected sample, or hold the talk button to try the
+phrase yourself. **Free talk** accepts any nonempty transcript. The target
+shows the expected phrase, the microphone shows what Tehuti heard and the
+arrow shows what the focused application would do. A green check means a
+match. A red cross means a miss. The bottom row shows the engine, location
+and decoding time. An amber return arrow marks a fallback.
+
+Test takes never run commands, type, call plugins or enter the speech log.
+B leaves the page and discards any pending take. On a new installation the
+guide opens once when speech is ready. Play the sample, say the same phrase
+and press A to finish. B skips any step. Choose **Guide** to repeat it.
+
 Whisper downloads the `small` model on first use. Set `TEHUTI_SPEECH_MODEL` to
 choose another model or `TEHUTI_SPEECH_DEVICE=cpu` to skip CUDA. The x86_64
 release includes [tinyasr](https://github.com/dkaraush/tinyasr), which runs on
