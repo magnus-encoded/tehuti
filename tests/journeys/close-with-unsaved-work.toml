@@ -1,0 +1,39 @@
+intent = "Cancel a close without losing the draft. Wait for a window that ignores close."
+components = [
+    "crates/compositor/src/closing.rs",
+    "crates/core/src/choice/mod.rs",
+    "tests/journeys/editor.py",
+]
+client = ["/usr/bin/python3", "tests/journeys/editor.py"]
+context = """
+app_id = "*"
+[buttons]
+west = { close = "focused" }
+east = { key = "escape" }
+south = { key = "enter" }
+"""
+steps = [
+    { scene = { "/windows/0/id" = 0, "/windows/0/title" = "Draft", "/windows/0/mapped" = true } },
+    { file = { "home/draft" = "Meet at noon" } },
+    { press = "X" },
+    { scene = { "/windows/0/mapped" = true, "/windows/1/title" = "Save changes?", "/windows/1/mapped" = true } },
+    { advance = 10000 },
+    { scene = { "/windows/0/mapped" = true, "/windows/1/title" = "Save changes?", "/windows/1/mapped" = true } },
+    { is_null = "/choice" },
+    { press = "B" },
+    { file = { "home/cancelled" = "Meet at noon" } },
+    { scene = { "/windows/0/id" = 0, "/windows/0/title" = "Draft", "/windows/0/mapped" = true, "/windows/0/focused" = true } },
+    { press = "A" },
+    { scene = { "/windows/0/mapped" = true, "/windows/1/title" = "Busy", "/windows/1/mapped" = true } },
+    { press = "X" },
+    { advance = 9999 },
+    { is_null = "/choice" },
+    { advance = 1 },
+    { scene = { "/choice/question" = "Busy · Force quit closes all windows of this program", "/choice/entries" = ["Wait", "Force quit"] } },
+    { advance = 500 },
+    { press = "A" },
+    { is_null = "/choice" },
+    { press = "B" },
+    { file = { "home/alive" = "Meet at noon" } },
+    { scene = { "/windows/0/mapped" = true, "/windows/1/title" = "Busy", "/windows/1/mapped" = true } },
+]

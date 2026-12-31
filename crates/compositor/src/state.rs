@@ -731,7 +731,8 @@ impl Compositor {
             "level": format!("{:?}", self.dispatch.core().level()), "launcher": launcher,
             "overlays": {"keyboard": self.on_screen_keyboard().is_open(), "settings": self.settings().open, "menu": self.dispatch.core().menu().is_some(), "command_overlay": self.command_overlay().is_some()},
             "command_overlay": command_overlay,
-            "test_speech": self.speech_scene(),
+            "choice": self.choice_scene(), "bar_font": self.voice_bar().font.label(),
+            "speech_ready": self.speech_ready(), "test_speech": self.speech_scene(),
             "keyboard": self.on_screen_keyboard().is_open(), "notice": self.visible_notice_text(), "bar": bar, "ticker": ticker,
             "menu_text": self.dispatch.core().menu().map(|menu| menu.clone().with_recording(self.recording_active()).text()),
             "notices": tehuti_core::overlay::STACK.into_iter().filter_map(|layer| self.overlay_notice(layer)).collect::<Vec<_>>(),
@@ -760,6 +761,16 @@ impl Compositor {
             adjuster: self.adjuster().is_some_and(|gauge| !gauge.is_stepper()),
             keyboard: self.on_screen_keyboard().is_open(),
         }
+    }
+
+    fn choice_scene(&self) -> Option<serde_json::Value> {
+        let choice = self.choice().filter(|open| open.is_open())?.choice();
+        let entries: Vec<_> = choice
+            .entries()
+            .iter()
+            .map(|entry| entry.label.as_str())
+            .collect();
+        Some(serde_json::json!({"question": choice.question(), "entries": entries}))
     }
 
     fn speech_scene(&self) -> Option<serde_json::Value> {

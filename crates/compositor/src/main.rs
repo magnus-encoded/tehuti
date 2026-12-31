@@ -523,9 +523,14 @@ fn start_session(
         Ok(store) => compositor.load_input_choices(store),
         Err(error) => warn!(%error, "input choices will not be saved"),
     }
-    if driver.is_none()
-        && let Some(speech_program) = std::env::var_os("TEHUTI_SPEECH_SIDECAR")
-    {
+    let speech_program = if test_driver {
+        std::env::var_os("TEHUTI_TEST_SPEECH_SIDECAR")
+    } else if driver.is_none() {
+        std::env::var_os("TEHUTI_SPEECH_SIDECAR")
+    } else {
+        None
+    };
+    if let Some(speech_program) = speech_program {
         if let Ok(path) = tehuti::speech_log::default_path()
             && let Some(state) = path.parent()
         {
@@ -1375,6 +1380,9 @@ fn controllers_disconnected(data: &mut LoopData) {
 
 fn advance_time(data: &mut LoopData) {
     if data.driver.is_some() {
+        if std::env::var_os("TEHUTI_TEST_SPEECH_SIDECAR").is_some() {
+            data.compositor.advance_time();
+        }
         return;
     }
     let mut sampled = tehuti_core::dispatch::Sticks::default();
