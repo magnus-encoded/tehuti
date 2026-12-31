@@ -4,6 +4,7 @@ mod tests {
     use tehuti::{
         input::{SyntheticPad, route},
         state::Compositor,
+        text_faults::{Surface, faults_of},
     };
     use tehuti_core::{
         choice::{Choice, Entry, Open, Outcome, Slot},
@@ -281,6 +282,49 @@ mod tests {
             tehuti::choice::guide_raster(renamed, PadFamily::Letters, SIZE).ok_or("missing artwork")?
         );
         Ok(())
+    }
+
+    const PLATE: core::ops::Range<usize> = 532..594;
+
+    fn question_band(question: &str) -> Vec<[u8; 4]> {
+        let choice = Choice::yes_no(question, Entry::new("Wait"), Entry::new("Force quit"));
+        let pixels =
+            tehuti::choice::raster(&Open::new(choice), PadFamily::Letters, SIZE).expect("choice artwork");
+        pixels.as_chunks::<4>().0[PLATE.start * 1920..PLATE.end * 1920].to_vec()
+    }
+
+    #[test]
+    fn a_question_has_a_plate_behind_its_whole_text() {
+        for question in [
+            "Close?",
+            "Busy · Force quit closes all windows of this program",
+            "A long window title that a browser took from a page · Force quit closes all windows of this program",
+        ] {
+            let band = question_band(question);
+            let text: Vec<_> = band.iter().filter(|pixel| pixel[1] > 150).collect();
+            assert!(text.len() > 100, "{question:?} is drawn");
+            assert!(
+                text.iter().all(|pixel| pixel[3] >= 240),
+                "{question:?} on a plate"
+            );
+            assert_eq!(faults_of(Surface::Choice), [], "{question:?}");
+        }
+    }
+
+    #[test]
+    fn a_question_too_long_for_its_plate_is_shortened() {
+        let long = "Every window of this program ".repeat(9);
+        let band = question_band(&long);
+        assert_eq!(faults_of(Surface::Choice), [], "nothing is cut");
+        assert!(
+            band == question_band(&format!("{long}and more")),
+            "the end is an ellipsis"
+        );
+        assert!(
+            band.chunks(1920)
+                .all(|row| row[..60].iter().chain(&row[1860..]).all(|pixel| pixel[3] == 0)),
+            "the plate keeps a margin to the screen"
+        );
     }
 
     fn tap(compositor: &mut Compositor, pad: &mut SyntheticPad, name: ButtonName) -> std::io::Result<()> {

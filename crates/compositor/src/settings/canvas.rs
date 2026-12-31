@@ -208,6 +208,20 @@ impl Canvas {
         judge.report(self.surface);
     }
 
+    fn bare(&self, (column, row): (usize, usize), strength: u8) -> bool {
+        let opacity = row
+            .saturating_mul(self.width)
+            .saturating_add(column)
+            .saturating_mul(4)
+            .saturating_add(3);
+        self.surface == Surface::Choice
+            && strength >= INK_SOLID
+            && self
+                .pixels
+                .get(opacity)
+                .is_some_and(|painted| *painted < INK_SOLID)
+    }
+
     fn is_mark(&self, character: char, pixels: f32) -> bool {
         self.font.metrics(character, pixels).advance_width < 0.5
     }
@@ -271,6 +285,7 @@ impl Canvas {
                     && column < self.width
                     && row < self.height;
                 judge.ink((column, row), alpha, inside, (self.width, self.height));
+                judge.bare |= self.bare((column, row), alpha);
                 if inside {
                     self.blend(column, row, glyph.user_data, f32::from(alpha) / 255.0);
                 }
@@ -326,6 +341,7 @@ impl Canvas {
             for y in top_edge.max(clip.1)..bottom_edge.min(clip.3) {
                 for x in left_edge.max(clip.0)..right_edge.min(clip.2) {
                     judge.solid((x, y));
+                    judge.bare |= self.bare((x, y), u8::MAX);
                     self.blend(x, y, colour, 1.0);
                 }
             }
@@ -497,6 +513,7 @@ impl Canvas {
                     && column < self.width
                     && row < self.height;
                 judge.ink((column, row), alpha, inside, (self.width, self.height));
+                judge.bare |= self.bare((column, row), alpha);
                 if alpha >= INK_MIN
                     && let Some(tile) = &face
                 {
@@ -1010,6 +1027,7 @@ struct Judge<'text> {
     lost: bool,
     touching: bool,
     overlap: bool,
+    bare: bool,
     previous: Vec<(usize, usize)>,
     previous_box: Option<Bounds>,
     current: Vec<(usize, usize)>,
@@ -1024,6 +1042,7 @@ impl<'text> Judge<'text> {
             lost: false,
             touching: false,
             overlap: false,
+            bare: false,
             previous: Vec::new(),
             previous_box: None,
             current: Vec::new(),
@@ -1108,12 +1127,13 @@ impl<'text> Judge<'text> {
     }
 
     fn report(&self, surface: Surface) {
-        if self.lost || self.touching || self.overlap {
+        if self.lost || self.touching || self.overlap || self.bare {
             let text = join(self.whole);
             for (found, kind) in [
                 (self.lost, Kind::Cut),
                 (self.touching, Kind::Edge),
                 (self.overlap, Kind::Overlap),
+                (self.bare, Kind::Bare),
             ] {
                 if found {
                     note(surface, kind, &text);
@@ -1250,6 +1270,24 @@ mod tests {
 
     fn canvas() -> Canvas {
         Canvas::named((1280, 720), SURFACE).expect("canvas")
+    }
+
+    #[test]
+    fn a_choice_text_without_a_plate_is_reported() {
+        for plate in [false, true] {
+            let mut canvas = Canvas::named((1280, 720), Surface::Choice).expect("canvas");
+            if plate {
+                canvas.rectangle(100, 100, 400, 60, [0, 0, 0, 255]);
+            }
+            canvas.line((120, 110, 360, 40), &[("Force quit", WHITE)], 20);
+            canvas.centred((600, 260), "Wait", 20, WHITE);
+            let bare: Vec<_> = faults_of(Surface::Choice)
+                .into_iter()
+                .map(|fault| (fault.kind, fault.text))
+                .collect();
+            let expected = [(Kind::Bare, "Force quit".into()), (Kind::Bare, "Wait".into())];
+            assert_eq!(bare, if plate { &[][..] } else { &expected }, "plate {plate}");
+        }
     }
 
     #[test]
