@@ -1371,6 +1371,52 @@ fn by_hand(
     }
 }
 
+const NEEDS_MORE_WORDS: [&str; 15] = [
+    "open",
+    "åpne",
+    "work on",
+    "work",
+    "notes on",
+    "notes off",
+    "invoke",
+    "type",
+    "save this as",
+    "workspace",
+    "send to workspace",
+    "send and stay to workspace",
+    "send and stay workspace",
+    "send and stay to",
+    "send and stay",
+];
+const NEEDS_THE_APPLICATION: [&str; 4] = ["copy", "cut", "paste", "select all"];
+
+fn in_a_plain_application(phrase: &str) -> (tehuti::modality_log::SpeechOutcome, Outcome) {
+    use tehuti::modality_log::SpeechOutcome::{Matched, Unmatched};
+    if NEEDS_MORE_WORDS.contains(&phrase) || NEEDS_THE_APPLICATION.contains(&phrase) {
+        (Unmatched, Outcome::Failed)
+    } else {
+        (Matched, Outcome::Verb { verb: String::new() })
+    }
+}
+
+fn shipped_by_hand_or_preview(
+    phrase: &str,
+    source: &str,
+    [mapped, columns, keyboard]: [bool; 3],
+    listener: Listener,
+) -> Result<(tehuti::modality_log::SpeechOutcome, Outcome), proptest::test_runner::TestCaseError> {
+    let asked = if listener == Listener::Takes {
+        Listener::Takes
+    } else if mapped || columns || keyboard {
+        Listener::Absent
+    } else {
+        return Ok(in_a_plain_application(phrase));
+    };
+    let mut oracle = prepared_subject(asked, source, columns, keyboard)?;
+    let preview = tehuti_core::preview_speech(&oracle.session().compositor, phrase);
+    Ok(shipped_expectation(&preview, phrase, columns, keyboard))
+}
+
 fn the_logs_after_saying(
     phrase: &str,
     generated: bool,
@@ -1387,14 +1433,7 @@ fn the_logs_after_saying(
     let expected = if generated {
         by_hand(mapped, keyboard, listener)
     } else {
-        let asked = if listener == Listener::Takes {
-            Listener::Takes
-        } else {
-            Listener::Absent
-        };
-        let mut oracle = prepared_subject(asked, &source, columns, keyboard)?;
-        let preview = tehuti_core::preview_speech(&oracle.session().compositor, phrase);
-        shipped_expectation(&preview, phrase, columns, keyboard)
+        shipped_by_hand_or_preview(phrase, &source, [mapped, columns, keyboard], listener)?
     };
     let mut subject = prepared_subject(listener, &source, columns, keyboard)?;
     subject.session().say(phrase);
