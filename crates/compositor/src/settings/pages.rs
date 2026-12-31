@@ -70,7 +70,7 @@ impl Canvas {
         let edge = if focused { CYAN } else { EDGE };
         let thickness = if focused { 4 } else { 2 };
         self.rounded_rectangle((x, y, side, side), TILE_RADIUS, edge);
-        self.rounded_rectangle(
+        self.tile_face(
             (
                 x.saturating_add(thickness),
                 y.saturating_add(thickness),
@@ -458,7 +458,7 @@ impl Canvas {
     fn selected_outline(&mut self, corner: (usize, usize), side: usize) {
         let (x, y) = corner;
         self.rounded_rectangle((x, y, side, side), TILE_RADIUS, SELECTED);
-        self.rounded_rectangle(
+        self.tile_face(
             (
                 x.saturating_add(3),
                 y.saturating_add(3),
@@ -750,6 +750,38 @@ impl Canvas {
                 let below = y.saturating_add(side.saturating_mul(7) / 10);
                 let area = (x, below, side, side / 4);
                 self.tile_label(area, (&label, enabled), &lines, points, colour);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Canvas, Focus, Grid, WHITE};
+    use crate::text_faults::{Kind, Surface, faults_of};
+
+    #[test]
+    fn a_caption_that_touches_its_tile_border_is_reported() {
+        let focus = Focus::default();
+        let grid = Grid::new(&[1], 0, focus, Some(100));
+        for (height, touches) in [(92, true), (91, false)] {
+            let mut canvas = Canvas::named((1280, 720), Surface::Settings).expect("canvas");
+            let (x, y) = canvas.tile_frame(&grid, (0, 0), focus, false).expect("tile");
+            canvas.centred_within(
+                (x, y, 100, 100),
+                (
+                    x.saturating_mul(2).saturating_add(100),
+                    y.saturating_add(height).saturating_mul(2),
+                ),
+                "ENABLED",
+                10,
+                WHITE,
+            );
+            let faults = faults_of(Surface::Settings);
+            assert_eq!(faults.len(), usize::from(touches), "{faults:?}");
+            if touches {
+                assert_eq!(faults[0].kind, Kind::Edge, "touching the inside edge");
+                assert_eq!(faults[0].text, "ENABLED", "the offending caption");
             }
         }
     }

@@ -32,6 +32,7 @@ pub(crate) struct Canvas {
     scale: (f32, f32),
     font: &'static Font,
     surface: Surface,
+    tile_face: Option<(Bounds, usize)>,
 }
 
 pub(super) static FONT: std::sync::LazyLock<Option<Font>> = std::sync::LazyLock::new(|| {
@@ -90,6 +91,7 @@ impl Canvas {
             scale: (width as f32 / 1280.0, height as f32 / 720.0),
             font,
             surface,
+            tile_face: None,
             pass,
         })
     }
@@ -401,7 +403,7 @@ impl Canvas {
 
     /// Draws `text` with its inked bounds centred on `doubled`, in half reference units.
     pub(crate) fn centred(&mut self, doubled: (usize, usize), text: &str, size: usize, colour: [u8; 4]) {
-        self.centred_within((0, 0, usize::MAX, usize::MAX), doubled, text, size, colour);
+        self.draw_centred(None, doubled, text, size, colour);
     }
 
     pub(crate) fn centred_within(
@@ -412,7 +414,19 @@ impl Canvas {
         size: usize,
         colour: [u8; 4],
     ) {
-        let clip = self.clip(bounds);
+        self.draw_centred(Some(bounds), doubled, text, size, colour);
+    }
+
+    fn draw_centred(
+        &mut self,
+        bounds: Option<Bounds>,
+        doubled: (usize, usize),
+        text: &str,
+        size: usize,
+        colour: [u8; 4],
+    ) {
+        let face = bounds.and(self.tile_face);
+        let clip = bounds.map_or((0, 0, self.width, self.height), |area| self.clip(area));
         let whole = [(text, colour)];
         let mut judge = Judge::new(&whole);
         let centre = (doubled.0 as f32 / 2.0, doubled.1 as f32 / 2.0);
@@ -454,6 +468,11 @@ impl Canvas {
                     && column < self.width
                     && row < self.height;
                 judge.ink((column, row), alpha, inside, (self.width, self.height));
+                if alpha >= INK_MIN
+                    && let Some((area, radius)) = face
+                {
+                    judge.touching |= self.rounded_coverage(area, radius, column, row, 1.0) < 1.0;
+                }
                 if inside {
                     self.blend(column, row, glyph.user_data, f32::from(alpha) / 255.0);
                 }
@@ -736,6 +755,30 @@ impl Canvas {
         }
     }
 
+    pub(super) fn tile_face(&mut self, bounds: Bounds, radius: usize, colour: [u8; 4]) {
+        self.tile_face = Some((bounds, radius));
+        self.rounded_rectangle(bounds, radius, colour);
+    }
+
+    fn rounded_coverage(&self, bounds: Bounds, radius: usize, column: usize, row: usize, gap: f32) -> f32 {
+        let (x, y, width, height) = bounds;
+        let left = x as f32 * self.scale.0;
+        let top = y as f32 * self.scale.1;
+        let right = x.saturating_add(width) as f32 * self.scale.0;
+        let bottom = y.saturating_add(height) as f32 * self.scale.1;
+        let radius = radius.min(width / 2).min(height / 2) as f32 * self.scale.0.min(self.scale.1);
+        let sample_x = column as f32 + 0.5;
+        let sample_y = row as f32 + 0.5;
+        let horizontal = ((left + radius - sample_x).max(sample_x - (right - radius)) + gap).max(0.0);
+        let vertical = ((top + radius - sample_y).max(sample_y - (bottom - radius)) + gap).max(0.0);
+        let distance = if horizontal > 0.0 && vertical > 0.0 {
+            horizontal.hypot(vertical)
+        } else {
+            horizontal.max(vertical)
+        };
+        (radius + 0.5 - distance).clamp(0.0, 1.0)
+    }
+
     pub(crate) fn rounded_rectangle(
         &mut self,
         bounds: (usize, usize, usize, usize),
@@ -747,27 +790,10 @@ impl Canvas {
             self.rectangle(x, y, width, height, colour);
             return;
         }
-        let left = x as f32 * self.scale.0;
-        let top = y as f32 * self.scale.1;
-        let right = x.saturating_add(width) as f32 * self.scale.0;
-        let bottom = y.saturating_add(height) as f32 * self.scale.1;
-        let radius = radius.min(width / 2).min(height / 2) as f32 * self.scale.0.min(self.scale.1);
-        for row in (top.floor() as usize)..(bottom.ceil() as usize).min(self.height) {
-            for column in (left.floor() as usize)..(right.ceil() as usize).min(self.width) {
-                let sample_x = column as f32 + 0.5;
-                let sample_y = row as f32 + 0.5;
-                let horizontal = (left + radius - sample_x)
-                    .max(sample_x - (right - radius))
-                    .max(0.0);
-                let vertical = (top + radius - sample_y)
-                    .max(sample_y - (bottom - radius))
-                    .max(0.0);
-                let distance = if horizontal > 0.0 && vertical > 0.0 {
-                    horizontal.hypot(vertical)
-                } else {
-                    horizontal.max(vertical)
-                };
-                let coverage = (radius + 0.5 - distance).clamp(0.0, 1.0);
+        let (left, top, right, bottom) = self.clip(bounds);
+        for row in top..bottom.min(self.height) {
+            for column in left..right.min(self.width) {
+                let coverage = self.rounded_coverage(bounds, radius, column, row, 0.0);
                 self.blend(column, row, colour, coverage);
             }
         }
