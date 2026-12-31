@@ -275,7 +275,13 @@ fn parse_one(path: &Path, directory: &Path) -> Result<Option<Context>, LoadError
 
 #[must_use]
 pub fn unreachable_phrase(phrase: &str) -> Option<String> {
-    tehuti_core::phrases::reserved_reason(phrase)
+    if tehuti_core::context_phrase_runs(phrase) {
+        return None;
+    }
+    Some(
+        tehuti_core::phrases::reserved_reason(phrase)
+            .unwrap_or_else(|| "core takes this phrase before any context".into()),
+    )
 }
 
 /// Trailing debounce: a burst of changes yields one reload once it goes quiet.

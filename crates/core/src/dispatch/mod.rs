@@ -14,6 +14,7 @@ use tehuti_protocol::{Action, ButtonName, ButtonState, Event, Permission};
 mod input_settings;
 mod listening;
 pub(crate) mod preview;
+pub mod transcript;
 pub use crate::pad::Origin;
 pub use input_settings::{
     CONTROLLER_ROW, CONTROLLER_SETTINGS_ROW, ControllerChoice, ControllerInfo, DEADZONE_STEPS,
@@ -324,15 +325,15 @@ pub enum Effect {
         session: u64,
         text: tehuti_protocol::Text,
         admitted: bool,
+        number: Option<u64>,
     },
-    /// Speech routing outcome, for the log.
     SpeechRouted {
-        text: tehuti_protocol::Text,
-        matched: Option<String>,
-        first: Option<Action>,
-        plugin: bool,
-        /// The phrase the transcript matched only fuzzily, when that match routed it.
-        fuzzy: Option<tehuti_protocol::FuzzyMatch>,
+        number: Option<u64>,
+        said: transcript::Said,
+        outcome: preview::SpeechOutcome,
+    },
+    SaveDestination {
+        name: String,
     },
     /// Runs `tehuti-update` after confirmation.
     ApplyUpdate,
@@ -381,6 +382,10 @@ struct Frame {
     tasks: VecDeque<Task>,
     awaiting: Option<Await>,
     guide_chord: Option<(ButtonName, bool)>,
+    transcript: transcript::Held,
+    before: Vec<Overlay>,
+    spoken: Vec<Effect>,
+    ignored: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -471,6 +476,8 @@ pub struct State {
     quick_info: crate::quick_info::QuickInfo,
     command_overlay: Option<crate::command_overlay::Selection>,
     command_overlay_buttons: Vec<ButtonName>,
+    admitted: Vec<transcript::Held>,
+    next_transcript: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -545,6 +552,8 @@ impl State {
             quick_info: crate::quick_info::QuickInfo::default(),
             command_overlay: None,
             command_overlay_buttons: Vec::new(),
+            admitted: Vec::new(),
+            next_transcript: 0,
         }
     }
 
@@ -706,8 +715,7 @@ impl State {
     /// Whether a transcript maps to nothing; see [`crate::speech_falls_through`].
     #[must_use]
     pub fn speech_falls_through(&self, phrase: &str) -> bool {
-        self.unmapped_speech(phrase)
-            && crate::phrases::installed_app_query(phrase, &self.core.app_queries).is_none()
+        preview::falls_through(self, phrase)
     }
 
     fn unmapped_speech(&self, phrase: &str) -> bool {
@@ -1137,17 +1145,25 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
             | Input::SpeechPolled(_)
             | Input::Resume
     );
+    let ticks = matches!(input, Input::Tick { .. });
+    let is_event = matches!(input, Input::Event { .. });
     let (mut state, mut routed) = step_input(state, input);
     let mut effects = released;
     effects.append(&mut routed);
+    settle_ended(&mut state, &mut effects);
     release_on_open(&mut state, &mut effects);
     release_passthrough_overlays(&mut state, &mut effects);
     state.overlay_stack = open_overlays(&state);
-    if (is_reply && state.frames.len() == depth) || state.frames.len() > depth {
+    let (mut state, mut effects) = if (is_reply && state.frames.len() == depth) || state.frames.len() > depth
+    {
         run(state, effects)
     } else {
         (state, effects)
+    };
+    if ticks || (is_event && state.frames.len() <= depth) {
+        state.drain_admitted(&mut effects);
     }
+    (state, effects)
 }
 
 /// Applies the focused context’s draft retention and terminal layout.
@@ -1514,12 +1530,127 @@ fn state_input(mut state: State, input: &Input) -> (State, Vec<Effect>) {
 }
 
 fn run_tasks(mut state: State, tasks: Vec<Task>, effects: Vec<Effect>) -> (State, Vec<Effect>) {
+    let transcript = tasks
+        .iter()
+        .find_map(|task| {
+            if let Task::Controller(Event::Speech { text }) = task {
+                Some(state.claim_transcript(text))
+            } else {
+                None
+            }
+        })
+        .map_or_else(transcript::Held::default, transcript::Held::new);
     state.frames.push(Frame {
         tasks: tasks.into(),
         awaiting: None,
         guide_chord: None,
+        transcript,
+        before: open_overlays(&state),
+        spoken: Vec::new(),
+        ignored: false,
     });
     run(state, effects)
+}
+
+impl State {
+    fn holds_transcript(&self) -> bool {
+        self.frames.last().is_some_and(|frame| frame.transcript.is_held())
+    }
+
+    fn drain_admitted(&mut self, effects: &mut Vec<Effect>) {
+        let secret = self.keyboard.password_field_active();
+        for mut held in core::mem::take(&mut self.admitted) {
+            if let Some(transcript) = held.take() {
+                effects.push(transcript.settle(preview::SpeechOutcome::Unmatched { typed: false }, secret));
+            }
+        }
+    }
+
+    fn claim_transcript(&mut self, text: &tehuti_protocol::Text) -> transcript::Transcript {
+        let found = self
+            .admitted
+            .iter()
+            .position(|held| held.holds(text))
+            .and_then(|index| self.admitted.remove(index).take());
+        found.unwrap_or_else(|| {
+            transcript::Transcript::new(None, text.clone(), self.keyboard.password_field_active())
+        })
+    }
+
+    fn admit(&mut self, text: tehuti_protocol::Text) -> u64 {
+        let number = self.next_transcript;
+        self.next_transcript = self.next_transcript.saturating_add(1);
+        let held = transcript::Transcript::new(Some(number), text, self.keyboard.password_field_active());
+        self.admitted.push(transcript::Held::new(held));
+        number
+    }
+
+    pub fn replace_core(&mut self, core: crate::State) -> Vec<Effect> {
+        let secret = self.keyboard.password_field_active();
+        let mut old = core::mem::replace(&mut self.core, core);
+        old.take_pending_transcripts()
+            .into_iter()
+            .map(|held| held.settle(preview::SpeechOutcome::Unmatched { typed: false }, secret))
+            .collect()
+    }
+}
+
+fn settle_ended(state: &mut State, effects: &mut Vec<Effect>) {
+    for mut ended in state.core.take_ended() {
+        let Some(held) = ended.transcript.take() else {
+            continue;
+        };
+        let outcome = match ended.ending {
+            crate::plugin::Ending::Took { plugin } => preview::SpeechOutcome::Plugin { plugin },
+            crate::plugin::Ending::Fell { actions } => preview::fallback_outcome(
+                state,
+                held.text().as_str(),
+                actions.into_iter().map(Effect::Apply).collect(),
+            ),
+        };
+        effects.push(held.settle(outcome, state.keyboard.password_field_active()));
+    }
+}
+
+fn finish_frame(state: &State, mut frame: Frame, effects: &mut Vec<Effect>) {
+    if let Some(held) = frame.transcript.take() {
+        let outcome = preview::outcome(
+            state,
+            &frame.before,
+            frame.ignored,
+            held.text().as_str(),
+            core::mem::take(&mut frame.spoken),
+        );
+        effects.push(held.settle(outcome, state.keyboard.password_field_active()));
+    }
+}
+
+fn perform_speaking(state: &mut State, task: Task, effects: &mut Vec<Effect>) {
+    let speaking = matches!(
+        task,
+        Task::Controller(Event::Speech { .. }) | Task::Route(Event::Speech { .. })
+    );
+    let depth = state.frames.len();
+    let mark = effects.len();
+    let holding = speaking && state.holds_transcript();
+    perform(state, task, effects);
+    if holding && let Some(added) = effects.get(mark..) {
+        let added = added.to_vec();
+        collect_spoken(state, depth, &added);
+    }
+}
+
+fn collect_spoken(state: &mut State, depth: usize, added: &[Effect]) {
+    if let Some(frame) = depth.checked_sub(1).and_then(|index| state.frames.get_mut(index))
+        && frame.transcript.as_mut().is_some()
+    {
+        frame.spoken.extend(
+            added
+                .iter()
+                .filter(|effect| !matches!(effect, Effect::QueryPlugin(_) | Effect::DispatchPlugin { .. }))
+                .cloned(),
+        );
+    }
 }
 
 fn sync_controller(state: &mut State, effects: &mut Vec<Effect>) {
@@ -1862,6 +1993,17 @@ fn release_on_open(state: &mut State, effects: &mut Vec<Effect>) {
 }
 
 fn resume(state: &mut State, reply: Input, effects: &mut Vec<Effect>) {
+    let depth = state.frames.len();
+    let mark = effects.len();
+    let holding = state.holds_transcript();
+    resume_frame(state, reply, effects);
+    if holding && let Some(added) = effects.get(mark..) {
+        let added = added.to_vec();
+        collect_spoken(state, depth, &added);
+    }
+}
+
+fn resume_frame(state: &mut State, reply: Input, effects: &mut Vec<Effect>) {
     let Some(frame) = state.frames.last_mut() else {
         return;
     };
@@ -1913,7 +2055,9 @@ fn resume(state: &mut State, reply: Input, effects: &mut Vec<Effect>) {
         | (Await::SecretConfirmation(_), Input::SecretConfirmation(_))
         | (Await::SpeechSent, Input::SpeechSent(_))) => queue_reply(frame, pair),
         (_, _) => {
-            let _aborted = state.frames.pop();
+            if let Some(aborted) = state.frames.pop() {
+                finish_frame(state, aborted, effects);
+            }
             effects.push(Effect::InvalidReply);
         }
     }
@@ -2023,6 +2167,33 @@ fn queue_batch(frame: &mut Frame, pair: (Await, Input)) {
     }
 }
 
+fn routed_note(
+    core: &crate::State,
+    text: &str,
+    first: Option<Action>,
+    resolved_match: Option<(String, Action)>,
+) -> transcript::Routed {
+    let clipboard = crate::clipboard::ClipboardVerb::parse(text).is_some();
+    let fuzzy = (!clipboard)
+        .then(|| {
+            core.fuzzy_speech_match(text)
+                .filter(|matched| first.as_ref() == Some(&matched.action))
+        })
+        .flatten();
+    let matched = (!clipboard)
+        .then(|| {
+            resolved_match
+                .filter(|(_, action)| first.as_ref() == Some(action))
+                .map(|(verb, _)| verb)
+        })
+        .flatten();
+    transcript::Routed {
+        matched,
+        first,
+        fuzzy,
+    }
+}
+
 /// Completes routing once the plugin layer has answered.
 fn finish_route(
     state: &mut State,
@@ -2042,9 +2213,11 @@ fn finish_route(
         None
     };
     let core_state = &mut state.core;
+    let mut requested = None;
     if route {
         let (next, mut routed) = match request {
             Some((key, permissions)) => {
+                requested = Some(key);
                 let (next, routed, _) = crate::plugin::step(
                     core::mem::take(core_state),
                     crate::plugin::Input::Request {
@@ -2061,30 +2234,22 @@ fn finish_route(
         actions.append(&mut routed);
     }
     if let Event::Speech { text } = event {
-        let first = actions.first().cloned();
-        let clipboard = crate::clipboard::ClipboardVerb::parse(text.as_str()).is_some();
-        let fuzzy = (!clipboard)
-            .then(|| {
-                state
-                    .core
-                    .fuzzy_speech_match(text.as_str())
-                    .filter(|matched| first.as_ref() == Some(&matched.action))
-            })
-            .flatten();
-        let matched = (!clipboard)
-            .then(|| {
-                resolved_match
-                    .filter(|(_, action)| first.as_ref() == Some(action))
-                    .map(|(verb, _)| verb)
-            })
-            .flatten();
-        effects.push(Effect::SpeechRouted {
-            text,
-            matched,
-            first,
-            plugin: route,
-            fuzzy,
-        });
+        let routed = routed_note(
+            &state.core,
+            text.as_str(),
+            actions.first().cloned(),
+            resolved_match,
+        );
+        if let Some(frame) = state.frames.last_mut()
+            && let Some(transcript) = frame.transcript.as_mut()
+        {
+            transcript.note(routed);
+        }
+        if let Some(key) = requested
+            && let Some(frame) = state.frames.last_mut()
+        {
+            state.core.hold_transcript(&key, &mut frame.transcript);
+        }
     }
     emit_actions(&mut state.quick_info, actions, effects);
 }
@@ -2107,6 +2272,7 @@ fn emit_actions(
 /// Runs the top frame until it emits effects, waits for a reply or empties.
 fn run(mut state: State, mut effects: Vec<Effect>) -> (State, Vec<Effect>) {
     loop {
+        settle_ended(&mut state, &mut effects);
         let Some(frame) = state.frames.last_mut() else {
             return (state, effects);
         };
@@ -2130,10 +2296,12 @@ fn run(mut state: State, mut effects: Vec<Effect>) -> (State, Vec<Effect>) {
             if let Some((button, ran)) = frame.guide_chord {
                 effects.push(Effect::GuideChord { button, ran });
             }
-            let _done = state.frames.pop();
+            if let Some(done) = state.frames.pop() {
+                finish_frame(&state, done, &mut effects);
+            }
             return (state, effects);
         };
-        perform(&mut state, task, &mut effects);
+        perform_speaking(&mut state, task, &mut effects);
         release_on_open(&mut state, &mut effects);
         state.settle_test(&mut effects);
     }
@@ -2345,6 +2513,16 @@ fn route_event(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
         choice.right_stick(state.choice_stick, *elapsed);
         choice.tick(*elapsed);
         mapping_answer(state, effects);
+    }
+    if let Event::Speech { text } = &event
+        && !state.keyboard.is_open()
+        && !state.keyboard.password_field_active()
+        && let Some(name) = crate::phrases::saved_destination_name(text.as_str())
+    {
+        effects.push(Effect::SaveDestination {
+            name: name.to_owned(),
+        });
+        return;
     }
     if launcher_event(state, &event, effects) {
         return;
@@ -2888,9 +3066,17 @@ fn overlay_input(
                 choice_list_input(state, event)
             }
         }
-        Overlay::Adjuster => adjuster_input(state, event, effects),
+        Overlay::Adjuster => {
+            adjuster_input(state, event, effects)
+                && (!matches!(event, Event::Speech { .. }) || ignore_speech(state))
+        }
         Overlay::Settings => settings_input_layer(state, event, dictation, effects),
-        Overlay::SystemMenu => !dictation && system_menu(state, event, effects),
+        Overlay::SystemMenu => {
+            let mark = effects.len();
+            let handled = !dictation && system_menu(state, event, effects);
+            handled
+                && (!matches!(event, Event::Speech { .. }) || effects.len() != mark || ignore_speech(state))
+        }
         Overlay::CommandOverlay => command_overlay_input(state, event, effects),
         Overlay::Secret => secret_input(state, event),
         Overlay::Notice => quick_info_input(state, event, effects),
@@ -2950,7 +3136,7 @@ fn update_confirmation_input(state: &mut State, event: &Event, effects: &mut Vec
             state.sync_bar_update();
             true
         }
-        Event::Speech { .. } => true,
+        Event::Speech { .. } => ignore_speech(state),
         Event::Focus { .. } | Event::Tick { .. } => false,
     }
 }
@@ -3055,7 +3241,7 @@ fn choice_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> 
             }
             true
         }
-        Event::Speech { .. } => true,
+        Event::Speech { .. } => ignore_speech(state),
         Event::Focus { .. } | Event::Tick { .. } => false,
     }
 }
@@ -3075,9 +3261,16 @@ fn settings_answer(state: &mut State, effects: &mut Vec<Effect>) {
     }
 }
 
+fn ignore_speech(state: &mut State) -> bool {
+    if let Some(frame) = state.frames.last_mut() {
+        frame.ignored = true;
+    }
+    true
+}
+
 fn choice_list_input(state: &mut State, event: &Event) -> bool {
     let Event::Button { name, state: button } = event else {
-        return state.choice_list_open() && matches!(event, Event::Speech { .. });
+        return state.choice_list_open() && matches!(event, Event::Speech { .. }) && ignore_speech(state);
     };
     if !state.choice_list_open() {
         return false;
@@ -3647,6 +3840,16 @@ fn advance_take(state: &mut State, elapsed: Duration) {
     }
 }
 
+fn begin_take(state: &mut State, first: Option<&SpeechEffect>, tapped: bool) {
+    match first {
+        Some(SpeechEffect::Start { .. }) if state.take != Take::AfterOwnHold => {
+            state.take = Take::Held(Duration::ZERO);
+        }
+        Some(SpeechEffect::Stop { session, .. }) if tapped => end_tap(state, *session),
+        _ => {}
+    }
+}
+
 fn speech(state: &mut State, input: SpeechInput, effects: &mut Vec<Effect>) {
     if state.test_input(&input) {
         return;
@@ -3684,18 +3887,19 @@ fn speech(state: &mut State, input: SpeechInput, effects: &mut Vec<Effect>) {
     if !state.speech.held {
         state.take_pad = None;
     }
-    match speech.first() {
-        Some(SpeechEffect::Start { .. }) if state.take != Take::AfterOwnHold => {
-            state.take = Take::Held(Duration::ZERO);
-        }
-        Some(SpeechEffect::Stop { session, .. }) if tapped => end_tap(state, *session),
-        _ => {}
-    }
+    begin_take(state, speech.first(), tapped);
     if let Some((session, text)) = transcript {
+        let takes_words = state.settings.test_speech.is_none()
+            && speech
+                .iter()
+                .any(|effect| matches!(effect, SpeechEffect::Speech { .. }));
+        state.drain_admitted(effects);
+        let number = takes_words.then(|| state.admit(text.clone()));
         effects.push(Effect::TranscriptReceived {
             session,
             text,
             admitted: !speech.is_empty(),
+            number,
         });
     }
     for effect in speech.into_iter().rev() {

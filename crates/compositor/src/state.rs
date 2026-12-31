@@ -263,8 +263,7 @@ pub struct Compositor {
     modality_log: Option<crate::modality_log::SessionRecorder>,
     speech_log_store: Option<SpeechLogStore>,
     speech_log: Option<crate::speech_log::SessionTakeLog>,
-    speech_take_plugin: Option<String>,
-    speech_take: Option<SpeechTake>,
+    speech_takes: Vec<(u64, SpeechTake)>,
     speech_stop: Option<SpeechStop>,
     held_buttons: Vec<tehuti_protocol::ButtonName>,
     closing: closing::Requests,
@@ -567,8 +566,7 @@ impl Compositor {
             modality_log: None,
             speech_log_store: None,
             speech_log: None,
-            speech_take_plugin: None,
-            speech_take: None,
+            speech_takes: Vec::new(),
             speech_stop: None,
             held_buttons: Vec::new(),
             closing: closing::Requests::default(),
@@ -1071,7 +1069,12 @@ impl Compositor {
     pub fn set_contexts(&mut self, mut contexts: Vec<tehuti_protocol::Context>) {
         crate::speech_vocabulary::configure_projects(&mut contexts, &self.launcher.paths().projects);
         self.context_layouts.load(&contexts);
-        *self.dispatch.core_mut() = tehuti_core::State::with_contexts(contexts).with_bar_agents(bar_agents());
+        let dropped = self
+            .dispatch
+            .replace_core(tehuti_core::State::with_contexts(contexts).with_bar_agents(bar_agents()));
+        for effect in dropped {
+            let _reply = self.run_effect(effect);
+        }
         if let Some(key) = self.settings().input.active_controller.clone() {
             self.activate_controller(key);
         }
@@ -1493,27 +1496,10 @@ impl Compositor {
         self.speech_input(reply.input);
     }
 
-    fn speech_outcome(&self, text: &str) -> crate::modality_log::SpeechOutcome {
-        use crate::modality_log::SpeechOutcome;
-        if self.dispatch.keyboard().is_open() || self.dispatch.keyboard().password_field_active() {
-            SpeechOutcome::Dictated
-        } else if self.dispatch.speech_falls_through(text) {
-            SpeechOutcome::Unmatched
-        } else {
-            SpeechOutcome::Matched
-        }
-    }
-
     fn speech_take_before(&mut self, text: Option<&str>) -> SpeechTake {
         use crate::speech_log::{Context, Outcome};
         let secret_field = text.is_some() && self.dispatch.keyboard().password_field_active();
-        let outcome = match text.map(|text| (text, self.speech_outcome(text))) {
-            None | Some((_, crate::modality_log::SpeechOutcome::Unmatched)) => Outcome::Failed,
-            Some((_, crate::modality_log::SpeechOutcome::Dictated)) => Outcome::Typed,
-            Some((text, crate::modality_log::SpeechOutcome::Matched)) => Outcome::Verb {
-                verb: crate::speech_log::normalized(text),
-            },
-        };
+        let outcome = Outcome::Failed;
         let now = self.modality_stamp().elapsed;
         let (pad_layer, held_buttons, hints_offered, decode_ms) = match self.speech_stop.take() {
             Some(stop) => (
@@ -1559,16 +1545,66 @@ impl Compositor {
         }
     }
 
+    fn settle_speech(&mut self, number: u64, said: &tehuti_core::Said, outcome: &tehuti_core::SpeechOutcome) {
+        use crate::modality_log::SpeechOutcome as Logged;
+        use crate::speech_log::Outcome;
+        use tehuti_core::{Said, SpeechOutcome};
+        let logged = match (said, outcome) {
+            (Said::Secret, _) | (Said::Words { .. }, SpeechOutcome::Typed) => Logged::Dictated,
+            (
+                Said::Words { .. },
+                SpeechOutcome::Ran(_) | SpeechOutcome::Plugin { .. } | SpeechOutcome::NoEffect,
+            ) => Logged::Matched,
+            (Said::Words { .. }, SpeechOutcome::Unmatched { .. } | SpeechOutcome::Ignored) => {
+                Logged::Unmatched
+            }
+        };
+        let stamp = self.modality_stamp();
+        if let Some(log) = self.modality_log.as_mut() {
+            log.speech(logged, self.speech_context.as_deref(), stamp);
+        }
+        let Some(index) = self.speech_takes.iter().position(|(taken, _)| *taken == number) else {
+            return;
+        };
+        let (_, mut take) = self.speech_takes.remove(index);
+        let (words, first) = match said {
+            Said::Secret => (None, None),
+            Said::Words {
+                text, matched, first, ..
+            } => (Some((text, matched)), first.as_ref()),
+        };
+        take.resolved_action = first.cloned();
+        take.secret_field = words.is_none();
+        take.undoes = take.undoes && words.is_some();
+        take.outcome = match (outcome, words) {
+            (SpeechOutcome::Ran(_), Some((text, matched))) => Outcome::Verb {
+                verb: matched
+                    .clone()
+                    .unwrap_or_else(|| crate::speech_log::normalized(text.as_str())),
+            },
+            (SpeechOutcome::NoEffect, Some((text, _))) => Outcome::Verb {
+                verb: crate::speech_log::normalized(text.as_str()),
+            },
+            (SpeechOutcome::Plugin { plugin }, Some(_)) => self
+                .plugins
+                .as_ref()
+                .and_then(|plugins| plugins.plugin_id(*plugin))
+                .map_or(Outcome::Failed, |plugin| Outcome::Plugin { plugin }),
+            (SpeechOutcome::Unmatched { typed: false } | SpeechOutcome::Ignored, Some(_)) => Outcome::Failed,
+            (SpeechOutcome::Typed | SpeechOutcome::Unmatched { typed: true }, _) | (_, None) => {
+                Outcome::Typed
+            }
+        };
+        self.record_speech_take(take);
+    }
+
     fn hints_offered(&mut self) -> u32 {
         u32::try_from(self.speech_hotwords().len()).unwrap_or(u32::MAX)
     }
 
     fn record_speech_take(&mut self, take: SpeechTake) {
-        use crate::speech_log::{Outcome, Said};
-        let outcome = match self.speech_take_plugin.take() {
-            Some(plugin) => Outcome::Plugin { plugin },
-            _ => take.outcome,
-        };
+        use crate::speech_log::Said;
+        let outcome = take.outcome;
         self.prune_speech_log_if_due();
         let stamp = self.modality_stamp();
         if let Some(log) = self.speech_log.as_mut() {
@@ -2760,15 +2796,6 @@ impl Compositor {
         if matches!(event, Event::Speech { .. }) {
             self.sync_adjusters();
         }
-        if let Event::Speech { text } = event
-            && !self.dispatch.keyboard().is_open()
-            && !self.dispatch.keyboard().password_field_active()
-            && let Some(name) = tehuti_core::phrases::saved_destination_name(text.as_str())
-        {
-            self.flush_held_utterance();
-            self.save_destination(name);
-            return;
-        }
         if self.hold_for_resolver(event) {
             return;
         }
@@ -3643,14 +3670,6 @@ impl Compositor {
                     .plugins
                     .as_mut()
                     .and_then(|plugins| plugins.dispatch(&event, route));
-                if matches!(event, Event::Speech { .. })
-                    && let Some(request) = &request
-                {
-                    self.speech_take_plugin = self
-                        .plugins
-                        .as_ref()
-                        .and_then(|plugins| plugins.plugin_id(request.0.plugin));
-                }
                 Some(DispatchInput::PluginRequest(request))
             }
             DispatchEffect::Supervise => {
@@ -3757,6 +3776,7 @@ impl Compositor {
             | DispatchEffect::TranscriptReceived { .. }
             | DispatchEffect::GuideChord { .. }
             | DispatchEffect::SpeechRouted { .. }
+            | DispatchEffect::SaveDestination { .. }
             | DispatchEffect::ApplyUpdate
             | DispatchEffect::ApplyRollback
             | DispatchEffect::RestartIntoUpdate
@@ -4240,9 +4260,6 @@ impl Compositor {
                 } else {
                     self.handle(&event);
                 }
-                if let Some(take) = self.speech_take.take() {
-                    self.record_speech_take(take);
-                }
             }
             DispatchEffect::FocusGapExpired => tracing::info!(
                 windows = ?self.launcher.windows(),
@@ -4256,7 +4273,6 @@ impl Compositor {
             DispatchEffect::SpeechFailed { session, reason } => {
                 if self.speech_log.is_some() {
                     let take = self.speech_take_before(None);
-                    self.speech_take_plugin = None;
                     self.record_speech_take(take);
                 }
                 tracing::warn!(session, ?reason, "speech transcription failed");
@@ -4272,18 +4288,16 @@ impl Compositor {
                 session,
                 text,
                 admitted,
+                number,
             } => {
                 if self.plugins.is_some() {
                     self.sync_adjusters();
                 }
-                let outcome = self.speech_outcome(text.as_str());
-                let stamp = self.modality_stamp();
-                if let Some(log) = self.modality_log.as_mut() {
-                    log.speech(outcome, self.speech_context.as_deref(), stamp);
-                }
-                if admitted && self.speech_log.is_some() {
-                    self.speech_take_plugin = None;
-                    self.speech_take = Some(self.speech_take_before(Some(text.as_str())));
+                if let Some(number) = number
+                    && self.speech_log.is_some()
+                {
+                    let take = self.speech_take_before(Some(text.as_str()));
+                    self.speech_takes.push((number, take));
                 }
                 log_transcript(session, &text, admitted);
             }
@@ -4294,27 +4308,35 @@ impl Compositor {
                 }
             }
             DispatchEffect::SpeechRouted {
-                text,
-                matched,
-                first,
-                plugin,
-                fuzzy,
+                number,
+                said,
+                outcome,
             } => {
-                if let Some(take) = self.speech_take.as_mut() {
-                    take.resolved_action.clone_from(&first);
-                    if let Some(verb) = matched {
-                        take.outcome = crate::speech_log::Outcome::Verb { verb };
-                    }
+                if let Some(number) = number {
+                    self.settle_speech(number, &said, &outcome);
                 }
-                if let Some(fuzzy_match) = fuzzy {
-                    tracing::info!(
-                        text = text.as_str(),
-                        phrase = fuzzy_match.phrase,
-                        score = %thousandths(fuzzy_match.score),
-                        "speech fuzzy matched"
+                if let tehuti_core::Said::Words {
+                    text, first, fuzzy, ..
+                } = &said
+                {
+                    if let Some(fuzzy_match) = fuzzy {
+                        tracing::info!(
+                            text = text.as_str(),
+                            phrase = fuzzy_match.phrase,
+                            score = %thousandths(fuzzy_match.score),
+                            "speech fuzzy matched"
+                        );
+                    }
+                    log_speech_route(
+                        text,
+                        first.as_ref(),
+                        matches!(outcome, tehuti_core::SpeechOutcome::Plugin { .. }),
                     );
                 }
-                log_speech_route(&text, first.as_ref(), plugin);
+            }
+            DispatchEffect::SaveDestination { name } => {
+                self.flush_held_utterance();
+                self.save_destination(&name);
             }
         }
     }

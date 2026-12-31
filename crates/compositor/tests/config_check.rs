@@ -778,3 +778,122 @@ fn check_config_stays_quiet_for_context_phrases_that_reach_contexts() {
     let report = tehuti::config_check::check(directory.path());
     assert!(report.findings.is_empty(), "{report}");
 }
+
+fn shipped_phrases() -> Vec<String> {
+    let mut phrases: Vec<String> = tehuti_core::phrases::command_listing()
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split('\t').nth(1))
+        .flat_map(|cell| cell.split(", "))
+        .map(|words| words.trim_end_matches(" (Norwegian)").replace("<name>", "notes"))
+        .collect();
+    phrases.extend(
+        [
+            "keyboard",
+            "mouse mode",
+            "stack",
+            "type hello",
+            "tab left",
+            "tab right",
+        ]
+        .map(str::to_owned),
+    );
+    phrases
+}
+
+fn probe(phrase: &str) -> Result<(tehuti_protocol::Context, String), proptest::test_runner::TestCaseError> {
+    let escaped = phrase.replace('\\', "\\\\").replace('"', "\\\"");
+    let templates = [
+        ("<name>", "{name}", "sample"),
+        ("<project>", "{project}", "sample"),
+        ("<number>", "{number}", "5"),
+    ];
+    let sample = templates.iter().find_map(|(suffix, slot, value)| {
+        phrase
+            .strip_suffix(suffix)
+            .map(|prefix| (format!("{prefix}{value}"), format!("text = 'probe {slot}'")))
+    });
+    let (spoken, mapped) = sample.unwrap_or_else(|| (phrase.to_owned(), "key = 'enter'".to_owned()));
+    let mut context = tehuti_protocol::parse_context(&format!(
+        "app_id = 'editor'\n[buttons]\n[speech]\n\"{escaped}\" = {{ {mapped} }}"
+    ))
+    .map_err(proptest::test_runner::TestCaseError::fail)?;
+    context.set_projects(vec![("sample".into(), "/sample".into())]);
+    Ok((context, spoken))
+}
+
+fn saying_runs_the_context_action(phrase: &str) -> Result<bool, proptest::test_runner::TestCaseError> {
+    use core::time::Duration;
+    use tehuti_core::dispatch::{Effect, Input, State, step};
+    use tehuti_protocol::{Event, Text};
+
+    let (context, spoken) = probe(phrase)?;
+    let Some(action) = context.speech_action(&spoken) else {
+        return Ok(false);
+    };
+    let (core, _) = tehuti_core::step(
+        tehuti_core::State::with_contexts(vec![context]),
+        &Event::Focus {
+            app_id: Some("editor".into()),
+            title: String::new(),
+        },
+    );
+    let mut core = core;
+    core.set_window_focused(true);
+    let mut state = State::new(core);
+    let mut input = Input::Event {
+        event: Event::Speech {
+            text: Text::new(spoken).map_err(proptest::test_runner::TestCaseError::fail)?,
+        },
+        elapsed: Duration::ZERO,
+    };
+    let mut ran = false;
+    for _turn in 0..32 {
+        let (next, effects) = step(state, input);
+        state = next;
+        input = Input::Resume;
+        for effect in effects {
+            if matches!(effect, Effect::QueryPlugin(_)) {
+                input = Input::PluginActive(false);
+            } else if matches!(effect, Effect::DispatchPlugin { .. }) {
+                input = Input::PluginRequest(None);
+            } else if effect == Effect::ReadClock {
+                input = Input::ClockRead(Duration::ZERO);
+            } else if matches!(effect, Effect::PollSpeech(_)) {
+                input = Input::SpeechPolled(vec![]);
+            } else if effect == Effect::Supervise {
+                input = Input::Supervised(vec![]);
+            }
+            ran |= effect == Effect::Apply(action.clone());
+        }
+        if state.busy() == 0 {
+            break;
+        }
+    }
+    Ok(ran)
+}
+
+#[test]
+#[expect(
+    clippy::tests_outside_test_module,
+    reason = "the acceptance check runs it by its exact top-level name"
+)]
+fn a_context_check_agrees_with_the_dispatcher() {
+    use proptest::{prelude::*, test_runner::TestRunner};
+
+    let phrase = prop_oneof![
+        prop::sample::select(shipped_phrases()),
+        "[a-z]{1,10}( [a-z]{1,10}){0,3}",
+    ];
+    TestRunner::new(ProptestConfig::with_cases(128))
+        .run(&phrase, |phrase| {
+            prop_assert_eq!(
+                tehuti::contexts::unreachable_phrase(&phrase).is_none(),
+                saying_runs_the_context_action(&phrase)?,
+                "{:?}",
+                phrase
+            );
+            Ok(())
+        })
+        .unwrap();
+}

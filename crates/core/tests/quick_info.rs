@@ -91,6 +91,7 @@ mod quick_info {
             | Effect::UpdateNotice(_)
             | Effect::Desktop(_)
             | Effect::GuideChord { .. }
+            | Effect::SaveDestination { .. }
             | Effect::SpeechRouted { .. } => None,
         }
     }

@@ -41,10 +41,7 @@ mod modality_log {
             name: ButtonName::South,
             state: ButtonState::Pressed,
         }));
-        compositor.speech_input(tehuti_core::speech::SpeechInput::Transcript {
-            session: 1,
-            text: Text::new(SPOKEN.into())?,
-        });
+        super::say_transcript(compositor, 0, SPOKEN)?;
         tap(compositor, KEY_Q);
         drop(compositor.end_modality_log());
         let text = std::fs::read_to_string(path)?;

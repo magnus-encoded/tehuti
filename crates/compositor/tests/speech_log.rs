@@ -814,7 +814,36 @@ fn secret_fields_write_a_skip_reason_without_the_transcript() {
 }
 
 #[test]
-fn plugin_takes_record_the_plugin_outcome() {
+fn built_in_and_launcher_phrases_in_a_secret_field_write_no_words() {
+    let Session {
+        root,
+        mut display,
+        mut compositor,
+        mut spoken,
+    } = Session::new();
+    with_window(&mut display, &mut compositor, true, |window| {
+        window.pump_until(|served| served.on_screen_keyboard().password_field_active());
+        for phrase in [
+            "type zebraquartz",
+            "open zebraquartz",
+            "go to zebraquartz",
+            "zebraquartz",
+        ] {
+            say(window.compositor, &mut spoken, phrase);
+        }
+    });
+    let lines = lines(&root.path().join("speech.jsonl"));
+    let text = lines.join("\n");
+    assert!(!text.contains("zebraquartz"), "{text}");
+    let takes = takes(&records(&lines));
+    assert_eq!(takes.len(), 4);
+    assert!(
+        takes.iter().all(|(_, _, outcome)| *outcome == Outcome::Typed),
+        "{text}"
+    );
+}
+
+fn outcome_with_a_plugin_that_answers(method: &str) -> Outcome {
     use std::os::unix::fs::PermissionsExt as _;
     const PLUGIN: &str = r"#!/usr/bin/env python3
 import json, sys
@@ -822,12 +851,12 @@ json.loads(sys.stdin.readline())
 print(json.dumps({'jsonrpc': '2.0', 'id': 0, 'result': {'protocol_version': 0, 'encoding': 'json', 'events': ['speech']}}), flush=True)
 for line in sys.stdin:
     message = json.loads(line)
-    if 'id' in message and message.get('method') == 'event':
+    if 'id' in message and message.get('method') == 'METHOD':
         print(json.dumps({'jsonrpc': '2.0', 'id': message['id'], 'result': {'handled': True}}), flush=True)
 ";
     let directory = tempfile::tempdir().unwrap();
     let executable = directory.path().join("plugin.py");
-    std::fs::write(&executable, PLUGIN).unwrap();
+    std::fs::write(&executable, PLUGIN.replace("METHOD", method)).unwrap();
     std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(
         directory.path().join("plugin.json"),
@@ -855,13 +884,857 @@ for line in sys.stdin:
         });
     }
     session.say("zebra quartz umbrella");
+    let answer_deadline = Instant::now().checked_add(Duration::from_secs(10)).unwrap();
+    while session.takes().is_empty() {
+        assert!(Instant::now() < answer_deadline, "the take never settled");
+        event_loop
+            .dispatch(Duration::from_millis(5), &mut session.compositor)
+            .unwrap();
+        session.compositor.handle(&Event::Tick {
+            elapsed: Duration::from_millis(5),
+        });
+    }
     let (_, _, outcome) = session.takes().pop().unwrap();
+    outcome
+}
+
+#[test]
+fn plugin_takes_record_the_plugin_outcome() {
     assert_eq!(
-        outcome,
+        outcome_with_a_plugin_that_answers("speech"),
         Outcome::Plugin {
             plugin: "scribe".into()
         }
     );
+}
+
+#[test]
+fn a_plugin_that_never_answers_is_not_credited_with_the_take() {
+    assert_eq!(outcome_with_a_plugin_that_answers("nothing"), Outcome::Failed);
+}
+
+fn start_modality(compositor: &mut Compositor, root: &Path) -> PathBuf {
+    let path = root.join("modality.jsonl");
+    compositor.set_modality_log(tehuti::modality_log::Recorder::start(
+        FileSink::open(path.clone(), FileSink::DEFAULT_CAP_BYTES).unwrap(),
+        Stamp {
+            elapsed: compositor.start_time.elapsed(),
+            unix_ms: 1,
+        },
+    ));
+    path
+}
+
+fn finish_modality(compositor: &mut Compositor, path: &Path) -> Vec<tehuti::modality_log::SpeechOutcome> {
+    drop(compositor.end_modality_log());
+    std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .filter_map(|line| {
+            match serde_json::from_str::<tehuti::modality_log::Line>(line)
+                .unwrap()
+                .record
+            {
+                tehuti::modality_log::Record::Speech { outcome, .. } => Some(outcome),
+                tehuti::modality_log::Record::SessionStart
+                | tehuti::modality_log::Record::SessionEnd
+                | tehuti::modality_log::Record::Input { .. }
+                | tehuti::modality_log::Record::Fallback { .. }
+                | tehuti::modality_log::Record::GuideChord { .. }
+                | tehuti::modality_log::Record::LevelChanged { .. }
+                | tehuti::modality_log::Record::SurfaceOpened { .. } => None,
+            }
+        })
+        .collect()
+}
+
+fn spoken_in_order(
+    contexts: &[&str],
+    said: &[&str],
+) -> (Vec<tehuti::modality_log::SpeechOutcome>, Vec<Outcome>, String) {
+    let mut session = Session::new();
+    let path = start_modality(&mut session.compositor, session.root.path());
+    session.contexts(contexts);
+    session.focus("editor");
+    for phrase in said {
+        session.say(phrase);
+    }
+    let activity = finish_modality(&mut session.compositor, &path);
+    let notice = session.compositor.visible_notice_text().unwrap_or_default();
+    let outcomes = session
+        .takes()
+        .into_iter()
+        .map(|(_, _, outcome)| outcome)
+        .collect();
+    (activity, outcomes, notice)
+}
+
+const ZOOMING: &str =
+    "app_id = 'editor'\n[zoom]\nin = { key = 'equal', mods = ['ctrl'] }\n[buttons]\n[speech]\n";
+const TYPING: &str =
+    "app_id = 'editor'\nunmatched_speech = 'type'\n[buttons]\n[speech]\n'Save it' = { notify = 'saved' }\n";
+const FUZZY: &str = "app_id = 'editor'\n[buttons]\n[speech]\n'Start Garden.' = { notify = 'garden' }\n[speech_matching]\nfuzzy = true\n";
+
+type PhraseRow = (
+    &'static str,
+    Vec<&'static str>,
+    Vec<&'static str>,
+    Vec<tehuti::modality_log::SpeechOutcome>,
+    Vec<Outcome>,
+);
+
+fn command_rows() -> Vec<PhraseRow> {
+    use tehuti::modality_log::SpeechOutcome::Matched;
+    let verb = |words: &str| Outcome::Verb { verb: words.into() };
+    vec![
+        (
+            "built-in",
+            vec![EDITOR],
+            vec!["stack"],
+            vec![Matched],
+            vec![verb("stack")],
+        ),
+        (
+            "context command",
+            vec![EDITOR],
+            vec!["save it"],
+            vec![Matched],
+            vec![verb("save it")],
+        ),
+        (
+            "launcher",
+            vec![EDITOR],
+            vec!["open notes"],
+            vec![Matched],
+            vec![verb("open notes")],
+        ),
+        (
+            "adjuster",
+            vec![ZOOMING],
+            vec!["zoom"],
+            vec![Matched],
+            vec![verb("zoom")],
+        ),
+        (
+            "volume",
+            vec![EDITOR],
+            vec!["volume"],
+            vec![Matched],
+            vec![verb("volume")],
+        ),
+        (
+            "opens an overlay",
+            vec![EDITOR],
+            vec!["keyboard"],
+            vec![Matched],
+            vec![verb("keyboard")],
+        ),
+        (
+            "closes an overlay",
+            vec![EDITOR],
+            vec!["pop the hood", "pop the hood"],
+            vec![Matched, Matched],
+            vec![verb("pop the hood"), verb("pop the hood")],
+        ),
+    ]
+}
+
+fn unmatched_rows() -> Vec<PhraseRow> {
+    use tehuti::modality_log::SpeechOutcome::{Dictated, Matched, Unmatched};
+    let verb = |words: &str| Outcome::Verb { verb: words.into() };
+    let unmatched = "zebra quartz umbrella";
+    vec![
+        (
+            "unmatched, keyboard closed",
+            vec![EDITOR],
+            vec![unmatched],
+            vec![Unmatched],
+            vec![Outcome::Failed],
+        ),
+        (
+            "unmatched, keyboard open",
+            vec![EDITOR],
+            vec!["keyboard", unmatched],
+            vec![Matched, Dictated],
+            vec![verb("keyboard"), Outcome::Typed],
+        ),
+        (
+            "context typing",
+            vec![TYPING],
+            vec![unmatched],
+            vec![Unmatched],
+            vec![Outcome::Typed],
+        ),
+        (
+            "fuzzy match",
+            vec![FUZZY],
+            vec!["start garden"],
+            vec![Matched],
+            vec![verb("start garden")],
+        ),
+        (
+            "save this as",
+            vec![EDITOR],
+            vec!["save this as notes"],
+            vec![Matched],
+            vec![verb("save this as notes")],
+        ),
+        (
+            "tab left with nothing mapped",
+            vec![EDITOR],
+            vec!["tab left"],
+            vec![Matched],
+            vec![verb("tab left")],
+        ),
+    ]
+}
+
+fn phrase_rows() -> Vec<PhraseRow> {
+    [command_rows(), unmatched_rows()].concat()
+}
+
+#[test]
+fn both_logs_write_what_each_kind_of_phrase_did() {
+    for (name, contexts, said, activity, taken) in phrase_rows() {
+        let (logged, outcomes, _) = spoken_in_order(&contexts, &said);
+        assert_eq!(logged, activity, "{name}: activity log");
+        assert_eq!(outcomes, taken, "{name}: speech log");
+    }
+}
+
+#[test]
+fn saying_save_this_as_is_carried_out_and_logged_as_a_command() {
+    let (logged, outcomes, notice) = spoken_in_order(&[EDITOR], &["save this as notes"]);
+    assert_eq!(notice, "NO FOCUSED WINDOW", "the destination was asked for");
+    assert_eq!(logged, vec![tehuti::modality_log::SpeechOutcome::Matched]);
+    assert_eq!(
+        outcomes,
+        vec![Outcome::Verb {
+            verb: "save this as notes".into()
+        }]
+    );
+}
+
+#[test]
+fn a_phrase_injected_without_a_take_writes_to_neither_log() {
+    let mut session = Session::new();
+    let path = start_modality(&mut session.compositor, session.root.path());
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    session.compositor.say(Text::new("save it".into()).unwrap());
+    assert_eq!(finish_modality(&mut session.compositor, &path), vec![]);
+    assert_eq!(session.takes(), vec![]);
+}
+
+const UNKNOWN: &str = "zebra quartz umbrella";
+const MAIL: &str =
+    "app_id = 'editor'\n[buttons]\n[speech]\n'Delete this mail' = { key = 'delete', confirm = true }\n";
+
+fn open_question() -> tehuti_core::choice::Choice {
+    use tehuti_core::choice::{Choice, Entry};
+    Choice::yes_no("Approve?", Entry::new("Yes"), Entry::new("No"))
+}
+
+fn taken_outcomes(session: &Session) -> Vec<Outcome> {
+    session
+        .takes()
+        .into_iter()
+        .map(|(_, _, outcome)| outcome)
+        .collect()
+}
+
+#[test]
+fn a_phrase_an_open_question_swallows_is_unmatched_in_both_logs() {
+    use tehuti::modality_log::SpeechOutcome::Unmatched;
+    let mut session = Session::new();
+    let path = start_modality(&mut session.compositor, session.root.path());
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    session.compositor.open_choice(open_question());
+    assert!(
+        session
+            .compositor
+            .choice()
+            .is_some_and(tehuti_core::choice::Open::is_open)
+    );
+    session.say(UNKNOWN);
+    assert_eq!(finish_modality(&mut session.compositor, &path), vec![Unmatched]);
+    assert_eq!(taken_outcomes(&session), vec![Outcome::Failed]);
+}
+
+#[test]
+fn a_phrase_the_update_confirmation_swallows_is_unmatched_in_both_logs() {
+    use tehuti::modality_log::SpeechOutcome::{Matched, Unmatched};
+    let mut session = Session::new();
+    let path = start_modality(&mut session.compositor, session.root.path());
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    session
+        .compositor
+        .set_release_info(tehuti_core::update::ReleaseInfo {
+            installed: Some("v1".into()),
+            previous: None,
+            available: Some("v2".into()),
+        });
+    session.say("update");
+    session.press(ButtonName::South);
+    assert!(session.compositor.update_state().confirmation().is_some());
+    session.say(UNKNOWN);
+    assert!(session.compositor.update_state().confirmation().is_some());
+    assert_eq!(
+        finish_modality(&mut session.compositor, &path),
+        vec![Matched, Unmatched]
+    );
+    assert_eq!(
+        taken_outcomes(&session),
+        vec![
+            Outcome::Verb {
+                verb: "update".into()
+            },
+            Outcome::Failed
+        ]
+    );
+}
+
+#[test]
+fn an_unknown_phrase_after_one_that_raised_a_question_is_unmatched_in_both_logs() {
+    use tehuti::modality_log::SpeechOutcome::{Matched, Unmatched};
+    let mut session = Session::new();
+    let path = start_modality(&mut session.compositor, session.root.path());
+    session.contexts(&[MAIL]);
+    session.focus("editor");
+    session.say("delete this mail");
+    session.say(UNKNOWN);
+    assert_eq!(
+        finish_modality(&mut session.compositor, &path),
+        vec![Matched, Unmatched]
+    );
+    assert_eq!(
+        taken_outcomes(&session),
+        vec![
+            Outcome::Verb {
+                verb: "delete this mail".into()
+            },
+            Outcome::Failed
+        ]
+    );
+}
+
+fn shipped_phrases() -> Vec<String> {
+    let mut phrases: Vec<String> = tehuti_core::phrases::command_listing()
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split('\t').nth(1))
+        .flat_map(|cell| cell.split(", "))
+        .map(|words| words.trim_end_matches(" (Norwegian)").replace("<name>", "notes"))
+        .collect();
+    phrases.extend(
+        [
+            "keyboard",
+            "mouse mode",
+            "stack",
+            "type hello",
+            "tab left",
+            "tab right",
+        ]
+        .map(str::to_owned),
+    );
+    phrases
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Listener {
+    Absent,
+    Takes,
+    Declines,
+}
+
+enum Subject {
+    Alone(Session, PathBuf),
+    Listening(PluginRig),
+}
+
+impl Subject {
+    fn new(listener: Listener, source: &str) -> Self {
+        match listener {
+            Listener::Absent => {
+                let mut session = Session::new();
+                let path = start_modality(&mut session.compositor, session.root.path());
+                session.contexts(&[source]);
+                session.focus("notes");
+                Self::Alone(session, path)
+            }
+            Listener::Takes => Self::Listening(PluginRig::new(&["handled"], &[source])),
+            Listener::Declines => Self::Listening(PluginRig::new(&["decline"], &[source])),
+        }
+    }
+
+    fn session(&mut self) -> &mut Session {
+        match self {
+            Self::Alone(session, _) => session,
+            Self::Listening(rig) => &mut rig.session,
+        }
+    }
+
+    fn settled(&mut self, takes: usize) {
+        if let Self::Listening(rig) = self {
+            rig.wait_for_takes(takes);
+        }
+    }
+
+    fn finish(self) -> (Vec<tehuti::modality_log::SpeechOutcome>, Vec<Outcome>) {
+        match self {
+            Self::Alone(mut session, path) => {
+                let activity = finish_modality(&mut session.compositor, &path);
+                (activity, taken_outcomes(&session))
+            }
+            Self::Listening(rig) => rig.finish(),
+        }
+    }
+}
+
+fn prepared_subject(
+    listener: Listener,
+    source: &str,
+    columns: bool,
+    keyboard: bool,
+) -> Result<Subject, proptest::test_runner::TestCaseError> {
+    let mut subject = Subject::new(listener, source);
+    if columns {
+        subject.session().press(ButtonName::Guide);
+    }
+    if keyboard {
+        subject.session().say("keyboard");
+        subject.settled(1);
+        if !subject.session().compositor.on_screen_keyboard().is_open() {
+            return Err(proptest::test_runner::TestCaseError::fail(
+                "the keyboard did not open",
+            ));
+        }
+    }
+    Ok(subject)
+}
+
+fn without_words(outcome: Outcome) -> Outcome {
+    match outcome {
+        Outcome::Verb { .. } => Outcome::Verb { verb: String::new() },
+        kept @ (Outcome::Plugin { .. } | Outcome::Typed | Outcome::Failed | Outcome::Dropped) => kept,
+    }
+}
+
+fn shipped_expectation(
+    preview: &tehuti_core::SpeechPreview,
+    phrase: &str,
+    columns: bool,
+    keyboard: bool,
+) -> (tehuti::modality_log::SpeechOutcome, Outcome) {
+    use tehuti::modality_log::SpeechOutcome::{Dictated, Matched, Unmatched};
+    use tehuti_core::SpeechPreview;
+    let ran = Outcome::Verb { verb: String::new() };
+    match preview {
+        SpeechPreview::Types if keyboard => (Dictated, Outcome::Typed),
+        SpeechPreview::Types if phrase.starts_with("type ") => (Matched, ran),
+        SpeechPreview::Types => (Unmatched, Outcome::Typed),
+        SpeechPreview::Runs(_) => (Matched, ran),
+        SpeechPreview::Plugin(_) => (
+            Matched,
+            Outcome::Plugin {
+                plugin: "scribe".into(),
+            },
+        ),
+        SpeechPreview::Nothing if !keyboard && !columns && ["tab left", "tab right"].contains(&phrase) => {
+            (Matched, ran)
+        }
+        SpeechPreview::Nothing => (Unmatched, Outcome::Failed),
+    }
+}
+
+fn by_hand(
+    mapped: bool,
+    keyboard: bool,
+    listener: Listener,
+) -> (tehuti::modality_log::SpeechOutcome, Outcome) {
+    use tehuti::modality_log::SpeechOutcome::{Dictated, Matched, Unmatched};
+    if keyboard {
+        (Dictated, Outcome::Typed)
+    } else if listener == Listener::Takes {
+        (
+            Matched,
+            Outcome::Plugin {
+                plugin: "scribe".into(),
+            },
+        )
+    } else if mapped {
+        (Matched, Outcome::Verb { verb: String::new() })
+    } else {
+        (Unmatched, Outcome::Failed)
+    }
+}
+
+const NEEDS_MORE_WORDS: [&str; 15] = [
+    "open",
+    "åpne",
+    "work on",
+    "work",
+    "notes on",
+    "notes off",
+    "invoke",
+    "type",
+    "save this as",
+    "workspace",
+    "send to workspace",
+    "send and stay to workspace",
+    "send and stay workspace",
+    "send and stay to",
+    "send and stay",
+];
+
+fn in_a_plain_application(phrase: &str) -> (tehuti::modality_log::SpeechOutcome, Outcome) {
+    use tehuti::modality_log::SpeechOutcome::{Matched, Unmatched};
+    if NEEDS_MORE_WORDS.contains(&phrase) {
+        (Unmatched, Outcome::Failed)
+    } else {
+        (Matched, Outcome::Verb { verb: String::new() })
+    }
+}
+
+fn shipped_by_hand_or_preview(
+    phrase: &str,
+    source: &str,
+    [mapped, columns, keyboard]: [bool; 3],
+    listener: Listener,
+) -> Result<(tehuti::modality_log::SpeechOutcome, Outcome), proptest::test_runner::TestCaseError> {
+    let asked = if listener == Listener::Takes {
+        Listener::Takes
+    } else if mapped || columns || keyboard {
+        Listener::Absent
+    } else {
+        return Ok(in_a_plain_application(phrase));
+    };
+    let mut oracle = prepared_subject(asked, source, columns, keyboard)?;
+    let preview = tehuti_core::preview_speech(&oracle.session().compositor, phrase);
+    Ok(shipped_expectation(&preview, phrase, columns, keyboard))
+}
+
+fn the_logs_after_saying(
+    phrase: &str,
+    generated: bool,
+    [mapped, columns, keyboard]: [bool; 3],
+    listener: Listener,
+) -> Result<(), proptest::test_runner::TestCaseError> {
+    use proptest::prelude::*;
+    let escaped = phrase.replace('\\', "\\\\").replace('"', "\\\"");
+    let source = if mapped {
+        format!("app_id = 'notes'\n[buttons]\n[speech]\n\"{escaped}\" = {{ key = 'enter' }}\n")
+    } else {
+        "app_id = 'notes'\n[buttons]\n[speech]\n".to_owned()
+    };
+    let expected = if generated {
+        by_hand(mapped, keyboard, listener)
+    } else {
+        shipped_by_hand_or_preview(phrase, &source, [mapped, columns, keyboard], listener)?
+    };
+    let mut subject = prepared_subject(listener, &source, columns, keyboard)?;
+    subject.session().say(phrase);
+    let lines = usize::from(keyboard).saturating_add(1);
+    subject.settled(lines);
+    let (activity, taken) = subject.finish();
+    prop_assert_eq!(
+        activity.len(),
+        lines,
+        "one activity line for the phrase: {:?}",
+        activity
+    );
+    prop_assert_eq!(
+        taken.len(),
+        lines,
+        "one speech-log line for the phrase: {:?}",
+        taken
+    );
+    let (activity_line, speech_line) = (activity.last().copied(), taken.last().cloned());
+    prop_assert_eq!(activity_line, Some(expected.0), "activity log for {:?}", phrase);
+    if generated && matches!(expected.1, Outcome::Verb { .. }) {
+        prop_assert_eq!(
+            speech_line,
+            Some(Outcome::Verb { verb: phrase.into() }),
+            "{:?}",
+            phrase
+        );
+    } else {
+        prop_assert_eq!(
+            speech_line.map(without_words),
+            Some(expected.1),
+            "speech log for {:?}",
+            phrase
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn the_log_records_what_the_dispatcher_did() {
+    use proptest::{prelude::*, test_runner::TestRunner};
+
+    let shipped = shipped_phrases();
+    for phrase in &shipped {
+        the_logs_after_saying(phrase, false, [false, false, false], Listener::Absent)
+            .unwrap_or_else(|failure| panic!("shipped phrase {phrase:?}: {failure}"));
+    }
+    let vocabulary = [
+        "zebra", "quartz", "umbrella", "lantern", "velvet", "orchid", "marble", "pebble",
+    ];
+    let phrase = prop_oneof![
+        prop::sample::select(shipped.clone()).prop_map(|phrase| (phrase, false)),
+        (prop::sample::select(vocabulary.to_vec()), "( [a-z]{1,10}){0,3}")
+            .prop_map(|(first, rest)| (format!("{first}{rest}"), true)),
+    ];
+    let listener = prop::sample::select(vec![Listener::Absent, Listener::Takes, Listener::Declines]);
+    TestRunner::new(ProptestConfig::with_cases(36))
+        .run(
+            &(phrase, any::<[bool; 3]>(), listener),
+            |((phrase, generated), switches, listener)| {
+                prop_assume!(!generated || !shipped.contains(&phrase));
+                the_logs_after_saying(&phrase, generated, switches, listener)
+            },
+        )
+        .unwrap();
+}
+
+const NOTES: &str = "app_id = 'notes'\n[buttons]\n[speech]\n'other phrase' = { notify = 'other' }\n";
+const NOTES_TYPING: &str = "app_id = 'notes'\nunmatched_speech = 'type'\n[buttons]\n[speech]\n";
+const NOTES_MAPPED: &str =
+    "app_id = 'notes'\n[buttons]\n[speech]\n'zebra quartz umbrella' = { notify = 'fallback' }\n";
+
+fn write_plugin(replies: &[&str]) -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt as _;
+    const PLUGIN: &str = r"#!/usr/bin/env python3
+import json, sys, time
+from pathlib import Path
+root = Path(__file__).parent
+replies = REPLIES
+count = 0
+json.loads(sys.stdin.readline())
+print(json.dumps({'jsonrpc': '2.0', 'id': 0, 'result': {'protocol_version': 0, 'encoding': 'json', 'events': ['speech']}}), flush=True)
+for line in sys.stdin:
+    message = json.loads(line)
+    if 'id' in message and message.get('method') == 'speech':
+        kind = replies[min(count, len(replies) - 1)]
+        count += 1
+        if kind.startswith('late_'):
+            kind = kind[5:]
+            while not (root / 'gate').exists():
+                time.sleep(0.01)
+        if kind == 'handled':
+            print(json.dumps({'jsonrpc': '2.0', 'id': message['id'], 'result': {'handled': True}}), flush=True)
+        elif kind == 'decline':
+            print(json.dumps({'jsonrpc': '2.0', 'id': message['id'], 'result': []}), flush=True)
+";
+    let directory = tempfile::tempdir().unwrap();
+    let executable = directory.path().join("plugin.py");
+    std::fs::write(
+        &executable,
+        PLUGIN.replace("REPLIES", &serde_json::to_string(replies).unwrap()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        directory.path().join("plugin.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "id": "scribe", "executable": "plugin.py", "app_ids": ["notes"],
+            "events": ["speech"], "start": "always", "permissions": []
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    directory
+}
+
+struct PluginRig {
+    session: Session,
+    event_loop: smithay::reexports::calloop::EventLoop<'static, Compositor>,
+    directory: tempfile::TempDir,
+    modality: PathBuf,
+}
+
+impl PluginRig {
+    fn new(replies: &[&str], contexts: &[&str]) -> Self {
+        let directory = write_plugin(replies);
+        let mut session = Session::new();
+        let modality = start_modality(&mut session.compositor, session.root.path());
+        let mut event_loop = smithay::reexports::calloop::EventLoop::<Compositor>::try_new().unwrap();
+        session
+            .compositor
+            .set_plugins(tehuti::plugins::install(&event_loop, directory.path(), |state| state).unwrap());
+        session.contexts(contexts);
+        session.focus("notes");
+        let deadline = Instant::now().checked_add(Duration::from_secs(10)).unwrap();
+        while session.compositor.initialized_plugins() == 0 {
+            assert!(Instant::now() < deadline, "the plugin never initialized");
+            event_loop
+                .dispatch(Duration::from_millis(5), &mut session.compositor)
+                .unwrap();
+            session.compositor.handle(&Event::Tick {
+                elapsed: Duration::from_millis(5),
+            });
+        }
+        Self {
+            session,
+            event_loop,
+            directory,
+            modality,
+        }
+    }
+
+    fn pump(&mut self) {
+        self.event_loop
+            .dispatch(Duration::from_millis(5), &mut self.session.compositor)
+            .unwrap();
+        self.session.compositor.handle(&Event::Tick {
+            elapsed: Duration::from_millis(5),
+        });
+    }
+
+    fn wait_for_takes(&mut self, count: usize) {
+        let deadline = Instant::now().checked_add(Duration::from_secs(10)).unwrap();
+        while self.session.takes().len() < count {
+            assert!(Instant::now() < deadline, "the takes never settled");
+            self.pump();
+        }
+    }
+
+    fn open_gate(&self) {
+        std::fs::write(self.directory.path().join("gate"), "open").unwrap();
+    }
+
+    fn finish(mut self) -> (Vec<tehuti::modality_log::SpeechOutcome>, Vec<Outcome>) {
+        let activity = finish_modality(&mut self.session.compositor, &self.modality);
+        let outcomes = self
+            .session
+            .takes()
+            .into_iter()
+            .map(|(_, _, outcome)| outcome)
+            .collect();
+        (activity, outcomes)
+    }
+}
+
+#[test]
+fn both_logs_write_what_a_plugin_did_with_a_phrase() {
+    use tehuti::modality_log::SpeechOutcome::{Matched, Unmatched};
+    let unmatched = "zebra quartz umbrella";
+    let mapped = Outcome::Verb {
+        verb: unmatched.into(),
+    };
+    let rows = [
+        (
+            "takes",
+            "handled",
+            NOTES,
+            vec![Matched],
+            vec![Outcome::Plugin {
+                plugin: "scribe".into(),
+            }],
+        ),
+        (
+            "declines with a fallback",
+            "decline",
+            NOTES_MAPPED,
+            vec![Matched],
+            vec![mapped],
+        ),
+        (
+            "declines without a fallback",
+            "decline",
+            NOTES,
+            vec![Unmatched],
+            vec![Outcome::Failed],
+        ),
+        (
+            "stays silent",
+            "silent",
+            NOTES,
+            vec![Unmatched],
+            vec![Outcome::Failed],
+        ),
+        (
+            "declines and leaves the context to type",
+            "decline",
+            NOTES_TYPING,
+            vec![Unmatched],
+            vec![Outcome::Typed],
+        ),
+    ];
+    for (name, reply, context, activity, taken) in rows {
+        let mut rig = PluginRig::new(&[reply], &[context]);
+        rig.session.say(unmatched);
+        if reply == "silent" {
+            rig.pump();
+            rig.session.compositor.handle(&Event::Tick {
+                elapsed: tehuti_core::plugin::SPEECH_BUDGET.saturating_add(Duration::from_secs(1)),
+            });
+        }
+        rig.wait_for_takes(1);
+        let (logged, outcomes) = rig.finish();
+        assert_eq!(logged, activity, "{name}: activity log");
+        assert_eq!(outcomes, taken, "{name}: speech log");
+    }
+}
+
+#[test]
+fn a_keyboard_opened_while_a_plugin_thinks_does_not_turn_an_empty_decline_into_typing() {
+    use tehuti::modality_log::SpeechOutcome::{Matched, Unmatched};
+    let mut rig = PluginRig::new(&["late_decline"], &[NOTES]);
+    rig.session.say("zebra quartz umbrella");
+    rig.session.say("keyboard");
+    assert!(rig.session.compositor.on_screen_keyboard().is_open());
+    rig.open_gate();
+    rig.wait_for_takes(2);
+    let (logged, outcomes) = rig.finish();
+    assert_eq!(logged, vec![Matched, Unmatched]);
+    assert_eq!(
+        outcomes,
+        vec![
+            Outcome::Verb {
+                verb: "keyboard".into()
+            },
+            Outcome::Failed
+        ]
+    );
+}
+
+#[test]
+fn identical_phrases_settle_each_with_their_own_outcome() {
+    use tehuti::modality_log::SpeechOutcome::{Matched, Unmatched};
+    let phrase = "zebra quartz umbrella";
+    for admitted_first in [true, false] {
+        let mut rig = PluginRig::new(&["late_handled", "late_decline"], &[NOTES]);
+        if admitted_first {
+            rig.session.say(phrase);
+            rig.session.compositor.say(Text::new(phrase.into()).unwrap());
+        } else {
+            rig.session.compositor.say(Text::new(phrase.into()).unwrap());
+            rig.session.say(phrase);
+        }
+        rig.pump();
+        rig.open_gate();
+        rig.wait_for_takes(1);
+        for _ in 0..40 {
+            rig.pump();
+        }
+        let (logged, outcomes) = rig.finish();
+        let (activity, taken) = if admitted_first {
+            (
+                vec![Matched],
+                vec![Outcome::Plugin {
+                    plugin: "scribe".into(),
+                }],
+            )
+        } else {
+            (vec![Unmatched], vec![Outcome::Failed])
+        };
+        assert_eq!(logged, activity, "admitted first = {admitted_first}");
+        assert_eq!(outcomes, taken, "admitted first = {admitted_first}");
+    }
 }
 
 type GroupSummary = (Option<String>, Vec<(Option<String>, u64)>);

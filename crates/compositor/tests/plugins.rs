@@ -272,17 +272,16 @@ for line in sys.stdin:
                 unix_ms: 1,
             },
         ));
-        for input in [
-            SpeechInput::Available,
-            SpeechInput::Press,
-            SpeechInput::Release,
-            SpeechInput::Transcript {
-                session: 0,
-                text: tehuti_protocol::Text::new("contrast".into()).unwrap(),
-            },
-        ] {
-            harness.compositor.speech_input(input);
-        }
+        harness.compositor.speech_input(SpeechInput::Available);
+        harness.compositor.speech_input(SpeechInput::Press);
+        harness.compositor.handle(&Event::Tick {
+            elapsed: Duration::from_millis(300),
+        });
+        harness.compositor.speech_input(SpeechInput::Release);
+        harness.compositor.speech_input(SpeechInput::Transcript {
+            session: 0,
+            text: tehuti_protocol::Text::new("contrast".into()).unwrap(),
+        });
         drop(harness.compositor.end_modality_log());
         let outcomes: Vec<SpeechOutcome> = std::fs::read_to_string(&path)
             .unwrap()
@@ -483,6 +482,7 @@ for line in sys.stdin:
             | Effect::TranscriptReceived { .. }
             | Effect::GuideChord { .. }
             | Effect::SpeechRouted { .. }
+            | Effect::SaveDestination { .. }
             | Effect::ApplyUpdate
             | Effect::ApplyRollback
             | Effect::RestartIntoUpdate
