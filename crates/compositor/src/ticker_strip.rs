@@ -56,7 +56,7 @@ impl Strip {
             .map(entry_width)
             .fold(0usize, usize::saturating_add)
             .saturating_add(ENTRY_GAP.saturating_mul(entries.len().saturating_sub(1)));
-        crate::text_faults::begin(Surface::Ticker);
+        let _pass = crate::text_faults::begin(Surface::Ticker);
         let mut strip = Self {
             font,
             width,
@@ -496,7 +496,7 @@ mod tests {
     }
 
     fn faults_after(text: &str, width: usize) -> Vec<crate::text_faults::Kind> {
-        crate::text_faults::begin(Surface::Ticker);
+        let _pass = crate::text_faults::begin(Surface::Ticker);
         let mut strip = Strip {
             font: tehuti_core::bar::Font::Bitmap,
             width,

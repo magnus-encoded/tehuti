@@ -58,15 +58,10 @@ impl Buffer {
             .as_ref()
             .is_none_or(|shown| &shown.gauge != gauge || shown.zoom_directions != directions)
         {
-            self.cached = raster_for(gauge, directions).map(|pixels| CachedGauge {
+            self.cached = raster_for(gauge, directions).map(|drawing| CachedGauge {
                 gauge: gauge.clone(),
                 zoom_directions: directions,
-                buffer: crate::screen_buffer::text(
-                    crate::text_faults::Surface::Adjuster,
-                    &pixels,
-                    (WIDTH, HEIGHT),
-                    1,
-                ),
+                buffer: crate::screen_buffer::text(&drawing, (WIDTH, HEIGHT), 1),
             });
         }
         let Some(CachedGauge { buffer, .. }) = &self.cached else {
@@ -93,10 +88,10 @@ impl Buffer {
 
 #[must_use]
 pub fn raster(gauge: &Gauge) -> Option<Vec<u8>> {
-    raster_for(gauge, gauge.is_zoom().then_some((true, true)))
+    raster_for(gauge, gauge.is_zoom().then_some((true, true))).map(crate::screen_buffer::Judged::into_bytes)
 }
 
-fn raster_for(gauge: &Gauge, zoom_directions: Option<(bool, bool)>) -> Option<Vec<u8>> {
+fn raster_for(gauge: &Gauge, zoom_directions: Option<(bool, bool)>) -> Option<crate::screen_buffer::Judged> {
     let mut canvas =
         crate::settings::canvas::Canvas::named((WIDTH, HEIGHT), crate::text_faults::Surface::Adjuster)?;
     canvas.reference(280, 224);
@@ -109,7 +104,7 @@ fn raster_for(gauge: &Gauge, zoom_directions: Option<(bool, bool)>) -> Option<Ve
         canvas.text(16, 108, "-  ZOOM OUT", 2, if has_out { foreground } else { dim });
         canvas.text(16, 184, "DPAD: ZOOM", 1, foreground);
         canvas.text(16, 198, "SOUTH / EAST: CLOSE", 1, foreground);
-        return Some(canvas.pixels);
+        return Some(canvas.finish());
     }
     canvas.rectangle(TRACK_X, TRACK_Y, TRACK_W, TRACK_H, [80, 80, 80, 255]);
     let range = i64::from(gauge.maximum()).saturating_sub(i64::from(gauge.minimum()));
@@ -134,7 +129,7 @@ fn raster_for(gauge: &Gauge, zoom_directions: Option<(bool, bool)>) -> Option<Ve
     };
     canvas.text(16, 184, adjust_hint, 1, foreground);
     canvas.text(16, 198, "SOUTH: KEEP  EAST: REVERT", 1, foreground);
-    Some(canvas.pixels)
+    Some(canvas.finish())
 }
 
 #[cfg(test)]

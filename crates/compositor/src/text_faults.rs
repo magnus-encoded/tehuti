@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const INK_MIN: u8 = 16;
 
-const UNJUDGED: &str = "drawn without a judged canvas";
+pub const UNJUDGED: &str = "drawn without a judged canvas";
 
 pub const INK_SOLID: u8 = 128;
 
@@ -86,11 +86,46 @@ type Log = BTreeMap<Surface, BTreeMap<Kind, BTreeSet<String>>>;
 
 thread_local! {
     static LOG: RefCell<Log> = const { RefCell::new(BTreeMap::new()) };
+    static DRAWN: RefCell<BTreeSet<Surface>> = const { RefCell::new(BTreeSet::new()) };
 }
 
-pub fn begin(surface: Surface) {
+#[derive(Debug)]
+pub struct Pass(Surface);
+
+impl Pass {
+    #[must_use]
+    pub const fn surface(&self) -> Surface {
+        self.0
+    }
+}
+
+pub fn begin(surface: Surface) -> Pass {
     LOG.with_borrow_mut(|log| {
         let _previous = log.insert(surface, BTreeMap::new());
+    });
+    Pass(surface)
+}
+
+pub fn resume(surface: Surface) -> Pass {
+    LOG.with_borrow_mut(|log| {
+        let _kept = log.entry(surface).or_default();
+    });
+    Pass(surface)
+}
+
+#[cfg(test)]
+pub(crate) fn forget_all() {
+    LOG.with_borrow_mut(BTreeMap::clear);
+    DRAWN.with_borrow_mut(BTreeSet::clear);
+}
+
+pub fn drawn(surface: Surface, now: bool) {
+    DRAWN.with_borrow_mut(|set| {
+        if now {
+            let _new = set.insert(surface);
+        } else {
+            let _old = set.remove(&surface);
+        }
     });
 }
 
@@ -101,13 +136,6 @@ pub fn note(surface: Surface, kind: Kind, text: &str) {
             let _new = texts.insert(text.to_owned());
         }
     });
-}
-
-pub fn sealed(surface: Surface) {
-    let judged = LOG.with_borrow(|log| log.contains_key(&surface));
-    if !judged {
-        note(surface, Kind::Unjudged, UNJUDGED);
-    }
 }
 
 fn listed(log: &Log, surface: Surface) -> Vec<Fault> {
@@ -135,10 +163,16 @@ pub fn scene(shown: impl Fn(Surface) -> bool) -> Vec<serde_json::Value> {
     LOG.with_borrow(|log| {
         Surface::ALL
             .into_iter()
-            .filter(|surface| shown(*surface))
+            .filter(|surface| {
+                if *surface == Surface::Ticker {
+                    DRAWN.with_borrow(|set| set.contains(surface))
+                } else {
+                    shown(*surface)
+                }
+            })
             .flat_map(|surface| {
                 let mut faults = listed(log, surface);
-                if !log.contains_key(&surface) {
+                if surface != Surface::Ticker && !log.contains_key(&surface) {
                     faults.push(Fault {
                         surface,
                         text: UNJUDGED.to_owned(),
@@ -165,11 +199,11 @@ mod tests {
 
     #[test]
     fn a_new_drawing_forgets_the_old_list_and_a_repeat_is_listed_once() {
-        begin(Surface::Notice);
+        let _pass = begin(Surface::Notice);
         note(Surface::Notice, Kind::Cut, "text");
         note(Surface::Notice, Kind::Cut, "text");
         assert_eq!(faults_of(Surface::Notice).len(), 1, "one entry");
-        begin(Surface::Notice);
+        let _again = begin(Surface::Notice);
         assert!(faults_of(Surface::Notice).is_empty(), "forgotten");
     }
 
@@ -180,14 +214,43 @@ mod tests {
             entries,
             vec![serde_json::json!({"surface": "adjuster", "text": UNJUDGED, "fault": "unjudged"})]
         );
-        begin(Surface::Adjuster);
+        let _pass = begin(Surface::Adjuster);
         assert!(scene(|surface| surface == Surface::Adjuster).is_empty(), "begun");
     }
 
     #[test]
+    fn the_ticker_is_listed_only_while_the_bar_draws_it_and_is_never_unjudged() {
+        drawn(Surface::Ticker, false);
+        assert!(
+            scene(|_| true).iter().all(|entry| entry["surface"] != "ticker"),
+            "no room"
+        );
+        drawn(Surface::Ticker, true);
+        let _pass = begin(Surface::Ticker);
+        note(Surface::Ticker, Kind::Missing, "x");
+        let listed = scene(|surface| surface == Surface::Ticker);
+        assert_eq!(listed.len(), 1);
+        drawn(Surface::Ticker, false);
+    }
+
+    #[test]
+    fn resuming_a_drawing_keeps_what_it_found() {
+        let _first = begin(Surface::Choice);
+        let resumed = resume(Surface::Choice);
+        assert_eq!(resumed.surface(), Surface::Choice);
+        note(Surface::Choice, Kind::Cut, "kept");
+        let _again = resume(Surface::Choice);
+        assert_eq!(
+            faults_of(Surface::Choice).len(),
+            1,
+            "resuming keeps what was found"
+        );
+    }
+
+    #[test]
     fn the_scene_lists_only_the_surfaces_on_screen() {
-        begin(Surface::Bar);
-        begin(Surface::Settings);
+        let _bar = begin(Surface::Bar);
+        let _settings = begin(Surface::Settings);
         note(Surface::Bar, Kind::Missing, "a");
         note(Surface::Settings, Kind::Missing, "b");
         let entries = scene(|surface| surface == Surface::Bar);

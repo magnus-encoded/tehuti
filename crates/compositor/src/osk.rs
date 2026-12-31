@@ -168,7 +168,7 @@ fn raster(keyboard: &Keyboard, width: i32, height: i32, scale: i32) -> Option<Me
     let row_height = usize::try_from(tehuti_core::bar::HEIGHT)
         .ok()?
         .saturating_mul(unit);
-    crate::text_faults::begin(Surface::Keyboard);
+    let pass = crate::text_faults::begin(Surface::Keyboard);
     let mut canvas = Canvas {
         width: width_usize,
         height: height_usize,
@@ -205,12 +205,8 @@ fn raster(keyboard: &Keyboard, width: i32, height: i32, scale: i32) -> Option<Me
             canvas.text(start, top, right, row_height, &text, glyph);
         }
     }
-    Some(crate::screen_buffer::text(
-        Surface::Keyboard,
-        &canvas.pixels,
-        (width, height),
-        scale,
-    ))
+    let drawing = crate::screen_buffer::Judged::new(pass, canvas.pixels);
+    Some(crate::screen_buffer::text(&drawing, (width, height), scale))
 }
 
 /// The visible draft row, with character offsets relative to its text.
@@ -420,7 +416,7 @@ mod tests {
     }
 
     fn bare(width: usize) -> Canvas {
-        crate::text_faults::begin(Surface::Keyboard);
+        let _pass = crate::text_faults::begin(Surface::Keyboard);
         Canvas {
             width,
             height: 40,

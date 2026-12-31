@@ -102,9 +102,8 @@ impl Wallpaper {
             }
         }
         let buffer = crate::screen_buffer::picture(
-            pixels.as_raw(),
+            &pixels,
             Fourcc::Abgr8888,
-            (size.w, size.h),
             Some(vec![Rectangle::from_size((size.w, size.h).into())]),
         );
         let _previous = self.buffers.insert((size.w, size.h), buffer.clone());

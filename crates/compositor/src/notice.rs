@@ -67,10 +67,10 @@ pub fn marked_notice_buffer(text: &str, marked_line: Option<usize>) -> MemoryRen
         );
         if marker == Some(row) {
             let centre = (line_width.saturating_add(2 * PADDING), top.saturating_add(14));
-            draw_dot(&mut canvas.pixels, width, centre);
+            draw_dot(canvas.pixels_mut(), width, centre);
         }
     }
-    crate::screen_buffer::text(Surface::Notice, &canvas.pixels, size, 1)
+    crate::screen_buffer::text(&canvas.finish(), size, 1)
 }
 
 fn indented(line: &str) -> (usize, &str) {
@@ -99,9 +99,13 @@ fn draw_dot(pixels: &mut [u8], width: usize, centre: (usize, usize)) {
     }
 }
 
+fn image_of(pixels: Vec<u8>, side: u32) -> image::RgbaImage {
+    image::RgbaImage::from_raw(side, side, pixels).unwrap_or_else(|| image::RgbaImage::new(side, side))
+}
+
 fn mouse_notice_buffer() -> MemoryRenderBuffer {
     let pixels = mouse_notice_pixels().unwrap_or_else(|| vec![0; 48 * 48 * 4]);
-    crate::screen_buffer::picture(&pixels, Fourcc::Argb8888, (48, 48), None)
+    crate::screen_buffer::picture(&image_of(pixels, 48), Fourcc::Argb8888, None)
 }
 
 fn mouse_notice_pixels() -> Option<Vec<u8>> {
@@ -173,5 +177,5 @@ pub fn cursor_buffer() -> MemoryRenderBuffer {
             }
         }
     }
-    crate::screen_buffer::picture(&pixels, Fourcc::Argb8888, (24, 24), None)
+    crate::screen_buffer::picture(&image_of(pixels, 24), Fourcc::Argb8888, None)
 }

@@ -21,6 +21,11 @@ pub const fn invisible(character: char) -> bool {
 }
 
 #[must_use]
+pub fn key_symbol(character: char) -> Option<[u8; 8]> {
+    crate::key_symbols::glyph(character)
+}
+
+#[must_use]
 pub fn has_bitmap(character: char) -> bool {
     table(character, true).is_some()
 }
@@ -85,7 +90,7 @@ mod tests {
             !crate::text_faults::faults_of(Surface::Keyboard).is_empty(),
             "noted"
         );
-        crate::text_faults::begin(Surface::Keyboard);
+        let _pass = crate::text_faults::begin(Surface::Keyboard);
         let selector = bitmap(Surface::Keyboard, '\u{fe0f}', "label");
         assert_eq!(selector, [0; 8], "blank");
         assert!(

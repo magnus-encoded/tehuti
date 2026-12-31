@@ -432,6 +432,30 @@ mod tests {
     }
 
     #[test]
+    fn shortened_text_ends_in_the_ellipsis_character_and_never_in_periods() {
+        let long = "STEELSERIES ARCTIS NOVA PRO WIRELESS MONO HEADSET EDITION";
+        let limit = text_width_limit(100);
+        let measure = |line: &str| tile_text_width(line, 8);
+        let fit = ellipsize(long, limit, measure);
+        assert!(fit.ends_with('\u{2026}') && !fit.contains(".."), "{fit}");
+        let lines = wrap(long, limit, 2, measure);
+        assert!(
+            lines.last().is_some_and(|line| line.ends_with('\u{2026}')),
+            "{lines:?}"
+        );
+        assert!(lines.iter().all(|line| !line.contains("..")), "{lines:?}");
+        let narrow = wrap("MMMMMMMMMMMMMMMM", measure("M"), 1, measure);
+        assert!(narrow.iter().all(|line| !line.contains("..")), "{narrow:?}");
+        let labels = page_label(long, "OFF", &["HEARS ITSELF"]);
+        assert!(labels.iter().all(|line| !line.contains("..")), "{labels:?}");
+        assert_eq!(
+            ellipsize("A path ending in ..", 10_000, measure),
+            "A path ending in ..",
+            "kept as written"
+        );
+    }
+
+    #[test]
     fn a_long_name_gives_way_to_its_state_and_source() {
         let long = "STEELSERIES ARCTIS NOVA PRO WIRELESS MONO HEADSET EDITION";
         let lines = page_label(long, "OFF", &["HEARS ITSELF"]);

@@ -128,12 +128,12 @@ impl Buffer {
                 || previous.size != size
                 || previous.scale != scale
         }) {
-            self.cached = raster_with_icons(list, family, size, scale, &self.icons).map(|pixels| Artwork {
+            self.cached = raster_with_icons(list, family, size, scale, &self.icons).map(|drawing| Artwork {
                 list: list.clone(),
                 family,
                 size,
                 scale,
-                buffer: crate::screen_buffer::text(Surface::Launcher, &pixels, size, 1),
+                buffer: crate::screen_buffer::text(&drawing, size, 1),
             });
         }
         let Some(Artwork { buffer, .. }) = &self.cached else {
@@ -166,7 +166,7 @@ pub fn raster(list: &List, family: PadFamily, size: (i32, i32)) -> Option<Vec<u8
 /// Like [`raster`], for an output whose integer `scale` also scales the bar.
 #[must_use]
 pub fn raster_scaled(list: &List, family: PadFamily, size: (i32, i32), scale: i32) -> Option<Vec<u8>> {
-    raster_with_icons(list, family, size, scale, &[])
+    raster_with_icons(list, family, size, scale, &[]).map(crate::screen_buffer::Judged::into_bytes)
 }
 
 fn raster_with_icons(
@@ -175,7 +175,7 @@ fn raster_with_icons(
     size: (i32, i32),
     scale: i32,
     icons: &[Option<image::DynamicImage>],
-) -> Option<Vec<u8>> {
+) -> Option<crate::screen_buffer::Judged> {
     if !list.is_open() {
         return None;
     }
@@ -197,11 +197,11 @@ fn raster_with_icons(
             .checked_mul(stride)?
             .checked_add(usize::try_from(left).ok()?.checked_mul(4)?)?;
         output
-            .pixels
+            .pixels_mut()
             .get_mut(target..target.checked_add(row_bytes)?)?
-            .copy_from_slice(canvas.pixels.get(source..source.checked_add(row_bytes)?)?);
+            .copy_from_slice(canvas.pixels().get(source..source.checked_add(row_bytes)?)?);
     }
-    Some(output.pixels)
+    Some(output.finish())
 }
 
 fn content_height(list: &List) -> usize {
@@ -647,7 +647,7 @@ fn hint(canvas: &mut Canvas, x: usize, y: usize, hint: &(Piece, &str), family: P
             }
             Shape::Disc(letter) => {
                 disc(canvas, x, y, colour, false);
-                let before = canvas.trace.then(|| canvas.pixels.clone());
+                let before = canvas.trace.then(|| canvas.pixels().to_vec());
                 canvas.centred(disc_centre(x, y), &letter.to_string(), 20, [20, 20, 20, 255]);
                 if let Some(before) = before {
                     canvas.record_glyph(&before, (x, y, 28));

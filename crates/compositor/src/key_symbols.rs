@@ -1,5 +1,5 @@
 #[must_use]
-pub fn glyph(character: char) -> Option<[u8; 8]> {
+pub(super) fn glyph(character: char) -> Option<[u8; 8]> {
     rows(character).map(bits)
 }
 

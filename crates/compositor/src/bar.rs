@@ -518,7 +518,8 @@ fn raster(
     strip: Option<&crate::ticker_strip::Strip>,
 ) -> Option<MemoryRenderBuffer> {
     let height_usize = usize::try_from(height).ok()?;
-    crate::text_faults::begin(Surface::Bar);
+    let pass = crate::text_faults::begin(Surface::Bar);
+    crate::text_faults::drawn(Surface::Ticker, false);
     let mut canvas = Canvas {
         font: key.font,
         width: layout.width,
@@ -561,9 +562,9 @@ fn raster(
             crate::text_faults::note(Surface::Bar, crate::text_faults::Kind::Hidden, &segment.text);
         }
     }
+    let drawing = crate::screen_buffer::Judged::new(pass, canvas.pixels);
     Some(crate::screen_buffer::text(
-        Surface::Bar,
-        &canvas.pixels,
+        &drawing,
         (key.width, height),
         key.scale,
     ))
@@ -1078,6 +1079,7 @@ impl Canvas {
         if end.saturating_sub(start) < TICKER_MIN_WIDTH.saturating_mul(unit) || unit == 0 {
             return;
         }
+        crate::text_faults::drawn(Surface::Ticker, true);
         let zoom = unit.saturating_mul(TICKER_ZOOM);
         let height = crate::ticker_strip::HEIGHT.saturating_mul(zoom);
         let top = self.height.saturating_sub(height) / 2;
@@ -1138,7 +1140,7 @@ mod tests {
     }
 
     fn bare(width: usize) -> Canvas {
-        crate::text_faults::begin(Surface::Bar);
+        let _pass = crate::text_faults::begin(Surface::Bar);
         Canvas {
             font: tehuti_core::bar::Font::Bitmap,
             width,

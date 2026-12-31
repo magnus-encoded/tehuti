@@ -464,11 +464,11 @@ fn draw(
             canvas.footer(hint, 654, CYAN);
         }
     }
-    Some(finish(&canvas, size))
+    Some(finish(canvas, size))
 }
 
-fn finish(canvas: &Canvas, size: (i32, i32)) -> MemoryRenderBuffer {
-    crate::screen_buffer::text(Surface::Settings, &canvas.pixels, size, 1)
+fn finish(canvas: Canvas, size: (i32, i32)) -> MemoryRenderBuffer {
+    crate::screen_buffer::text(&canvas.finish(), size, 1)
 }
 
 #[cfg(test)]

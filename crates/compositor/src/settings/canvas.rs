@@ -1,9 +1,8 @@
 //! Native-resolution coverage rasterisation for settings artwork.
 
 use core::time::Duration;
-use std::collections::HashSet;
 
-use crate::text_faults::{INK_MIN, INK_SOLID, Kind, Surface, note, on_edge};
+use crate::text_faults::{INK_MIN, INK_SOLID, Kind, Pass, Surface, note, on_edge};
 use fontdue::{
     Font, FontSettings,
     layout::{CoordinateSystem, Layout, LayoutSettings, TextStyle},
@@ -24,7 +23,8 @@ pub(super) enum Arrow {
     reason = "the canvas is shared by desktop shell artwork"
 )]
 pub(crate) struct Canvas {
-    pub(crate) pixels: Vec<u8>,
+    pixels: Vec<u8>,
+    pass: Pass,
     pub(crate) trace: bool,
     pub(crate) glyphs: Vec<serde_json::Value>,
     width: usize,
@@ -52,11 +52,31 @@ pub(super) static FONT: std::sync::LazyLock<Option<Font>> = std::sync::LazyLock:
 )]
 impl Canvas {
     pub(crate) fn named(size: (i32, i32), surface: Surface) -> Option<Self> {
-        crate::text_faults::begin(surface);
-        Self::continuing(size, surface)
+        Self::with_pass(size, crate::text_faults::begin(surface))
     }
 
     pub(crate) fn continuing(size: (i32, i32), surface: Surface) -> Option<Self> {
+        Self::with_pass(size, crate::text_faults::resume(surface))
+    }
+
+    pub(crate) fn pixels(&self) -> &[u8] {
+        &self.pixels
+    }
+
+    pub(crate) fn pixels_mut(&mut self) -> &mut [u8] {
+        &mut self.pixels
+    }
+
+    pub(crate) fn replace_pixels(&mut self, pixels: Vec<u8>) {
+        self.pixels = pixels;
+    }
+
+    pub(crate) fn finish(self) -> crate::screen_buffer::Judged {
+        crate::screen_buffer::Judged::new(self.pass, self.pixels)
+    }
+
+    fn with_pass(size: (i32, i32), pass: Pass) -> Option<Self> {
+        let surface = pass.surface();
         let width = usize::try_from(size.0).ok().filter(|value| *value > 0)?;
         let height = usize::try_from(size.1).ok().filter(|value| *value > 0)?;
         let length = width.checked_mul(height)?.checked_mul(4)?;
@@ -70,6 +90,7 @@ impl Canvas {
             scale: (width as f32 / 1280.0, height as f32 / 720.0),
             font,
             surface,
+            pass,
         })
     }
 
@@ -100,7 +121,7 @@ impl Canvas {
         let pixels = size as f32 * self.scale.1;
         let width: f32 = text
             .chars()
-            .map(|character| self.font.metrics(character, pixels).advance_width.ceil())
+            .map(|character| advance(self.font, character, pixels))
             .sum();
         (width / self.scale.0).round() as usize
     }
@@ -148,6 +169,10 @@ impl Canvas {
         judge.report(self.surface);
     }
 
+    fn is_mark(&self, character: char, pixels: f32) -> bool {
+        self.font.metrics(character, pixels).advance_width < 0.5
+    }
+
     fn lead(&self, runs: &[(&str, [u8; 4])], pixels: f32) -> f32 {
         runs.iter()
             .flat_map(|(text, _)| text.chars())
@@ -160,7 +185,7 @@ impl Canvas {
 
     fn symbol(font: &Font, character: char) -> Option<[u8; 8]> {
         (font.lookup_glyph_index(character) == 0)
-            .then(|| crate::key_symbols::glyph(character))
+            .then(|| crate::glyph_ink::key_symbol(character))
             .flatten()
     }
 
@@ -211,12 +236,16 @@ impl Canvas {
                     self.blend(column, row, glyph.user_data, f32::from(alpha) / 255.0);
                 }
             }
-            judge.glyph_done();
+            if self.is_mark(glyph.parent, pixels) {
+                judge.mark_done();
+            } else {
+                judge.glyph_done();
+            }
         }
         pen + runs
             .iter()
             .flat_map(|(text, _)| text.chars())
-            .map(|character| self.font.metrics(character, pixels).advance_width.ceil())
+            .map(|character| advance(self.font, character, pixels))
             .sum::<f32>()
     }
 
@@ -269,7 +298,7 @@ impl Canvas {
     pub(crate) fn covers(character: char) -> bool {
         FONT.as_ref()
             .is_some_and(|font| font.lookup_glyph_index(character) != 0)
-            || crate::key_symbols::glyph(character).is_some()
+            || crate::glyph_ink::key_symbol(character).is_some()
     }
 
     fn character_width(font: &Font, character: char, pixels: f32) -> (f32, f32) {
@@ -279,7 +308,7 @@ impl Canvas {
         let metrics = font.metrics(character, pixels);
         (
             metrics.xmin as f32 + metrics.width as f32,
-            metrics.advance_width.ceil(),
+            advance(font, character, pixels),
         )
     }
 
@@ -305,7 +334,7 @@ impl Canvas {
     ) {
         let pixels = size as f32 * self.scale.1;
         let width = (bounds.2 as f32).mul_add(self.scale.0, -self.lead(runs, pixels));
-        let ellipsis = self.font.metrics('…', pixels).advance_width.ceil();
+        let ellipsis = advance(self.font, '…', pixels);
         let mut characters = Vec::new();
         let mut advance = 0.0;
         let mut prefix = 0;
@@ -429,7 +458,11 @@ impl Canvas {
                     self.blend(column, row, glyph.user_data, f32::from(alpha) / 255.0);
                 }
             }
-            judge.glyph_done();
+            if self.is_mark(glyph.parent, size as f32 * self.scale.1) {
+                judge.mark_done();
+            } else {
+                judge.glyph_done();
+            }
         }
         judge.report(self.surface);
     }
@@ -876,30 +909,32 @@ impl Canvas {
     }
 }
 
+type Bounds = (usize, usize, usize, usize);
+
 /// Judges the ink of one text as it is drawn; the rules are in docs/text-faults.md.
 struct Judge<'text> {
     whole: &'text [(&'text str, [u8; 4])],
     lost: bool,
     touching: bool,
     overlap: bool,
-    previous: HashSet<(usize, usize)>,
-    previous_right: usize,
-    current: HashSet<(usize, usize)>,
-    current_right: usize,
+    previous: Vec<(usize, usize)>,
+    previous_box: Option<Bounds>,
+    current: Vec<(usize, usize)>,
+    current_box: Option<Bounds>,
     begins: Option<usize>,
 }
 
 impl<'text> Judge<'text> {
-    fn new(whole: &'text [(&'text str, [u8; 4])]) -> Self {
+    const fn new(whole: &'text [(&'text str, [u8; 4])]) -> Self {
         Self {
             whole,
             lost: false,
             touching: false,
             overlap: false,
-            previous: HashSet::new(),
-            previous_right: 0,
-            current: HashSet::new(),
-            current_right: 0,
+            previous: Vec::new(),
+            previous_box: None,
+            current: Vec::new(),
+            current_box: None,
             begins: None,
         }
     }
@@ -915,40 +950,75 @@ impl<'text> Judge<'text> {
     }
 
     fn solid(&mut self, pixel: (usize, usize)) {
-        self.current_right = self.current_right.max(pixel.0);
-        let _new = self.current.insert(pixel);
+        let (x, y) = pixel;
+        self.current_box = Some(
+            self.current_box
+                .map_or((x, y, x, y), |(left, top, right, bottom)| {
+                    (left.min(x), top.min(y), right.max(x), bottom.max(y))
+                }),
+        );
+        self.current.push(pixel);
     }
 
     const fn begins_at(&mut self, left: usize) {
         self.begins = Some(left);
     }
 
+    fn mark_done(&mut self) {
+        self.current.clear();
+        self.current_box = None;
+        self.begins = None;
+    }
+
     fn glyph_done(&mut self) {
-        if self.current.is_empty() {
+        let Some(now) = self.current_box.take() else {
             self.begins = None;
             return;
-        }
+        };
         let under_symbol = self
             .begins
             .take()
-            .is_some_and(|left| !self.previous.is_empty() && left <= self.previous_right);
-        self.overlap |= under_symbol || !self.current.is_disjoint(&self.previous);
-        self.previous = core::mem::take(&mut self.current);
-        self.previous_right = self.current_right;
-        self.current_right = 0;
+            .is_some_and(|left| self.previous_box.is_some_and(|before| left <= before.2));
+        self.overlap |= under_symbol || self.crosses(now);
+        core::mem::swap(&mut self.previous, &mut self.current);
+        self.current.clear();
+        self.previous_box = Some(now);
+    }
+
+    fn crosses(&self, now: Bounds) -> bool {
+        let Some(before) = self.previous_box else {
+            return false;
+        };
+        let (left, top) = (now.0.max(before.0), now.1.max(before.1));
+        let (right, bottom) = (now.2.min(before.2), now.3.min(before.3));
+        if left > right || top > bottom {
+            return false;
+        }
+        let width = right.saturating_sub(left).saturating_add(1);
+        let height = bottom.saturating_sub(top).saturating_add(1);
+        let inside = |(x, y): (usize, usize)| x >= left && x <= right && y >= top && y <= bottom;
+        let slot = |(x, y): (usize, usize)| {
+            y.saturating_sub(top)
+                .saturating_mul(width)
+                .saturating_add(x.saturating_sub(left))
+        };
+        let mut mask = vec![false; width.saturating_mul(height)];
+        for pixel in self.previous.iter().copied().filter(|pixel| inside(*pixel)) {
+            if let Some(cell) = mask.get_mut(slot(pixel)) {
+                *cell = true;
+            }
+        }
+        self.current
+            .iter()
+            .copied()
+            .any(|pixel| inside(pixel) && mask.get(slot(pixel)).copied().unwrap_or(false))
     }
 
     fn report(&self, surface: Surface) {
-        let two_dots = self
-            .whole
-            .iter()
-            .rev()
-            .find(|(part, _)| !part.is_empty())
-            .is_some_and(|(part, _)| part.ends_with("..") && !part.ends_with("..."));
-        if self.lost || self.touching || self.overlap || two_dots {
+        if self.lost || self.touching || self.overlap {
             let text = join(self.whole);
             for (found, kind) in [
-                (self.lost || two_dots, Kind::Cut),
+                (self.lost, Kind::Cut),
                 (self.touching, Kind::Edge),
                 (self.overlap, Kind::Overlap),
             ] {
@@ -958,6 +1028,10 @@ impl<'text> Judge<'text> {
             }
         }
     }
+}
+
+fn advance(font: &Font, character: char, pixels: f32) -> f32 {
+    font.metrics(character, pixels).advance_width.ceil()
 }
 
 fn join(runs: &[(&str, [u8; 4])]) -> String {
@@ -1117,36 +1191,63 @@ mod tests {
     }
 
     #[test]
-    fn a_text_ending_in_two_periods_reads_as_a_cut_ellipsis() {
-        let mut two = canvas();
-        two.centred((400, 200), "MMMMMM..", 20, WHITE);
-        assert!(
-            kinds().contains(&Kind::Cut),
-            "two periods: {:?}",
-            faults_of(SURFACE)
-        );
-        let mut three = canvas();
-        three.centred((400, 200), "MMMMMM...", 20, WHITE);
-        assert!(
-            !kinds().contains(&Kind::Cut),
-            "three periods: {:?}",
-            faults_of(SURFACE)
-        );
-        let mut one = canvas();
-        one.centred((400, 200), "MMMMMM\u{2026}", 20, WHITE);
-        assert!(
-            !kinds().contains(&Kind::Cut),
-            "an ellipsis: {:?}",
-            faults_of(SURFACE)
-        );
-    }
-
-    #[test]
     fn a_variation_selector_is_not_a_missing_character() {
         let mut canvas = canvas();
         canvas.line((100, 100, 400, 40), &[("A\u{fe0f}B", WHITE)], 20);
         canvas.centred((400, 200), "A\u{fe0f}B", 20, WHITE);
         assert!(faults_of(SURFACE).is_empty(), "{:?}", faults_of(SURFACE));
+    }
+
+    #[test]
+    fn a_combining_mark_over_its_base_is_not_an_overlap() {
+        let mut canvas = canvas();
+        canvas.line((100, 100, 400, 40), &[("E\u{301}", WHITE)], 40);
+        canvas.centred((400, 200), "E\u{301}", 40, WHITE);
+        assert!(!kinds().contains(&Kind::Overlap), "{:?}", faults_of(SURFACE));
+        assert!(!kinds().contains(&Kind::Missing), "{:?}", faults_of(SURFACE));
+    }
+
+    #[test]
+    fn measuring_and_drawing_advance_alike() {
+        let canvas = canvas();
+        let text = "Hello, World 0123 (a+b) jj";
+        let pixels = 20.0;
+        let mut layout = Layout::new(CoordinateSystem::PositiveYDown);
+        layout.append(&[canvas.font], &TextStyle::new(text, pixels, 0));
+        let last = layout.glyphs().last().expect("glyphs");
+        let before: f32 = text
+            .chars()
+            .rev()
+            .skip(1)
+            .map(|character| advance(canvas.font, character, pixels))
+            .sum();
+        let origin = last.x - canvas.font.metrics(last.parent, pixels).xmin as f32;
+        assert!((origin - before).abs() < 1.0, "drawn {origin}, measured {before}");
+        assert_eq!(
+            canvas.text_width(text, 20),
+            text.chars()
+                .map(|character| advance(canvas.font, character, pixels))
+                .sum::<f32>()
+                .round() as usize
+        );
+    }
+
+    #[test]
+    fn boxes_that_meet_without_shared_pixels_are_not_an_overlap() {
+        let size = (100, 100);
+        let mut judge = Judge::new(&[("ab", WHITE)]);
+        for pixel in [(10, 10), (14, 14)] {
+            judge.ink(pixel, 255, true, size);
+        }
+        judge.glyph_done();
+        for pixel in [(12, 12), (14, 10)] {
+            judge.ink(pixel, 255, true, size);
+        }
+        judge.glyph_done();
+        assert!(!judge.overlap, "boxes cross, pixels do not");
+        judge.ink((14, 10), 255, true, size);
+        judge.glyph_done();
+        assert!(judge.overlap, "the same pixel");
     }
 
     #[test]
