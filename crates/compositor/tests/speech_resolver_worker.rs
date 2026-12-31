@@ -366,9 +366,9 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
             });
         }
         assert_eq!(
-            lines(&speech_path),
-            Vec::<serde_json::Value>::new(),
-            "nothing is written while the model thinks"
+            lines(&speech_path).len(),
+            1,
+            "the take settles once while the model thinks"
         );
         let mut turns = 0_u32;
         while rig.compositor.speech_resolver_waiting() {
@@ -390,7 +390,11 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
                 },
             )
             .collect();
-        assert_eq!(takes, vec![Outcome::Failed]);
+        assert_eq!(
+            takes,
+            vec![Outcome::Failed],
+            "the model's answer adds no second line"
+        );
     }
 
     #[test]

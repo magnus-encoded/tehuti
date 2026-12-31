@@ -975,12 +975,19 @@ const TYPING: &str =
     "app_id = 'editor'\nunmatched_speech = 'type'\n[buttons]\n[speech]\n'Save it' = { notify = 'saved' }\n";
 const FUZZY: &str = "app_id = 'editor'\n[buttons]\n[speech]\n'Start Garden.' = { notify = 'garden' }\n[speech_matching]\nfuzzy = true\n";
 
-#[test]
-fn both_logs_write_what_each_kind_of_phrase_did() {
+type PhraseRow = (
+    &'static str,
+    Vec<&'static str>,
+    Vec<&'static str>,
+    Vec<tehuti::modality_log::SpeechOutcome>,
+    Vec<Outcome>,
+);
+
+fn phrase_rows() -> Vec<PhraseRow> {
     use tehuti::modality_log::SpeechOutcome::{Dictated, Matched, Unmatched};
     let verb = |words: &str| Outcome::Verb { verb: words.into() };
     let unmatched = "zebra quartz umbrella";
-    let rows = [
+    vec![
         (
             "built-in",
             vec![EDITOR],
@@ -1072,8 +1079,12 @@ fn both_logs_write_what_each_kind_of_phrase_did() {
             vec![Matched],
             vec![verb("tab left")],
         ),
-    ];
-    for (name, contexts, said, activity, taken) in rows {
+    ]
+}
+
+#[test]
+fn both_logs_write_what_each_kind_of_phrase_did() {
+    for (name, contexts, said, activity, taken) in phrase_rows() {
         let (logged, outcomes, _) = spoken_in_order(&contexts, &said);
         assert_eq!(logged, activity, "{name}: activity log");
         assert_eq!(outcomes, taken, "{name}: speech log");
@@ -1108,17 +1119,9 @@ const NOTES: &str = "app_id = 'notes'\n[buttons]\n[speech]\n'other phrase' = { n
 const NOTES_MAPPED: &str =
     "app_id = 'notes'\n[buttons]\n[speech]\n'zebra quartz umbrella' = { notify = 'fallback' }\n";
 
-struct PluginRig {
-    session: Session,
-    event_loop: smithay::reexports::calloop::EventLoop<'static, Compositor>,
-    directory: tempfile::TempDir,
-    modality: PathBuf,
-}
-
-impl PluginRig {
-    fn new(replies: &[&str], contexts: &[&str]) -> Self {
-        use std::os::unix::fs::PermissionsExt as _;
-        const PLUGIN: &str = r"#!/usr/bin/env python3
+fn write_plugin(replies: &[&str]) -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt as _;
+    const PLUGIN: &str = r"#!/usr/bin/env python3
 import json, sys, time
 from pathlib import Path
 root = Path(__file__).parent
@@ -1140,23 +1143,36 @@ for line in sys.stdin:
         elif kind == 'decline':
             print(json.dumps({'jsonrpc': '2.0', 'id': message['id'], 'result': []}), flush=True)
 ";
-        let directory = tempfile::tempdir().unwrap();
-        let executable = directory.path().join("plugin.py");
-        std::fs::write(
-            &executable,
-            PLUGIN.replace("REPLIES", &serde_json::to_string(replies).unwrap()),
-        )
-        .unwrap();
-        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::fs::write(
-            directory.path().join("plugin.json"),
-            serde_json::to_vec(&serde_json::json!({
-                "id": "scribe", "executable": "plugin.py", "app_ids": ["notes"],
-                "events": ["speech"], "start": "always", "permissions": []
-            }))
-            .unwrap(),
-        )
-        .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let executable = directory.path().join("plugin.py");
+    std::fs::write(
+        &executable,
+        PLUGIN.replace("REPLIES", &serde_json::to_string(replies).unwrap()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        directory.path().join("plugin.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "id": "scribe", "executable": "plugin.py", "app_ids": ["notes"],
+            "events": ["speech"], "start": "always", "permissions": []
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    directory
+}
+
+struct PluginRig {
+    session: Session,
+    event_loop: smithay::reexports::calloop::EventLoop<'static, Compositor>,
+    directory: tempfile::TempDir,
+    modality: PathBuf,
+}
+
+impl PluginRig {
+    fn new(replies: &[&str], contexts: &[&str]) -> Self {
+        let directory = write_plugin(replies);
         let mut session = Session::new();
         let modality = start_modality(&mut session.compositor, session.root.path());
         let mut event_loop = smithay::reexports::calloop::EventLoop::<Compositor>::try_new().unwrap();

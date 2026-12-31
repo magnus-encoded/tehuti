@@ -1516,10 +1516,13 @@ impl Compositor {
         use crate::modality_log::SpeechOutcome as Logged;
         use crate::speech_log::Outcome;
         use tehuti_core::{Said, SpeechOutcome};
-        let logged = match outcome {
-            SpeechOutcome::Ran(_) | SpeechOutcome::Plugin { .. } | SpeechOutcome::NoEffect => Logged::Matched,
-            SpeechOutcome::Typed => Logged::Dictated,
-            SpeechOutcome::Unmatched => Logged::Unmatched,
+        let logged = match (said, outcome) {
+            (Said::Secret, _) | (Said::Words { .. }, SpeechOutcome::Typed) => Logged::Dictated,
+            (
+                Said::Words { .. },
+                SpeechOutcome::Ran(_) | SpeechOutcome::Plugin { .. } | SpeechOutcome::NoEffect,
+            ) => Logged::Matched,
+            (Said::Words { .. }, SpeechOutcome::Unmatched) => Logged::Unmatched,
         };
         let stamp = self.modality_stamp();
         if let Some(log) = self.modality_log.as_mut() {

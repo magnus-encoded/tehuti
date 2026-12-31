@@ -63,7 +63,7 @@ impl Transcript {
             return Effect::SpeechRouted {
                 number: self.number,
                 said: Said::Secret,
-                outcome: SpeechOutcome::Typed,
+                outcome,
             };
         }
         Effect::SpeechRouted {

@@ -9243,18 +9243,18 @@ fn a_plugin_answer_after_a_password_field_took_focus_carries_no_words() {
         );
         world.trace.clear();
         let _state = world.run(state, Input::PluginReply { key, result: answer });
-        let routed: Vec<_> = world
+        let said: Vec<_> = world
             .trace
             .iter()
             .filter_map(|effect| {
-                if let Effect::SpeechRouted { said, outcome, .. } = effect {
-                    Some((said.clone(), outcome.clone()))
+                if let Effect::SpeechRouted { said, .. } = effect {
+                    Some(said.clone())
                 } else {
                     None
                 }
             })
             .collect();
-        assert_eq!(routed, vec![(Said::Secret, preview::SpeechOutcome::Typed)]);
+        assert_eq!(said, vec![Said::Secret]);
     }
 }
 

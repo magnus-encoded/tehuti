@@ -1144,22 +1144,24 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
             | Input::SpeechPolled(_)
             | Input::Resume
     );
-    let is_event = matches!(input, Input::Event { .. });
+    let ends_unclaimed = matches!(input, Input::Event { .. } | Input::Tick { .. });
     let (mut state, mut routed) = step_input(state, input);
     let mut effects = released;
     effects.append(&mut routed);
     settle_ended(&mut state, &mut effects);
-    if is_event && state.frames.len() <= depth {
-        state.drain_admitted(&mut effects);
-    }
     release_on_open(&mut state, &mut effects);
     release_passthrough_overlays(&mut state, &mut effects);
     state.overlay_stack = open_overlays(&state);
-    if (is_reply && state.frames.len() == depth) || state.frames.len() > depth {
+    let (mut state, mut effects) = if (is_reply && state.frames.len() == depth) || state.frames.len() > depth
+    {
         run(state, effects)
     } else {
         (state, effects)
+    };
+    if ends_unclaimed && state.frames.len() <= depth {
+        state.drain_admitted(&mut effects);
     }
+    (state, effects)
 }
 
 /// Applies the focused context’s draft retention and terminal layout.
