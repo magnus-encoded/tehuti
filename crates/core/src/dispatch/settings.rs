@@ -56,6 +56,8 @@ pub struct Settings {
     /// The highlighted category on the categories page.
     pub category: Category,
     pub input: InputSettings,
+    pub test_speech: Option<super::TestSpeech>,
+    pub(super) test_stop: Option<crate::speech::SpeechEffect>,
     pub modality_log: bool,
     /// The focused tile of the Display page.
     pub display_focus: Focus,
@@ -107,6 +109,9 @@ impl Settings {
             shape: Shape::NeutralDpad,
             colour: Rgb::WHITE,
         };
+        if let Some(page) = &self.test_speech {
+            return page.hint(dpad, confirm, back);
+        }
         let (movement, action, exit) = match self.page {
             Page::Categories => ("Move", "Open", "Close"),
             Page::Updates if self.updates.pending == Some(UpdatesRow::PreviousVersion) => {
@@ -371,6 +376,7 @@ impl Settings {
     }
 
     pub(super) fn close(&mut self, effects: &mut Vec<Effect>) {
+        self.leave_test_speech();
         self.stop_listening();
         self.end_preview(effects);
         self.open = false;
@@ -693,18 +699,22 @@ impl Settings {
                 Some(choice) => self.choose_microphone(choice, effects),
                 None => {}
             },
-            SPEECH_ENGINE_ROW => {
-                if let Some(&engine) = SpeechEngine::OPTIONS.get(focus.col)
-                    && engine != self.input.speech_engine
-                {
-                    self.input.speech_engine = engine;
-                    effects.push(Effect::SettingsSpeechEngine(engine));
-                }
-            }
+            SPEECH_ENGINE_ROW => self.choose_engine_tile(focus.col, effects),
             SPEECH_LOCATION_ROW => self.choose_speech_location(focus.col, effects),
             REMOTE_ROW => self.connect_remote(focus.col, effects),
             InputSettings::MODALITY_LOG_ROW => effects.push(Effect::SettingsModalityLog(!self.modality_log)),
             _ => {}
+        }
+    }
+
+    fn choose_engine_tile(&mut self, col: usize, effects: &mut Vec<Effect>) {
+        if col == SpeechEngine::OPTIONS.len() {
+            self.open_test_speech(false);
+        } else if let Some(&engine) = SpeechEngine::OPTIONS.get(col)
+            && engine != self.input.speech_engine
+        {
+            self.input.speech_engine = engine;
+            effects.push(Effect::SettingsSpeechEngine(engine));
         }
     }
 
@@ -1013,6 +1023,8 @@ impl Default for Settings {
             page: Page::Categories,
             category: Category::Display,
             input: InputSettings::default(),
+            test_speech: None,
+            test_stop: None,
             modality_log: true,
             display_focus: Focus::default(),
             display_resolution: 0,
