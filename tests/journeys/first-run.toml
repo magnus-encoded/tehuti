@@ -8,13 +8,13 @@ components = [
 speech_stand_in = "tests/journeys/speech-ready.py"
 steps = [
     { scene = { "/speech_ready" = true, "/test_speech/guide" = "Play" } },
-    { say = "keyboard" },
+    { say = "open settings" },
     { scene = { "/test_speech/guide" = "Play" } },
     { press = "B" },
-    { scene = { "/overlays/settings" = false, "/keyboard" = false } },
+    { scene = { "/overlays/settings" = false } },
     { is_null = "/test_speech" },
-    { say = "keyboard" },
-    { scene = { "/keyboard" = true } },
+    { say = "open settings" },
+    { scene = { "/overlays/settings" = true } },
     { speech_outcomes = ["matched"] },
     { restart = true },
     { scene = { "/speech_ready" = true, "/overlays/settings" = false } },

@@ -1,7 +1,10 @@
+import os
 from pathlib import Path
 
 import gi
 
+os.environ.update(XDG_DATA_DIRS="/usr/share", GSETTINGS_BACKEND="memory", NO_AT_BRIDGE="1")
+gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gtk
 

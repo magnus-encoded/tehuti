@@ -207,13 +207,8 @@ fn wait(socket: &Path, pointer: &str, expected: &Value, timeout: Duration) -> Re
     }
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "test driver starts its private compositor"
-)]
-fn start(socket: &Path, mut arguments: impl Iterator<Item = String>) -> Result<Value, Box<dyn Error>> {
+fn create_runtime(socket: &Path) -> Result<PathBuf, Box<dyn Error>> {
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-    let config = std::fs::canonicalize(next(&mut arguments)?)?;
     let runtime = socket.parent().ok_or("socket must have a runtime directory")?;
     if socket.file_name().and_then(|name| name.to_str()) != Some("tehuti-drive.sock") {
         return Err("socket filename must be tehuti-drive.sock".into());
@@ -222,7 +217,16 @@ fn start(socket: &Path, mut arguments: impl Iterator<Item = String>) -> Result<V
     if std::fs::metadata(runtime)?.permissions().mode() & 0o077 != 0 {
         return Err("runtime directory must be private".into());
     }
-    let runtime = std::fs::canonicalize(runtime)?;
+    Ok(std::fs::canonicalize(runtime)?)
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "test driver starts its private compositor"
+)]
+fn start(socket: &Path, mut arguments: impl Iterator<Item = String>) -> Result<Value, Box<dyn Error>> {
+    let config = std::fs::canonicalize(next(&mut arguments)?)?;
+    let runtime = create_runtime(socket)?;
     let selected_socket = runtime.join("tehuti-drive.sock");
     let executable = std::env::current_exe()?.with_file_name("tehuti");
     let mut command = std::process::Command::new(executable);
