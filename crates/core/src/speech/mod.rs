@@ -12,7 +12,26 @@ pub struct SpeechState {
     tapped: Option<u64>,
 }
 
+const TEST_BIT: u64 = 1 << 63;
+
 impl SpeechState {
+    const fn allocate(&mut self) -> Option<u64> {
+        let session = self.next_session;
+        if session >= TEST_BIT {
+            return None;
+        }
+        self.next_session = session.saturating_add(1);
+        Some(session)
+    }
+
+    pub(crate) const fn set_available(&mut self, available: bool) {
+        self.available = available;
+    }
+
+    pub(crate) fn test_session(&mut self) -> Option<u64> {
+        self.allocate().map(|session| session | TEST_BIT)
+    }
+
     #[must_use]
     pub const fn awaits(&self, session: u64) -> bool {
         matches!(self.pending, Some(pending) if pending == session)
@@ -31,6 +50,12 @@ pub enum SpeechInput {
     Interim { session: u64, text: Text },
     Transcript { session: u64, text: Text },
     Failed { session: u64, reason: SpeechFailure },
+}
+
+impl SpeechInput {
+    pub(crate) const fn is_test_reply(&self) -> bool {
+        matches!(self, Self::Transcript {session, ..} | Self::Interim {session, ..} | Self::Failed {session, ..} if *session >= TEST_BIT)
+    }
 }
 
 /// Why a released session produced no transcript.
@@ -64,10 +89,8 @@ pub fn speech_step(mut state: SpeechState, input: SpeechInput) -> (SpeechState, 
                 state.pending = None;
                 state.tapped = None;
                 if state.available
-                    && let Some(next) = state.next_session.checked_add(1)
+                    && let Some(session) = state.allocate()
                 {
-                    let session = state.next_session;
-                    state.next_session = next;
                     state.recording = Some(session);
                     effects.push(SpeechEffect::Start { session });
                 }

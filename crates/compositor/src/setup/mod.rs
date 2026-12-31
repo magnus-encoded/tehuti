@@ -20,10 +20,7 @@ pub fn check(root: &Path, mut output: impl Write) -> io::Result<ExitCode> {
     let mut code = ExitCode::SUCCESS;
     for (part, result) in [
         ("pad", pad(root)),
-        (
-            "microphone",
-            microphone::check(&directories).map_err(str::to_owned),
-        ),
+        ("microphone", microphone::check(&directories)),
         ("speech", speech(&directories).map_err(str::to_owned)),
         ("display", display(root)),
         ("X11 applications", x11(&directories).map_err(str::to_owned)),

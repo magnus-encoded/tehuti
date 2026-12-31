@@ -96,6 +96,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn unavailable_font_files_log_and_render_the_bitmap_fallback() -> Result<(), Box<dyn core::error::Error>>
     {
         if std::env::var_os("TEHUTI_TEST_FONT_FALLBACK").is_none() {

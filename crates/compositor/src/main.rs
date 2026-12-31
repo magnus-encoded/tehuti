@@ -489,6 +489,7 @@ fn start_session(
     }
     let mut display: Display<Compositor> = Display::new()?;
     let mut compositor = Compositor::new(&display.handle())?;
+    compositor.connect_program_notices();
     compositor.watch_capture_fences(&event_loop.handle(), loop_compositor);
     if test_driver && let Some(root) = std::env::var_os("TEHUTI_TEST_BACKLIGHT_ROOT") {
         compositor.set_brightness_backend(tehuti::brightness::Backend::with_sysfs_and_ddc(
@@ -523,6 +524,11 @@ fn start_session(
     if driver.is_none()
         && let Some(speech_program) = std::env::var_os("TEHUTI_SPEECH_SIDECAR")
     {
+        if let Ok(path) = tehuti::speech_log::default_path()
+            && let Some(state) = path.parent()
+        {
+            compositor.enable_speech_guide(state.to_path_buf());
+        }
         compositor.set_speech(tehuti::speech::SpeechProcess::new(vec![speech_program]));
     }
     let virtual_pad = std::env::var("TEHUTI_VIRTUAL_PAD").ok();
@@ -576,11 +582,7 @@ fn start_session(
 
     // Only the real session registers; nested runs must not touch the host's session target.
     let _registration = driver.is_none().then(|| {
-        tehuti::session_registration::Registration::start(
-            &socket_name,
-            tehuti::child_process::display(),
-            &mut |warning| warn!(%warning, "systemd session registration failed"),
-        )
+        tehuti::session_registration::Registration::start(&socket_name, tehuti::child_process::display())
     });
     let child = program
         .map(|program| {

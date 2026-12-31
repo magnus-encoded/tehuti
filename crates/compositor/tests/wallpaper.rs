@@ -529,6 +529,7 @@ mod logging {
         Err("wallpaper worker timed out".into())
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn run_isolated(test_name: &str, mode: &str, path: Option<&str>) -> Result<String, Box<dyn Error>> {
         let mut command = std::process::Command::new(std::env::current_exe()?);
         let _configured = command

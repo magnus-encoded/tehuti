@@ -4,6 +4,7 @@ mod system_menu {
     use tehuti_core::menu::Command;
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn defaults_work_without_programs_or_a_menu_file() {
         let directory = tempfile::tempdir().unwrap();
         let output = std::process::Command::new(std::env::current_exe().unwrap())
@@ -379,6 +380,7 @@ order = 10
         check_socket(true);
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn check_socket(custom: bool) {
         let directory = tempfile::tempdir().unwrap();
         let capture = directory.path().join("capture");

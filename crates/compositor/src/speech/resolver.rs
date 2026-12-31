@@ -6,10 +6,8 @@
 
 use core::time::Duration;
 use std::{
-    io::{self, Read as _, Write as _},
+    io::{self, Write as _},
     path::PathBuf,
-    process::Stdio,
-    time::Instant,
 };
 
 use tehuti_core::speech::resolver::{Answer, Ranked, Turn};
@@ -113,10 +111,15 @@ impl<T: Transport> Resolver<T> {
             Ok(reply) => reply,
             Err(error) => {
                 tracing::info!(%error, "speech resolver unavailable");
+                crate::outside::notice(format!("Speech resolver: {error}"));
                 return None;
             }
         };
-        parse_answer(&reply)
+        let answer = parse_answer(&reply);
+        if answer.is_none() {
+            crate::outside::notice("Speech resolver: unreadable reply from curl".into());
+        }
+        answer
     }
 }
 
@@ -205,81 +208,40 @@ impl Curl {
     /// Whether the program can be started; warns once with the package name when it cannot.
     #[must_use]
     pub fn available(&self) -> bool {
-        match std::process::Command::new(&self.program)
-            .arg("--version")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-        {
-            Ok(_) => true,
-            Err(error) => {
-                tracing::warn!(
-                    %error,
-                    package = Self::PACKAGE,
-                    "the speech resolver needs curl; install the package to use it"
-                );
-                false
-            }
-        }
+        crate::outside::curl_available(&self.program)
     }
 }
 
 impl Transport for Curl {
     fn post(&self, key: &ApiKey, body: &str, deadline: Duration) -> io::Result<String> {
-        let mut child = crate::child_process::command(&self.program)
-            .args([
-                "-q",
-                "--silent",
-                "--fail",
-                "--max-time",
-                &format!("{:.3}", deadline.as_secs_f64()),
-                "--config",
-                "-",
-                ENDPOINT,
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
+        let mut request = crate::outside::Program::Curl.at_path(&self.program);
+        let _args = request.args([
+            "-q",
+            "--silent",
+            "--show-error",
+            "--fail",
+            "--max-time",
+            &format!("{:.3}", deadline.as_secs_f64()),
+            "--config",
+            "-",
+            ENDPOINT,
+        ]);
         let configuration = format!(
             "request = \"POST\"\nheader = \"Content-Type: application/json\"\nheader = \"Authorization: Bearer {}\"\ndata = \"{}\"\n",
             key.0,
             escape(body),
         );
-        let mut stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| io::Error::other("curl stdin missing"))?;
-        stdin.write_all(configuration.as_bytes())?;
-        drop(stdin);
-        let started = Instant::now();
-        let limit = deadline.saturating_add(Duration::from_millis(100));
-        let status = loop {
-            if let Some(status) = child.try_wait()? {
-                break status;
-            }
-            if started.elapsed() > limit {
-                child.kill()?;
-                let _status = child.wait()?;
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "speech resolver timed out",
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        };
-        if !status.success() {
-            return Err(io::Error::other("speech resolver request failed"));
-        }
-        let mut reply = String::new();
-        let _bytes = child
-            .stdout
-            .take()
-            .ok_or_else(|| io::Error::other("curl stdout missing"))?
-            .take(1_048_576)
-            .read_to_string(&mut reply)?;
-        Ok(reply)
+        Ok(request.request(
+            deadline.saturating_add(Duration::from_millis(100)),
+            configuration.as_bytes(),
+            None,
+            |text| {
+                serde_json::from_str::<serde_json::Value>(text)
+                    .ok()?
+                    .is_object()
+                    .then(|| text.to_owned())
+            },
+        )?)
     }
 }
 

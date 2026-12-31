@@ -1,5 +1,5 @@
 //! Local video, separate `PulseAudio` tracks and a text timeline.
-use crate::state::Compositor;
+use crate::{outside::Invocation, state::Compositor};
 use core::{
     cell::{Cell, RefCell},
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
@@ -9,9 +9,9 @@ use image::RgbaImage;
 use serde_json::{Value, json};
 use std::{
     fs::File,
-    io::{self, Read as _, Write},
+    io::{self, Write},
     path::PathBuf,
-    process::{Child, Command, Stdio},
+    process::{Child, Stdio},
     sync::{
         Arc, Mutex,
         mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError},
@@ -554,7 +554,7 @@ fn injected(
     let size = dimensions(frame.width(), frame.height());
     std::fs::create_dir_all(&path)?;
     let sources = runtime.audio_sources(microphone)?;
-    let sink = runtime.spawn(&encoder_command(&path, size, wall_start, &sources))?;
+    let sink = runtime.spawn(encoder_command(&path, size, wall_start, &sources).described())?;
     let timeline = Timeline::new(runtime.timeline(&path.join("timeline.jsonl"))?);
     Ok(Injected {
         runtime: std::rc::Rc::clone(runtime),
@@ -576,9 +576,7 @@ fn audio_sources(microphone: &tehuti_core::dispatch::MicrophoneChoice) -> io::Re
     let mut sources = match microphone {
         MicrophoneChoice::Named(name) => vec![name.clone()],
         MicrophoneChoice::Auto => vec![audio_probe("get-default-source")?],
-        MicrophoneChoice::All => crate::input_choice_store::list_microphones()
-            .recv_timeout(Duration::from_secs(4))
-            .map_err(io::Error::other)?
+        MicrophoneChoice::All => crate::input_choice_store::run_pw_dump()?
             .into_iter()
             .map(|choice| choice.name)
             .collect(),
@@ -587,7 +585,7 @@ fn audio_sources(microphone: &tehuti_core::dispatch::MicrophoneChoice) -> io::Re
     Ok(sources)
 }
 
-fn map_tracks(command: &mut Command, sources: &[String]) {
+fn map_tracks(command: &mut Invocation, sources: &[String]) {
     let _video = command.args(["-map", "0:v:0"]);
     for (index, source) in sources.iter().enumerate() {
         let _track = command
@@ -611,16 +609,12 @@ fn spawn_encoder(
     let sources = audio_sources(microphone)?;
     std::fs::create_dir_all(path)?;
     let log = File::create_new(path.join("ffmpeg.log"))?;
-    let mut command = encoder_command(path, (width, height), wall_start, &sources);
-    let _stderr = command.stderr(log);
-    let child = Encoder(command.spawn().map_err(|error| {
-        if error.kind() == io::ErrorKind::NotFound {
-            io::Error::new(error.kind(), "ffmpeg missing: install the ffmpeg package")
-        } else {
-            error
-        }
-    })?);
-    Ok(child)
+    let command = encoder_command(path, (width, height), wall_start, &sources);
+    Ok(Encoder(command.start(
+        Stdio::piped(),
+        Stdio::null(),
+        Stdio::from(log),
+    )?))
 }
 
 /// Builds the encoder command.
@@ -635,8 +629,8 @@ fn encoder_command(
     (width, height): (u32, u32),
     wall_start: Duration,
     sources: &[String],
-) -> Command {
-    let mut command = Command::new("ffmpeg");
+) -> Invocation {
+    let mut command = crate::outside::Program::Encoder.invoke();
     let _args = command
         .args(["-hide_banner", "-nostdin", "-n", "-copyts"])
         .args(["-probesize", "32", "-analyzeduration", "1"])
@@ -686,50 +680,17 @@ fn encoder_command(
         .args(["-max_interleave_delta", "1000000"])
         .args(["-frag_duration", "1000000", "-flush_packets", "1"])
         .args(["-movflags", "+frag_keyframe+empty_moov"])
-        .arg(path.join("video.mp4"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null());
+        .arg(path.join("video.mp4"));
     command
 }
 
 fn audio_probe(operation: &str) -> io::Result<String> {
-    let mut probe = Encoder(
-        Command::new("pactl")
-            .arg(operation)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|error| {
-                io::Error::new(error.kind(), format!("pactl (pulseaudio-utils package): {error}"))
-            })?,
-    );
-    let deadline = Instant::now().checked_add(Duration::from_secs(2));
-    loop {
-        if let Some(status) = probe.0.try_wait()? {
-            if !status.success() {
-                return Err(io::Error::other("pactl get-default-sink failed"));
-            }
-            break;
-        }
-        if deadline.is_none_or(|deadline| Instant::now() >= deadline) {
-            return Err(io::Error::other("default audio sink lookup timed out"));
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let mut sink = String::new();
-    let _bytes_read = probe
-        .0
-        .stdout
-        .take()
-        .ok_or_else(|| io::Error::other("audio lookup stdout unavailable"))?
-        .take(4096)
-        .read_to_string(&mut sink)?;
-    let sink = sink.trim();
-    if sink.is_empty() {
-        return Err(io::Error::other("default audio sink unavailable"));
-    }
-    Ok(sink.to_owned())
+    let mut probe = crate::outside::Program::Pulse.invoke();
+    let _arg = probe.arg(operation);
+    Ok(probe.run(Duration::from_secs(2), |text| {
+        let name = text.trim();
+        (!name.is_empty() && !name.contains(char::is_whitespace)).then(|| name.to_owned())
+    })?)
 }
 
 fn dimensions(width: u32, height: u32) -> (u32, u32) {
@@ -807,7 +768,16 @@ fn encode(
         |_| crate::recording_encoder::Freshness::default(),
         |freshness| *freshness,
     );
-    finish_encoder(&mut child, output_path, result.map(|_| ())).map(|()| freshness)
+    finish_encoder(&mut child, output_path, result.map(|_| ()))
+        .map(|()| freshness)
+        .map_err(|error| {
+            let log = std::fs::read_to_string(output_path.with_file_name("ffmpeg.log")).unwrap_or_default();
+            let first = log
+                .lines()
+                .find(|line| !line.trim().is_empty())
+                .unwrap_or_default();
+            io::Error::other(format!("ffmpeg: {error} {first:.200}"))
+        })
 }
 
 fn finish_encoder(
@@ -928,6 +898,7 @@ mod tests {
     fn args(sources: &[String]) -> Vec<String> {
         let start = Duration::new(1_700_000_000, 250_000_000);
         super::encoder_command(std::path::Path::new("/x"), (64, 64), start, sources)
+            .described()
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect()
@@ -975,6 +946,7 @@ mod tests {
     /// Runs the production command on real ffmpeg, with each pulse input replaced by a tone the
     /// way the pulse demuxer stamps it: on the wall clock, here starting 500 ms after `wall_start`.
     /// Returns where the tone begins in the recorded file.
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn tone_start_in_recording(folder: &std::path::Path) -> Duration {
         use std::io::Write as _;
         let wall_start = std::time::SystemTime::now()
@@ -984,6 +956,7 @@ mod tests {
         let sources = vec!["tone".to_owned()];
         let production = super::encoder_command(folder, (64, 64), wall_start, &sources);
         let mut args: Vec<String> = production
+            .described()
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect();

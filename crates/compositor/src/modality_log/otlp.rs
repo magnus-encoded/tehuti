@@ -5,9 +5,8 @@ use core::{
 };
 use std::{
     collections::VecDeque,
-    io::{self, Read as _, Write as _},
+    io,
     path::PathBuf,
-    process::Stdio,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
     time::Instant,
 };
@@ -283,23 +282,7 @@ impl CurlTransport {
 
     #[must_use]
     pub fn available(&self) -> bool {
-        match std::process::Command::new(&self.program)
-            .arg("--version")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-        {
-            Ok(_) => true,
-            Err(error) => {
-                tracing::warn!(
-                    %error,
-                    package = Self::PACKAGE,
-                    "otlp activity log export needs curl; install the package to use it"
-                );
-                false
-            }
-        }
+        crate::outside::curl_available(&self.program)
     }
 }
 
@@ -323,10 +306,12 @@ impl Transport for CurlTransport {
             return Err(io::Error::new(io::ErrorKind::TimedOut, "otlp export cancelled"));
         }
         let max_time = format_max_time(timeout);
-        let mut child = crate::child_process::command(&self.program)
+        let mut request = crate::outside::Program::Curl.at_path(&self.program);
+        let _args = request
             .args([
                 "-q",
                 "--silent",
+                "--show-error",
                 "--fail",
                 "--globoff",
                 "--max-time",
@@ -351,61 +336,18 @@ impl Transport for CurlTransport {
                     .into_iter()
                     .flatten(),
             )
-            .args(["--", endpoint.logs_url()])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
-        if let Some(mut stdin) = child.stdin.take()
-            && let Err(error) = stdin.write_all(body.as_bytes())
-        {
-            drop(stdin);
-            let _kill = child.kill();
-            let _wait = child.wait();
-            return Err(error);
+            .args(["--", endpoint.logs_url()]);
+        let status = request.request(
+            timeout.saturating_add(Duration::from_millis(100)),
+            body.as_bytes(),
+            Some(cancel),
+            |text| text.trim().parse::<u16>().ok(),
+        )?;
+        if !(200..300).contains(&status) {
+            return Err(io::Error::other(format!("curl returned HTTP status {status}")));
         }
-        wait_for_curl(&mut child, timeout, cancel)
+        Ok(())
     }
-}
-
-fn read_http_status(child: &mut std::process::Child) -> io::Result<u16> {
-    let mut status_text = String::new();
-    let _bytes = child
-        .stdout
-        .take()
-        .ok_or_else(|| io::Error::other("curl stdout missing"))?
-        .take(64)
-        .read_to_string(&mut status_text)?;
-    status_text
-        .trim()
-        .parse::<u16>()
-        .map_err(|_| io::Error::other("otlp export returned invalid http status"))
-}
-
-fn wait_for_curl(child: &mut std::process::Child, timeout: Duration, cancel: &AtomicBool) -> io::Result<()> {
-    let started = Instant::now();
-    let limit = timeout.saturating_add(Duration::from_millis(100));
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if cancel.load(Ordering::Acquire) || started.elapsed() > limit {
-            let _kill = child.kill();
-            let _wait = child.wait();
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "otlp export timed out"));
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    };
-    if !status.success() {
-        return Err(io::Error::other("otlp export request failed"));
-    }
-    let http_status = read_http_status(child)?;
-    if !(200..300).contains(&http_status) {
-        return Err(io::Error::other(format!(
-            "otlp export returned http status {http_status}"
-        )));
-    }
-    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -717,6 +659,7 @@ fn next_batch(shared: &Shared, config: Config) -> Option<(Vec<Line>, Duration)> 
 }
 
 fn log_first_failure(error: &io::Error) {
+    crate::outside::notice(format!("Activity export: {error}"));
     if error.kind() == io::ErrorKind::NotFound {
         tracing::warn!(
             %error,

@@ -206,6 +206,10 @@ fn wait(socket: &Path, pointer: &str, expected: &Value, timeout: Duration) -> Re
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "test driver starts its private compositor"
+)]
 fn start(socket: &Path, mut arguments: impl Iterator<Item = String>) -> Result<Value, Box<dyn Error>> {
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     let config = std::fs::canonicalize(next(&mut arguments)?)?;

@@ -1,17 +1,14 @@
 use crate::settings::canvas::Canvas;
+use crate::text_faults::Surface;
 use smithay::{
-    backend::{
-        allocator::Fourcc,
-        renderer::{
-            ImportMem, Renderer,
-            element::{
-                Kind,
-                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
-            },
+    backend::renderer::{
+        ImportMem, Renderer,
+        element::{
+            Kind,
+            memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
         },
     },
     output::Output,
-    utils::Transform,
 };
 use tehuti_core::{
     command_overlay::{CommandOverlay, Group, Item},
@@ -80,17 +77,10 @@ impl Buffer {
             .as_ref()
             .is_none_or(|previous| previous.overlay != overlay || previous.size != size)
         {
-            self.cached = raster(&overlay, size).map(|pixels| Artwork {
+            self.cached = judged_raster(&overlay, size).map(|drawing| Artwork {
                 overlay,
                 size,
-                buffer: MemoryRenderBuffer::from_slice(
-                    &pixels,
-                    Fourcc::Argb8888,
-                    size,
-                    1,
-                    Transform::Normal,
-                    None,
-                ),
+                buffer: crate::screen_buffer::text(&drawing, size, 1),
             });
         }
         let Some(Artwork { buffer, .. }) = &self.cached else {
@@ -116,8 +106,11 @@ impl Buffer {
 
 #[must_use]
 pub fn raster(overlay: impl core::borrow::Borrow<CommandOverlay>, size: (i32, i32)) -> Option<Vec<u8>> {
-    let overlay = overlay.borrow();
-    let mut canvas = Canvas::new(size)?;
+    judged_raster(overlay.borrow(), size).map(crate::screen_buffer::Judged::into_bytes)
+}
+
+fn judged_raster(overlay: &CommandOverlay, size: (i32, i32)) -> Option<crate::screen_buffer::Judged> {
+    let mut canvas = Canvas::named(size, Surface::CommandOverlay)?;
     canvas.reference(REFERENCE.0, REFERENCE.1);
     draw_panel(&mut canvas);
 
@@ -148,7 +141,7 @@ pub fn raster(overlay: impl core::borrow::Borrow<CommandOverlay>, size: (i32, i3
     }
 
     draw_footer(&mut canvas, overlay.pad_family());
-    Some(canvas.pixels)
+    Some(canvas.finish())
 }
 
 fn draw_panel(canvas: &mut Canvas) {

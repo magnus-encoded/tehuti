@@ -203,7 +203,7 @@ pub struct Compositor {
     display_holders: Option<(std::path::PathBuf, std::path::PathBuf)>,
     holders_cache: Vec<crate::drm_holders::Holder>,
     exit_hold: Option<(u8, Instant)>,
-    menu_failures: (std::sync::mpsc::Sender<String>, std::sync::mpsc::Receiver<String>),
+    failures: (std::sync::mpsc::Sender<String>, std::sync::mpsc::Receiver<String>),
     settings_display: crate::settings::Display,
     bar_font_store: Option<crate::display_mode_store::Store>,
     modality_log_store: Option<ModalityLogStore>,
@@ -221,8 +221,9 @@ pub struct Compositor {
     update_manager: Option<crate::update::Manager>,
     brightness: Option<crate::brightness::Backend>,
     brightness_connector: Option<String>,
-    remote_host_listing: Option<std::sync::mpsc::Receiver<Vec<String>>>,
-    microphone_listing: Option<std::sync::mpsc::Receiver<Vec<tehuti_core::dispatch::Microphone>>>,
+    remote_host_listing: Option<std::sync::mpsc::Receiver<std::io::Result<Vec<String>>>>,
+    microphone_listing:
+        Option<std::sync::mpsc::Receiver<std::io::Result<Vec<tehuti_core::dispatch::Microphone>>>>,
     previous_tick: Instant,
     injected_clock: Option<InjectedClock>,
     driver_clock: crate::driver::Clock,
@@ -242,6 +243,7 @@ pub struct Compositor {
     session_exit_status: Option<u8>,
     restart: Restart,
     speech_process: Option<crate::speech::SpeechProcess>,
+    testing: crate::speech::Testing,
     confirmation: crate::secret_confirmation::SecretConfirmation<WlSurface>,
     notice_until: Option<Instant>,
     taps: tehuti_core::tap_hold::TapHold<Keycode>,
@@ -496,7 +498,7 @@ impl Compositor {
             headless: None,
             holders_cache: Vec::new(),
             exit_hold: None,
-            menu_failures: std::sync::mpsc::channel(),
+            failures: std::sync::mpsc::channel(),
             start_time: Instant::now(),
             pointer,
             pointer_location: (100.0, 100.0).into(),
@@ -541,6 +543,7 @@ impl Compositor {
             session_exit_status: None,
             restart: Restart::None,
             speech_process: None,
+            testing: crate::speech::Testing::default(),
             confirmation: crate::secret_confirmation::SecretConfirmation::new(),
             window_focus: None,
             unfocused_window: None,
@@ -730,13 +733,45 @@ impl Compositor {
             "level": format!("{:?}", self.dispatch.core().level()), "launcher": launcher,
             "overlays": {"keyboard": self.on_screen_keyboard().is_open(), "settings": self.settings().open, "menu": self.dispatch.core().menu().is_some(), "command_overlay": self.command_overlay().is_some()},
             "command_overlay": command_overlay,
+            "test_speech": self.speech_scene(),
             "keyboard": self.on_screen_keyboard().is_open(), "notice": self.visible_notice_text(), "bar": bar, "ticker": ticker,
             "menu_text": self.dispatch.core().menu().map(|menu| menu.clone().with_recording(self.recording_active()).text()),
             "notices": tehuti_core::overlay::STACK.into_iter().filter_map(|layer| self.overlay_notice(layer)).collect::<Vec<_>>(),
             "update": self.update_scene(),
             "update_confirmation": self.dispatch.update_confirmation_text(),
+            "text_faults": self.text_faults_scene(),
             "desktop_shown": self.desktop_shown(),
             "recording": self.recording_active()})
+    }
+
+    fn text_faults_scene(&self) -> Vec<serde_json::Value> {
+        let on_screen = self.surfaces_on_screen();
+        crate::text_faults::scene(|surface| on_screen.shows(surface))
+    }
+
+    fn surfaces_on_screen(&self) -> SurfacesOnScreen {
+        SurfacesOnScreen {
+            notice: self.visible_notice().is_some(),
+            settings: self.settings().open,
+            list: self
+                .choice_list()
+                .is_some_and(tehuti_core::choice_list::List::is_open),
+            choice: self.choice().is_some_and(tehuti_core::choice::Open::is_open)
+                || self.guide_preview().is_some(),
+            command_overlay: self.command_overlay().is_some(),
+            adjuster: self.adjuster().is_some_and(|gauge| !gauge.is_stepper()),
+            keyboard: self.on_screen_keyboard().is_open(),
+        }
+    }
+
+    fn speech_scene(&self) -> Option<serde_json::Value> {
+        let screen = self.speech_screen()?;
+        let trial = screen.trial.as_ref();
+        Some(serde_json::json!({
+            "guide": screen.guide.map(|step| format!("{step:?}")),
+            "passed": trial.map(|result| result.passed),
+            "fallback": trial.and_then(|result| result.run.as_ref()).map(|run| run.fallback)
+        }))
     }
 
     fn update_scene(&self) -> serde_json::Value {
@@ -938,10 +973,21 @@ impl Compositor {
             manager.poll_healthy(elapsed);
             (manager.poll_check_with_replies(), manager.poll_action())
         };
-        if let Some((info, responders)) = checked {
-            self.set_release_info(info);
+        if let Some((result, responders)) = checked {
+            match &result {
+                Ok(info) => self.set_release_info(info.clone()),
+                Err(error) if !responders.is_empty() || crate::update::offline(error) => {
+                    tracing::warn!(%error, "release check failed");
+                }
+                Err(error) => crate::outside::notice(error.clone()),
+            }
             for sender in responders {
-                let _sent = sender.send(Ok(self.update_status()));
+                let _sent = sender.send(
+                    result
+                        .as_ref()
+                        .map(|_| self.update_status())
+                        .map_err(Clone::clone),
+                );
             }
         }
         if let Some(result) = finished {
@@ -1176,6 +1222,7 @@ impl Compositor {
             tracing::warn!(%error, "speech vocabulary unavailable");
         }
         process.set_engine(self.settings().input.speech_engine);
+        self.testing.load(Some(&process));
         self.speech_process = Some(process);
     }
 
@@ -1364,7 +1411,86 @@ impl Compositor {
     }
 
     pub fn speech_input(&mut self, input: tehuti_core::speech::SpeechInput) {
+        self.note_speech_ready(&input);
         let _rejection = self.dispatch(DispatchInput::Speech(input));
+    }
+
+    pub fn enable_speech_guide(&mut self, state: std::path::PathBuf) {
+        let new = self.input_choices.as_ref().is_some_and(|store| {
+            store
+                .is_new()
+                .inspect_err(|error| tracing::warn!(%error, "speech guide unavailable"))
+                .unwrap_or(false)
+        });
+        if new && !state.join("speech-guide").exists() {
+            self.testing.guide_directory = Some(state);
+        }
+    }
+
+    const fn note_speech_ready(&mut self, input: &tehuti_core::speech::SpeechInput) {
+        match input {
+            tehuti_core::speech::SpeechInput::Available => self.testing.ready = true,
+            tehuti_core::speech::SpeechInput::Unavailable => self.testing.ready = false,
+            tehuti_core::speech::SpeechInput::Press
+            | tehuti_core::speech::SpeechInput::Release
+            | tehuti_core::speech::SpeechInput::Tap
+            | tehuti_core::speech::SpeechInput::Cancel
+            | tehuti_core::speech::SpeechInput::Disconnected
+            | tehuti_core::speech::SpeechInput::Interim { .. }
+            | tehuti_core::speech::SpeechInput::Transcript { .. }
+            | tehuti_core::speech::SpeechInput::Failed { .. } => {}
+        }
+    }
+
+    fn open_waiting_guide(&mut self) {
+        if !self.testing.ready || !self.dispatch.speech_guide_fits() {
+            return;
+        }
+        let Some(directory) = self.testing.guide_directory.take() else {
+            return;
+        };
+        match crate::input_choice_store::Store::mark_first_run(&directory) {
+            Ok(true) => self.dispatch.start_speech_guide(),
+            Ok(false) => {}
+            Err(error) => tracing::warn!(%error, "speech guide stays closed"),
+        }
+    }
+
+    #[must_use]
+    pub fn speech_screen(&self) -> Option<crate::speech::SpeechScreen> {
+        let page = self.settings().test_speech.as_ref()?;
+        let talk = self
+            .dispatch
+            .core()
+            .talk_buttons()
+            .0
+            .iter()
+            .map(|button| tehuti_core::dispatch::button_label(self.pad_family(), *button))
+            .collect::<Vec<_>>()
+            .join(" + ");
+        Some(self.testing.screen(page, talk))
+    }
+
+    fn speech_fixture(&mut self, heard: &str, fallback: bool) {
+        let Some(page) = &self.dispatch.settings().test_speech else {
+            return;
+        };
+        let Some(session) = page.session() else { return };
+        let Ok(text) = tehuti_protocol::Text::new(heard.into()) else {
+            return;
+        };
+        let reply = crate::speech::SpeechReply {
+            input: tehuti_core::speech::SpeechInput::Transcript { session, text },
+            run: Some(crate::speech::SpeechRun {
+                engine: "whisper".into(),
+                location: "local".into(),
+                compute: "int8".into(),
+                decode_ms: 240,
+                fallback,
+            }),
+        };
+        self.testing.remember_run(page, &reply);
+        self.speech_input(reply.input);
     }
 
     fn speech_outcome(&self, text: &str) -> crate::modality_log::SpeechOutcome {
@@ -2103,6 +2229,7 @@ impl Compositor {
         let elapsed = self.read_clock();
         tracing::trace!(?elapsed, "dispatch tick");
         let _rejection = self.dispatch(DispatchInput::Tick { elapsed });
+        self.open_waiting_guide();
         self.release_due_keys();
         self.keep_invitation();
         self.settle_restored_focus();
@@ -2609,19 +2736,24 @@ impl Compositor {
 
     /// Runs one event through the core dispatch step and carries out its effects.
     pub fn handle(&mut self, event: &Event) {
+        if self.settings().test_speech.is_some() && matches!(event, Event::Speech { .. }) {
+            return;
+        }
         if self.settings().listening_pad().is_some() && matches!(event, Event::Button { .. }) {
             return;
         }
         self.settle_restored_focus();
         self.prepare_button_event(event);
-        if matches!(
-            event,
-            Event::Button {
-                name: tehuti_protocol::ButtonName::East,
-                state: tehuti_protocol::ButtonState::Pressed,
-                ..
-            }
-        ) && self.recording_failure.take().is_some()
+        if self.settings().test_speech.is_none()
+            && matches!(
+                event,
+                Event::Button {
+                    name: tehuti_protocol::ButtonName::East,
+                    state: tehuti_protocol::ButtonState::Pressed,
+                    ..
+                }
+            )
+            && self.recording_failure.take().is_some()
         {
             return;
         }
@@ -2670,6 +2802,9 @@ impl Compositor {
     fn prepare_button_event(&mut self, event: &Event) {
         if let Event::Button { name, state } = event {
             self.log_button(*name, *state);
+            if self.settings().test_speech.is_some() {
+                return;
+            }
             self.note_speech_button(*name, *state);
             if *state == tehuti_protocol::ButtonState::Pressed
                 && matches!(
@@ -2754,24 +2889,7 @@ impl Compositor {
         ) {
             self.flush_held_utterance();
         }
-        // Loop ticks are not timeline events; sticks are sampled once per video frame.
-        if let DispatchInput::Sticks(sticks) = &input {
-            let now = [sticks.left.0, sticks.left.1, sticks.right.0, sticks.right.1];
-            if self.timeline_level.keeps_sticks(self.last_kept_sticks, now) {
-                self.last_kept_sticks = Some(now);
-                self.record_sample("input", "sticks", sticks);
-            }
-        } else if matches!(input, DispatchInput::CloseInvitation) {
-            let repeat = self.close_invitation_written == crate::timeline_level::CloseWritten::Yes
-                && self.timeline_level == crate::timeline_level::TimelineLevel::Info;
-            if !repeat {
-                self.record_debug("input", &input);
-            }
-            self.close_invitation_written = crate::timeline_level::CloseWritten::Yes;
-        } else if !matches!(input, DispatchInput::Tick { .. }) {
-            self.close_invitation_written = crate::timeline_level::CloseWritten::Not;
-            self.record_debug("input", &input);
-        }
+        self.record_dispatch_input(&input);
         self.observe_control_input(&input);
         let elapsed = dispatch_elapsed(&input);
         self.advance_clocks(elapsed);
@@ -2788,6 +2906,7 @@ impl Compositor {
             self.dispatch.set_recording(self.recording_active());
             let (next, effects) = tehuti_core::dispatch::step(core::mem::take(&mut self.dispatch), input);
             self.dispatch = next;
+            self.sync_speech_test();
             self.finish_control_keyboard();
             if let Some(previous) = previous {
                 self.sync_keyboard_edit(previous);
@@ -2805,6 +2924,40 @@ impl Compositor {
                 return rejection;
             }
             input = reply;
+        }
+    }
+
+    fn record_dispatch_input(&mut self, input: &DispatchInput) {
+        if self.settings().test_speech.is_some() && matches!(input, DispatchInput::Speech(_)) {
+            return;
+        }
+        if let DispatchInput::Sticks(sticks) = input {
+            let now = [sticks.left.0, sticks.left.1, sticks.right.0, sticks.right.1];
+            if self.timeline_level.keeps_sticks(self.last_kept_sticks, now) {
+                self.last_kept_sticks = Some(now);
+                self.record_sample("input", "sticks", sticks);
+            }
+        } else if matches!(input, DispatchInput::CloseInvitation) {
+            let repeat = self.close_invitation_written == crate::timeline_level::CloseWritten::Yes
+                && self.timeline_level == crate::timeline_level::TimelineLevel::Info;
+            if !repeat {
+                self.record_debug("input", input);
+            }
+            self.close_invitation_written = crate::timeline_level::CloseWritten::Yes;
+        } else if !matches!(input, DispatchInput::Tick { .. }) {
+            self.close_invitation_written = crate::timeline_level::CloseWritten::Not;
+            self.record_debug("input", input);
+        }
+    }
+
+    fn sync_speech_test(&mut self) {
+        let page = self.dispatch.settings().test_speech.as_ref();
+        self.testing.prepare(page);
+        if self.testing.trial.is_none()
+            && let Some(page) = page
+            && let Some(input) = &page.result
+        {
+            self.testing.trial = Some(self.testing.judge(self, page, input));
         }
     }
 
@@ -2961,6 +3114,24 @@ impl Compositor {
 
     /// Sends a start or stop to the speech sidecar; `false` when it fails.
     fn send_speech_command(&mut self, command: &tehuti_core::speech::SpeechEffect) -> bool {
+        if let Some(page) = &self.dispatch.settings().test_speech {
+            if self.speech_process.is_none() && matches!(self.driver_clock, crate::driver::Clock::Live) {
+                return false;
+            }
+            let prompt = crate::speech_vocabulary::prompt(
+                self.contexts(),
+                self.speech_context.as_deref(),
+                &self.speech_title,
+            );
+            let Some(duration) = self
+                .testing
+                .send(self.speech_process.as_mut(), page, command, &prompt)
+            else {
+                return false;
+            };
+            self.dispatch.set_sample_duration(duration);
+            return true;
+        }
         match command {
             tehuti_core::speech::SpeechEffect::Start { session } => {
                 tracing::info!(session, "speech session started");
@@ -3005,7 +3176,8 @@ impl Compositor {
         &self,
         size: (i32, i32),
     ) -> Option<smithay::backend::renderer::element::memory::MemoryRenderBuffer> {
-        self.settings_display.artwork.borrow_mut().buffer(
+        let test = self.speech_screen();
+        self.settings_display.artwork.borrow_mut().with_test(
             self.settings(),
             &crate::speech::speech_label(self.speech_process.as_ref()),
             self.speech_process
@@ -3013,6 +3185,7 @@ impl Compositor {
                 .and_then(crate::speech::SpeechProcess::device)
                 .is_some_and(|device| device.cpu_forced),
             size,
+            test,
         )
     }
 
@@ -3255,9 +3428,17 @@ impl Compositor {
             return;
         };
         match listing.try_recv() {
-            Ok(hosts) => {
+            Ok(Ok(hosts)) => {
                 self.remote_host_listing = None;
                 let _hosts_rejection = self.dispatch(DispatchInput::RemoteHosts(hosts));
+            }
+            Ok(Err(error)) => {
+                self.remote_host_listing = None;
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    tracing::info!(%error, "install tailscale to get suggestions for remote hosts");
+                } else {
+                    crate::outside::notice(error.to_string());
+                }
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
             Err(std::sync::mpsc::TryRecvError::Disconnected) => self.remote_host_listing = None,
@@ -3269,9 +3450,13 @@ impl Compositor {
             return;
         };
         match listing.try_recv() {
-            Ok(microphones) => {
+            Ok(Ok(microphones)) => {
                 self.microphone_listing = None;
                 let _rejection = self.dispatch(DispatchInput::Microphones(microphones));
+            }
+            Ok(Err(error)) => {
+                self.microphone_listing = None;
+                self.show_notice(&error.to_string());
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
             Err(std::sync::mpsc::TryRecvError::Disconnected) => self.microphone_listing = None,
@@ -3312,6 +3497,9 @@ impl Compositor {
             relay: None,
         };
         match fixture {
+            Fixture::SpeechPass => self.speech_fixture("screenshot", false),
+            Fixture::SpeechFailure => self.speech_fixture("pop the hood", false),
+            Fixture::SpeechFallback => self.speech_fixture("screenshot", true),
             Fixture::Display => {
                 let modes = [
                     "1920x1080@60",
@@ -3359,6 +3547,19 @@ impl Compositor {
                 let _hosts_rejection = self.dispatch(DispatchInput::RemoteHosts(vec![
                     "desk-pc".to_owned(),
                     "laptop.tail1234.ts.net".to_owned(),
+                ]));
+            }
+            Fixture::Names => {
+                self.microphone_listing = None;
+                self.configure_controllers(vec![
+                    pad(&"W".repeat(40), "xbox-1", Origin::Usb),
+                    pad("Åå Øø Ææ pad", "switch-2", Origin::Bluetooth),
+                    pad("Pad: (A+B) 100% \"x\" it's", "generic-3", Origin::Dongle),
+                ]);
+                let _rejection = self.dispatch(DispatchInput::Microphones(vec![
+                    mic("long-name", &"M".repeat(40)),
+                    mic("accents", "Åå Øø Ææ"),
+                    mic("marks", "Mic: (A+B) 100% \"x\" it's"),
                 ]));
             }
             Fixture::Update { version } => {
@@ -3568,18 +3769,26 @@ impl Compositor {
     }
 
     fn poll_speech(&mut self, elapsed: core::time::Duration) -> Vec<tehuti_core::speech::SpeechInput> {
-        let inputs = self
+        let replies = self
             .speech_process
             .as_mut()
-            .map_or_else(Vec::new, |process| process.poll(elapsed));
+            .map_or_else(Vec::new, |process| process.poll_replies(elapsed));
+        for reply in &replies {
+            self.note_speech_ready(&reply.input);
+            if let Some(page) = &self.dispatch.settings().test_speech {
+                self.testing.remember_run(page, reply);
+            }
+        }
         while let Some(notice) = self
             .speech_process
             .as_mut()
             .and_then(crate::speech::SpeechProcess::take_notice)
         {
-            self.show_notice(&notice);
+            if self.settings().test_speech.is_none() {
+                self.show_notice(&notice);
+            }
         }
-        inputs
+        replies.into_iter().map(|reply| reply.input).collect()
     }
 
     fn queue_settings(&mut self, index: usize, persist: bool) {
@@ -3638,7 +3847,7 @@ impl Compositor {
             .as_deref()
             .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotConnected, "no compositor socket"))
             .and_then(|socket| {
-                crate::system_menu::execute(&self.menu_config, command, socket, self.menu_failures.0.clone())
+                crate::system_menu::execute(&self.menu_config, command, socket, self.failures.0.clone())
             });
         if let Err(error) = result {
             let label = self.menu_config.label(command);
@@ -3687,9 +3896,13 @@ impl Compositor {
         }
     }
 
-    fn poll_menu_failures(&mut self) {
-        while let Ok(failure) = self.menu_failures.1.try_recv() {
-            tracing::warn!(%failure, "system menu command exited with an error");
+    pub fn connect_program_notices(&self) {
+        let _installed = crate::outside::NOTICES.set(self.failures.0.clone());
+    }
+
+    fn poll_failures(&mut self) {
+        while let Ok(failure) = self.failures.1.try_recv() {
+            tracing::warn!(%failure, "outside program failed");
             self.show_notice(&failure);
         }
     }
@@ -3985,7 +4198,7 @@ impl Compositor {
                 self.poll_launchers();
                 self.poll_microphones();
                 self.poll_remote_hosts();
-                self.poll_menu_failures();
+                self.poll_failures();
                 if self.media.as_ref().is_some_and(media::Media::failed) {
                     self.show_notice(media::NOTICE);
                 }
@@ -7028,19 +7241,19 @@ impl Compositor {
                 crate::volume::Reply::Read(result) => {
                     if let Err(error) = &result {
                         tracing::warn!(%error, "volume read failed");
-                        self.show_notice("VOLUME UNAVAILABLE");
+                        self.show_notice(&format!("VOLUME UNAVAILABLE: {error}"));
                     }
                     let _rejection = self.dispatch(DispatchInput::Volume(result.ok()));
                 }
                 crate::volume::Reply::Set(Err(error)) => {
                     tracing::warn!(%error, "volume write failed");
-                    self.show_notice("VOLUME UNAVAILABLE");
+                    self.show_notice(&format!("VOLUME UNAVAILABLE: {error}"));
                 }
                 crate::volume::Reply::Set(Ok(())) => {}
                 crate::volume::Reply::Mute(result) => {
                     if let Err(error) = &result {
                         tracing::warn!(%error, "audio mute failed");
-                        self.show_notice("SOUND UNAVAILABLE");
+                        self.show_notice(&format!("SOUND UNAVAILABLE: {error}"));
                     }
                     self.corner.sound.replace(result.as_ref().ok().copied());
                     let _rejection = self.dispatch(DispatchInput::AudioMuted(result.ok()));
@@ -7048,7 +7261,7 @@ impl Compositor {
                 crate::volume::Reply::MicrophoneMute(result) => {
                     if let Err(error) = &result {
                         tracing::warn!(%error, "microphone mute failed");
-                        self.show_notice("SOUND UNAVAILABLE");
+                        self.show_notice(&format!("SOUND UNAVAILABLE: {error}"));
                     }
                     self.corner.mic.replace(result.as_ref().ok().copied());
                     let _rejection = self.dispatch(DispatchInput::MicrophoneMuted(result.ok()));
@@ -7122,6 +7335,7 @@ impl Compositor {
             crate::brightness::Error::NoI2cGroupAccess => self.show_notice("DDC NEEDS I2C GROUP ACCESS"),
             crate::brightness::Error::MissingDdcutil => self.show_notice("DDC NEEDS DDCUTIL"),
             crate::brightness::Error::MonitorUnresponsive => self.show_notice("MONITOR DDC UNAVAILABLE"),
+            crate::brightness::Error::Program(reason) => self.show_notice(reason),
             crate::brightness::Error::Failed(_) => self.show_notice("BRIGHTNESS UNAVAILABLE"),
         }
     }
@@ -7189,6 +7403,37 @@ fn write_maximized(pending: &mut smithay::wayland::shell::xdg::ToplevelState, ma
     };
 }
 
+#[derive(Clone, Copy, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag per surface; docs/text-faults.md"
+)]
+struct SurfacesOnScreen {
+    notice: bool,
+    settings: bool,
+    list: bool,
+    choice: bool,
+    command_overlay: bool,
+    adjuster: bool,
+    keyboard: bool,
+}
+
+impl SurfacesOnScreen {
+    const fn shows(self, surface: crate::text_faults::Surface) -> bool {
+        use crate::text_faults::Surface;
+        match surface {
+            Surface::Bar | Surface::Ticker => true,
+            Surface::Notice => self.notice,
+            Surface::Settings => self.settings,
+            Surface::Launcher => !self.choice && self.list,
+            Surface::Choice => self.choice,
+            Surface::CommandOverlay => self.command_overlay,
+            Surface::Adjuster => self.adjuster,
+            Surface::Keyboard => self.keyboard,
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "state_focus_tests.rs"]
 mod focus_tests;
@@ -7239,6 +7484,95 @@ mod tests {
         let logged = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
         assert!(!logged.contains("hunter2"), "{logged}");
         assert!(logged.contains("bytes=22"), "{logged}");
+    }
+
+    fn only(surface: crate::text_faults::Surface) -> super::SurfacesOnScreen {
+        use crate::text_faults::Surface;
+        super::SurfacesOnScreen {
+            notice: surface == Surface::Notice,
+            settings: surface == Surface::Settings,
+            list: surface == Surface::Launcher,
+            choice: surface == Surface::Choice,
+            command_overlay: surface == Surface::CommandOverlay,
+            adjuster: surface == Surface::Adjuster,
+            keyboard: surface == Surface::Keyboard,
+        }
+    }
+
+    fn listed(compositor: &Compositor) -> Vec<String> {
+        compositor
+            .text_faults_scene()
+            .iter()
+            .filter_map(|entry| entry["surface"].as_str().map(str::to_owned))
+            .collect()
+    }
+
+    #[test]
+    fn each_surface_on_screen_lists_its_faults_under_its_own_name() {
+        use crate::text_faults::{Kind, Surface, begin, drawn, note, scene};
+        for surface in Surface::ALL {
+            crate::text_faults::forget_all();
+            let _pass = begin(surface);
+            note(surface, Kind::Missing, "x");
+            drawn(Surface::Ticker, true);
+            let shown = only(surface);
+            for other in Surface::ALL {
+                let expected = other == surface || matches!(other, Surface::Bar | Surface::Ticker);
+                assert_eq!(shown.shows(other), expected, "{surface:?} opens {other:?}");
+            }
+            let entries = scene(|candidate| shown.shows(candidate));
+            assert!(
+                entries.contains(
+                    &serde_json::json!({"surface": surface.name(), "text": "x", "fault": "missing"})
+                ),
+                "{surface:?}: {entries:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_compositor_opening_surfaces_puts_them_in_the_scene() {
+        use tehuti_core::{
+            choice::{Choice, Entry},
+            choice_list::{Candidate, Slots},
+        };
+        type Open = fn(&mut Compositor);
+        let opens: [(&str, Open); 4] = [
+            ("choice", |compositor| {
+                compositor.open_choice(Choice::yes_no("Approve?", Entry::new("Yes"), Entry::new("No")));
+            }),
+            ("launcher", |compositor| {
+                compositor.open_choice_list(Slots {
+                    title: "Choose".into(),
+                    candidates: vec![Candidate {
+                        name: "Example".into(),
+                        meta: None,
+                    }],
+                    action: "Open".into(),
+                    ..Slots::default()
+                });
+            }),
+            ("keyboard", |compositor| {
+                compositor.say(tehuti_protocol::Text::new("keyboard".into()).unwrap());
+            }),
+            ("command_overlay", |compositor| {
+                compositor.say(tehuti_protocol::Text::new("what can I say".into()).unwrap());
+            }),
+        ];
+        for (name, open) in opens {
+            let display: Display<Compositor> = Display::new().unwrap();
+            let mut compositor = Compositor::new(&display.handle()).unwrap();
+            crate::text_faults::forget_all();
+            assert!(
+                !listed(&compositor).iter().any(|listed| listed == name),
+                "{name} closed"
+            );
+            open(&mut compositor);
+            assert!(
+                listed(&compositor).iter().any(|listed| listed == name),
+                "{name} open"
+            );
+        }
     }
 
     #[test]

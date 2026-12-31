@@ -2,9 +2,14 @@
 
 #[cfg(test)]
 mod registration {
+    use core::{
+        sync::atomic::{AtomicBool, Ordering},
+        time::Duration,
+    };
     use std::ffi::OsStr;
     use std::io;
-    use tehuti::session_registration::{Invocation, report, start_plan, stop_plan};
+    use std::sync::{Arc, Mutex};
+    use tehuti::session_registration::{Invocation, Registration, Runner, report, start_plan, stop_plan};
 
     const NAMES: [&str; 5] = [
         "WAYLAND_DISPLAY",
@@ -75,6 +80,42 @@ mod registration {
         });
         assert_eq!(attempts, plan.len(), "a failed step never stops the rest");
         assert_eq!(warnings.len(), plan.len(), "each failure is reported for logging");
+    }
+
+    #[test]
+    fn a_session_that_ends_while_its_target_starts_stops_the_target_last() {
+        let steps = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&steps);
+        let (starting, started) = std::sync::mpsc::channel();
+        let runner: Arc<Runner> = Arc::new(move |step: &Invocation, cancel: &AtomicBool| {
+            if step.args.iter().any(|argument| argument == "start") {
+                starting.send(()).unwrap();
+                let limit = std::time::Instant::now();
+                while !cancel.load(Ordering::Acquire) && limit.elapsed() < Duration::from_secs(5) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            seen.lock().unwrap().push(step.args.join(" "));
+            Ok(())
+        });
+        let registration = Registration::with_runner(OsStr::new("wayland-7"), None, runner);
+        started.recv_timeout(Duration::from_secs(5)).unwrap();
+        let ending = std::time::Instant::now();
+        drop(registration);
+        assert!(
+            ending.elapsed() < Duration::from_secs(4),
+            "the slow start was cancelled"
+        );
+        let done = steps.lock().unwrap().clone();
+        let last: Vec<_> = done
+            .iter()
+            .rev()
+            .take(3)
+            .rev()
+            .map(|step| step.split(' ').nth(1).unwrap())
+            .collect();
+        assert_eq!(last, ["start", "stop", "unset-environment"]);
     }
 
     #[test]

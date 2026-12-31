@@ -64,6 +64,10 @@ pub fn set_display(command: &mut std::process::Command, display: Option<&std::ff
 }
 
 /// Constructs a child command with the configured session display.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "single constructor for programs and user applications"
+)]
 pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
     let mut command = std::process::Command::new(program);
     if let Some(display) = DISPLAY.get() {

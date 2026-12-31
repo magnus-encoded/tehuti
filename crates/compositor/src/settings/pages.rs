@@ -130,7 +130,7 @@ impl Canvas {
             } else {
                 middle.1.saturating_add(offset)
             };
-            self.centred((middle.0, centre_y), line, points, colour);
+            self.centred_within(area, (middle.0, centre_y), line, points, colour);
         }
     }
 
@@ -451,7 +451,7 @@ impl Canvas {
         let fitted = ellipsize(text, text_width_limit(side), |line| {
             self.measured_width(line, points)
         });
-        self.centred(middle, &fitted, points, colour);
+        self.centred_within((corner.0, corner.1, side, side), middle, &fitted, points, colour);
     }
 
     /// A thin outline around a tile, for the pad that the focused settings row edits.
@@ -643,6 +643,21 @@ impl Canvas {
         let side = grid.side();
         if let Some((left, top)) = grid.origin(SPEECH_ENGINE_ROW, 0) {
             self.text(left, top.saturating_sub(28), "SPEECH ENGINE", 2, AMBER);
+        }
+        let test = (SPEECH_ENGINE_ROW, SpeechEngine::OPTIONS.len());
+        if let Some((left, top)) = self.tile_frame(grid, test, focus, false) {
+            self.svg_icon(
+                (left.saturating_add(side / 4), top.saturating_add(8)),
+                side / 2,
+                "engine",
+                CYAN,
+            );
+            self.tile_text(
+                (left, top.saturating_add(side / 2), side, side / 2),
+                &["TEST SPEECH".into()],
+                14,
+                WHITE,
+            );
         }
         for (column, engine) in SpeechEngine::OPTIONS.into_iter().enumerate() {
             let marked = engine == settings.input.speech_engine;

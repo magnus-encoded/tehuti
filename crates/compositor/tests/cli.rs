@@ -14,6 +14,7 @@ mod cli {
         cli::parse(arguments.iter().map(OsString::from))
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn run_in(runtime_directory: &Path, arguments: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_tehuti"))
             .args(arguments)

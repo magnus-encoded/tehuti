@@ -32,6 +32,7 @@ mod tests {
         }
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn drive(socket: &Path, words: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_tehuti-drive"))
             .arg("--socket")
@@ -45,6 +46,7 @@ mod tests {
         ctl_from(socket, words, &std::env::current_dir().unwrap())
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn ctl_from(socket: &Path, words: &[&str], directory: &Path) -> Output {
         Command::new(env!("CARGO_BIN_EXE_tehuti"))
             .current_dir(directory)
@@ -72,6 +74,7 @@ mod tests {
         clippy::too_many_lines,
         reason = "one integration scenario owns the isolated session and its cleanup"
     )]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn every_phase_one_command_reaches_an_isolated_session() {
         let root = tempfile::tempdir().unwrap();
         let config = root.path().join("contexts");
@@ -461,6 +464,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn headless_session_answers_control_without_a_host_display() {
         let root = tempfile::tempdir().unwrap();
         let config = root.path().join("contexts");
@@ -558,6 +562,7 @@ mod windows {
         state::Compositor,
     };
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn invoke(
         server: &mut tehuti::ctl::Server,
         compositor: &mut Compositor,
@@ -1066,6 +1071,7 @@ mod windows {
         }
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn spawn_stream(socket: &std::path::Path, args: &[&str], path: &std::path::Path) -> StreamChild {
         StreamChild(
             std::process::Command::new(env!("CARGO_BIN_EXE_tehuti"))
@@ -1269,6 +1275,7 @@ mod credentials {
 
     #[test]
     #[expect(clippy::print_stderr, reason = "a skipped run says why it proved nothing")]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn a_different_uid_is_rejected_even_with_filesystem_access() {
         // Unprivileged sandboxes, such as a FoundryKit run, cannot switch users; CI can.
         if !Command::new("sudo")

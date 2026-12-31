@@ -34,6 +34,7 @@ mod recording_smoke {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn a_real_ffmpeg_take_has_moving_frames_wall_length_and_a_stop_line() {
         if std::env::var_os(PROBE).is_some() {
             record_in_probe();
@@ -130,6 +131,7 @@ mod recording_smoke {
         );
     }
 
+    #[expect(clippy::disallowed_methods, reason = "test subprocess")]
     fn check_take(folder: &Path, ffmpeg: &Path, ffprobe: &Path) {
         let video = folder.join("video.mp4");
         // 1. The frames in the file differ from each other.

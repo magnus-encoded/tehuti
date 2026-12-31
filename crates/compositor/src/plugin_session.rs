@@ -229,6 +229,7 @@ impl Session {
     pub(crate) fn fail(&mut self, reason: &str) {
         if self.status != Status::Failed {
             tracing::warn!(plugin = self.plugin, executable = %self.manifest.executable, reason, "plugin restart scheduled");
+            crate::outside::notice(format!("{}: {reason}", self.manifest.executable));
             self.status = Status::Failed;
         }
     }
@@ -418,6 +419,7 @@ impl Session {
             && let ResultValue::Initialized(result) = response.result
         {
             if result.protocol_version != 0 || result.encoding != "json" {
+                crate::outside::notice(format!("{}: invalid plugin handshake", self.manifest.executable));
                 self.status = Status::Refused;
                 tracing::warn!(
                     version = result.protocol_version,
