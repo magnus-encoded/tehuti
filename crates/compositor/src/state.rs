@@ -1558,8 +1558,9 @@ impl Compositor {
                 .and_then(|plugins| plugins.plugin_id(*plugin))
                 .map_or(Outcome::Failed, |plugin| Outcome::Plugin { plugin }),
             (SpeechOutcome::Unmatched { typed: false } | SpeechOutcome::Ignored, Some(_)) => Outcome::Failed,
-            (SpeechOutcome::Unmatched { typed: true }, Some(_)) => Outcome::Typed,
-            (SpeechOutcome::Typed, _) | (_, None) => Outcome::Typed,
+            (SpeechOutcome::Typed | SpeechOutcome::Unmatched { typed: true }, _) | (_, None) => {
+                Outcome::Typed
+            }
         };
         self.record_speech_take(take);
     }

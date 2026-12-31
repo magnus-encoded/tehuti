@@ -1431,6 +1431,10 @@ fn the_log_records_what_the_dispatcher_did() {
     use proptest::{prelude::*, test_runner::TestRunner};
 
     let shipped = shipped_phrases();
+    for phrase in &shipped {
+        the_logs_after_saying(phrase, false, [false, false, false], Listener::Absent)
+            .unwrap_or_else(|failure| panic!("shipped phrase {phrase:?}: {failure}"));
+    }
     let vocabulary = [
         "zebra", "quartz", "umbrella", "lantern", "velvet", "orchid", "marble", "pebble",
     ];
