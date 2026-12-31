@@ -687,6 +687,11 @@ impl State {
     }
 
     #[must_use]
+    pub const fn capture(&self) -> &SpeechState {
+        &self.speech
+    }
+
+    #[must_use]
     pub const fn core(&self) -> &crate::State {
         &self.core
     }
