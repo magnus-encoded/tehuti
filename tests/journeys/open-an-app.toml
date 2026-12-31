@@ -26,6 +26,6 @@ steps = [
     { press = "dpad_down" },
     { scene = { "/launcher/selection" = 1 } },
     { press = "A" },
-    { scene = { "/windows/1/mapped" = true } },
+    { scene = { "/windows/1/app_id" = "org.example.Atlas", "/windows/1/mapped" = true, "/windows/1/focused" = true } },
     { file = { "home/starts" = "org.example.Atlas\norg.example.Atlas\n" } },
 ]
