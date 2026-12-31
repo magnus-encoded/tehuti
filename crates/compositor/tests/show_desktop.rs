@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 pub mod harness;
+mod window_closing;
 
 use std::{
     io::Write as _,
