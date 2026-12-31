@@ -214,9 +214,9 @@ impl SeparateClient {
     }
 }
 
-fn obey_control(path: std::ffi::OsString) {
-    let stream = UnixStream::connect(&path).unwrap();
-    let mut control = UnixStream::connect(&path).unwrap();
+fn obey_control(path: &std::ffi::OsStr) {
+    let stream = UnixStream::connect(path).unwrap();
+    let mut control = UnixStream::connect(path).unwrap();
     let requests = BufReader::new(control.try_clone().unwrap());
     let (send, commands) = mpsc::channel();
     let (notifier, replies) = harness::silent_channel();
@@ -479,7 +479,7 @@ fn diagram() -> String {
 #[test]
 fn the_close_of_a_window_follows_its_table() {
     if let Some(path) = std::env::var_os(CONTROL) {
-        obey_control(path);
+        obey_control(&path);
         return;
     }
     for program in [Program::Separate, Program::Shared] {

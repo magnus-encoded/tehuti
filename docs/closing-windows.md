@@ -1,8 +1,8 @@
 # The close of a window
 
-The diagram shows what happens to one window from the close request to its end. An event that has no arrow from a state changes nothing there.
+The diagram shows what happens to one window from the close request to its end. An event that has no arrow from a state changes nothing there. While Tehuti offers an answer, the buttons of the pad pick one, so a second close and a press in the window cannot happen.
 
-It holds while no other question is on the screen. "Program known" means that Tehuti found the process behind the window, so it can offer "Force quit". A question from the application is a dialog of the window that was not open when the close was asked for.
+It assumes that no other question is on the screen. "Window is used" means that a press of a button reached the window. "Program known" means that Tehuti found the process behind the window, so it can offer "Force quit". A question from the application is a dialog of the window that was not open when the close was asked for.
 
 ```mermaid
 stateDiagram-v2
@@ -27,6 +27,6 @@ stateDiagram-v2
     gone --> [*]
 ```
 
-"Force quit" ignores a press within half a second of its appearance, so a button that was on its way to the application does not end it.
+A press of "Force quit" within half a second of its appearance does nothing but show the question afresh, so a button that was on its way to the application does not end it.
 
 The table behind the diagram is in `crates/compositor/tests/window_closing/mod.rs`. Its tests play random orders of the events against the compositor and compare every step.
