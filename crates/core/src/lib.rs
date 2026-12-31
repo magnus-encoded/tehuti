@@ -1961,6 +1961,7 @@ pub mod dispatch;
 pub use dispatch::preview::{
     SpeechCommand, SpeechContext, SpeechOutcome, SpeechPreview, context_phrase_runs, preview_speech,
 };
+pub use dispatch::transcript::Said;
 
 pub mod tiles;
 

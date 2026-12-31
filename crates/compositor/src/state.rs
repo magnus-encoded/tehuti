@@ -263,7 +263,6 @@ pub struct Compositor {
     speech_log_store: Option<SpeechLogStore>,
     speech_log: Option<crate::speech_log::SessionTakeLog>,
     speech_takes: Vec<(u64, SpeechTake)>,
-    secret_numbers: Vec<u64>,
     speech_stop: Option<SpeechStop>,
     held_buttons: Vec<tehuti_protocol::ButtonName>,
     closing: closing::Requests,
@@ -567,7 +566,6 @@ impl Compositor {
             speech_log_store: None,
             speech_log: None,
             speech_takes: Vec::new(),
-            secret_numbers: Vec::new(),
             speech_stop: None,
             held_buttons: Vec::new(),
             closing: closing::Requests::default(),
@@ -1514,22 +1512,14 @@ impl Compositor {
         }
     }
 
-    fn settle_speech(
-        &mut self,
-        number: u64,
-        text: &tehuti_protocol::Text,
-        outcome: &tehuti_core::SpeechOutcome,
-        matched: Option<String>,
-        first: Option<&Action>,
-        secret: bool,
-    ) {
+    fn settle_speech(&mut self, number: u64, said: &tehuti_core::Said, outcome: &tehuti_core::SpeechOutcome) {
         use crate::modality_log::SpeechOutcome as Logged;
         use crate::speech_log::Outcome;
-        use tehuti_core::SpeechOutcome;
+        use tehuti_core::{Said, SpeechOutcome};
         let logged = match outcome {
-            SpeechOutcome::Ran(_) | SpeechOutcome::Plugin { .. } => Logged::Matched,
+            SpeechOutcome::Ran(_) | SpeechOutcome::Plugin { .. } | SpeechOutcome::NoEffect => Logged::Matched,
             SpeechOutcome::Typed => Logged::Dictated,
-            SpeechOutcome::Nothing => Logged::Unmatched,
+            SpeechOutcome::Unmatched => Logged::Unmatched,
         };
         let stamp = self.modality_stamp();
         if let Some(log) = self.modality_log.as_mut() {
@@ -1539,32 +1529,33 @@ impl Compositor {
             return;
         };
         let (_, mut take) = self.speech_takes.remove(index);
+        let (words, first) = match said {
+            Said::Secret => (None, None),
+            Said::Words {
+                text, matched, first, ..
+            } => (Some((text, matched)), first.as_ref()),
+        };
         take.resolved_action = first.cloned();
-        take.secret_field = secret;
-        take.undoes = take.undoes && !secret;
-        take.outcome = match outcome {
-            SpeechOutcome::Ran(_) => Outcome::Verb {
-                verb: matched.unwrap_or_else(|| crate::speech_log::normalized(text.as_str())),
+        take.secret_field = words.is_none();
+        take.undoes = take.undoes && words.is_some();
+        take.outcome = match (outcome, words) {
+            (SpeechOutcome::Ran(_), Some((text, matched))) => Outcome::Verb {
+                verb: matched
+                    .clone()
+                    .unwrap_or_else(|| crate::speech_log::normalized(text.as_str())),
             },
-            SpeechOutcome::Typed => Outcome::Typed,
-            SpeechOutcome::Plugin { plugin } => self
+            (SpeechOutcome::NoEffect, Some((text, _))) => Outcome::Verb {
+                verb: crate::speech_log::normalized(text.as_str()),
+            },
+            (SpeechOutcome::Plugin { plugin }, Some(_)) => self
                 .plugins
                 .as_ref()
                 .and_then(|plugins| plugins.plugin_id(*plugin))
                 .map_or(Outcome::Failed, |plugin| Outcome::Plugin { plugin }),
-            SpeechOutcome::Nothing => Outcome::Failed,
+            (SpeechOutcome::Unmatched, Some(_)) => Outcome::Failed,
+            (SpeechOutcome::Typed, _) | (_, None) => Outcome::Typed,
         };
         self.record_speech_take(take);
-    }
-
-    fn take_secret(&mut self, number: u64) -> bool {
-        let admitted = self
-            .secret_numbers
-            .iter()
-            .position(|secret| *secret == number)
-            .map(|index| self.secret_numbers.remove(index))
-            .is_some();
-        admitted || self.dispatch.keyboard().password_field_active()
     }
 
     fn hints_offered(&mut self) -> u32 {
@@ -2765,15 +2756,6 @@ impl Compositor {
         if matches!(event, Event::Speech { .. }) {
             self.sync_adjusters();
         }
-        if let Event::Speech { text } = event
-            && !self.dispatch.keyboard().is_open()
-            && !self.dispatch.keyboard().password_field_active()
-            && let Some(name) = tehuti_core::phrases::saved_destination_name(text.as_str())
-        {
-            self.flush_held_utterance();
-            self.save_destination(name);
-            return;
-        }
         if self.hold_for_resolver(event) {
             return;
         }
@@ -3729,6 +3711,7 @@ impl Compositor {
             | DispatchEffect::TranscriptReceived { .. }
             | DispatchEffect::GuideChord { .. }
             | DispatchEffect::SpeechRouted { .. }
+            | DispatchEffect::SaveDestination { .. }
             | DispatchEffect::ApplyUpdate
             | DispatchEffect::ApplyRollback
             | DispatchEffect::RestartIntoUpdate
@@ -4242,17 +4225,10 @@ impl Compositor {
                     self.sync_adjusters();
                 }
                 if let Some(number) = number
-                    && self.dispatch.keyboard().password_field_active()
-                {
-                    self.secret_numbers.push(number);
-                    self.secret_numbers.truncate(64);
-                }
-                if let Some(number) = number
                     && self.speech_log.is_some()
                 {
                     let take = self.speech_take_before(Some(text.as_str()));
                     self.speech_takes.push((number, take));
-                    self.speech_takes.truncate(64);
                 }
                 log_transcript(session, &text, admitted);
             }
@@ -4264,32 +4240,34 @@ impl Compositor {
             }
             DispatchEffect::SpeechRouted {
                 number,
-                text,
+                said,
                 outcome,
-                matched,
-                first,
-                fuzzy,
             } => {
-                let secret = self.take_secret(number);
-                let (outcome, matched, first, fuzzy) = if secret {
-                    (tehuti_core::SpeechOutcome::Typed, None, None, None)
-                } else {
-                    (outcome, matched, first, fuzzy)
-                };
-                self.settle_speech(number, &text, &outcome, matched, first.as_ref(), secret);
-                if let Some(fuzzy_match) = fuzzy {
-                    tracing::info!(
-                        text = text.as_str(),
-                        phrase = fuzzy_match.phrase,
-                        score = %thousandths(fuzzy_match.score),
-                        "speech fuzzy matched"
+                if let Some(number) = number {
+                    self.settle_speech(number, &said, &outcome);
+                }
+                if let tehuti_core::Said::Words {
+                    text, first, fuzzy, ..
+                } = &said
+                {
+                    if let Some(fuzzy_match) = fuzzy {
+                        tracing::info!(
+                            text = text.as_str(),
+                            phrase = fuzzy_match.phrase,
+                            score = %thousandths(fuzzy_match.score),
+                            "speech fuzzy matched"
+                        );
+                    }
+                    log_speech_route(
+                        text,
+                        first.as_ref(),
+                        matches!(outcome, tehuti_core::SpeechOutcome::Plugin { .. }),
                     );
                 }
-                log_speech_route(
-                    &text,
-                    first.as_ref(),
-                    matches!(outcome, tehuti_core::SpeechOutcome::Plugin { .. }),
-                );
+            }
+            DispatchEffect::SaveDestination { name } => {
+                self.flush_held_utterance();
+                self.save_destination(&name);
             }
         }
     }

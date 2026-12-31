@@ -1,6 +1,6 @@
 use core::{error::Error, time::Duration};
 use tehuti_core::{
-    State,
+    SpeechOutcome, State,
     choice::{Choice, Entry},
     dispatch::{self, Effect, Input},
     speech::{SpeechEffect, SpeechFailure, SpeechInput},
@@ -51,6 +51,19 @@ fn unsettled(effects: &[Effect]) -> Vec<&Effect> {
     effects
         .iter()
         .filter(|effect| !matches!(effect, Effect::SpeechRouted { .. }))
+        .collect()
+}
+
+fn outcomes(effects: &[Effect]) -> Vec<(Option<u64>, SpeechOutcome)> {
+    effects
+        .iter()
+        .filter_map(|effect| {
+            if let Effect::SpeechRouted { number, outcome, .. } = effect {
+                Some((*number, outcome.clone()))
+            } else {
+                None
+            }
+        })
         .collect()
 }
 
@@ -156,6 +169,12 @@ fn test_speech_never_runs_an_action() -> TestResult {
         let routed = say(&mut state, phrase)?;
         let baseline = say(&mut state, "zebra umbrella")?;
         assert_eq!(unsettled(&routed), unsettled(&baseline), "{phrase} was routed");
+        assert_eq!(
+            outcomes(&routed),
+            vec![(None, SpeechOutcome::NoEffect)],
+            "{phrase} does nothing and is recorded nowhere"
+        );
+        assert_eq!(outcomes(&routed), outcomes(&baseline), "{phrase} was routed");
         assert!(
             !routed.iter().any(|effect| matches!(effect, Effect::Apply(_))),
             "{phrase} acted"

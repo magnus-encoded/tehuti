@@ -121,6 +121,7 @@ mod tests {
                     | Effect::UpdateNotice(_)
                     | Effect::Desktop(_)
                     | Effect::GuideChord { .. }
+                    | Effect::SaveDestination { .. }
                     | Effect::SpeechRouted { .. } => {}
                 }
             }
@@ -197,6 +198,16 @@ mod tests {
                     .iter()
                     .any(|effect| matches!(effect, Effect::QueryPlugin(Event::Speech { .. }))),
                 "contexts and plugins must never shadow {phrase}"
+            );
+            assert!(
+                effects.iter().any(|effect| matches!(
+                    effect,
+                    Effect::SpeechRouted {
+                        outcome: tehuti_core::SpeechOutcome::Ran(_),
+                        ..
+                    }
+                )),
+                "{phrase} settles as a command that ran: {effects:?}"
             );
         }
         assert_eq!(

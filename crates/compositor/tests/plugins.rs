@@ -482,6 +482,7 @@ for line in sys.stdin:
             | Effect::TranscriptReceived { .. }
             | Effect::GuideChord { .. }
             | Effect::SpeechRouted { .. }
+            | Effect::SaveDestination { .. }
             | Effect::ApplyUpdate
             | Effect::ApplyRollback
             | Effect::RestartIntoUpdate

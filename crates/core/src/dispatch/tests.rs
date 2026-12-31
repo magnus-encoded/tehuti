@@ -1,6 +1,7 @@
 use core::fmt::Write as _;
 
 use super::*;
+use crate::Said;
 use proptest::prelude::*;
 use tehuti_protocol::{KeyName, Text};
 
@@ -154,6 +155,7 @@ impl World {
                     | Effect::TranscriptReceived { .. }
                     | Effect::GuideChord { .. }
                     | Effect::SpeechRouted { .. }
+                    | Effect::SaveDestination { .. }
                     | Effect::ApplyUpdate
                     | Effect::ApplyRollback
                     | Effect::RestartIntoUpdate
@@ -693,6 +695,8 @@ proptest! {
             world.trace.clear();
             state = world.run(state, Input::PluginReply { key, result: Ok(vec![]) });
             prop_assert_eq!(&without_routing(&world.trace), &vec![Effect::PluginAction(fallback)]);
+            let ran = settled(&world.trace);
+            prop_assert!(ran.len() == 1 && matches!(ran[0].1, preview::SpeechOutcome::Ran(_)), "the fallback settles the take once as a command that ran: {:?}", ran);
             prop_assert_eq!(state.core().pending_decisions(), 0);
         } else {
             prop_assert!(applied.is_some_and(|index| dispatch < index));
@@ -1401,6 +1405,8 @@ proptest! {
         let state = world.run(state, speech_event(&phrase));
         prop_assert_eq!(state.keyboard().draft(), phrase.as_str());
         prop_assert!(!world.trace.iter().any(|effect| matches!(effect, Effect::Apply(_) | Effect::QueryPlugin(Event::Speech { .. }))), "dictation never routes");
+        let outcomes: Vec<_> = settled(&world.trace).into_iter().map(|(_, outcome)| outcome).collect();
+        prop_assert_eq!(outcomes, vec![preview::SpeechOutcome::Typed], "dictation settles once, as typed");
     }
 
     #[test]
@@ -2687,7 +2693,10 @@ proptest! {
         let expected = Action::Notice { text: Text::new("capture".into()).unwrap() };
         prop_assert!(state.settings().open);
         prop_assert!(world.trace.iter().any(|effect| matches!(effect, Effect::TranscriptReceived { session: 0, admitted: true, number: Some(_), .. })), "transcript is admitted");
-        prop_assert!(world.trace.iter().any(|effect| matches!(effect, Effect::SpeechRouted { text: routed, matched: Some(verb), first: Some(first), fuzzy: None, .. } if *routed == text && verb == "snapshot" && *first == expected)), "transcript is mapped while settings is open");
+        let admitted_number = world.trace.iter().find_map(|effect| if let Effect::TranscriptReceived { number, .. } = effect { *number } else { None });
+        let settled_numbers: Vec<_> = settled(&world.trace).into_iter().map(|(number, _)| number).collect();
+        prop_assert_eq!(settled_numbers, vec![admitted_number], "the admitted transcript settles under its own number");
+        prop_assert!(world.trace.iter().any(|effect| matches!(effect, Effect::SpeechRouted { said: Said::Words { text: routed, matched: Some(verb), first: Some(first), fuzzy: None }, .. } if *routed == text && verb == "snapshot" && *first == expected)), "transcript is mapped while settings is open");
         prop_assert!(world.trace.contains(&Effect::Apply(expected)));
     }
 }
@@ -2884,7 +2893,7 @@ fn open_settings_takes_only_its_voice_phrase_from_contexts_and_plugins() {
         assert!(state.settings().open);
         assert!(world.trace.iter().any(|effect| matches!(
             effect,
-            Effect::SpeechRouted { text: routed, matched: Some(verb), first: Some(first), fuzzy: None, .. }
+            Effect::SpeechRouted { said: Said::Words { text: routed, matched: Some(verb), first: Some(first), fuzzy: None }, .. }
                 if *routed == text && verb == "snapshot" && *first == expected
         )));
         assert!(world.trace.contains(&Effect::Apply(expected)));
@@ -4880,6 +4889,8 @@ proptest! {
         prop_assert!(!world.trace.iter().any(|effect| matches!(effect,
             Effect::Apply(_) | Effect::QueryPlugin(Event::Speech { .. }) | Effect::DispatchPlugin { event: Event::Speech { .. }, .. }
         )), "finished speech never routes as a command");
+        let outcomes: Vec<_> = settled(&world.trace).into_iter().map(|(_, outcome)| outcome).collect();
+        prop_assert_eq!(outcomes, vec![preview::SpeechOutcome::Typed], "finished speech settles once, as typed");
     }
 }
 
@@ -5086,6 +5097,8 @@ proptest! {
         let state = world.run(state, Input::PluginExited { plugin });
         prop_assert_eq!(state.core().pending_decisions(), 0);
         prop_assert_eq!(&without_routing(&world.trace), &vec![Effect::PluginAction(Action::Text { text: Text::new(text).unwrap() })]);
+        let ran = settled(&world.trace);
+        prop_assert!(ran.len() == 1 && matches!(ran[0].1, preview::SpeechOutcome::Ran(_)), "the fallback settles the take once as a command that ran: {:?}", ran);
         world.trace.clear();
         let _state = world.run(state, Input::PluginExited { plugin });
         prop_assert!(world.trace.is_empty());
@@ -5331,7 +5344,7 @@ fn fuzzy_route_reports_the_phrase_and_score_for_logging() {
     };
     assert!(world.trace.iter().any(|effect| matches!(
         effect,
-        Effect::SpeechRouted { text: routed, matched: Some(verb), first: Some(first), fuzzy: Some(fuzzy), .. }
+        Effect::SpeechRouted { said: Said::Words { text: routed, matched: Some(verb), first: Some(first), fuzzy: Some(fuzzy) }, .. }
             if *routed == text
                 && verb == "start bærekraft"
                 && *first == action
@@ -6221,6 +6234,11 @@ fn tool_words_run_before_plugin_routing_in_every_context() {
                         }
                 )),
                 "plugins never see {word}"
+            );
+            let outcomes = settled(&world.trace);
+            assert!(
+                outcomes.len() == 1 && matches!(outcomes[0].1, preview::SpeechOutcome::Ran(_)),
+                "{word} settles once, as a command that ran: {outcomes:?}"
             );
             if active {
                 assert!(world.trace.contains(&Effect::MouseMode(true)));
@@ -8981,7 +8999,7 @@ fn a_single_tap_on_view_as_the_talk_button_shows_how_to_talk_after_the_double_ta
     assert!(!world.trace.contains(&Effect::MouseMode(true)));
 }
 
-fn settled(trace: &[Effect]) -> Vec<(u64, preview::SpeechOutcome)> {
+fn settled(trace: &[Effect]) -> Vec<(Option<u64>, preview::SpeechOutcome)> {
     trace
         .iter()
         .filter_map(|effect| {
@@ -9074,7 +9092,7 @@ fn a_context_reload_settles_waiting_transcripts_as_nothing() {
     assert!(matches!(
         &dropped[0],
         Effect::SpeechRouted {
-            outcome: preview::SpeechOutcome::Nothing,
+            outcome: preview::SpeechOutcome::Unmatched,
             ..
         }
     ));
@@ -9085,7 +9103,8 @@ fn a_context_reload_settles_waiting_transcripts_as_nothing() {
 enum Expected {
     Ran,
     Typed,
-    Nothing,
+    Unmatched,
+    NoEffect,
 }
 
 fn plugin_of(outcome: &preview::SpeechOutcome) -> Option<usize> {
@@ -9108,7 +9127,8 @@ fn kind(outcome: &preview::SpeechOutcome) -> Expected {
     match outcome {
         preview::SpeechOutcome::Ran(_) => Expected::Ran,
         preview::SpeechOutcome::Typed => Expected::Typed,
-        preview::SpeechOutcome::Nothing => Expected::Nothing,
+        preview::SpeechOutcome::Unmatched => Expected::Unmatched,
+        preview::SpeechOutcome::NoEffect => Expected::NoEffect,
         preview::SpeechOutcome::Plugin { .. } => panic!("no plugin in this table"),
     }
 }
@@ -9141,13 +9161,13 @@ fn hand_written_cases() -> Vec<Case> {
             Some(text_action("hi")),
             Some("hello"),
         ),
-        (MAPPED, false, "zebra quartz", Expected::Nothing, None, None),
+        (MAPPED, false, "zebra quartz", Expected::Unmatched, None, None),
         (MAPPED, true, "zebra quartz", Expected::Typed, None, None),
         (
             TYPING,
             false,
             "zebra quartz",
-            Expected::Nothing,
+            Expected::Unmatched,
             Some(text_action("zebra quartz ")),
             None,
         ),
@@ -9160,6 +9180,8 @@ fn hand_written_cases() -> Vec<Case> {
             Some("hello"),
         ),
         (MAPPED, false, "keyboard", Expected::Ran, None, None),
+        (MAPPED, false, "tab left", Expected::NoEffect, None, None),
+        (MAPPED, false, "save this as notes", Expected::Ran, None, None),
         (
             FUZZY,
             false,
@@ -9187,8 +9209,7 @@ fn what_a_phrase_does_by_hand_written_table() {
             .filter_map(|effect| {
                 if let Effect::SpeechRouted {
                     outcome,
-                    matched,
-                    first,
+                    said: Said::Words { matched, first, .. },
                     ..
                 } = effect
                 {
@@ -9205,4 +9226,99 @@ fn what_a_phrase_does_by_hand_written_table() {
         }
         assert_eq!(routed[0].2.as_deref(), verb, "{phrase} verb");
     }
+}
+
+#[test]
+fn a_plugin_answer_after_a_password_field_took_focus_carries_no_words() {
+    for answer in [Ok(vec![text_action("plugin")]), Ok(vec![])] {
+        let (mut world, state, key) = plugin_phrase_world(3, 1);
+        let state = world.run(state, speech_event("hello"));
+        let state = world.run(
+            state,
+            Input::TextField {
+                active: true,
+                changed: true,
+                kind: crate::keyboard::FieldKind::Password,
+            },
+        );
+        world.trace.clear();
+        let _state = world.run(state, Input::PluginReply { key, result: answer });
+        let routed: Vec<_> = world
+            .trace
+            .iter()
+            .filter_map(|effect| {
+                if let Effect::SpeechRouted { said, outcome, .. } = effect {
+                    Some((said.clone(), outcome.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(routed, vec![(Said::Secret, preview::SpeechOutcome::Typed)]);
+    }
+}
+
+#[test]
+fn a_phrase_taken_and_left_without_effect_does_not_fall_through_to_a_model() {
+    let mut world = World::default();
+    let state = configured(vec![tehuti_protocol::parse_context(MAPPED).unwrap()], "app");
+    for phrase in ["tab left", "tab right"] {
+        assert!(!state.speech_falls_through(phrase), "{phrase}");
+        assert_eq!(state.unmatched_speech_commands(phrase), None, "{phrase}");
+        world.trace.clear();
+        let _state = world.run(state.clone(), speech_event(phrase));
+        let outcomes: Vec<_> = settled(&world.trace)
+            .into_iter()
+            .map(|(_, outcome)| outcome)
+            .collect();
+        assert_eq!(outcomes, vec![preview::SpeechOutcome::NoEffect], "{phrase}");
+    }
+    assert!(state.speech_falls_through("zebra quartz umbrella"));
+}
+
+#[test]
+fn an_injected_phrase_settles_without_a_number() {
+    let mut world = World::default();
+    let state = configured(vec![tehuti_protocol::parse_context(MAPPED).unwrap()], "app");
+    let _state = world.run(state, speech_event("hello"));
+    let numbers: Vec<_> = settled(&world.trace)
+        .into_iter()
+        .map(|(number, _)| number)
+        .collect();
+    assert_eq!(numbers, vec![None]);
+}
+
+#[test]
+fn saying_save_this_as_asks_the_compositor_to_save_the_destination() {
+    let mut world = World::default();
+    let state = configured(vec![tehuti_protocol::parse_context(MAPPED).unwrap()], "app");
+    let _state = world.run(state, speech_event("Save this as notes."));
+    assert!(
+        world
+            .trace
+            .contains(&Effect::SaveDestination { name: "notes".into() })
+    );
+    let outcomes: Vec<_> = settled(&world.trace)
+        .into_iter()
+        .map(|(_, outcome)| outcome)
+        .collect();
+    assert!(
+        matches!(outcomes.as_slice(), [preview::SpeechOutcome::Ran(_)]),
+        "{outcomes:?}"
+    );
+}
+
+#[test]
+fn saving_a_destination_is_not_offered_while_dictating() {
+    let mut world = World::default();
+    let state = configured(vec![tehuti_protocol::parse_context(MAPPED).unwrap()], "app");
+    let state = with_open_keyboard(&mut world, state);
+    world.trace.clear();
+    let _state = world.run(state, speech_event("save this as notes"));
+    assert!(
+        !world
+            .trace
+            .iter()
+            .any(|effect| matches!(effect, Effect::SaveDestination { .. }))
+    );
 }

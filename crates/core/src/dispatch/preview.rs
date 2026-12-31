@@ -40,7 +40,8 @@ pub enum SpeechOutcome {
     Ran(SpeechCommand),
     Typed,
     Plugin { plugin: usize },
-    Nothing,
+    Unmatched,
+    NoEffect,
 }
 
 #[must_use]
@@ -58,8 +59,10 @@ pub fn preview_speech(context: &impl SpeechContext, phrase: &str) -> SpeechPrevi
             }
             Some(SpeechOutcome::Typed) => SpeechPreview::Types,
             Some(SpeechOutcome::Plugin { plugin }) => SpeechPreview::Plugin(format!("plugin {plugin}")),
-            Some(SpeechOutcome::Nothing) if default_typing(&state, phrase, &effects) => SpeechPreview::Types,
-            Some(SpeechOutcome::Nothing) | None => SpeechPreview::Nothing,
+            Some(SpeechOutcome::Unmatched) if default_typing(&state, phrase, &effects) => {
+                SpeechPreview::Types
+            }
+            Some(SpeechOutcome::Unmatched | SpeechOutcome::NoEffect) | None => SpeechPreview::Nothing,
         },
         Err(preview) => preview,
     }
@@ -78,7 +81,7 @@ fn settled(effects: &[Effect]) -> Option<SpeechOutcome> {
 pub(super) fn falls_through(state: &State, phrase: &str) -> bool {
     !phrase.trim().is_empty()
         && routed(state, phrase)
-            .is_ok_and(|(_, effects)| matches!(settled(&effects), Some(SpeechOutcome::Nothing)))
+            .is_ok_and(|(_, effects)| matches!(settled(&effects), Some(SpeechOutcome::Unmatched)))
 }
 
 fn default_typing(state: &State, phrase: &str, effects: &[Effect]) -> bool {
@@ -207,7 +210,7 @@ pub(super) fn outcome(
         if matches!(effect, Effect::Apply(Action::Notice { text }) if text.as_str() == crate::NO_MAPPING_NOTICE)
             || default_typing(state, phrase, &effects)
         {
-            return SpeechOutcome::Nothing;
+            return SpeechOutcome::Unmatched;
         }
         if matches!(effect, Effect::PasswordSpeechIgnored) {
             return SpeechOutcome::Typed;
@@ -216,7 +219,7 @@ pub(super) fn outcome(
     } else if state.keyboard.is_open() {
         return SpeechOutcome::Typed;
     } else {
-        return SpeechOutcome::Nothing;
+        return SpeechOutcome::NoEffect;
     };
     SpeechOutcome::Ran(SpeechCommand {
         label: label.chars().take(64).collect(),
@@ -226,12 +229,12 @@ pub(super) fn outcome(
 
 pub(super) fn fallback_outcome(state: &State, phrase: &str, effects: Vec<Effect>) -> SpeechOutcome {
     let Some(first) = effects.first() else {
-        return SpeechOutcome::Nothing;
+        return SpeechOutcome::NoEffect;
     };
     if matches!(first, Effect::Apply(Action::Notice { text }) if text.as_str() == crate::NO_MAPPING_NOTICE)
         || default_typing(state, phrase, &effects)
     {
-        return SpeechOutcome::Nothing;
+        return SpeechOutcome::Unmatched;
     }
     SpeechOutcome::Ran(SpeechCommand {
         label: effect_label(first).chars().take(64).collect(),
@@ -251,6 +254,9 @@ fn effect_label(effect: &Effect) -> String {
     }
     if let Effect::Playback(goal) = effect {
         return goal.entry().primary.into();
+    }
+    if matches!(effect, Effect::SaveDestination { .. }) {
+        return "Save destination".into();
     }
     if let Effect::OpenLauncher(request) = effect {
         return format!("{:?} {}", request.kind, request.query);

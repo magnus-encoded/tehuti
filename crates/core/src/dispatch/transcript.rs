@@ -8,19 +8,33 @@ pub struct Routed {
     pub fuzzy: Option<FuzzyMatch>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Said {
+    Secret,
+    Words {
+        text: Text,
+        matched: Option<String>,
+        first: Option<Action>,
+        /// The phrase the transcript matched only fuzzily, when that match routed it.
+        fuzzy: Option<FuzzyMatch>,
+    },
+}
+
 #[derive(Debug)]
 pub struct Transcript {
-    number: u64,
+    number: Option<u64>,
     text: Text,
+    secret: bool,
     routed: Routed,
 }
 
 impl Transcript {
     #[must_use]
-    pub const fn new(number: u64, text: Text) -> Self {
+    pub const fn new(number: Option<u64>, text: Text, secret: bool) -> Self {
         Self {
             number,
             text,
+            secret,
             routed: Routed {
                 matched: None,
                 first: None,
@@ -30,7 +44,7 @@ impl Transcript {
     }
 
     #[must_use]
-    pub const fn number(&self) -> u64 {
+    pub const fn number(&self) -> Option<u64> {
         self.number
     }
 
@@ -44,14 +58,23 @@ impl Transcript {
     }
 
     #[must_use]
-    pub fn settle(self, outcome: SpeechOutcome) -> Effect {
+    pub fn settle(self, outcome: SpeechOutcome, password_field_active: bool) -> Effect {
+        if self.secret || password_field_active {
+            return Effect::SpeechRouted {
+                number: self.number,
+                said: Said::Secret,
+                outcome: SpeechOutcome::Typed,
+            };
+        }
         Effect::SpeechRouted {
             number: self.number,
-            text: self.text,
+            said: Said::Words {
+                text: self.text,
+                matched: self.routed.matched,
+                first: self.routed.first,
+                fuzzy: self.routed.fuzzy,
+            },
             outcome,
-            matched: self.routed.matched,
-            first: self.routed.first,
-            fuzzy: self.routed.fuzzy,
         }
     }
 }

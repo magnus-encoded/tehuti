@@ -326,6 +326,74 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
     }
 
     #[test]
+    fn a_take_the_resolver_holds_gives_one_line_in_each_log() {
+        use tehuti::{
+            modality_log::{FileSink, Recorder, SpeechOutcome, Stamp},
+            speech_log::{Line, Outcome, Record},
+        };
+        use tehuti_core::speech::SpeechInput;
+
+        let mut rig = rig(Vec::new());
+        let speech_path = rig.directory.path().join("speech.jsonl");
+        let switch = rig.directory.path().join("modality-log");
+        std::fs::write(&switch, "on\n").unwrap();
+        rig.compositor
+            .load_speech_log(&Store::new(switch), speech_path.clone(), 7);
+        let modality_path = rig.directory.path().join("modality.jsonl");
+        rig.compositor.set_modality_log(Recorder::start(
+            FileSink::open(modality_path.clone(), FileSink::DEFAULT_CAP_BYTES).unwrap(),
+            Stamp {
+                elapsed: rig.compositor.start_time.elapsed(),
+                unix_ms: 1,
+            },
+        ));
+        for input in [SpeechInput::Available, SpeechInput::Press, SpeechInput::Release] {
+            if input == SpeechInput::Release {
+                rig.compositor.handle(&Event::Tick {
+                    elapsed: Duration::from_millis(300),
+                });
+            }
+            rig.compositor.speech_input(input);
+        }
+        rig.compositor.speech_input(SpeechInput::Transcript {
+            session: 0,
+            text: tehuti_protocol::Text::new("zebra quartz umbrella".into()).unwrap(),
+        });
+        assert!(rig.compositor.speech_resolver_waiting());
+        for _ in 0..5 {
+            rig.compositor.handle(&Event::Tick {
+                elapsed: Duration::from_millis(5),
+            });
+        }
+        assert_eq!(
+            lines(&speech_path),
+            Vec::<serde_json::Value>::new(),
+            "nothing is written while the model thinks"
+        );
+        let mut turns = 0_u32;
+        while rig.compositor.speech_resolver_waiting() {
+            turns += 1;
+            assert!(turns < 200, "the model never answered");
+            rig.pump_for(Duration::from_millis(25));
+        }
+        rig.compositor.handle(&Event::Tick {
+            elapsed: Duration::from_millis(5),
+        });
+        drop(rig.compositor.end_modality_log());
+        assert_eq!(speech_outcomes(&modality_path), vec![SpeechOutcome::Unmatched]);
+        let takes: Vec<Outcome> = lines(&speech_path)
+            .iter()
+            .filter_map(
+                |line| match serde_json::from_value::<Line>(line.clone()).unwrap().record {
+                    Record::Take { outcome, .. } => Some(outcome),
+                    Record::Correction { .. } => None,
+                },
+            )
+            .collect();
+        assert_eq!(takes, vec![Outcome::Failed]);
+    }
+
+    #[test]
     fn tool_words_bypass_the_speech_resolver() {
         use tehuti::modality_log::{FileSink, Recorder, SpeechOutcome, Stamp};
         use tehuti_core::speech::SpeechInput;

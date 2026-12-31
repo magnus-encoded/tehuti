@@ -328,13 +328,12 @@ pub enum Effect {
         number: Option<u64>,
     },
     SpeechRouted {
-        number: u64,
-        text: tehuti_protocol::Text,
+        number: Option<u64>,
+        said: transcript::Said,
         outcome: preview::SpeechOutcome,
-        matched: Option<String>,
-        first: Option<Action>,
-        /// The phrase the transcript matched only fuzzily, when that match routed it.
-        fuzzy: Option<tehuti_protocol::FuzzyMatch>,
+    },
+    SaveDestination {
+        name: String,
     },
     /// Runs `tehuti-update` after confirmation.
     ApplyUpdate,
@@ -1554,9 +1553,10 @@ impl State {
     }
 
     fn drain_admitted(&mut self, effects: &mut Vec<Effect>) {
+        let secret = self.keyboard.password_field_active();
         for mut held in core::mem::take(&mut self.admitted) {
             if let Some(transcript) = held.take() {
-                effects.push(transcript.settle(preview::SpeechOutcome::Nothing));
+                effects.push(transcript.settle(preview::SpeechOutcome::Unmatched, secret));
             }
         }
     }
@@ -1567,27 +1567,25 @@ impl State {
             .iter()
             .position(|held| held.holds(text))
             .and_then(|index| self.admitted.remove(index).take());
-        found.unwrap_or_else(|| self.new_transcript(text.clone()))
+        found.unwrap_or_else(|| {
+            transcript::Transcript::new(None, text.clone(), self.keyboard.password_field_active())
+        })
     }
 
     fn admit(&mut self, text: tehuti_protocol::Text) -> u64 {
-        let held = self.new_transcript(text);
-        let number = held.number();
+        let number = self.next_transcript;
+        self.next_transcript = self.next_transcript.saturating_add(1);
+        let held = transcript::Transcript::new(Some(number), text, self.keyboard.password_field_active());
         self.admitted.push(transcript::Held::new(held));
         number
     }
 
-    const fn new_transcript(&mut self, text: tehuti_protocol::Text) -> transcript::Transcript {
-        let number = self.next_transcript;
-        self.next_transcript = self.next_transcript.saturating_add(1);
-        transcript::Transcript::new(number, text)
-    }
-
     pub fn replace_core(&mut self, core: crate::State) -> Vec<Effect> {
+        let secret = self.keyboard.password_field_active();
         let mut old = core::mem::replace(&mut self.core, core);
         old.take_pending_transcripts()
             .into_iter()
-            .map(|held| held.settle(preview::SpeechOutcome::Nothing))
+            .map(|held| held.settle(preview::SpeechOutcome::Unmatched, secret))
             .collect()
     }
 }
@@ -1605,7 +1603,7 @@ fn settle_ended(state: &mut State, effects: &mut Vec<Effect>) {
                 actions.into_iter().map(Effect::Apply).collect(),
             ),
         };
-        effects.push(held.settle(outcome));
+        effects.push(held.settle(outcome, state.keyboard.password_field_active()));
     }
 }
 
@@ -1617,7 +1615,7 @@ fn finish_frame(state: &State, mut frame: Frame, effects: &mut Vec<Effect>) {
             held.text().as_str(),
             core::mem::take(&mut frame.spoken),
         );
-        effects.push(held.settle(outcome));
+        effects.push(held.settle(outcome, state.keyboard.password_field_active()));
     }
 }
 
@@ -2509,6 +2507,16 @@ fn route_event(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
         choice.right_stick(state.choice_stick, *elapsed);
         choice.tick(*elapsed);
         mapping_answer(state, effects);
+    }
+    if let Event::Speech { text } = &event
+        && !state.keyboard.is_open()
+        && !state.keyboard.password_field_active()
+        && let Some(name) = crate::phrases::saved_destination_name(text.as_str())
+    {
+        effects.push(Effect::SaveDestination {
+            name: name.to_owned(),
+        });
+        return;
     }
     if launcher_event(state, &event, effects) {
         return;
