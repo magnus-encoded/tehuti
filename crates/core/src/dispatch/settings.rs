@@ -8,6 +8,7 @@ use super::{
     },
     listening::{Listening, Outcome},
 };
+use crate::audio_source::SourceKind;
 use crate::pad::{PadFamily, Role};
 use crate::ticker::{Piece, Rgb, Shape};
 use crate::tiles::{Direction, Focus, clamp, first, settle, step};
@@ -796,13 +797,18 @@ impl Settings {
         effects.push(Effect::PersistControllerTalk(name, option));
     }
 
-    /// A controller or microphone name followed by "on" or "off", spoken on the Input page.
     /// Voice may disable the pad in use: it is the way back when the pad is the problem.
     fn voice_destination(&mut self, phrase: &str, effects: &mut Vec<Effect>) -> bool {
+        use crate::phrases::{DISABLE, ENABLE, INPUT_OFF, INPUT_ON};
+
         let phrase = tehuti_protocol::normalize_phrase(phrase);
-        let (target, enable) = if let Some(target) = crate::phrases::ENABLE.argument(&phrase) {
+        let (target, enable) = if let Some(target) = INPUT_ON.argument(&phrase) {
             (target, true)
-        } else if let Some(target) = crate::phrases::DISABLE.argument(&phrase) {
+        } else if let Some(target) = INPUT_OFF.argument(&phrase) {
+            (target, false)
+        } else if let Some(target) = ENABLE.argument(&phrase) {
+            (target, true)
+        } else if let Some(target) = DISABLE.argument(&phrase) {
             (target, false)
         } else {
             return false;
@@ -824,15 +830,19 @@ impl Settings {
             effects.push(self.input.set_controller_enabled(name, enable));
             return true;
         }
-        let microphone = self
-            .input
-            .microphones
-            .iter()
-            .find(|microphone| microphone.spoken_name() == target)
-            .map(|microphone| microphone.name.clone());
-        let Some(name) = microphone else {
+        let microphones = &self.input.microphones;
+        let mic_named = |name: &str| microphones.iter().find(|mic| mic.spoken_name() == name);
+        let microphone = mic_named(target).or_else(|| {
+            let (name, kind) = target.rsplit_once(' ')?;
+            if !kind.eq_ignore_ascii_case(SourceKind::Microphone.label()) {
+                return None;
+            }
+            mic_named(name)
+        });
+        let Some(microphone) = microphone else {
             return false;
         };
+        let name = microphone.name.clone();
         if enable {
             if !self.input.microphone_enabled(&name) {
                 effects.push(self.input.set_microphone_enabled(name.clone(), true));

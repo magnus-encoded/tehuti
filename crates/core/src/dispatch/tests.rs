@@ -7239,13 +7239,46 @@ fn restored_off_microphones_stay_off_until_turned_on() {
     assert!(state.settings().input.microphone_enabled("other"));
 }
 
+#[test]
+fn a_microphone_that_shares_a_controller_name_is_reachable_by_voice() {
+    let mut world = World::default();
+    let state = open_input(&mut world);
+    let state = world.run(state, Input::Controllers(vec!["Atlas".into()]));
+    let mut state = world.run(state, Input::Microphones(vec![microphone("node.atlas", "Atlas")]));
+    for (phrase, controller_on, microphone_on) in [
+        ("disable Atlas", false, true),
+        ("disable Atlas mic", false, false),
+        ("enable Atlas", true, false),
+        ("enable Atlas mic", true, true),
+    ] {
+        state = say(&mut world, state, phrase);
+        let input = &state.settings().input;
+        assert_eq!(input.controller_enabled("Atlas"), controller_on, "{phrase}");
+        assert_eq!(input.microphone_enabled("node.atlas"), microphone_on, "{phrase}");
+    }
+}
+
+#[test]
+fn a_microphone_name_ending_in_mic_keeps_its_plain_meaning() {
+    let mut world = World::default();
+    let state = open_input(&mut world);
+    let state = world.run(
+        state,
+        Input::Microphones(vec![microphone("one", "Desk"), microphone("two", "Desk Mic")]),
+    );
+    let state = say(&mut world, state, "Desk Mic off");
+    assert!(state.settings().input.microphone_enabled("one"));
+    assert!(!state.settings().input.microphone_enabled("two"));
+}
+
 proptest! {
     #[test]
     fn every_controller_and_microphone_is_reachable_by_its_spoken_name(
         pads in prop::collection::btree_set("[A-Z][a-z]{2,8}( [A-Z][a-z]{2,8})?", 1..4),
-        mics in prop::collection::btree_set("[A-Z][a-z]{2,8}( [0-9]{1,2})?", 1..4),
+        mut mics in prop::collection::btree_set("[A-Z][a-z]{2,8}( [0-9]{1,2})?", 1..4),
     ) {
         let mut world = World::default();
+        mics.extend(pads.first().cloned());
         let state = world.run(State::default(), Input::Controllers(pads.iter().cloned().map(ControllerInfo::from).collect()));
         let state = world.run(
             state,
@@ -7258,10 +7291,11 @@ proptest! {
             world.trace.clear();
             state = say(&mut world, state, &format!("{} off", pad.spoken_name()));
             prop_assert_eq!(input_effects(&world).len(), 1);
+            prop_assert!(!state.settings().input.controller_enabled(&pad.key));
         }
         for mic in &state.settings().input.microphones.clone() {
             world.trace.clear();
-            state = say(&mut world, state, &format!("{} off", mic.spoken_name()));
+            state = say(&mut world, state, &format!("{} mic off", mic.spoken_name()));
             prop_assert!(!input_effects(&world).is_empty());
             prop_assert!(!state.settings().input.microphone_enabled(&mic.name));
         }
