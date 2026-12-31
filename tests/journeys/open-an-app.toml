@@ -1,4 +1,4 @@
-intent = "Open Atlas by voice and A. Back out with B without starting a second copy."
+intent = "Open Atlas by voice and A. B starts nothing, so a second copy is the second start."
 components = [
     "crates/core/src/launcher.rs",
     "crates/compositor/src/destinations.rs",
@@ -21,5 +21,11 @@ steps = [
     { is_null = "/launcher" },
     { unchanged = "/windows" },
     { advance = 10000 },
-    { file = { "home/starts" = "org.example.Atlas\n" } },
+    { say = "open atlas" },
+    { scene = { "/launcher/rows/0/name" = "Atlas", "/launcher/selection" = 0 } },
+    { press = "dpad_down" },
+    { scene = { "/launcher/selection" = 1 } },
+    { press = "A" },
+    { scene = { "/windows/1/app_id" = "org.example.Atlas", "/windows/1/mapped" = true } },
+    { file = { "home/starts" = "org.example.Atlas\norg.example.Atlas\n" } },
 ]

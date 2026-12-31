@@ -160,11 +160,20 @@ def play(journey, binaries, output, work, result):
         result["failed_step"] = None
     finally:
         if result["result"] == "failed":
-            drive("stop")
+            stop(drive, result)
         for log in (runtime / "session.log", runtime / "state/tehuti/modality.jsonl"):
             if log.exists():
                 shutil.copyfile(log, output / log.name)
     result["result"] = "passed"
+
+
+def stop(drive, result):
+    try:
+        drive("stop")
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        if result["failed_step"] is None:
+            raise
+        print(f"The session did not stop: {error}")
 
 
 def capture(output, result, number, drive, scene):
@@ -216,7 +225,8 @@ def main():
             validate(journey)
             require(commit, "missing binary commit")
             folder = output / path.stem
-            folder.mkdir(exist_ok=True)
+            shutil.rmtree(folder, ignore_errors=True)
+            folder.mkdir()
             with tempfile.TemporaryDirectory(prefix="journey-") as temporary:
                 play(journey, binaries, folder, Path(temporary), row)
         except Exception as error:

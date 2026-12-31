@@ -60,6 +60,17 @@ echo '{}'
             self.assertTrue((self.output / picture).exists())
             self.assertTrue((self.output / picture).with_suffix(".scene.json").exists())
 
+    def test_every_shipped_journey_is_present(self):
+        shipped = {path.stem for path in (Path(__file__).parent.parent / "tests/journeys").glob("*.toml")}
+        self.assertEqual(shipped, {"open-an-app", "speak-a-command"})
+
+    def test_an_error_while_stopping_keeps_the_failed_step(self):
+        self.journey("first", '{ press = "guide" }, { scene = { "/level" = "Columns" } }')
+        drive = self.root / "tehuti-drive"
+        drive.write_text(drive.read_text().replace("press|stop) ;;", "press) ;;"))
+        run = self.play()
+        self.assertRegex(run.stdout, "first failed step 2.*expected.*Columns.*found.*App")
+
     def test_the_map_carries_the_commit_and_every_journey(self):
         self.journey("one")
         self.journey("two")
@@ -84,7 +95,11 @@ echo '{}'
         for command in ("key", "text", "unknown"):
             self.journey(command, f'{{ {command} = "x" }}, {{ scene = {{ "/windows" = [] }} }}')
         self.assertNotEqual(self.play().returncode, 0)
-        self.assertEqual(len(self.rows), 6)
-        for row in self.rows.values():
+        reasons = {"missing": "missing component absent.rs", "unfinished": "missing observation after last action",
+                   "typo": "unknown keys", "key": "unknown key key", "text": "unknown key text",
+                   "unknown": "unknown key unknown"}
+        self.assertEqual(self.rows.keys(), reasons.keys())
+        for name, row in self.rows.items():
+            self.assertIn(reasons[name], row["error"])
             self.assertEqual(row["result"], "not run")
             self.assertFalse(row["pictures"])
