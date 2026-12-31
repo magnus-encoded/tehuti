@@ -1,5 +1,9 @@
 #[must_use]
-pub(super) fn glyph(character: char) -> Option<[u8; 8]> {
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the glyph tables stay private to the compositor; docs/text-faults.md"
+)]
+pub(crate) fn glyph(character: char) -> Option<[u8; 8]> {
     rows(character).map(bits)
 }
 

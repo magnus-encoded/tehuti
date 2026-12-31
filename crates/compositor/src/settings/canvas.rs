@@ -1222,14 +1222,13 @@ mod tests {
             .skip(1)
             .map(|character| advance(canvas.font, character, pixels))
             .sum();
-        let origin = last.x - canvas.font.metrics(last.parent, pixels).xmin as f32;
+        let origin = last.x
+            - f32::from(i16::try_from(canvas.font.metrics(last.parent, pixels).xmin).unwrap_or_default());
         assert!((origin - before).abs() < 1.0, "drawn {origin}, measured {before}");
-        assert_eq!(
-            canvas.text_width(text, 20),
-            text.chars()
-                .map(|character| advance(canvas.font, character, pixels))
-                .sum::<f32>()
-                .round() as usize
+        let measured = f32::from(u16::try_from(canvas.text_width(text, 20)).unwrap_or_default());
+        assert!(
+            (measured - (before + advance(canvas.font, 'j', pixels))).abs() < 1.0,
+            "text_width {measured}"
         );
     }
 

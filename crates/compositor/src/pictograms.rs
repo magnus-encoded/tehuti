@@ -152,7 +152,11 @@ const VARIATION_SELECTOR: char = '\u{fe0f}';
 
 /// The pictogram for `character`, if the table has one; see docs/text-faults.md.
 #[must_use]
-pub(super) fn pictogram(character: char) -> Option<[u8; 8]> {
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the glyph tables stay private to the compositor; docs/text-faults.md"
+)]
+pub(crate) fn pictogram(character: char) -> Option<[u8; 8]> {
     PICTOGRAMS
         .iter()
         .find(|(known, _)| *known == character)
@@ -161,21 +165,33 @@ pub(super) fn pictogram(character: char) -> Option<[u8; 8]> {
 
 /// Whether the bar can draw every character of `text`.
 #[must_use]
-pub(super) fn drawable(text: &str) -> bool {
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the glyph tables stay private to the compositor; docs/text-faults.md"
+)]
+pub(crate) fn drawable(text: &str) -> bool {
     text.chars()
         .filter(|character| *character != VARIATION_SELECTOR)
         .all(crate::glyph_ink::has_bitmap)
 }
 
 #[must_use]
-pub(super) fn glyph_count(text: &str) -> usize {
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the glyph tables stay private to the compositor; docs/text-faults.md"
+)]
+pub(crate) fn glyph_count(text: &str) -> usize {
     text.chars()
         .filter(|character| *character != VARIATION_SELECTOR)
         .count()
 }
 
 /// The lit pixels of an 8x8 glyph as (column, row).
-pub(super) fn lit(glyph: [u8; 8]) -> impl Iterator<Item = (usize, usize)> {
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the glyph tables stay private to the compositor; docs/text-faults.md"
+)]
+pub(crate) fn lit(glyph: [u8; 8]) -> impl Iterator<Item = (usize, usize)> {
     glyph.into_iter().enumerate().flat_map(|(row, bits)| {
         (0..8usize).filter_map(move |column| {
             let mask = 1u8

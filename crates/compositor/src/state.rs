@@ -7375,6 +7375,10 @@ fn write_maximized(pending: &mut smithay::wayland::shell::xdg::ToplevelState, ma
 }
 
 #[derive(Clone, Copy, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag per surface; docs/text-faults.md"
+)]
 struct SurfacesOnScreen {
     notice: bool,
     settings: bool,
@@ -7503,7 +7507,8 @@ mod tests {
             choice::{Choice, Entry},
             choice_list::{Candidate, Slots},
         };
-        let opens: [(&str, fn(&mut Compositor)); 4] = [
+        type Open = fn(&mut Compositor);
+        let opens: [(&str, Open); 4] = [
             ("choice", |compositor| {
                 compositor.open_choice(Choice::yes_no("Approve?", Entry::new("Yes"), Entry::new("No")));
             }),
