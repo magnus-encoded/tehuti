@@ -33,6 +33,16 @@ impl SpeechState {
     }
 
     #[must_use]
+    pub const fn recording(&self) -> Option<u64> {
+        self.recording
+    }
+
+    #[must_use]
+    pub const fn writing(&self) -> Option<u64> {
+        self.pending
+    }
+
+    #[must_use]
     pub const fn awaits(&self, session: u64) -> bool {
         matches!(self.pending, Some(pending) if pending == session)
     }

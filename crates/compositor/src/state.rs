@@ -1352,6 +1352,11 @@ impl Compositor {
     }
 
     #[must_use]
+    pub const fn speech_capture(&self) -> &tehuti_core::speech::SpeechState {
+        self.dispatch.capture()
+    }
+
+    #[must_use]
     pub fn speech_ready(&self) -> bool {
         self.speech_process
             .as_ref()
