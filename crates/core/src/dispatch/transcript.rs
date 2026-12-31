@@ -1,9 +1,6 @@
-//! A transcript the dispatcher owes exactly one outcome.
-
 use super::{Effect, preview::SpeechOutcome};
 use tehuti_protocol::{Action, FuzzyMatch, Text};
 
-/// What routing found for a transcript, reported with its outcome.
 #[derive(Debug, Default)]
 pub(crate) struct Routed {
     pub(crate) matched: Option<String>,
@@ -11,7 +8,6 @@ pub(crate) struct Routed {
     pub(crate) fuzzy: Option<FuzzyMatch>,
 }
 
-/// Not `Clone`: [`Transcript::settle`] uses it up, and nothing else builds [`Effect::SpeechRouted`].
 #[derive(Debug)]
 pub(crate) struct Transcript {
     id: u64,
@@ -56,10 +52,6 @@ impl Transcript {
     }
 }
 
-/// Where a state keeps a transcript it owes an outcome.
-///
-/// A clone is a snapshot and holds none, so a token is never duplicated; states compare equal
-/// whatever they hold.
 #[derive(Debug, Default)]
 pub(crate) struct Held(Option<Transcript>);
 

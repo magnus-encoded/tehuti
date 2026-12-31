@@ -49,16 +49,12 @@ pub struct Rejection {
     pub reason: String,
 }
 
-/// How a pending plugin request ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Ending {
-    /// The plugin answered with actions or completed the request itself.
     Took { plugin: usize },
-    /// The plugin declined, failed, timed out or exited; the context's fallback ran.
     Fell { actions: Vec<Action> },
 }
 
-/// A request's end with the transcript it settles.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Ended {
     pub(crate) transcript: crate::dispatch::transcript::Held,

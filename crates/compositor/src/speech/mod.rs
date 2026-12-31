@@ -12,8 +12,19 @@ use tehuti_core::speech::{SpeechEffect, SpeechFailure, SpeechInput};
 use tehuti_protocol::{MAX_MESSAGE_BYTES, Text};
 
 pub mod check;
+mod page;
 mod trial;
+pub use page::SpeechScreen;
 pub use trial::{Expectation, Sample, SpeechTrial};
+
+#[derive(Debug, Default)]
+pub(crate) struct Testing {
+    pub guide_directory: Option<std::path::PathBuf>,
+    pub ready: bool,
+    samples: Option<Vec<(Sample, core::time::Duration)>>,
+    run: Option<(u64, SpeechRun)>,
+    pub trial: Option<SpeechTrial>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct SpeechRun {

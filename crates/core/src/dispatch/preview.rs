@@ -35,7 +35,6 @@ pub struct SpeechCommand {
     effects: Vec<Effect>,
 }
 
-/// What the dispatcher did with one transcript, reported once through [`Effect::SpeechRouted`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpeechOutcome {
     Ran(SpeechCommand),
@@ -67,7 +66,6 @@ fn settled(effects: &[Effect]) -> Option<SpeechOutcome> {
     })
 }
 
-/// Whether nothing took the phrase: it ran nothing, or only the context's dictation typed it.
 pub(super) fn falls_through(state: &State, phrase: &str) -> bool {
     if phrase.trim().is_empty() {
         return false;
@@ -97,7 +95,6 @@ pub(super) fn falls_through(state: &State, phrase: &str) -> bool {
     }
 }
 
-/// Runs the real router on a snapshot and returns every effect, ending with the outcome.
 fn routed(context: &impl SpeechContext, phrase: &str) -> Result<Vec<Effect>, SpeechPreview> {
     let Ok(text) = Text::new(phrase.into()) else {
         return Err(SpeechPreview::Nothing);
@@ -105,6 +102,11 @@ fn routed(context: &impl SpeechContext, phrase: &str) -> Result<Vec<Effect>, Spe
     let event = Event::Speech { text };
     let mut state = context.speech_state();
     state.frames.clear();
+    if state.settings.test_speech.take().is_some() {
+        state.settings.open = false;
+        state.launcher = None;
+        state.overlay_stack = open_overlays(&state);
+    }
     let (mut state, mut effects) = run_tasks(state, vec![Task::Controller(event)], Vec::new());
     if let Some(Await::PluginActive(query)) = state.frames.last().and_then(|frame| frame.awaiting.as_ref()) {
         let owner = context.speech_plugin(query);
@@ -124,9 +126,6 @@ fn routed(context: &impl SpeechContext, phrase: &str) -> Result<Vec<Effect>, Spe
     Ok(effects)
 }
 
-/// Whether saying `phrase` runs the action of a focused context that maps it.
-///
-/// A phrase the probe cannot map, or that its own context does not match, is unreachable.
 #[must_use]
 pub fn context_phrase_runs(phrase: &str) -> bool {
     let escaped: String = phrase
@@ -181,12 +180,16 @@ pub(super) fn outcome(state: &State, before: &[Overlay], mut effects: Vec<Effect
     } else if before.contains(&Overlay::Settings) && !state.settings.open {
         "Close settings".into()
     } else if state.settings.open && !before.contains(&Overlay::Settings) {
-        match state.settings.page {
-            super::Page::Categories => "Settings".into(),
-            super::Page::Updates => format!("Updates {:?}", state.settings.updates.row),
-            super::Page::Display => "Display".into(),
-            super::Page::Input => "Input".into(),
-            super::Page::Wallpaper => "Wallpaper".into(),
+        if state.settings.test_speech.is_some() {
+            "Test speech".into()
+        } else {
+            match state.settings.page {
+                super::Page::Categories => "Settings".into(),
+                super::Page::Updates => format!("Updates {:?}", state.settings.updates.row),
+                super::Page::Display => "Display".into(),
+                super::Page::Input => "Input".into(),
+                super::Page::Wallpaper => "Wallpaper".into(),
+            }
         }
     } else if state.keyboard.is_open() && !before.contains(&Overlay::Keyboard) {
         "Keyboard".into()

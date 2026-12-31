@@ -523,6 +523,11 @@ fn start_session(
     if driver.is_none()
         && let Some(speech_program) = std::env::var_os("TEHUTI_SPEECH_SIDECAR")
     {
+        if let Ok(path) = tehuti::speech_log::default_path()
+            && let Some(state) = path.parent()
+        {
+            compositor.enable_speech_guide(state.to_path_buf());
+        }
         compositor.set_speech(tehuti::speech::SpeechProcess::new(vec![speech_program]));
     }
     let virtual_pad = std::env::var("TEHUTI_VIRTUAL_PAD").ok();

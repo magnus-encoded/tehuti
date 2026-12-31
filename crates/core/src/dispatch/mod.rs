@@ -24,6 +24,8 @@ pub use input_settings::{
 };
 pub use listening::{button_label, can_learn};
 
+mod test_speech;
+pub use test_speech::{GuideStep, TEST_SAMPLES, TestSpeech};
 mod settings;
 pub use settings::{Category, Page, Settings};
 mod updates_page;
@@ -323,10 +325,8 @@ pub enum Effect {
         session: u64,
         text: tehuti_protocol::Text,
         admitted: bool,
-        /// The transcript that [`Effect::SpeechRouted`] settles, when the core takes its words.
         id: Option<u64>,
     },
-    /// What the dispatcher did with a transcript, once, when that was settled.
     SpeechRouted {
         id: u64,
         text: tehuti_protocol::Text,
@@ -383,10 +383,8 @@ struct Frame {
     tasks: VecDeque<Task>,
     awaiting: Option<Await>,
     guide_chord: Option<(ButtonName, bool)>,
-    /// The transcript this frame routes, until it settles or a plugin request holds it.
     transcript: transcript::Held,
     before: Vec<Overlay>,
-    /// What the speech tasks of this frame emitted, for the outcome.
     spoken: Vec<Effect>,
 }
 
@@ -478,7 +476,6 @@ pub struct State {
     quick_info: crate::quick_info::QuickInfo,
     command_overlay: Option<crate::command_overlay::Selection>,
     command_overlay_buttons: Vec<ButtonName>,
-    /// Admitted transcripts whose speech event has not entered a frame yet.
     admitted: Vec<transcript::Held>,
     next_transcript: u64,
 }
@@ -576,7 +573,8 @@ impl State {
 
     #[must_use]
     pub fn overlay_owns_pad(&self) -> bool {
-        self.settings.listening_pad().is_some()
+        self.settings.test_speech.is_some()
+            || self.settings.listening_pad().is_some()
             || self.update.confirmation().is_some()
             || self.command_overlay.is_some()
             || !self.command_overlay_buttons.is_empty()
@@ -739,6 +737,7 @@ impl State {
             || crate::unit_verbs::new_request(phrase).is_some()
             || crate::phrases::saved_destination_name(phrase).is_some()
             || crate::spoken_keys::actions(phrase).is_some()
+            || crate::phrases::TEST_SPEECH.matches_sentence(phrase, crate::dictation::FINAL_PUNCTUATION)
             || crate::phrases::WALLPAPERS.matches_sentence(phrase, &['.'])
             || crate::words_to_type(phrase).is_some()
         {
@@ -1545,7 +1544,6 @@ fn run_tasks(mut state: State, tasks: Vec<Task>, effects: Vec<Effect>) -> (State
 }
 
 impl State {
-    /// The admitted transcript for a speech event entering a frame, or a new one for an injected event.
     fn claim_transcript(&mut self, text: &tehuti_protocol::Text) -> transcript::Transcript {
         let found = self
             .admitted
@@ -1561,7 +1559,6 @@ impl State {
         transcript::Transcript::new(id, text)
     }
 
-    /// Swaps the core and settles the transcripts its plugin requests still held as nothing.
     pub fn replace_core(&mut self, core: crate::State) -> Vec<Effect> {
         let mut old = core::mem::replace(&mut self.core, core);
         old.take_pending_transcripts()
@@ -1571,7 +1568,6 @@ impl State {
     }
 }
 
-/// Settles what plugin requests ended with since the last look.
 fn settle_ended(state: &mut State, effects: &mut Vec<Effect>) {
     for mut ended in state.core.take_ended() {
         let Some(held) = ended.transcript.take() else {
@@ -1589,7 +1585,6 @@ fn settle_ended(state: &mut State, effects: &mut Vec<Effect>) {
     }
 }
 
-/// The one place a frame's transcript settles when no plugin request holds it.
 fn finish_frame(state: &State, mut frame: Frame, effects: &mut Vec<Effect>) {
     if let Some(held) = frame.transcript.take() {
         let outcome = preview::outcome(state, &frame.before, core::mem::take(&mut frame.spoken));
@@ -2259,12 +2254,14 @@ fn run(mut state: State, mut effects: Vec<Effect>) -> (State, Vec<Effect>) {
             collect_spoken(&mut state, depth, &added);
         }
         release_on_open(&mut state, &mut effects);
+        state.settle_test(&mut effects);
     }
 }
 
 fn perform(state: &mut State, task: Task, effects: &mut Vec<Effect>) {
     if let Task::Route(Event::Tick { elapsed }) = &task {
         advance_take(state, *elapsed);
+        state.advance_sample(*elapsed);
     }
     match task {
         task @ (Task::ReadClock | Task::Supervise | Task::ConfirmSecret(_, _) | Task::PollSpeech(_)) => {
@@ -2583,6 +2580,9 @@ fn settings_event(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -
     }
     let start = effects.len();
     let handled = state.settings.event(event, effects);
+    if state.settings.test_speech.is_some() {
+        state.end_live_take();
+    }
     if core::mem::take(&mut state.settings.updates.install_requested) {
         update_request_notice(state.update.request_update(true), "NO UPDATE AVAILABLE", effects);
         state.sync_bar_update();
@@ -3341,6 +3341,9 @@ fn passthrough_talk_held(state: &State) -> bool {
 }
 
 fn controller(state: &mut State, event: Event, effects: &mut Vec<Effect>) {
+    if state.test_event(&event, effects) {
+        return;
+    }
     if let Event::Button {
         name,
         state: ButtonState::Pressed,
@@ -3452,6 +3455,16 @@ fn passthrough_view_talk(state: &mut State) {
 }
 
 fn system_voice_request(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> bool {
+    if !state.keyboard.password_field_active()
+        && !state.test_blocked()
+        && let Event::Speech { text } = event
+        && crate::phrases::TEST_SPEECH.matches_sentence(text.as_str(), crate::dictation::FINAL_PUNCTUATION)
+    {
+        state.settings.close(effects);
+        state.settings.open_test_speech(false);
+        state.end_live_take();
+        return true;
+    }
     !password_suppresses(state, event)
         && (capture_event(state, event, effects)
             || (!state.keyboard.is_open() && update_phrase(state, event, effects)))
@@ -3754,6 +3767,9 @@ fn advance_take(state: &mut State, elapsed: Duration) {
 }
 
 fn speech(state: &mut State, input: SpeechInput, effects: &mut Vec<Effect>) {
+    if state.test_input(&input) {
+        return;
+    }
     let input = match (input, &state.take) {
         (SpeechInput::Press, Take::ViewTapped { .. }) => {
             state.take = Take::Idle;
@@ -3795,9 +3811,10 @@ fn speech(state: &mut State, input: SpeechInput, effects: &mut Vec<Effect>) {
         _ => {}
     }
     if let Some((session, text)) = transcript {
-        let takes_words = speech
-            .iter()
-            .any(|effect| matches!(effect, SpeechEffect::Speech { .. }));
+        let takes_words = state.settings.test_speech.is_none()
+            && speech
+                .iter()
+                .any(|effect| matches!(effect, SpeechEffect::Speech { .. }));
         let id = takes_words.then(|| {
             let held = state.new_transcript(text.clone());
             let id = held.id();

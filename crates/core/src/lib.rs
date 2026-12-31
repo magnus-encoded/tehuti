@@ -946,13 +946,10 @@ impl State {
         self.level
     }
 
-    /// The plugin requests that ended since the last call.
     pub(crate) fn take_ended(&mut self) -> Vec<plugin::Ended> {
         core::mem::take(&mut self.ended)
     }
 
-    /// Gives the transcript to the plugin request with this key.
-    ///
     /// # Errors
     /// No such request is pending, so the caller keeps the transcript.
     pub(crate) fn hold_transcript(
@@ -969,7 +966,6 @@ impl State {
         }
     }
 
-    /// Takes the transcripts that pending plugin requests still hold.
     pub(crate) fn take_pending_transcripts(&mut self) -> Vec<dispatch::transcript::Transcript> {
         self.pending
             .iter_mut()
