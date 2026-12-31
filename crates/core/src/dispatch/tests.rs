@@ -2884,6 +2884,11 @@ fn open_settings_takes_only_its_voice_phrase_from_contexts_and_plugins() {
             },
         );
         assert!(state.settings().open);
+        let opened = settled(&world.trace);
+        assert!(
+            opened.len() == 1 && matches!(opened[0].1, preview::SpeechOutcome::Ran(_)),
+            "opening settings settles once, as a command that ran: {opened:?}"
+        );
         world.trace.clear();
         let text = Text::new("Snapshot.".into()).unwrap();
         let state = settings_event(&mut world, state, Event::Speech { text: text.clone() });
