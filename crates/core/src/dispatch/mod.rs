@@ -1119,14 +1119,6 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
         state.passthrough_buttons.clear();
         state.passthrough_ptt = false;
         release_held_keys(&mut state, &mut released);
-    }
-    if matches!(
-        &input,
-        Input::Event {
-            event: Event::Focus { .. },
-            ..
-        } | Input::ControllerDisconnected
-    ) {
         if state.pending_read.is_pending() {
             state.pending_read = crate::adjuster::PendingRead::Idle;
         }
@@ -1149,15 +1141,7 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
     );
     let ticks = matches!(input, Input::Tick { .. });
     let is_event = matches!(input, Input::Event { .. });
-    let spoken = if let Input::Event {
-        event: Event::Speech { text },
-        ..
-    } = &input
-    {
-        state.admitted_number(text)
-    } else {
-        None
-    };
+    let spoken = state.admitted_number(&input);
     let (mut state, mut routed) = step_input(state, input);
     let mut effects = released;
     effects.append(&mut routed);
@@ -1568,7 +1552,14 @@ impl State {
         self.frames.last().is_some_and(|frame| frame.transcript.is_held())
     }
 
-    fn admitted_number(&self, text: &tehuti_protocol::Text) -> Option<u64> {
+    fn admitted_number(&self, input: &Input) -> Option<u64> {
+        let Input::Event {
+            event: Event::Speech { text },
+            ..
+        } = input
+        else {
+            return None;
+        };
         self.admitted
             .iter()
             .find(|held| held.holds(text))

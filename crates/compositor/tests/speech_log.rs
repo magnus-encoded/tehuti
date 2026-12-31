@@ -1610,35 +1610,15 @@ fn a_phrase_the_model_leaves_alone_is_logged_as_unmatched() {
     }
 }
 
-impl Session {
-    fn say_before_the_first_is_written(&mut self, first: &str, second: &str) {
-        use tehuti_core::speech::SpeechInput;
-
-        self.compositor.speech_input(SpeechInput::Available);
-        for _ in 0..2 {
-            self.compositor.speech_input(SpeechInput::Press);
-            self.compositor.handle(&Event::Tick {
-                elapsed: Duration::from_millis(300),
-            });
-            self.compositor.speech_input(SpeechInput::Release);
-        }
-        for text in [first, second] {
-            self.compositor.speech_input(SpeechInput::Transcript {
-                session: self.spoken,
-                text: Text::new(text.into()).unwrap(),
-            });
-            self.spoken = self.spoken.saturating_add(1);
-        }
-    }
-}
-
 #[test]
 fn a_newer_phrase_keeps_its_own_line_while_an_older_one_is_held() {
     use tehuti::modality_log::SpeechOutcome::{Matched, Unmatched};
 
     for newer in ["other phrase", "velvet lantern marble"] {
         let (mut session, path, replies) = model_session("other phrase");
-        session.say_before_the_first_is_written(UNKNOWN, newer);
+        session.say(UNKNOWN);
+        assert!(session.compositor.speech_resolver_waiting(), "held");
+        session.say(newer);
         for _ in 0..2 {
             if let Ok(reply) = replies.recv_timeout(Duration::from_secs(1)) {
                 session.compositor.resolver_replied(&reply);
