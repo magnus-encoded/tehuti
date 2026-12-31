@@ -1,7 +1,11 @@
 #[cfg(test)]
 mod tests {
     use smithay::reexports::wayland_server::Display;
-    use tehuti::{destinations::Paths, state::Compositor};
+    use tehuti::{
+        destinations::{Destination, Paths, Route, Source, Step, Target},
+        state::Compositor,
+    };
+    use tehuti_core::unit_verbs::DestinationKind;
     use tehuti_protocol::{ButtonName, ButtonState, Event, Text};
 
     #[test]
@@ -165,6 +169,79 @@ routes = [{{steps = [{{icon = 'missing-icon-for-547', target = {{kind = 'action'
         assert_eq!(routes[0].steps[0].target, Target::Desktop("kitty.desktop".into()));
     }
 
+    fn step(icon: &str, target: Target) -> Step {
+        Step {
+            icon: icon.into(),
+            target,
+        }
+    }
+
+    fn entry(name: &str, source: Source, steps: Vec<Step>) -> Destination {
+        Destination {
+            name: name.into(),
+            extra_names: Vec::new(),
+            routes: vec![Route { context: None, steps }],
+            source,
+            settings: false,
+        }
+    }
+
+    fn row_texts(entries: &[Destination]) -> Vec<String> {
+        let (rows, _) = tehuti::launcher::destinations(entries, DestinationKind::Application, None);
+        rows.into_iter().map(|row| row.route).collect()
+    }
+
+    #[test]
+    fn a_launcher_row_never_shows_an_icon_name() {
+        let generic = "application-x-executable";
+        let entries = [
+            entry("Editor", Source::Window, vec![step(generic, Target::Window(42))]),
+            entry(
+                "Editor",
+                Source::Desktop,
+                vec![step(
+                    "accessories-editor",
+                    Target::Desktop("org.example.Editor.desktop".into()),
+                )],
+            ),
+            entry(
+                "Atlas",
+                Source::Desktop,
+                vec![step(generic, Target::Desktop("org.example.Atlas.desktop".into()))],
+            ),
+            entry(
+                "Reading",
+                Source::Custom,
+                vec![
+                    step("user-desktop", Target::Workspace(2)),
+                    step("book", Target::Url("https://example.org/library".into())),
+                ],
+            ),
+        ];
+        assert_eq!(
+            row_texts(&entries),
+            [
+                "open window",
+                "start org.example.Editor",
+                "start org.example.Atlas",
+                "workspace → https://example.org/library",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_open_window_and_its_application_read_differently() {
+        let texts = row_texts(&[
+            entry("Editor", Source::Window, vec![step("editor", Target::Window(42))]),
+            entry(
+                "Editor",
+                Source::Desktop,
+                vec![step("editor", Target::Desktop("editor.desktop".into()))],
+            ),
+        ]);
+        assert_eq!(texts, ["open window", "start editor"]);
+    }
+
     #[test]
     fn guide_item_names_rank_their_destination_first() {
         let root = tempfile::tempdir().unwrap();
@@ -255,7 +332,7 @@ steps = [{ icon = "book", target = { kind = "action", value = { type = "notice",
             list.candidates()
                 .first()
                 .and_then(|row| row.candidate.meta.as_deref()),
-            Some("book: Library")
+            Some("Library")
         );
         compositor.handle(&Event::Button {
             name: ButtonName::South,
