@@ -1182,6 +1182,47 @@ fn a_cancelled_close_is_not_asked_about_again() {
 }
 
 #[test]
+fn a_question_that_replaces_an_open_dialog_counts_as_asking() {
+    let mut session = closing_session();
+    session.compositor.set_contexts(vec![
+        parse_context(
+            "app_id = 'org.example.Document'\n[buttons]\nwest = { close = 'focused' }\nsouth = { key = 'enter' }\n",
+        )
+        .unwrap(),
+    ]);
+    session.open_window("org.example.Document", "Draft", [20, 40, 220, 255]);
+    session.tap(ButtonName::West);
+    assert_eq!(session.client_snapshot().close_requests, ["org.example.Document"]);
+    session.open_window("org.example.Options", "Options", [20, 200, 40, 255]);
+    session.advance(10000);
+    assert_eq!(
+        session.answers(),
+        Vec::<&str>::new(),
+        "the dialog belongs to the window"
+    );
+    session.compositor.apply_layout_command(Command::FocusColumnLeft);
+    assert_eq!(
+        session.client_snapshot().keyboard_focus.as_deref(),
+        Some("org.example.Document")
+    );
+    session.tap(ButtonName::South);
+    assert!(session.compositor.visible_notice_text().is_none());
+    session.tap(ButtonName::West);
+    assert_eq!(
+        session.client_snapshot().close_requests,
+        ["org.example.Document", "org.example.Document"]
+    );
+    session.close_window("org.example.Options");
+    session.advance(1);
+    session.open_window("org.example.Question", "Save changes?", [20, 200, 40, 255]);
+    session.advance(10000);
+    assert_eq!(session.answers(), Vec::<&str>::new(), "the application is asking");
+    session.close_window("org.example.Question");
+    session.advance(1);
+    assert!(session.compositor.visible_notice_text().is_none());
+}
+
+#[test]
 fn using_a_closing_window_ends_the_close() {
     for passthrough in [false, true] {
         let mut session = closing_session();

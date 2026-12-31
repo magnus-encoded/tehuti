@@ -25,7 +25,7 @@ struct Request {
     key: WlSurface,
     due: Duration,
     owner: Owner,
-    dialogs: usize,
+    earlier_dialogs: Vec<WlSurface>,
     asking: bool,
 }
 
@@ -57,23 +57,23 @@ impl Compositor {
             return;
         };
         let owner = self.close_owner(key).unwrap_or(Owner::Unknown);
-        let dialogs = self.dialogs(key);
+        let earlier_dialogs = self.dialogs(key).collect();
         toplevel.send_close();
         self.closing.pending.push(Request {
             key: key.clone(),
             due: self.clock_elapsed().saturating_add(WAIT),
             owner,
-            dialogs,
+            earlier_dialogs,
             asking: false,
         });
     }
 
-    fn dialogs(&self, key: &WlSurface) -> usize {
+    fn dialogs(&self, key: &WlSurface) -> impl Iterator<Item = WlSurface> {
         self.placement
             .windows()
-            .filter_map(|window| window.toplevel()?.parent())
-            .filter(|parent| parent == key)
-            .count()
+            .filter_map(|window| window.toplevel())
+            .filter(move |toplevel| toplevel.parent().as_ref() == Some(key))
+            .map(|toplevel| toplevel.wl_surface().clone())
     }
 
     pub(super) fn note_client_press(&mut self) {
@@ -88,7 +88,10 @@ impl Compositor {
         let mut requests = core::mem::take(&mut self.closing.pending);
         let mut answered = Vec::new();
         requests.retain_mut(|request| {
-            if self.dialogs(&request.key) > request.dialogs {
+            if self
+                .dialogs(&request.key)
+                .any(|dialog| !request.earlier_dialogs.contains(&dialog))
+            {
                 request.asking = true;
                 request.due = now.saturating_add(WAIT);
                 answered.push(request.key.clone());
