@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Take ready-for-agent off an issue without a valid kind, or a feature above the 20% share."""
+import json
+import re
+import subprocess
+import sys
+
+NEW = {"feature", "feature-repair"}
+REPAIRS = {"repair", "feature-repair"}
+KINDS = NEW | {"repair", "prevention"}
+FINDERS = {"found-by-factory", "found-by-user"}
+WINDOW = 50
+LIMIT = 10
+
+
+def run(*command):
+    return subprocess.run(["gh", *command], check=True, text=True, capture_output=True).stdout
+
+
+def names(issue):
+    return {label["name"] for label in issue["labels"]}
+
+
+def unit(issue):
+    parent = re.search(r"\bPart of #(\d+)", issue["body"])
+    return int(parent[1]) if parent else issue["number"]
+
+
+def share(issue, others):
+    counted = [other for other in others if other["number"] != issue["number"] and len(names(other) & KINDS) == 1
+               and (other["stateReason"] == "COMPLETED" or other["state"] == "OPEN" and "ready-for-agent" in names(other))]
+    counted.sort(key=lambda other: (other["closedAt"] or "9999", other["number"]), reverse=True)
+    units = {}
+    for other in counted:
+        units[unit(other)] = units.get(unit(other), False) or bool(names(other) & NEW)
+    units = {key: new for key, new in units.items() if key != unit(issue)}
+    return sum(list(units.values())[:WINDOW])
+
+
+def problems(issue, others):
+    kinds = names(issue) & KINDS
+    if len(kinds) != 1:
+        return [f"It needs exactly one of these labels: {', '.join(sorted(KINDS))}."]
+    found = []
+    if kinds & REPAIRS and len(names(issue) & FINDERS) != 1:
+        found.append("A repair needs `found-by-factory` or `found-by-user`.")
+    if kinds & REPAIRS and not re.search(r"^#+ Repro\b", issue["body"], re.MULTILINE):
+        found.append('A repair needs a "Repro" section.')
+    if "prevention" in kinds and not re.search(r"#\d+|/actions/runs/\d+", issue["body"]):
+        found.append("Prevention names a bug, a surviving mutant or a run that shows what it stops, as an issue number or a link to the run.")
+    if "feature" in kinds and (used := share(issue, others)) >= LIMIT:
+        found.append(f"Features and their repairs are {used} of the last {WINDOW} issues, and the limit is {LIMIT}. This feature waits.")
+    return found
+
+
+def main(number):
+    fields = "number,body,labels,state,stateReason,closedAt"
+    issue = json.loads(run("issue", "view", number, "--json", fields))
+    if issue["state"] != "OPEN" or "ready-for-agent" not in names(issue):
+        return
+    search = f"label:{','.join(sorted(KINDS))} sort:updated-desc"
+    others = json.loads(run("issue", "list", "--state", "all", "--search", search, "--limit", "300", "--json", fields))
+    if found := problems(issue, others):
+        run("issue", "edit", number, "--remove-label", "ready-for-agent")
+        lines = "\n".join(f"- {line}" for line in found)
+        run("issue", "comment", number, "--body", f"`ready-for-agent` is off:\n\n{lines}\n\nThe kinds are in `docs/agents/triage-labels.md`.")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])
