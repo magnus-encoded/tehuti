@@ -1318,7 +1318,7 @@ fn prepared_subject(
 fn without_words(outcome: Outcome) -> Outcome {
     match outcome {
         Outcome::Verb { .. } => Outcome::Verb { verb: String::new() },
-        other => other,
+        kept @ (Outcome::Plugin { .. } | Outcome::Typed | Outcome::Failed | Outcome::Dropped) => kept,
     }
 }
 
@@ -1349,6 +1349,28 @@ fn shipped_expectation(
     }
 }
 
+fn by_hand(
+    mapped: bool,
+    keyboard: bool,
+    listener: Listener,
+) -> (tehuti::modality_log::SpeechOutcome, Outcome) {
+    use tehuti::modality_log::SpeechOutcome::{Dictated, Matched, Unmatched};
+    if keyboard {
+        (Dictated, Outcome::Typed)
+    } else if listener == Listener::Takes {
+        (
+            Matched,
+            Outcome::Plugin {
+                plugin: "scribe".into(),
+            },
+        )
+    } else if mapped {
+        (Matched, Outcome::Verb { verb: String::new() })
+    } else {
+        (Unmatched, Outcome::Failed)
+    }
+}
+
 fn the_logs_after_saying(
     phrase: &str,
     generated: bool,
@@ -1356,29 +1378,14 @@ fn the_logs_after_saying(
     listener: Listener,
 ) -> Result<(), proptest::test_runner::TestCaseError> {
     use proptest::prelude::*;
-    use tehuti::modality_log::SpeechOutcome::{Dictated, Matched, Unmatched};
     let escaped = phrase.replace('\\', "\\\\").replace('"', "\\\"");
     let source = if mapped {
         format!("app_id = 'notes'\n[buttons]\n[speech]\n\"{escaped}\" = {{ key = 'enter' }}\n")
     } else {
         "app_id = 'notes'\n[buttons]\n[speech]\n".to_owned()
     };
-    let verb = Outcome::Verb { verb: String::new() };
     let expected = if generated {
-        if keyboard {
-            (Dictated, Outcome::Typed)
-        } else if listener == Listener::Takes {
-            (
-                Matched,
-                Outcome::Plugin {
-                    plugin: "scribe".into(),
-                },
-            )
-        } else if mapped && !columns {
-            (Matched, verb)
-        } else {
-            (Unmatched, Outcome::Failed)
-        }
+        by_hand(mapped, keyboard, listener)
     } else {
         let asked = if listener == Listener::Takes {
             Listener::Takes
@@ -1391,18 +1398,18 @@ fn the_logs_after_saying(
     };
     let mut subject = prepared_subject(listener, &source, columns, keyboard)?;
     subject.session().say(phrase);
-    subject.settled(usize::from(keyboard) + 1);
+    let lines = usize::from(keyboard).saturating_add(1);
+    subject.settled(lines);
     let (activity, taken) = subject.finish();
-    let prepared = usize::from(keyboard);
     prop_assert_eq!(
         activity.len(),
-        prepared + 1,
+        lines,
         "one activity line for the phrase: {:?}",
         activity
     );
     prop_assert_eq!(
         taken.len(),
-        prepared + 1,
+        lines,
         "one speech-log line for the phrase: {:?}",
         taken
     );
