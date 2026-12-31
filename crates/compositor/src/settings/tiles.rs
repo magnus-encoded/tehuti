@@ -438,7 +438,7 @@ mod tests {
         assert_eq!(lines.len(), LABEL_LINES);
         assert_eq!(lines.last().map(String::as_str), Some("HEARS ITSELF"));
         assert!(
-            lines.get(1).is_some_and(|line| line.ends_with(".. OFF")),
+            lines.get(1).is_some_and(|line| line.ends_with("… OFF")),
             "{lines:?}"
         );
         assert!(

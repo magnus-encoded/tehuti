@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const INK_MIN: u8 = 16;
 
+const UNJUDGED: &str = "drawn without a judged canvas";
+
 pub const INK_SOLID: u8 = 128;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -104,7 +106,7 @@ pub fn note(surface: Surface, kind: Kind, text: &str) {
 pub fn sealed(surface: Surface) {
     let judged = LOG.with_borrow(|log| log.contains_key(&surface));
     if !judged {
-        note(surface, Kind::Unjudged, "drawn without a judged canvas");
+        note(surface, Kind::Unjudged, UNJUDGED);
     }
 }
 
@@ -134,7 +136,17 @@ pub fn scene(shown: impl Fn(Surface) -> bool) -> Vec<serde_json::Value> {
         Surface::ALL
             .into_iter()
             .filter(|surface| shown(*surface))
-            .flat_map(|surface| listed(log, surface))
+            .flat_map(|surface| {
+                let mut faults = listed(log, surface);
+                if !log.contains_key(&surface) {
+                    faults.push(Fault {
+                        surface,
+                        text: UNJUDGED.to_owned(),
+                        kind: Kind::Unjudged,
+                    });
+                }
+                faults
+            })
             .map(|fault| {
                 serde_json::json!({"surface": fault.surface.name(), "text": fault.text, "fault": fault.kind.as_str()})
             })
@@ -159,6 +171,17 @@ mod tests {
         assert_eq!(faults_of(Surface::Notice).len(), 1, "one entry");
         begin(Surface::Notice);
         assert!(faults_of(Surface::Notice).is_empty(), "forgotten");
+    }
+
+    #[test]
+    fn a_surface_on_screen_that_never_began_a_drawing_is_unjudged() {
+        let entries = scene(|surface| surface == Surface::Adjuster);
+        assert_eq!(
+            entries,
+            vec![serde_json::json!({"surface": "adjuster", "text": UNJUDGED, "fault": "unjudged"})]
+        );
+        begin(Surface::Adjuster);
+        assert!(scene(|surface| surface == Surface::Adjuster).is_empty(), "begun");
     }
 
     #[test]

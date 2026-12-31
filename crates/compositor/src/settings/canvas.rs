@@ -120,7 +120,7 @@ impl Canvas {
         size: usize,
     ) {
         let pixels = size as f32 * self.scale.1;
-        let mut pen = bounds.0 as f32 * self.scale.0 + self.lead(runs, pixels);
+        let mut pen = (bounds.0 as f32).mul_add(self.scale.0, self.lead(runs, pixels));
         let mut judge = Judge::new(runs);
         let mut text_runs: Vec<(&str, [u8; 4])> = Vec::new();
         for (text, colour) in runs {

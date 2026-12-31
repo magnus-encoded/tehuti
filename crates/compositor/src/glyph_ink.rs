@@ -22,11 +22,13 @@ pub const fn invisible(character: char) -> bool {
 
 #[must_use]
 pub fn has_bitmap(character: char) -> bool {
-    table(character).is_some()
+    table(character, true).is_some()
 }
 
-fn table(character: char) -> Option<[u8; 8]> {
-    crate::pictograms::pictogram(character)
+fn table(character: char, pictograms: bool) -> Option<[u8; 8]> {
+    pictograms
+        .then(|| crate::pictograms::pictogram(character))
+        .flatten()
         .or_else(|| font8x8::BASIC_FONTS.get(character))
         .or_else(|| font8x8::LATIN_FONTS.get(character))
         .or_else(|| crate::key_symbols::glyph(character))
@@ -34,7 +36,7 @@ fn table(character: char) -> Option<[u8; 8]> {
 
 #[must_use]
 pub fn bitmap(surface: Surface, character: char, context: &str) -> [u8; 8] {
-    table(character).unwrap_or_else(|| {
+    table(character, surface != Surface::Keyboard).unwrap_or_else(|| {
         if invisible(character) {
             return [0; 8];
         }
