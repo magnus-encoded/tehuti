@@ -191,7 +191,7 @@ fn raster_with_icons(
     }
     let (width, height, left, top) = panel_geometry(list, size, scale)?;
     let natural = content_height(list);
-    let mut canvas = Canvas::new((width.checked_mul(3)?, height))?;
+    let mut canvas = Canvas::named((width.checked_mul(3)?, height), "launcher")?;
     canvas.reference(1920, natural);
     let _layout = paint(&mut canvas, list, family, natural, icons);
     let mut output = Canvas::new(size)?;
@@ -408,7 +408,7 @@ fn paint_footer(canvas: &mut Canvas, list: &List, y: usize, footer_top: usize) {
 #[must_use]
 pub fn scene(list: &List, family: PadFamily, size: (i32, i32)) -> Option<serde_json::Value> {
     let (width, height, left, top) = panel_geometry(list, size, 1)?;
-    let mut canvas = Canvas::new(size)?;
+    let mut canvas = Canvas::named(size, "launcher-scene")?;
     canvas.reference(1920, 1080);
     canvas.trace = true;
     let mut layout = paint(&mut canvas, list, family, content_height(list), &[]);

@@ -63,6 +63,7 @@ pub mod scale;
 pub mod bar;
 mod bar_font;
 pub mod pictograms;
+pub mod text_faults;
 pub mod ticker_strip;
 mod workspace_feedback;
 

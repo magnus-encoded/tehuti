@@ -14,8 +14,9 @@ from PIL import Image, ImageChops, ImageEnhance
 ROOT = Path(__file__).resolve().parent.parent
 GOLDENS = ROOT / "tests/visual/goldens"
 NOTICE = "Åpnet blåbær, hold Guide+Start (3 s): it's done!"
+HARD = "Åå Øø Ææ (a+b), 100% it's: ⇧ ⌫ ⇥ ⏎ ← → " + "W" * 40
 PENDING = {"launcher-empty", "launcher-window"}  # #379 owns launcher layout.
-REVIEW = {"menu", "settings-display", "settings-display-font", "settings-input", "settings-input-options", "settings-input-options-end", "settings-input-mics", "settings-input-mics-end", "settings-input-relay", "settings-input-remote", "settings-input-location"}  # Captured for review in the artefact; no golden yet.
+REVIEW = {"menu", "settings-display", "settings-display-font", "settings-input", "settings-input-options", "settings-input-options-end", "settings-input-mics", "settings-input-mics-end", "settings-input-relay", "settings-input-remote", "settings-input-location", "settings-input-names", "notice-hard", "keyboard-long-draft", "bar-crowd", "command-overlay"}  # Captured for review in the artefact; no golden yet.
 
 
 # The settings page prints the commit it was built from; ignore that line.
@@ -40,6 +41,11 @@ def compare(actual, expected, diff):
         return same_size and max(channel[1] for channel in delta.getextrema()) <= 3
 
 
+def text_faults(name, scene):
+    """The faults of the text on a captured screen, one line each, with the surface, text and fault."""
+    return [f'{name}: {fault["surface"]}: {fault["text"]!r} is {fault["fault"]}' for fault in scene["text_faults"]]
+
+
 def launcher_layout(scene):
     layout = scene["launcher"]["layout"]
     assert layout["glyphs"], "launcher must report pad glyphs"
@@ -60,6 +66,7 @@ def run(args):
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     failures = []
+    faults = []
     with tempfile.TemporaryDirectory(prefix="tehuti-visual-") as temporary:
         work = Path(temporary)
         contexts = work / "contexts"
@@ -69,6 +76,10 @@ def run(args):
 name = "Library"
 [[destinations.routes]]
 steps = [{{ icon = "book", target = {{ kind = "action", value = {{ type = "notice", text = {json.dumps(NOTICE, ensure_ascii=False)} }} }} }}]
+[[destinations]]
+name = "Zebra"
+[[destinations.routes]]
+steps = [{{ icon = "book", target = {{ kind = "action", value = {{ type = "notice", text = {json.dumps(HARD, ensure_ascii=False)} }} }} }}]
 [[destinations]]
 name = "Library notes"
 [[destinations.routes]]
@@ -83,8 +94,6 @@ steps = [{{ icon = "book", target = {{ kind = "action", value = {{ type = "notic
             return json.loads(result.stdout)
 
         def capture(name, condition):
-            scene = drive("scene", "--json")
-            (output / f"{name}.json").write_text(json.dumps(scene, indent=2) + "\n")
             actual = output / f"{name}.png"
             previous = None
             stable = 0
@@ -98,7 +107,10 @@ steps = [{{ icon = "book", target = {{ kind = "action", value = {{ type = "notic
                 time.sleep(0.1)
             else:
                 raise AssertionError(f"{name}: capture did not settle")
+            scene = drive("scene", "--json")
+            (output / f"{name}.json").write_text(json.dumps(scene, indent=2) + "\n")
             assert condition(scene), f"{name}: unexpected scene"
+            faults.extend(text_faults(name, scene))
             if name in PENDING:
                 try:
                     assert scene["launcher"] is not None, "launcher absent at empty start"
@@ -139,6 +151,14 @@ steps = [{{ icon = "book", target = {{ kind = "action", value = {{ type = "notic
             drive("press", "A")
             drive("wait-for", "/notice", json.dumps(NOTICE))
             capture("notice", lambda s: s["notice"] == NOTICE)
+            drive("clock", "advance", "10000")
+            drive("say", "open zebra")
+            try:
+                drive("wait-for", "/notice", json.dumps(HARD), "1500")
+            except subprocess.CalledProcessError:
+                drive("press", "A")
+                drive("wait-for", "/notice", json.dumps(HARD))
+            capture("notice-hard", lambda s: s["notice"] == HARD)
             drive("clock", "advance", "10000")
             drive("hold", "guide")
             drive("clock", "advance", "500")
@@ -189,11 +209,31 @@ steps = [{{ icon = "book", target = {{ kind = "action", value = {{ type = "notic
             capture("settings-input-remote", lambda s: s["overlays"]["settings"])
             tap("dpad_down")
             capture("settings-input-location", lambda s: s["overlays"]["settings"])
+            drive("fixture", "names")
+            time.sleep(0.5)
+            capture("settings-input-names", lambda s: s["overlays"]["settings"])
             tap("B")
             tap("B")
             drive("say", "keyboard")
             drive("wait-for", "/overlays/keyboard", "true")
             capture("keyboard", lambda s: s["keyboard"])
+            drive("say", "the quick brown fox jumps over the lazy dog " * 4)
+            capture("keyboard-long-draft", lambda s: s["keyboard"])
+            drive("stop")
+            socket = work / "crowd/tehuti-drive.sock"
+            titles = ["W" * 40, "Åå Øø Ææ", "Notes: (a+b), 100% it's"] + [f"Window {number}" for number in range(11)]
+            windows = "; ".join(
+                f"foot --config=/dev/null --override=csd.size=0 --title={json.dumps(title, ensure_ascii=False)} sleep 300 &"
+                for title in titles)
+            drive("start", str(contexts), "--headless", "--size", "1280x720", "--", "sh", "-c", f"{windows} wait")
+            drive("wait-for", "/windows/13/mapped", "true", "20000")
+            drive("press", "guide")
+            for phrase in ("mute", "microphone mute", "start recording"):
+                drive("say", phrase)
+            capture("bar-crowd", lambda s: len(s["windows"]) == 14)
+            drive("say", "what can I say")
+            drive("wait-for", "/overlays/command_overlay", "true")
+            capture("command-overlay", lambda s: s["overlays"]["command_overlay"])
         finally:
             try:
                 if socket:
@@ -201,8 +241,10 @@ steps = [{{ icon = "book", target = {{ kind = "action", value = {{ type = "notic
             finally:
                 for log in work.glob("*/session.log"):
                     shutil.copyfile(log, output / f"{log.parent.name}.log")
-    if failures:
-        raise SystemExit("Visual differences: " + ", ".join(failures))
+    if faults:
+        print("\n".join(faults))
+    if failures or faults:
+        raise SystemExit("Visual differences: " + ", ".join(failures) + ("\nText faults:\n" + "\n".join(faults) if faults else ""))
 
 
 if __name__ == "__main__":

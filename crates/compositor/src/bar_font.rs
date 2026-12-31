@@ -43,6 +43,15 @@ pub(crate) fn mono_raster(character: char, pixels: f32) -> Option<(fontdue::Metr
     reason = "the text raster stays private to the compositor"
 )]
 pub(crate) fn coverage(character: char, choice: tehuti_core::bar::Font, large: bool) -> Vec<u8> {
+    drawn(character, choice, large).0
+}
+
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the text raster stays private to the compositor"
+)]
+pub(crate) fn drawn(character: char, choice: tehuti_core::bar::Font, large: bool) -> (Vec<u8>, bool) {
+    let mut missing = false;
     let (width, height, size, baseline) = if large {
         (16usize, 24usize, 20.0, 18i32)
     } else {
@@ -76,8 +85,11 @@ pub(crate) fn coverage(character: char, choice: tehuti_core::bar::Font, large: b
         let top = if large { 4usize } else { 2 };
         let glyph = if character == '…' {
             [0, 0, 0, 0, 0, 0, 42, 0]
+        } else if let Some(glyph) = crate::pictograms::glyph(character) {
+            glyph
         } else {
-            crate::pictograms::glyph(character).unwrap_or([255, 129, 129, 129, 129, 129, 129, 255])
+            missing = true;
+            [255, 129, 129, 129, 129, 129, 129, 255]
         };
         for (column, row) in crate::pictograms::lit(glyph) {
             for vertical in 0..scale {
@@ -93,5 +105,5 @@ pub(crate) fn coverage(character: char, choice: tehuti_core::bar::Font, large: b
             }
         }
     }
-    pixels
+    (pixels, missing)
 }

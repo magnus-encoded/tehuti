@@ -67,6 +67,7 @@ impl From<ReleaseVersion> for String {
 pub enum Fixture {
     Display,
     Input,
+    Names,
     Update { version: ReleaseVersion },
 }
 
@@ -92,7 +93,8 @@ impl Fixture {
         match (name, version) {
             ("display", None) => Ok(Self::Display),
             ("input", None) => Ok(Self::Input),
-            ("display" | "input", Some(_)) => Err(format!("fixture {name} takes no version")),
+            ("names", None) => Ok(Self::Names),
+            ("display" | "input" | "names", Some(_)) => Err(format!("fixture {name} takes no version")),
             ("update", Some(raw)) => Ok(Self::Update {
                 version: ReleaseVersion::new(raw)?,
             }),

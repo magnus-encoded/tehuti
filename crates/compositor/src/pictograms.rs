@@ -161,6 +161,7 @@ pub fn glyph(character: char) -> Option<[u8; 8]> {
         .map(|(_, bitmap)| *bitmap)
         .or_else(|| font8x8::BASIC_FONTS.get(character))
         .or_else(|| font8x8::LATIN_FONTS.get(character))
+        .or_else(|| crate::key_symbols::glyph(character))
 }
 
 /// Whether the bar can draw every character of `text`.

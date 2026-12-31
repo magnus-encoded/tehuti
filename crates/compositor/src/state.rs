@@ -735,8 +735,31 @@ impl Compositor {
             "notices": tehuti_core::overlay::STACK.into_iter().filter_map(|layer| self.overlay_notice(layer)).collect::<Vec<_>>(),
             "update": self.update_scene(),
             "update_confirmation": self.dispatch.update_confirmation_text(),
+            "text_faults": self.text_faults_scene(),
             "desktop_shown": self.desktop_shown(),
             "recording": self.recording_active()})
+    }
+
+    fn text_faults_scene(&self) -> Vec<serde_json::Value> {
+        let choice_open =
+            self.choice().is_some_and(tehuti_core::choice::Open::is_open) || self.guide_preview().is_some();
+        crate::text_faults::scene(|surface| match surface {
+            "bar" => true,
+            "ticker" => self.voice_bar().ticker().is_some(),
+            "notice" => self.visible_notice().is_some(),
+            "settings" => self.settings().open,
+            "launcher" => {
+                !choice_open
+                    && self
+                        .choice_list()
+                        .is_some_and(tehuti_core::choice_list::List::is_open)
+            }
+            "choice" => choice_open,
+            "command_overlay" => self.command_overlay().is_some(),
+            "adjuster" => self.adjuster().is_some_and(|gauge| !gauge.is_stepper()),
+            "keyboard" => self.on_screen_keyboard().is_open(),
+            _ => false,
+        })
     }
 
     fn update_scene(&self) -> serde_json::Value {
@@ -3359,6 +3382,19 @@ impl Compositor {
                 let _hosts_rejection = self.dispatch(DispatchInput::RemoteHosts(vec![
                     "desk-pc".to_owned(),
                     "laptop.tail1234.ts.net".to_owned(),
+                ]));
+            }
+            Fixture::Names => {
+                self.microphone_listing = None;
+                self.configure_controllers(vec![
+                    pad(&"W".repeat(40), "xbox-1", Origin::Usb),
+                    pad("Åå Øø Ææ pad", "switch-2", Origin::Bluetooth),
+                    pad("Pad: (A+B) 100% \"x\" it's", "generic-3", Origin::Dongle),
+                ]);
+                let _rejection = self.dispatch(DispatchInput::Microphones(vec![
+                    mic("long-name", &"M".repeat(40)),
+                    mic("accents", "Åå Øø Ææ"),
+                    mic("marks", "Mic: (A+B) 100% \"x\" it's"),
                 ]));
             }
             Fixture::Update { version } => {

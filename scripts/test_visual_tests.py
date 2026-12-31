@@ -58,3 +58,19 @@ class LauncherLayout(unittest.TestCase):
         self.scene["launcher"]["layout"]["rows"] = [{"y": 150, "height": 400}]
         with self.assertRaisesRegex(AssertionError, "natural height"):
             self.check(self.scene)
+
+
+class TextFaults(unittest.TestCase):
+    def setUp(self):
+        self.check = runpy.run_path(str(Path(__file__).with_name("visual-tests")))["text_faults"]
+
+    def test_a_captured_screen_with_a_text_fault_fails(self):
+        scene = {"text_faults": [{"surface": "notice", "text": "Åpnet", "fault": "missing"}]}
+        found = self.check("notice", scene)
+        self.assertEqual(len(found), 1)
+        self.assertIn("notice", found[0])
+        self.assertIn("Åpnet", found[0])
+        self.assertIn("missing", found[0])
+
+    def test_a_screen_without_faults_passes(self):
+        self.assertEqual(self.check("bar", {"text_faults": []}), [])

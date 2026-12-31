@@ -180,6 +180,7 @@ fn raster(keyboard: &Keyboard, width: i32, height: i32, scale: i32) -> Option<Me
     let row_height = usize::try_from(tehuti_core::bar::HEIGHT)
         .ok()?
         .saturating_mul(unit);
+    crate::text_faults::begin("keyboard");
     let mut canvas = Canvas {
         width: width_usize,
         height: height_usize,
@@ -345,9 +346,16 @@ impl Canvas {
         for (index, character) in text.chars().enumerate() {
             let left = start.saturating_add(index.saturating_mul(advance));
             if left.saturating_add(advance) > end {
+                crate::text_faults::note("keyboard", crate::text_faults::Kind::Cut, text);
                 break;
             }
-            let glyph = glyph(character).unwrap_or([255, 129, 129, 129, 129, 129, 129, 255]);
+            if left == 0 || left.saturating_add(advance) >= self.width {
+                crate::text_faults::note("keyboard", crate::text_faults::Kind::Edge, text);
+            }
+            let glyph = glyph(character).unwrap_or_else(|| {
+                crate::text_faults::note("keyboard", crate::text_faults::Kind::Missing, text);
+                [255, 129, 129, 129, 129, 129, 129, 255]
+            });
             for (row, bits) in glyph.into_iter().enumerate() {
                 for column in 0..8u32 {
                     if bits & (1u8 << column) != 0 {

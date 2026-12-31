@@ -55,6 +55,7 @@ impl Strip {
             .map(entry_width)
             .fold(0usize, usize::saturating_add)
             .saturating_add(ENTRY_GAP.saturating_mul(entries.len().saturating_sub(1)));
+        crate::text_faults::begin("ticker");
         let mut strip = Self {
             font,
             width,
@@ -177,13 +178,25 @@ impl Strip {
     fn text(&mut self, text: &str, mut left: usize, top: usize, colour: Rgb) -> usize {
         for character in text.chars().filter(|character| *character != '\u{fe0f}') {
             if character.is_ascii() || character.is_alphabetic() {
-                for (index, alpha) in crate::bar_font::coverage(character, self.font, false)
-                    .into_iter()
-                    .enumerate()
-                {
+                let (coverage, missing) = crate::bar_font::drawn(character, self.font, false);
+                if missing {
+                    crate::text_faults::note(
+                        "ticker",
+                        crate::text_faults::Kind::Missing,
+                        &character.to_string(),
+                    );
+                }
+                for (index, alpha) in coverage.into_iter().enumerate() {
                     if alpha > 0 {
                         let column = left.saturating_add(index % 8);
                         let row = index / 8;
+                        if column >= self.width || row >= HEIGHT {
+                            crate::text_faults::note(
+                                "ticker",
+                                crate::text_faults::Kind::Cut,
+                                &character.to_string(),
+                            );
+                        }
                         let Rgb(red, green, blue) = colour;
                         let Rgb(back_red, back_green, back_blue) =
                             self.pixel(column, row).unwrap_or(Rgb(0, 0, 0));
@@ -212,6 +225,12 @@ impl Strip {
                 }
             } else if let Some(glyph) = crate::pictograms::glyph(character) {
                 self.bitmap(glyph, left, top, colour);
+            } else {
+                crate::text_faults::note(
+                    "ticker",
+                    crate::text_faults::Kind::Missing,
+                    &character.to_string(),
+                );
             }
             left = left.saturating_add(8);
         }

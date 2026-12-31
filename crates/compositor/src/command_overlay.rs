@@ -117,7 +117,7 @@ impl Buffer {
 #[must_use]
 pub fn raster(overlay: impl core::borrow::Borrow<CommandOverlay>, size: (i32, i32)) -> Option<Vec<u8>> {
     let overlay = overlay.borrow();
-    let mut canvas = Canvas::new(size)?;
+    let mut canvas = Canvas::named(size, "command_overlay")?;
     canvas.reference(REFERENCE.0, REFERENCE.1);
     draw_panel(&mut canvas);
 

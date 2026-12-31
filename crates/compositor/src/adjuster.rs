@@ -103,7 +103,7 @@ pub fn raster(gauge: &Gauge) -> Option<Vec<u8>> {
 }
 
 fn raster_for(gauge: &Gauge, zoom_directions: Option<(bool, bool)>) -> Option<Vec<u8>> {
-    let mut canvas = crate::settings::canvas::Canvas::new((WIDTH, HEIGHT))?;
+    let mut canvas = crate::settings::canvas::Canvas::named((WIDTH, HEIGHT), "adjuster")?;
     canvas.reference(280, 224);
     canvas.rectangle(0, 0, 280, 224, [32, 32, 32, 255]);
     let foreground = [240, 236, 229, 255];

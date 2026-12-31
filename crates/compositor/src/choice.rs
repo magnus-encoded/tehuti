@@ -213,7 +213,7 @@ pub fn guide_raster(
     family: PadFamily,
     size: (i32, i32),
 ) -> Option<Vec<u8>> {
-    let mut canvas = Canvas::new(size)?;
+    let mut canvas = Canvas::named(size, "choice")?;
     canvas.reference(REFERENCE.0, REFERENCE.1);
     let source = guide_svg(chords)?;
     let tree = resvg::usvg::Tree::from_str(&source, &resvg::usvg::Options::default()).ok()?;
@@ -249,7 +249,7 @@ pub fn raster(open: &Open, family: PadFamily, size: (i32, i32)) -> Option<Vec<u8
     if !open.is_open() {
         return None;
     }
-    let mut canvas = Canvas::new(size)?;
+    let mut canvas = Canvas::named(size, "choice")?;
     canvas.reference(REFERENCE.0, REFERENCE.1);
     match open.layout() {
         Layout::Diamond => paint_diamonds(&mut canvas, open, family, &[open.slots(family)]),

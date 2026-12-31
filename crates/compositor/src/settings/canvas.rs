@@ -28,6 +28,7 @@ pub(crate) struct Canvas {
     height: usize,
     scale: (f32, f32),
     font: &'static Font,
+    surface: &'static str,
 }
 
 pub(super) static FONT: std::sync::LazyLock<Option<Font>> = std::sync::LazyLock::new(|| {
@@ -48,10 +49,15 @@ pub(super) static FONT: std::sync::LazyLock<Option<Font>> = std::sync::LazyLock:
 )]
 impl Canvas {
     pub(crate) fn new(size: (i32, i32)) -> Option<Self> {
+        Self::named(size, "canvas")
+    }
+
+    pub(crate) fn named(size: (i32, i32), surface: &'static str) -> Option<Self> {
         let width = usize::try_from(size.0).ok().filter(|value| *value > 0)?;
         let height = usize::try_from(size.1).ok().filter(|value| *value > 0)?;
         let length = width.checked_mul(height)?.checked_mul(4)?;
         let font = FONT.as_ref()?;
+        crate::text_faults::begin(surface);
         Some(Self {
             pixels: vec![0; length],
             glyphs: Vec::new(),
@@ -60,6 +66,7 @@ impl Canvas {
             height,
             scale: (width as f32 / 1280.0, height as f32 / 720.0),
             font,
+            surface,
         })
     }
 
@@ -125,7 +132,7 @@ impl Canvas {
                 pen = self.font_runs(bounds, &text_runs, pixels, pen);
                 text_runs.clear();
                 if let Some(glyph) = Self::symbol(self.font, symbol) {
-                    pen = self.key_symbol(bounds, glyph, *colour, pixels, pen);
+                    pen = self.key_symbol(bounds, (symbol, glyph), *colour, pixels, pen);
                 }
                 rest = after.get(symbol.len_utf8()..).unwrap_or_default();
             }
@@ -162,22 +169,30 @@ impl Canvas {
         for (text, colour) in runs {
             layout.append(&[self.font], &TextStyle::with_user_data(text, pixels, 0, *colour));
         }
+        let text: String = runs.iter().map(|(text, _)| *text).collect();
+        let (mut outside, mut touching) = (false, false);
         for glyph in layout.glyphs() {
+            self.note_missing(glyph.parent, &text);
             let (_, coverage) = self.font.rasterize_config(glyph.key);
             for (index, alpha) in coverage.into_iter().enumerate() {
                 let column =
                     (glyph.x as usize).saturating_add(index.checked_rem(glyph.width).unwrap_or_default());
                 let row =
                     (glyph.y as usize).saturating_add(index.checked_div(glyph.width).unwrap_or_default());
-                if column >= (left as f32 * self.scale.0) as usize
+                let inside = column >= (left as f32 * self.scale.0) as usize
                     && column < (left.saturating_add(width) as f32 * self.scale.0) as usize
                     && row >= (top as f32 * self.scale.1) as usize
-                    && row < (top.saturating_add(height) as f32 * self.scale.1) as usize
-                {
+                    && row < (top.saturating_add(height) as f32 * self.scale.1) as usize;
+                if alpha >= crate::text_faults::INK_MIN {
+                    outside |= !inside || column >= self.width || row >= self.height;
+                    touching |= crate::text_faults::on_edge(column, row, self.width, self.height);
+                }
+                if inside {
                     self.blend(column, row, glyph.user_data, f32::from(alpha) / 255.0);
                 }
             }
         }
+        self.note_ink(&text, outside, touching);
         pen + runs
             .iter()
             .flat_map(|(text, _)| text.chars())
@@ -188,7 +203,7 @@ impl Canvas {
     fn key_symbol(
         &mut self,
         bounds: (usize, usize, usize, usize),
-        glyph: [u8; 8],
+        (shown, glyph): (char, [u8; 8]),
         colour: [u8; 4],
         pixels: f32,
         pen: f32,
@@ -207,17 +222,53 @@ impl Canvas {
             (top.saturating_add(height) as f32 * self.scale.1) as usize,
         );
         let edge = |origin: f32, cell: usize| block.mul_add(cell as f32, origin).round().max(0.0) as usize;
+        let (mut outside, mut touching) = (false, false);
         for (column, row) in crate::pictograms::lit(glyph) {
             let column = column.saturating_add(1);
             let (left_edge, right_edge) = (edge(pen, column), edge(pen, column.saturating_add(1)));
             let (top_edge, bottom_edge) = (edge(cell_top, row), edge(cell_top, row.saturating_add(1)));
+            outside |= left_edge < clip.0
+                || right_edge > clip.1
+                || top_edge < clip.2
+                || bottom_edge > clip.3
+                || right_edge > self.width
+                || bottom_edge > self.height;
+            touching |= crate::text_faults::on_edge(left_edge, top_edge, self.width, self.height)
+                || crate::text_faults::on_edge(
+                    right_edge.saturating_sub(1),
+                    bottom_edge.saturating_sub(1),
+                    self.width,
+                    self.height,
+                );
             for y in top_edge.max(clip.2)..bottom_edge.min(clip.3) {
                 for x in left_edge.max(clip.0)..right_edge.min(clip.1) {
                     self.blend(x, y, colour, 1.0);
                 }
             }
         }
+        let text = shown.to_string();
+        if outside {
+            crate::text_faults::note(self.surface, crate::text_faults::Kind::Cut, &text);
+        }
+        if touching {
+            crate::text_faults::note(self.surface, crate::text_faults::Kind::Edge, &text);
+        }
         pen + symbol_advance(pixels)
+    }
+
+    fn note_missing(&self, character: char, text: &str) {
+        if !character.is_control() && self.font.lookup_glyph_index(character) == 0 {
+            crate::text_faults::note(self.surface, crate::text_faults::Kind::Missing, text);
+        }
+    }
+
+    fn note_ink(&self, text: &str, outside: bool, touching: bool) {
+        if outside {
+            crate::text_faults::note(self.surface, crate::text_faults::Kind::Cut, text);
+        }
+        if touching {
+            crate::text_faults::note(self.surface, crate::text_faults::Kind::Edge, text);
+        }
     }
 
     pub(crate) fn covers(character: char) -> bool {
@@ -326,6 +377,24 @@ impl Canvas {
 
     /// Draws `text` with its inked bounds centred on `doubled`, in half reference units.
     pub(crate) fn centred(&mut self, doubled: (usize, usize), text: &str, size: usize, colour: [u8; 4]) {
+        self.centred_within((0, 0, usize::MAX, usize::MAX), doubled, text, size, colour);
+    }
+
+    pub(crate) fn centred_within(
+        &mut self,
+        bounds: (usize, usize, usize, usize),
+        doubled: (usize, usize),
+        text: &str,
+        size: usize,
+        colour: [u8; 4],
+    ) {
+        let box_pixels = (
+            (bounds.0 as f32 * self.scale.0) as usize,
+            (bounds.1 as f32 * self.scale.1) as usize,
+            (bounds.0.saturating_add(bounds.2) as f32 * self.scale.0) as usize,
+            (bounds.1.saturating_add(bounds.3) as f32 * self.scale.1) as usize,
+        );
+        let (mut outside, mut touching) = (false, false);
         let centre = (doubled.0 as f32 / 2.0, doubled.1 as f32 / 2.0);
         let mut layout = Layout::new(CoordinateSystem::PositiveYDown);
         layout.append(
@@ -355,15 +424,23 @@ impl Canvas {
             let (_, coverage) = self.font.rasterize_config(glyph.key);
             let origin_x = (glyph.x + offset_x).max(0.0) as usize;
             let origin_y = (glyph.y + offset_y).max(0.0) as usize;
+            self.note_missing(glyph.parent, text);
             for (index, alpha) in coverage.into_iter().enumerate() {
-                self.blend(
-                    origin_x.saturating_add(index.checked_rem(glyph.width).unwrap_or_default()),
-                    origin_y.saturating_add(index.checked_div(glyph.width).unwrap_or_default()),
-                    glyph.user_data,
-                    f32::from(alpha) / 255.0,
-                );
+                let column = origin_x.saturating_add(index.checked_rem(glyph.width).unwrap_or_default());
+                let row = origin_y.saturating_add(index.checked_div(glyph.width).unwrap_or_default());
+                if alpha >= crate::text_faults::INK_MIN {
+                    outside |= column < box_pixels.0
+                        || column >= box_pixels.2
+                        || row < box_pixels.1
+                        || row >= box_pixels.3
+                        || column >= self.width
+                        || row >= self.height;
+                    touching |= crate::text_faults::on_edge(column, row, self.width, self.height);
+                }
+                self.blend(column, row, glyph.user_data, f32::from(alpha) / 255.0);
             }
         }
+        self.note_ink(text, outside, touching);
     }
 
     pub(crate) fn bgra_image_box(&mut self, x: usize, y: usize, side: usize, image: &image::DynamicImage) {
@@ -678,18 +755,25 @@ impl Canvas {
             &[self.font],
             &TextStyle::new(text, scale as f32 * 8.0 * self.scale.1, 0),
         );
+        let (mut outside, mut touching) = (false, false);
         for glyph in layout.glyphs() {
+            self.note_missing(glyph.parent, text);
             let (_, coverage) = self.font.rasterize_config(glyph.key);
             for (index, alpha) in coverage.into_iter().enumerate() {
                 let column = (glyph.x as usize).saturating_add(index.checked_rem(glyph.width).unwrap_or(0));
                 let row = (glyph.y as usize).saturating_add(index.checked_div(glyph.width).unwrap_or(0));
-                if column < (x.saturating_add(width) as f32 * self.scale.0) as usize
-                    && row < (y.saturating_add(height) as f32 * self.scale.1) as usize
-                {
+                let inside = column < (x.saturating_add(width) as f32 * self.scale.0) as usize
+                    && row < (y.saturating_add(height) as f32 * self.scale.1) as usize;
+                if alpha >= crate::text_faults::INK_MIN {
+                    outside |= !inside || column >= self.width || row >= self.height;
+                    touching |= crate::text_faults::on_edge(column, row, self.width, self.height);
+                }
+                if inside {
                     self.blend(column, row, color, f32::from(alpha) / 255.0);
                 }
             }
         }
+        self.note_ink(text, outside, touching);
     }
 
     pub(crate) fn thumbnail(&mut self, x: usize, y: usize, image: &image::RgbaImage, locked: bool) {
@@ -840,5 +924,66 @@ fn blend_pixel(pixel: &mut [u8], color: [u8; 4], alpha: u8) {
     let [red, green, blue, _] = color;
     for (channel, source) in pixel.iter_mut().zip([red, green, blue, u8::MAX]) {
         *channel = mix(*channel, source);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Canvas;
+    use crate::text_faults::{Kind, of};
+    use proptest::prelude::*;
+
+    const WHITE: [u8; 4] = [255; 4];
+
+    fn kinds(surface: &str) -> Vec<Kind> {
+        of(surface).iter().map(|fault| fault.kind).collect()
+    }
+
+    #[test]
+    fn every_canvas_text_call_reports_a_character_without_a_glyph() {
+        let absent = "a\u{e000}b";
+        for call in 0..4_usize {
+            let mut canvas = Canvas::named((1280, 720), "unit-missing").expect("canvas");
+            match call {
+                0 => canvas.line((100, 100, 400, 40), &[(absent, WHITE)], 20),
+                1 => canvas.text(100, 100, absent, 2, WHITE),
+                2 => canvas.text_box((100, 100, 400, 40), absent, 2, WHITE),
+                _ => canvas.centred((400, 200), absent, 20, WHITE),
+            }
+            assert!(kinds("unit-missing").contains(&Kind::Missing), "call {call}");
+        }
+        let mut canvas = Canvas::named((1280, 720), "unit-missing").expect("canvas");
+        canvas.line((100, 100, 400, 40), &[("Åå Øø Ææ ⏎ ← +", WHITE)], 20);
+        assert!(of("unit-missing").is_empty(), "{:?}", of("unit-missing"));
+    }
+
+    #[test]
+    fn text_outside_its_box_is_reported_and_shortened_text_is_not() {
+        let long = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW";
+        let mut canvas = Canvas::named((1280, 720), "unit-cut").expect("canvas");
+        canvas.line((100, 100, 200, 40), &[(long, WHITE)], 20);
+        assert!(kinds("unit-cut").contains(&Kind::Cut), "{:?}", of("unit-cut"));
+        let mut canvas = Canvas::named((1280, 720), "unit-cut").expect("canvas");
+        canvas.ellipsized_line((100, 100, 200, 40), &[(long, WHITE)], 20);
+        assert!(!kinds("unit-cut").contains(&Kind::Cut), "{:?}", of("unit-cut"));
+        let mut canvas = Canvas::named((1280, 720), "unit-cut").expect("canvas");
+        canvas.centred_within((100, 100, 40, 40), (240, 240), long, 20, WHITE);
+        assert!(
+            kinds("unit-cut").contains(&Kind::Cut),
+            "tile: {:?}",
+            of("unit-cut")
+        );
+        let mut canvas = Canvas::named((1280, 720), "unit-edge").expect("canvas");
+        canvas.text(0, 100, "W", 2, WHITE);
+        assert!(kinds("unit-edge").contains(&Kind::Edge), "{:?}", of("unit-edge"));
+    }
+
+    proptest! {
+        #[test]
+        fn text_shortened_by_an_ellipsis_is_never_cut(text in "[A-Za-z0-9 ]{0,60}", width in 40_usize..600) {
+            let mut canvas = Canvas::named((1280, 720), "unit-prop").expect("canvas");
+            canvas.ellipsized_line((100, 100, width, 40), &[(text.as_str(), WHITE)], 20);
+            prop_assert!(!kinds("unit-prop").contains(&Kind::Cut), "{:?}", of("unit-prop"));
+        }
     }
 }

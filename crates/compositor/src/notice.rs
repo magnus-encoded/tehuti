@@ -49,7 +49,7 @@ pub fn marked_notice_buffer(text: &str, marked_line: Option<usize>) -> MemoryRen
         i32::try_from(width).unwrap_or(64),
         i32::try_from(height).unwrap_or(32),
     );
-    let Some(mut canvas) = Canvas::new(size) else {
+    let Some(mut canvas) = Canvas::named(size, "notice") else {
         return MemoryRenderBuffer::new(Fourcc::Argb8888, size, 1, Transform::Normal, None);
     };
     canvas.reference(width, height);

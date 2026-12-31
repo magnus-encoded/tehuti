@@ -130,7 +130,7 @@ impl Canvas {
             } else {
                 middle.1.saturating_add(offset)
             };
-            self.centred((middle.0, centre_y), line, points, colour);
+            self.centred_within(area, (middle.0, centre_y), line, points, colour);
         }
     }
 
@@ -451,7 +451,7 @@ impl Canvas {
         let fitted = ellipsize(text, text_width_limit(side), |line| {
             self.measured_width(line, points)
         });
-        self.centred(middle, &fitted, points, colour);
+        self.centred_within((corner.0, corner.1, side, side), middle, &fitted, points, colour);
     }
 
     /// A thin outline around a tile, for the pad that the focused settings row edits.
