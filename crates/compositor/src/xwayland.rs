@@ -291,7 +291,7 @@ mod tests {
         let mut now = Duration::ZERO;
         while now < until {
             let attempts = &mut seen.attempts;
-            let failure = sync.poll(STEP, "norwegian", |keymap| {
+            let failure = sync.poll(STEP, "norwegian", |keymap: &str| {
                 attempts.push(now);
                 let (sender, result) = std::sync::mpsc::channel();
                 let answer = if now >= accepts_from {
