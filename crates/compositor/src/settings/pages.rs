@@ -160,7 +160,7 @@ impl Canvas {
         self.tile_lines(
             (
                 x,
-                y.saturating_add(down.saturating_sub(FOCUS_BORDER / 2)),
+                y.saturating_add(down.saturating_sub(FOCUS_BORDER)),
                 side,
                 height,
             ),
@@ -513,7 +513,12 @@ impl Canvas {
             if focus.row == CONTROLLER_SETTINGS_ROW && input.controller_cursor == col {
                 self.selected_outline((x, y), side);
             }
-            self.pad_drawing((x, y), side, controller.kind(), colour);
+            self.pad_drawing(
+                (x, y.saturating_sub(FOCUS_BORDER / 2)),
+                side,
+                controller.kind(),
+                colour,
+            );
             self.controller_name((x, y), side, &controller.label, points, colour);
             self.tile_foot(
                 (x, y),
@@ -790,6 +795,34 @@ mod tests {
             if touches {
                 assert_eq!(faults[0].kind, Kind::Edge, "touching the inside edge");
                 assert_eq!(faults[0].text, "ENABLED", "the offending caption");
+            }
+        }
+    }
+
+    #[test]
+    fn captions_of_one_tile_that_touch_are_reported() {
+        let focus = Focus::default();
+        let grid = Grid::new(&[1], 0, focus, Some(100));
+        for (apart, touches) in [(6, true), (12, false)] {
+            let mut canvas = Canvas::named((1280, 720), Surface::Settings).expect("canvas");
+            let (x, y) = canvas.tile_frame(&grid, (0, 0), focus, false).expect("tile");
+            for (text, height) in [("CONTROLLER", 60), ("USB CABLE", 60_usize.saturating_add(apart))] {
+                canvas.centred_within(
+                    (x, y, 100, 100),
+                    (
+                        x.saturating_mul(2).saturating_add(100),
+                        y.saturating_add(height).saturating_mul(2),
+                    ),
+                    text,
+                    10,
+                    WHITE,
+                );
+            }
+            let faults = faults_of(Surface::Settings);
+            assert_eq!(faults.len(), usize::from(touches), "{faults:?}");
+            if touches {
+                assert_eq!(faults[0].kind, Kind::Overlap, "captions touch");
+                assert_eq!(faults[0].text, "USB CABLE", "the later caption");
             }
         }
     }

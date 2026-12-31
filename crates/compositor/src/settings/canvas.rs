@@ -1,11 +1,12 @@
 //! Native-resolution coverage rasterisation for settings artwork.
 
 use core::time::Duration;
+use std::collections::HashSet;
 
 use crate::text_faults::{INK_MIN, INK_SOLID, Kind, Pass, Surface, note, on_edge};
 use fontdue::{
     Font, FontSettings,
-    layout::{CoordinateSystem, Layout, LayoutSettings, TextStyle},
+    layout::{CoordinateSystem, GlyphPosition, Layout, LayoutSettings, TextStyle},
 };
 
 type Glyph = (i32, i32, usize, usize, Vec<u8>, f32);
@@ -32,7 +33,22 @@ pub(crate) struct Canvas {
     scale: (f32, f32),
     font: &'static Font,
     surface: Surface,
-    tile_face: Option<(Bounds, usize)>,
+    tile_face: Option<TileFace>,
+}
+
+struct TileFace {
+    bounds: Bounds,
+    radius: usize,
+    captions: HashSet<(usize, usize)>,
+}
+
+impl TileFace {
+    fn crowds(&self, (column, row): (usize, usize)) -> bool {
+        (column.saturating_sub(1)..=column.saturating_add(1)).any(|across| {
+            (row.saturating_sub(1)..=row.saturating_add(1))
+                .any(|down| self.captions.contains(&(across, down)))
+        })
+    }
 }
 
 pub(super) static FONT: std::sync::LazyLock<Option<Font>> = std::sync::LazyLock::new(|| {
@@ -425,7 +441,8 @@ impl Canvas {
         size: usize,
         colour: [u8; 4],
     ) {
-        let face = bounds.and(self.tile_face);
+        let face = bounds.and_then(|_| self.tile_face.take());
+        let mut caption = Vec::new();
         let clip = bounds.map_or((0, 0, self.width, self.height), |area| self.clip(area));
         let whole = [(text, colour)];
         let mut judge = Judge::new(&whole);
@@ -436,16 +453,7 @@ impl Canvas {
             &TextStyle::with_user_data(text, size as f32 * self.scale.1, 0, colour),
         );
         let glyphs = layout.glyphs();
-        let left = glyphs.iter().map(|glyph| glyph.x).fold(f32::MAX, f32::min);
-        let top = glyphs.iter().map(|glyph| glyph.y).fold(f32::MAX, f32::min);
-        let right = glyphs
-            .iter()
-            .map(|glyph| glyph.x + glyph.width as f32)
-            .fold(f32::MIN, f32::max);
-        let bottom = glyphs
-            .iter()
-            .map(|glyph| glyph.y + glyph.height as f32)
-            .fold(f32::MIN, f32::max);
+        let (left, top, right, bottom) = extent(glyphs);
         let offset_x = centre
             .0
             .mul_add(self.scale.0, -f32::midpoint(left, right))
@@ -469,9 +477,13 @@ impl Canvas {
                     && row < self.height;
                 judge.ink((column, row), alpha, inside, (self.width, self.height));
                 if alpha >= INK_MIN
-                    && let Some((area, radius)) = face
+                    && let Some(tile) = &face
                 {
-                    judge.touching |= self.rounded_coverage(area, radius, column, row, 1.0) < 1.0;
+                    judge.touching |= self.rounded_coverage(tile.bounds, tile.radius, column, row, 1.0) < 1.0;
+                    if alpha >= INK_SOLID {
+                        judge.overlap |= tile.crowds((column, row));
+                        caption.push((column, row));
+                    }
                 }
                 if inside {
                     self.blend(column, row, glyph.user_data, f32::from(alpha) / 255.0);
@@ -482,6 +494,10 @@ impl Canvas {
             } else {
                 judge.glyph_done();
             }
+        }
+        if let Some(mut tile) = face {
+            tile.captions.extend(caption);
+            self.tile_face = Some(tile);
         }
         judge.report(self.surface);
     }
@@ -756,7 +772,11 @@ impl Canvas {
     }
 
     pub(super) fn tile_face(&mut self, bounds: Bounds, radius: usize, colour: [u8; 4]) {
-        self.tile_face = Some((bounds, radius));
+        self.tile_face = Some(TileFace {
+            bounds,
+            radius,
+            captions: HashSet::new(),
+        });
         self.rounded_rectangle(bounds, radius, colour);
     }
 
@@ -936,6 +956,26 @@ impl Canvas {
 }
 
 type Bounds = (usize, usize, usize, usize);
+
+#[expect(
+    clippy::float_arithmetic,
+    clippy::cast_precision_loss,
+    clippy::as_conversions,
+    reason = "glyph sizes are bounded by the output"
+)]
+fn extent(glyphs: &[GlyphPosition<[u8; 4]>]) -> (f32, f32, f32, f32) {
+    let left = glyphs.iter().map(|glyph| glyph.x).fold(f32::MAX, f32::min);
+    let top = glyphs.iter().map(|glyph| glyph.y).fold(f32::MAX, f32::min);
+    let right = glyphs
+        .iter()
+        .map(|glyph| glyph.x + glyph.width as f32)
+        .fold(f32::MIN, f32::max);
+    let bottom = glyphs
+        .iter()
+        .map(|glyph| glyph.y + glyph.height as f32)
+        .fold(f32::MIN, f32::max);
+    (left, top, right, bottom)
+}
 
 /// Judges the ink of one text as it is drawn; the rules are in docs/text-faults.md.
 struct Judge<'text> {
