@@ -9100,7 +9100,7 @@ fn a_context_reload_settles_waiting_transcripts_as_nothing() {
     assert!(matches!(
         &dropped[0],
         Effect::SpeechRouted {
-            outcome: preview::SpeechOutcome::Unmatched,
+            outcome: preview::SpeechOutcome::Unmatched { typed: false },
             ..
         }
     ));
@@ -9113,6 +9113,7 @@ enum Expected {
     Typed,
     Unmatched,
     NoEffect,
+    Ignored,
 }
 
 fn plugin_of(outcome: &preview::SpeechOutcome) -> Option<usize> {
@@ -9135,7 +9136,8 @@ fn kind(outcome: &preview::SpeechOutcome) -> Expected {
     match outcome {
         preview::SpeechOutcome::Ran(_) => Expected::Ran,
         preview::SpeechOutcome::Typed => Expected::Typed,
-        preview::SpeechOutcome::Unmatched => Expected::Unmatched,
+        preview::SpeechOutcome::Unmatched { .. } => Expected::Unmatched,
+        preview::SpeechOutcome::Ignored => Expected::Ignored,
         preview::SpeechOutcome::NoEffect => Expected::NoEffect,
         preview::SpeechOutcome::Plugin { .. } => panic!("no plugin in this table"),
     }

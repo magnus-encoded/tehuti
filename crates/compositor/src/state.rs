@@ -1522,7 +1522,9 @@ impl Compositor {
                 Said::Words { .. },
                 SpeechOutcome::Ran(_) | SpeechOutcome::Plugin { .. } | SpeechOutcome::NoEffect,
             ) => Logged::Matched,
-            (Said::Words { .. }, SpeechOutcome::Unmatched) => Logged::Unmatched,
+            (Said::Words { .. }, SpeechOutcome::Unmatched { .. } | SpeechOutcome::Ignored) => {
+                Logged::Unmatched
+            }
         };
         let stamp = self.modality_stamp();
         if let Some(log) = self.modality_log.as_mut() {
@@ -1555,7 +1557,8 @@ impl Compositor {
                 .as_ref()
                 .and_then(|plugins| plugins.plugin_id(*plugin))
                 .map_or(Outcome::Failed, |plugin| Outcome::Plugin { plugin }),
-            (SpeechOutcome::Unmatched, Some(_)) => Outcome::Failed,
+            (SpeechOutcome::Unmatched { typed: false } | SpeechOutcome::Ignored, Some(_)) => Outcome::Failed,
+            (SpeechOutcome::Unmatched { typed: true }, Some(_)) => Outcome::Typed,
             (SpeechOutcome::Typed, _) | (_, None) => Outcome::Typed,
         };
         self.record_speech_take(take);

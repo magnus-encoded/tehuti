@@ -385,6 +385,7 @@ struct Frame {
     transcript: transcript::Held,
     before: Vec<Overlay>,
     spoken: Vec<Effect>,
+    ignored: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1546,6 +1547,7 @@ fn run_tasks(mut state: State, tasks: Vec<Task>, effects: Vec<Effect>) -> (State
         transcript,
         before: open_overlays(&state),
         spoken: Vec::new(),
+        ignored: false,
     });
     run(state, effects)
 }
@@ -1559,7 +1561,7 @@ impl State {
         let secret = self.keyboard.password_field_active();
         for mut held in core::mem::take(&mut self.admitted) {
             if let Some(transcript) = held.take() {
-                effects.push(transcript.settle(preview::SpeechOutcome::Unmatched, secret));
+                effects.push(transcript.settle(preview::SpeechOutcome::Unmatched { typed: false }, secret));
             }
         }
     }
@@ -1588,7 +1590,7 @@ impl State {
         let mut old = core::mem::replace(&mut self.core, core);
         old.take_pending_transcripts()
             .into_iter()
-            .map(|held| held.settle(preview::SpeechOutcome::Unmatched, secret))
+            .map(|held| held.settle(preview::SpeechOutcome::Unmatched { typed: false }, secret))
             .collect()
     }
 }
@@ -1615,6 +1617,7 @@ fn finish_frame(state: &State, mut frame: Frame, effects: &mut Vec<Effect>) {
         let outcome = preview::outcome(
             state,
             &frame.before,
+            frame.ignored,
             held.text().as_str(),
             core::mem::take(&mut frame.spoken),
         );
@@ -3063,9 +3066,17 @@ fn overlay_input(
                 choice_list_input(state, event)
             }
         }
-        Overlay::Adjuster => adjuster_input(state, event, effects),
+        Overlay::Adjuster => {
+            adjuster_input(state, event, effects)
+                && (!matches!(event, Event::Speech { .. }) || ignore_speech(state))
+        }
         Overlay::Settings => settings_input_layer(state, event, dictation, effects),
-        Overlay::SystemMenu => !dictation && system_menu(state, event, effects),
+        Overlay::SystemMenu => {
+            let mark = effects.len();
+            let handled = !dictation && system_menu(state, event, effects);
+            handled
+                && (!matches!(event, Event::Speech { .. }) || effects.len() != mark || ignore_speech(state))
+        }
         Overlay::CommandOverlay => command_overlay_input(state, event, effects),
         Overlay::Secret => secret_input(state, event),
         Overlay::Notice => quick_info_input(state, event, effects),
@@ -3125,7 +3136,7 @@ fn update_confirmation_input(state: &mut State, event: &Event, effects: &mut Vec
             state.sync_bar_update();
             true
         }
-        Event::Speech { .. } => true,
+        Event::Speech { .. } => ignore_speech(state),
         Event::Focus { .. } | Event::Tick { .. } => false,
     }
 }
@@ -3230,7 +3241,7 @@ fn choice_input(state: &mut State, event: &Event, effects: &mut Vec<Effect>) -> 
             }
             true
         }
-        Event::Speech { .. } => true,
+        Event::Speech { .. } => ignore_speech(state),
         Event::Focus { .. } | Event::Tick { .. } => false,
     }
 }
@@ -3250,9 +3261,16 @@ fn settings_answer(state: &mut State, effects: &mut Vec<Effect>) {
     }
 }
 
+fn ignore_speech(state: &mut State) -> bool {
+    if let Some(frame) = state.frames.last_mut() {
+        frame.ignored = true;
+    }
+    true
+}
+
 fn choice_list_input(state: &mut State, event: &Event) -> bool {
     let Event::Button { name, state: button } = event else {
-        return state.choice_list_open() && matches!(event, Event::Speech { .. });
+        return state.choice_list_open() && matches!(event, Event::Speech { .. }) && ignore_speech(state);
     };
     if !state.choice_list_open() {
         return false;

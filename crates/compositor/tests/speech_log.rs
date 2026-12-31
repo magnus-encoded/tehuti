@@ -1063,7 +1063,7 @@ fn unmatched_rows() -> Vec<PhraseRow> {
             vec![TYPING],
             vec![unmatched],
             vec![Unmatched],
-            vec![Outcome::Failed],
+            vec![Outcome::Typed],
         ),
         (
             "fuzzy match",
@@ -1126,7 +1126,333 @@ fn a_phrase_injected_without_a_take_writes_to_neither_log() {
     assert_eq!(session.takes(), vec![]);
 }
 
+const UNKNOWN: &str = "zebra quartz umbrella";
+const MAIL: &str =
+    "app_id = 'editor'\n[buttons]\n[speech]\n'Delete this mail' = { key = 'delete', confirm = true }\n";
+
+fn open_question() -> tehuti_core::choice::Choice {
+    use tehuti_core::choice::{Choice, Entry};
+    Choice::yes_no("Approve?", Entry::new("Yes"), Entry::new("No"))
+}
+
+fn taken_outcomes(session: &Session) -> Vec<Outcome> {
+    session
+        .takes()
+        .into_iter()
+        .map(|(_, _, outcome)| outcome)
+        .collect()
+}
+
+#[test]
+fn a_phrase_an_open_question_swallows_is_unmatched_in_both_logs() {
+    use tehuti::modality_log::SpeechOutcome::Unmatched;
+    let mut session = Session::new();
+    let path = start_modality(&mut session.compositor, session.root.path());
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    session.compositor.open_choice(open_question());
+    assert!(
+        session
+            .compositor
+            .choice()
+            .is_some_and(tehuti_core::choice::Open::is_open)
+    );
+    session.say(UNKNOWN);
+    assert_eq!(finish_modality(&mut session.compositor, &path), vec![Unmatched]);
+    assert_eq!(taken_outcomes(&session), vec![Outcome::Failed]);
+}
+
+#[test]
+fn a_phrase_the_update_confirmation_swallows_is_unmatched_in_both_logs() {
+    use tehuti::modality_log::SpeechOutcome::{Matched, Unmatched};
+    let mut session = Session::new();
+    let path = start_modality(&mut session.compositor, session.root.path());
+    session.contexts(&[EDITOR]);
+    session.focus("editor");
+    session
+        .compositor
+        .set_release_info(tehuti_core::update::ReleaseInfo {
+            installed: Some("v1".into()),
+            previous: None,
+            available: Some("v2".into()),
+        });
+    session.say("update");
+    session.press(ButtonName::South);
+    assert!(session.compositor.update_state().confirmation().is_some());
+    session.say(UNKNOWN);
+    assert!(session.compositor.update_state().confirmation().is_some());
+    assert_eq!(
+        finish_modality(&mut session.compositor, &path),
+        vec![Matched, Unmatched]
+    );
+    assert_eq!(
+        taken_outcomes(&session),
+        vec![
+            Outcome::Verb {
+                verb: "update".into()
+            },
+            Outcome::Failed
+        ]
+    );
+}
+
+#[test]
+fn an_unknown_phrase_after_one_that_raised_a_question_is_unmatched_in_both_logs() {
+    use tehuti::modality_log::SpeechOutcome::{Matched, Unmatched};
+    let mut session = Session::new();
+    let path = start_modality(&mut session.compositor, session.root.path());
+    session.contexts(&[MAIL]);
+    session.focus("editor");
+    session.say("delete this mail");
+    session.say(UNKNOWN);
+    assert_eq!(
+        finish_modality(&mut session.compositor, &path),
+        vec![Matched, Unmatched]
+    );
+    assert_eq!(
+        taken_outcomes(&session),
+        vec![
+            Outcome::Verb {
+                verb: "delete this mail".into()
+            },
+            Outcome::Failed
+        ]
+    );
+}
+
+fn shipped_phrases() -> Vec<String> {
+    let mut phrases: Vec<String> = tehuti_core::phrases::command_listing()
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split('\t').nth(1))
+        .flat_map(|cell| cell.split(", "))
+        .map(|words| words.trim_end_matches(" (Norwegian)").replace("<name>", "notes"))
+        .collect();
+    phrases.extend(
+        [
+            "keyboard",
+            "mouse mode",
+            "stack",
+            "type hello",
+            "tab left",
+            "tab right",
+        ]
+        .map(str::to_owned),
+    );
+    phrases
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Listener {
+    Absent,
+    Takes,
+    Declines,
+}
+
+enum Subject {
+    Alone(Session, PathBuf),
+    Listening(PluginRig),
+}
+
+impl Subject {
+    fn new(listener: Listener, source: &str) -> Self {
+        match listener {
+            Listener::Absent => {
+                let mut session = Session::new();
+                let path = start_modality(&mut session.compositor, session.root.path());
+                session.contexts(&[source]);
+                session.focus("notes");
+                Self::Alone(session, path)
+            }
+            Listener::Takes => Self::Listening(PluginRig::new(&["handled"], &[source])),
+            Listener::Declines => Self::Listening(PluginRig::new(&["decline"], &[source])),
+        }
+    }
+
+    fn session(&mut self) -> &mut Session {
+        match self {
+            Self::Alone(session, _) => session,
+            Self::Listening(rig) => &mut rig.session,
+        }
+    }
+
+    fn settled(&mut self, takes: usize) {
+        if let Self::Listening(rig) = self {
+            rig.wait_for_takes(takes);
+        }
+    }
+
+    fn finish(self) -> (Vec<tehuti::modality_log::SpeechOutcome>, Vec<Outcome>) {
+        match self {
+            Self::Alone(mut session, path) => {
+                let activity = finish_modality(&mut session.compositor, &path);
+                (activity, taken_outcomes(&session))
+            }
+            Self::Listening(rig) => rig.finish(),
+        }
+    }
+}
+
+fn prepared_subject(
+    listener: Listener,
+    source: &str,
+    columns: bool,
+    keyboard: bool,
+) -> Result<Subject, proptest::test_runner::TestCaseError> {
+    let mut subject = Subject::new(listener, source);
+    if columns {
+        subject.session().press(ButtonName::Guide);
+    }
+    if keyboard {
+        subject.session().say("keyboard");
+        subject.settled(1);
+        if !subject.session().compositor.on_screen_keyboard().is_open() {
+            return Err(proptest::test_runner::TestCaseError::fail(
+                "the keyboard did not open",
+            ));
+        }
+    }
+    Ok(subject)
+}
+
+fn without_words(outcome: Outcome) -> Outcome {
+    match outcome {
+        Outcome::Verb { .. } => Outcome::Verb { verb: String::new() },
+        other => other,
+    }
+}
+
+fn shipped_expectation(
+    preview: &tehuti_core::SpeechPreview,
+    phrase: &str,
+    columns: bool,
+    keyboard: bool,
+) -> (tehuti::modality_log::SpeechOutcome, Outcome) {
+    use tehuti::modality_log::SpeechOutcome::{Dictated, Matched, Unmatched};
+    use tehuti_core::SpeechPreview;
+    let ran = Outcome::Verb { verb: String::new() };
+    match preview {
+        SpeechPreview::Types if keyboard => (Dictated, Outcome::Typed),
+        SpeechPreview::Types if phrase.starts_with("type ") => (Matched, ran),
+        SpeechPreview::Types => (Unmatched, Outcome::Typed),
+        SpeechPreview::Runs(_) => (Matched, ran),
+        SpeechPreview::Plugin(_) => (
+            Matched,
+            Outcome::Plugin {
+                plugin: "scribe".into(),
+            },
+        ),
+        SpeechPreview::Nothing if !keyboard && !columns && ["tab left", "tab right"].contains(&phrase) => {
+            (Matched, ran)
+        }
+        SpeechPreview::Nothing => (Unmatched, Outcome::Failed),
+    }
+}
+
+fn the_logs_after_saying(
+    phrase: &str,
+    generated: bool,
+    [mapped, columns, keyboard]: [bool; 3],
+    listener: Listener,
+) -> Result<(), proptest::test_runner::TestCaseError> {
+    use proptest::prelude::*;
+    use tehuti::modality_log::SpeechOutcome::{Dictated, Matched, Unmatched};
+    let escaped = phrase.replace('\\', "\\\\").replace('"', "\\\"");
+    let source = if mapped {
+        format!("app_id = 'notes'\n[buttons]\n[speech]\n\"{escaped}\" = {{ key = 'enter' }}\n")
+    } else {
+        "app_id = 'notes'\n[buttons]\n[speech]\n".to_owned()
+    };
+    let verb = Outcome::Verb { verb: String::new() };
+    let expected = if generated {
+        if keyboard {
+            (Dictated, Outcome::Typed)
+        } else if listener == Listener::Takes {
+            (
+                Matched,
+                Outcome::Plugin {
+                    plugin: "scribe".into(),
+                },
+            )
+        } else if mapped && !columns {
+            (Matched, verb)
+        } else {
+            (Unmatched, Outcome::Failed)
+        }
+    } else {
+        let asked = if listener == Listener::Takes {
+            Listener::Takes
+        } else {
+            Listener::Absent
+        };
+        let mut oracle = prepared_subject(asked, &source, columns, keyboard)?;
+        let preview = tehuti_core::preview_speech(&oracle.session().compositor, phrase);
+        shipped_expectation(&preview, phrase, columns, keyboard)
+    };
+    let mut subject = prepared_subject(listener, &source, columns, keyboard)?;
+    subject.session().say(phrase);
+    subject.settled(usize::from(keyboard) + 1);
+    let (activity, taken) = subject.finish();
+    let prepared = usize::from(keyboard);
+    prop_assert_eq!(
+        activity.len(),
+        prepared + 1,
+        "one activity line for the phrase: {:?}",
+        activity
+    );
+    prop_assert_eq!(
+        taken.len(),
+        prepared + 1,
+        "one speech-log line for the phrase: {:?}",
+        taken
+    );
+    let (activity_line, speech_line) = (activity.last().copied(), taken.last().cloned());
+    prop_assert_eq!(activity_line, Some(expected.0), "activity log for {:?}", phrase);
+    if generated && matches!(expected.1, Outcome::Verb { .. }) {
+        prop_assert_eq!(
+            speech_line,
+            Some(Outcome::Verb { verb: phrase.into() }),
+            "{:?}",
+            phrase
+        );
+    } else {
+        prop_assert_eq!(
+            speech_line.map(without_words),
+            Some(expected.1),
+            "speech log for {:?}",
+            phrase
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn the_log_records_what_the_dispatcher_did() {
+    use proptest::{prelude::*, test_runner::TestRunner};
+
+    let shipped = shipped_phrases();
+    let vocabulary = [
+        "zebra", "quartz", "umbrella", "lantern", "velvet", "orchid", "marble", "pebble",
+    ];
+    let phrase = prop_oneof![
+        prop::sample::select(shipped.clone()).prop_map(|phrase| (phrase, false)),
+        (prop::sample::select(vocabulary.to_vec()), "( [a-z]{1,10}){0,3}")
+            .prop_map(|(first, rest)| (format!("{first}{rest}"), true)),
+    ];
+    let listener = prop::sample::select(vec![Listener::Absent, Listener::Takes, Listener::Declines]);
+    TestRunner::new(ProptestConfig::with_cases(36))
+        .run(
+            &(phrase, any::<[bool; 3]>(), listener),
+            |((phrase, generated), switches, listener)| {
+                prop_assume!(!generated || !shipped.contains(&phrase));
+                the_logs_after_saying(&phrase, generated, switches, listener)
+            },
+        )
+        .unwrap();
+}
+
 const NOTES: &str = "app_id = 'notes'\n[buttons]\n[speech]\n'other phrase' = { notify = 'other' }\n";
+const NOTES_TYPING: &str = "app_id = 'notes'\nunmatched_speech = 'type'\n[buttons]\n[speech]\n";
 const NOTES_MAPPED: &str =
     "app_id = 'notes'\n[buttons]\n[speech]\n'zebra quartz umbrella' = { notify = 'fallback' }\n";
 
@@ -1280,6 +1606,13 @@ fn both_logs_write_what_a_plugin_did_with_a_phrase() {
             NOTES,
             vec![Unmatched],
             vec![Outcome::Failed],
+        ),
+        (
+            "declines and leaves the context to type",
+            "decline",
+            NOTES_TYPING,
+            vec![Unmatched],
+            vec![Outcome::Typed],
         ),
     ];
     for (name, reply, context, activity, taken) in rows {

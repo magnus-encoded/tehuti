@@ -40,8 +40,9 @@ pub enum SpeechOutcome {
     Ran(SpeechCommand),
     Typed,
     Plugin { plugin: usize },
-    Unmatched,
+    Unmatched { typed: bool },
     NoEffect,
+    Ignored,
 }
 
 #[must_use]
@@ -59,10 +60,11 @@ pub fn preview_speech(context: &impl SpeechContext, phrase: &str) -> SpeechPrevi
             }
             Some(SpeechOutcome::Typed) => SpeechPreview::Types,
             Some(SpeechOutcome::Plugin { plugin }) => SpeechPreview::Plugin(format!("plugin {plugin}")),
-            Some(SpeechOutcome::Unmatched) if default_typing(&state, phrase, &effects) => {
-                SpeechPreview::Types
-            }
-            Some(SpeechOutcome::Unmatched | SpeechOutcome::NoEffect) | None => SpeechPreview::Nothing,
+            Some(SpeechOutcome::Unmatched { typed: true }) => SpeechPreview::Types,
+            Some(
+                SpeechOutcome::Unmatched { typed: false } | SpeechOutcome::NoEffect | SpeechOutcome::Ignored,
+            )
+            | None => SpeechPreview::Nothing,
         },
         Err(preview) => preview,
     }
@@ -81,7 +83,7 @@ fn settled(effects: &[Effect]) -> Option<SpeechOutcome> {
 pub(super) fn falls_through(state: &State, phrase: &str) -> bool {
     !phrase.trim().is_empty()
         && routed(state, phrase)
-            .is_ok_and(|(_, effects)| matches!(settled(&effects), Some(SpeechOutcome::Unmatched)))
+            .is_ok_and(|(_, effects)| matches!(settled(&effects), Some(SpeechOutcome::Unmatched { .. })))
 }
 
 fn default_typing(state: &State, phrase: &str, effects: &[Effect]) -> bool {
@@ -178,6 +180,7 @@ const TEMPLATES: [(&str, &str, &str); 3] = [
 pub(super) fn outcome(
     state: &State,
     before: &[Overlay],
+    ignored: bool,
     phrase: &str,
     mut effects: Vec<Effect>,
 ) -> SpeechOutcome {
@@ -208,14 +211,18 @@ pub(super) fn outcome(
         gauge.name().into()
     } else if let Some(effect) = effects.first() {
         if matches!(effect, Effect::Apply(Action::Notice { text }) if text.as_str() == crate::NO_MAPPING_NOTICE)
-            || default_typing(state, phrase, &effects)
         {
-            return SpeechOutcome::Unmatched;
+            return SpeechOutcome::Unmatched { typed: false };
+        }
+        if default_typing(state, phrase, &effects) {
+            return SpeechOutcome::Unmatched { typed: true };
         }
         if matches!(effect, Effect::PasswordSpeechIgnored) {
             return SpeechOutcome::Typed;
         }
         effect_label(effect)
+    } else if ignored {
+        return SpeechOutcome::Ignored;
     } else if state.keyboard.is_open() {
         return SpeechOutcome::Typed;
     } else {
@@ -231,10 +238,11 @@ pub(super) fn fallback_outcome(state: &State, phrase: &str, effects: Vec<Effect>
     let Some(first) = effects.first() else {
         return SpeechOutcome::NoEffect;
     };
-    if matches!(first, Effect::Apply(Action::Notice { text }) if text.as_str() == crate::NO_MAPPING_NOTICE)
-        || default_typing(state, phrase, &effects)
-    {
-        return SpeechOutcome::Unmatched;
+    if matches!(first, Effect::Apply(Action::Notice { text }) if text.as_str() == crate::NO_MAPPING_NOTICE) {
+        return SpeechOutcome::Unmatched { typed: false };
+    }
+    if default_typing(state, phrase, &effects) {
+        return SpeechOutcome::Unmatched { typed: true };
     }
     SpeechOutcome::Ran(SpeechCommand {
         label: effect_label(first).chars().take(64).collect(),
