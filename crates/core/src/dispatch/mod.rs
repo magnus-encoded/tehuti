@@ -1149,6 +1149,15 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
     );
     let ticks = matches!(input, Input::Tick { .. });
     let is_event = matches!(input, Input::Event { .. });
+    let spoken = if let Input::Event {
+        event: Event::Speech { text },
+        ..
+    } = &input
+    {
+        state.admitted_number(text)
+    } else {
+        None
+    };
     let (mut state, mut routed) = step_input(state, input);
     let mut effects = released;
     effects.append(&mut routed);
@@ -1163,7 +1172,7 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
         (state, effects)
     };
     if ticks || (is_event && state.frames.len() <= depth) {
-        state.drain_admitted(&mut effects);
+        state.drain_unclaimed(spoken, &mut effects);
     }
     (state, effects)
 }
@@ -1559,6 +1568,26 @@ impl State {
         self.frames.last().is_some_and(|frame| frame.transcript.is_held())
     }
 
+    fn admitted_number(&self, text: &tehuti_protocol::Text) -> Option<u64> {
+        self.admitted
+            .iter()
+            .find(|held| held.holds(text))
+            .and_then(transcript::Held::number)
+    }
+
+    fn drain_unclaimed(&mut self, spoken: Option<u64>, effects: &mut Vec<Effect>) {
+        let Some(number) = spoken else {
+            self.drain_admitted(effects);
+            return;
+        };
+        let (own, later) = core::mem::take(&mut self.admitted)
+            .into_iter()
+            .partition(|held| held.number() == Some(number));
+        self.admitted = own;
+        self.drain_admitted(effects);
+        self.admitted = later;
+    }
+
     fn drain_admitted(&mut self, effects: &mut Vec<Effect>) {
         let secret = self.keyboard.password_field_active();
         for mut held in core::mem::take(&mut self.admitted) {
@@ -1579,7 +1608,7 @@ impl State {
         })
     }
 
-    pub fn hold_for_resolver(&mut self, text: &tehuti_protocol::Text) {
+    pub fn claim_for_resolver(&mut self, text: &tehuti_protocol::Text) {
         self.resolving = transcript::Held::new(self.claim_transcript(text));
     }
 

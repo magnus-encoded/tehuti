@@ -1917,8 +1917,18 @@ impl Compositor {
 
     /// Closes the modality log's session span, handing back its file.
     pub fn end_modality_log(&mut self) -> Option<crate::modality_log::FileSink> {
+        self.close_held_phrase();
         let stamp = self.modality_stamp();
         self.modality_log.take().map(|log| log.end(stamp))
+    }
+
+    fn close_held_phrase(&mut self) {
+        if self.speech_resolver_abandon().is_some() {
+            self.dispatch.resume_resolved_speech(None);
+            let _rejection = self.dispatch(DispatchInput::Tick {
+                elapsed: core::time::Duration::ZERO,
+            });
+        }
     }
 
     #[must_use]
@@ -2028,7 +2038,7 @@ impl Compositor {
         if let Some(older) = superseded {
             self.settle_turn(&older, None, tehuti_core::speech::resolver::Resolution::Dictate);
         }
-        self.dispatch.hold_for_resolver(text);
+        self.dispatch.claim_for_resolver(text);
         if !queued {
             tracing::warn!("speech resolver stopped; dictating as before");
             let held = self.speech_resolver_abandon();

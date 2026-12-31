@@ -1610,6 +1610,82 @@ fn a_phrase_the_model_leaves_alone_is_logged_as_unmatched() {
     }
 }
 
+impl Session {
+    fn say_before_the_first_is_written(&mut self, first: &str, second: &str) {
+        use tehuti_core::speech::SpeechInput;
+
+        self.compositor.speech_input(SpeechInput::Available);
+        for _ in 0..2 {
+            self.compositor.speech_input(SpeechInput::Press);
+            self.compositor.handle(&Event::Tick {
+                elapsed: Duration::from_millis(300),
+            });
+            self.compositor.speech_input(SpeechInput::Release);
+        }
+        for text in [first, second] {
+            self.compositor.speech_input(SpeechInput::Transcript {
+                session: self.spoken,
+                text: Text::new(text.into()).unwrap(),
+            });
+            self.spoken = self.spoken.saturating_add(1);
+        }
+    }
+}
+
+#[test]
+fn a_newer_phrase_keeps_its_own_line_while_an_older_one_is_held() {
+    use tehuti::modality_log::SpeechOutcome::{Matched, Unmatched};
+
+    for newer in ["other phrase", "velvet lantern marble"] {
+        let (mut session, path, replies) = model_session("other phrase");
+        session.say_before_the_first_is_written(UNKNOWN, newer);
+        for _ in 0..2 {
+            if let Ok(reply) = replies.recv_timeout(Duration::from_secs(1)) {
+                session.compositor.resolver_replied(&reply);
+            }
+        }
+        assert_eq!(
+            finish_modality(&mut session.compositor, &path),
+            vec![Unmatched, Matched],
+            "{newer}"
+        );
+        assert_eq!(
+            taken_outcomes(&session),
+            vec![
+                Outcome::Failed,
+                Outcome::Verb {
+                    verb: "other phrase".into()
+                }
+            ],
+            "{newer}"
+        );
+    }
+}
+
+#[test]
+fn a_held_phrase_is_logged_when_the_focus_moves_or_the_session_ends() {
+    use tehuti::modality_log::SpeechOutcome::Unmatched;
+
+    for focus_moves in [true, false] {
+        let (mut session, path, _replies) = model_session("other phrase");
+        session.say(UNKNOWN);
+        assert!(session.compositor.speech_resolver_waiting(), "held");
+        if focus_moves {
+            session.focus("elsewhere");
+        }
+        assert_eq!(
+            finish_modality(&mut session.compositor, &path),
+            vec![Unmatched],
+            "focus moves {focus_moves}"
+        );
+        assert_eq!(
+            taken_outcomes(&session),
+            vec![Outcome::Failed],
+            "focus moves {focus_moves}"
+        );
+    }
+}
+
 fn write_plugin(replies: &[&str]) -> tempfile::TempDir {
     use std::os::unix::fs::PermissionsExt as _;
     const PLUGIN: &str = r"#!/usr/bin/env python3
