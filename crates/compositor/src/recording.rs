@@ -1,5 +1,5 @@
 //! Local video, separate `PulseAudio` tracks and a text timeline.
-use crate::state::Compositor;
+use crate::{outside::Invocation, state::Compositor};
 use core::{
     cell::{Cell, RefCell},
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
@@ -11,7 +11,7 @@ use std::{
     fs::File,
     io::{self, Write},
     path::PathBuf,
-    process::{Child, Command, Stdio},
+    process::{Child, Stdio},
     sync::{
         Arc, Mutex,
         mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError},
@@ -554,7 +554,7 @@ fn injected(
     let size = dimensions(frame.width(), frame.height());
     std::fs::create_dir_all(&path)?;
     let sources = runtime.audio_sources(microphone)?;
-    let sink = runtime.spawn(&encoder_command(&path, size, wall_start, &sources))?;
+    let sink = runtime.spawn(encoder_command(&path, size, wall_start, &sources).described())?;
     let timeline = Timeline::new(runtime.timeline(&path.join("timeline.jsonl"))?);
     Ok(Injected {
         runtime: std::rc::Rc::clone(runtime),
@@ -585,7 +585,7 @@ fn audio_sources(microphone: &tehuti_core::dispatch::MicrophoneChoice) -> io::Re
     Ok(sources)
 }
 
-fn map_tracks(command: &mut Command, sources: &[String]) {
+fn map_tracks(command: &mut Invocation, sources: &[String]) {
     let _video = command.args(["-map", "0:v:0"]);
     for (index, source) in sources.iter().enumerate() {
         let _track = command
@@ -609,16 +609,12 @@ fn spawn_encoder(
     let sources = audio_sources(microphone)?;
     std::fs::create_dir_all(path)?;
     let log = File::create_new(path.join("ffmpeg.log"))?;
-    let mut command = encoder_command(path, (width, height), wall_start, &sources);
-    let _stderr = command.stderr(log);
-    let child = Encoder(command.spawn().map_err(|error| {
-        if error.kind() == io::ErrorKind::NotFound {
-            io::Error::new(error.kind(), "ffmpeg missing: install the ffmpeg package")
-        } else {
-            error
-        }
-    })?);
-    Ok(child)
+    let command = encoder_command(path, (width, height), wall_start, &sources);
+    Ok(Encoder(command.start(
+        Stdio::piped(),
+        Stdio::null(),
+        Stdio::from(log),
+    )?))
 }
 
 /// Builds the encoder command.
@@ -633,8 +629,8 @@ fn encoder_command(
     (width, height): (u32, u32),
     wall_start: Duration,
     sources: &[String],
-) -> Command {
-    let mut command = crate::outside::Program::Encoder.invoke().command;
+) -> Invocation {
+    let mut command = crate::outside::Program::Encoder.invoke();
     let _args = command
         .args(["-hide_banner", "-nostdin", "-n", "-copyts"])
         .args(["-probesize", "32", "-analyzeduration", "1"])
@@ -684,15 +680,13 @@ fn encoder_command(
         .args(["-max_interleave_delta", "1000000"])
         .args(["-frag_duration", "1000000", "-flush_packets", "1"])
         .args(["-movflags", "+frag_keyframe+empty_moov"])
-        .arg(path.join("video.mp4"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null());
+        .arg(path.join("video.mp4"));
     command
 }
 
 fn audio_probe(operation: &str) -> io::Result<String> {
     let mut probe = crate::outside::Program::Pulse.invoke();
-    let _arg = probe.command.arg(operation);
+    let _arg = probe.arg(operation);
     Ok(probe.run(Duration::from_secs(2), |text| {
         let name = text.trim();
         (!name.is_empty() && !name.contains(char::is_whitespace)).then(|| name.to_owned())
@@ -904,6 +898,7 @@ mod tests {
     fn args(sources: &[String]) -> Vec<String> {
         let start = Duration::new(1_700_000_000, 250_000_000);
         super::encoder_command(std::path::Path::new("/x"), (64, 64), start, sources)
+            .described()
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect()
@@ -961,6 +956,7 @@ mod tests {
         let sources = vec!["tone".to_owned()];
         let production = super::encoder_command(folder, (64, 64), wall_start, &sources);
         let mut args: Vec<String> = production
+            .described()
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect();

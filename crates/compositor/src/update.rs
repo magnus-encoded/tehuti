@@ -1,12 +1,11 @@
 //! Background release checking, update/rollback script execution, and failed-start tracking.
 
-use crate::outside::Program;
+use crate::outside::{Invocation, Program};
 use core::{fmt::Write as _, time::Duration};
 use std::{
     fs,
     os::unix::fs::PermissionsExt as _,
     path::{Path, PathBuf},
-    process::Command,
     sync::mpsc::{self, Receiver},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -187,8 +186,8 @@ impl Manager {
         });
         let _worker = std::thread::spawn(move || {
             let mut request = Program::Update.at_path(script);
-            let _arg = request.command.arg("--check");
-            apply_env(&mut request.command, &lib_dir, channel.as_deref());
+            let _arg = request.arg("--check");
+            apply_env(&mut request, &lib_dir, channel.as_deref());
             let result = request.run(Duration::from_secs(50), |stdout| {
                 let skipped = read_skipped_tag(&lib_dir);
                 let prev_ok = is_executable_file(&lib_dir.join("tehuti.prev"));
@@ -427,11 +426,11 @@ fn run_update_script(
 ) -> ActionResult {
     let mut request = Program::Update.at_path(script);
     if rollback {
-        let _arg = request.command.arg("--rollback");
+        let _arg = request.arg("--rollback");
     }
-    apply_env(&mut request.command, lib_dir, channel);
+    apply_env(&mut request, lib_dir, channel);
     let action = if rollback { "ROLLBACK" } else { "UPDATE" };
-    match request.run(Duration::from_secs(600), |_| Some(())) {
+    match request.run(Duration::from_hours(1), |_| Some(())) {
         Ok(()) => {
             if rollback {
                 clear_start_failures(state_dir);
@@ -456,7 +455,7 @@ fn run_update_script(
     }
 }
 
-fn apply_env(command: &mut Command, lib_dir: &Path, channel: Option<&str>) {
+fn apply_env(command: &mut Invocation, lib_dir: &Path, channel: Option<&str>) {
     let _lib = command.env("TEHUTI_LIB", lib_dir);
     if let Some(channel) = channel {
         let _channel = command.env("TEHUTI_CHANNEL", channel);

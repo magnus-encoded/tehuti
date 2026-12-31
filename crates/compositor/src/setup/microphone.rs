@@ -78,9 +78,9 @@ impl Recorder {
             Self::PipeWire => {
                 let mut command = Program::Record.invoke();
                 if let Some(source) = source {
-                    let _target = command.command.args(["--target", source]);
+                    let _target = command.args(["--target", source]);
                 }
-                let _args = command.command.args([
+                let _args = command.args([
                     "--raw",
                     "--format",
                     "s16",
@@ -95,9 +95,9 @@ impl Recorder {
             Self::Pulse => {
                 let mut command = Program::Parec.invoke();
                 if let Some(source) = source {
-                    let _device = command.command.arg(format!("--device={source}"));
+                    let _device = command.arg(format!("--device={source}"));
                 }
-                let _args = command.command.args([
+                let _args = command.args([
                     "--raw",
                     "--format=s16le",
                     "--rate=16000",

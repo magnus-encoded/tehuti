@@ -298,7 +298,7 @@ fn switch_output(
 
 fn command(args: &[String]) -> Result<String, String> {
     let mut request = Program::Volume.invoke();
-    let _args = request.command.args(args);
+    let _args = request.args(args);
     request
         .run(Duration::from_millis(500), |text| Some(text.to_owned()))
         .map_err(|error| error.to_string())

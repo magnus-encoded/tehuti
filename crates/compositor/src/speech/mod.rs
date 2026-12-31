@@ -4,7 +4,6 @@ use std::{
     collections::VecDeque,
     ffi::OsString,
     io::{self, Read, Write},
-    os::unix::process::CommandExt,
     process::{Child, ChildStderr, ChildStdin, ChildStdout, Stdio},
 };
 use tehuti_core::dispatch::SpeechEngine;
@@ -79,7 +78,7 @@ struct Running {
     output: VecDeque<u8>,
     input: Vec<u8>,
     ready: bool,
-    program_failure: Option<String>,
+    program_failures: Vec<String>,
     source_missing: bool,
     engine_unavailable: bool,
     device: Option<SpeechDevice>,
@@ -115,6 +114,7 @@ pub struct SpeechProcess {
     restart: crate::child_process::Restart,
     supervision: Supervision,
     notices: VecDeque<String>,
+    shown: crate::outside::Shown,
     vocabulary: Vec<u8>,
 }
 
@@ -129,6 +129,7 @@ impl SpeechProcess {
             restart: crate::child_process::Restart::default(),
             supervision: Supervision::Starting { tries_left: 3 },
             notices: VecDeque::new(),
+            shown: crate::outside::Shown::new(),
             vocabulary: Vec::new(),
         }
     }
@@ -158,8 +159,8 @@ impl SpeechProcess {
         self.supervision == Supervision::Stopped
     }
 
-    fn sidecar_command(&self, program: &std::ffi::OsStr) -> std::process::Command {
-        let mut command = crate::outside::Program::Speech.at_path(program).command;
+    fn sidecar_command(&self, program: &std::ffi::OsStr) -> crate::outside::Invocation {
+        let mut command = crate::outside::Program::Speech.at_path(program);
         if let Some(root) = &self.private_root {
             let _private = command
                 .env("XDG_CONFIG_HOME", root.join("config"))
@@ -174,17 +175,14 @@ impl SpeechProcess {
             .command
             .split_first()
             .ok_or_else(|| io::Error::other("empty speech command"))?;
-        let mut child = self
-            .sidecar_command(program)
+        let mut command = self.sidecar_command(program);
+        let _configured = command
             .args(arguments)
             .env("TEHUTI_SPEECH_ENGINE", self.engine.name())
             .env("TEHUTI_SPEECH_RUN_DETAILS", "1")
             .env("TEHUTI_PROGRAM_NOTICES", "1")
-            .process_group(0)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
+            .own_group();
+        let mut child = command.start(Stdio::piped(), Stdio::piped(), Stdio::piped())?;
         let pipes = (|| {
             let stdin = child
                 .stdin
@@ -213,7 +211,7 @@ impl SpeechProcess {
                 output: VecDeque::new(),
                 input: Vec::new(),
                 ready: false,
-                program_failure: None,
+                program_failures: Vec::new(),
                 source_missing: false,
                 engine_unavailable: false,
                 device: None,
@@ -405,8 +403,10 @@ impl SpeechProcess {
         running.age = running.age.saturating_add(elapsed);
         running.drain_stderr();
         let result = running.poll();
-        if let Some(reason) = running.program_failure.take() {
-            self.notices.push_back(reason);
+        for reason in core::mem::take(&mut running.program_failures) {
+            if self.shown.admits(&reason, std::time::Instant::now()) {
+                self.notices.push_back(reason);
+            }
         }
         if running.ready {
             if result.is_ok() && matches!(self.supervision, Supervision::Restarting | Supervision::Retrying) {
@@ -481,7 +481,7 @@ impl Running {
             && value.get("warning").and_then(serde_json::Value::as_str) == Some("program failed")
             && let Some(reason) = value.get("reason").and_then(serde_json::Value::as_str)
         {
-            self.program_failure = Some(reason.chars().take(256).collect());
+            self.program_failures.push(reason.chars().take(256).collect());
             return None;
         }
         if is_warning(&self.input, "engine unavailable") {
@@ -494,7 +494,8 @@ impl Running {
             return None;
         }
         let Some(reply) = SpeechReply::parse(&self.input) else {
-            self.program_failure = Some(crate::outside::Program::Speech.unreadable().to_string());
+            self.program_failures
+                .push(crate::outside::Program::Speech.unreadable().to_string());
             tracing::warn!(
                 reply = %String::from_utf8_lossy(&self.input),
                 "speech reply ignored: unrecognized"

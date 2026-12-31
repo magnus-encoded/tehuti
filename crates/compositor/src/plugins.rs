@@ -797,11 +797,7 @@ fn create_session(
 ) -> io::Result<(Rc<RefCell<Session>>, Process, ChildStdin, ChildStdout)> {
     let child = crate::outside::Program::Plugin
         .at_path(&manifest.executable)
-        .command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()?;
+        .start(Stdio::piped(), Stdio::piped(), Stdio::inherit())?;
     let mut process = Process { child };
     let running_child = &mut process.child;
     let stdin = running_child

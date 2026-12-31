@@ -82,6 +82,15 @@ pub fn report(plan: &[Invocation], runner: &mut dyn FnMut(&Invocation) -> io::Re
         .collect()
 }
 
+const JOB_LIMIT: core::time::Duration = core::time::Duration::from_secs(100);
+
+fn warn(plan: &[Invocation]) {
+    for warning in report(plan, &mut |step| execute(step)) {
+        tracing::warn!(%warning, "systemd session registration failed");
+        crate::outside::notice(warning);
+    }
+}
+
 /// Runs one command to completion; a missing program or non-zero exit is an error.
 ///
 /// # Errors
@@ -93,11 +102,11 @@ pub fn execute(step: &Invocation) -> io::Result<()> {
         _ => return Err(io::Error::other("unknown session program")),
     }
     .invoke();
-    let _args = request
-        .command
-        .args(&step.args)
-        .envs(step.envs.iter().map(|(key, value)| (key, value)));
-    Ok(request.run(core::time::Duration::from_secs(5), |_| Some(()))?)
+    let _args = request.args(&step.args);
+    for (key, value) in &step.envs {
+        let _env = request.env(key, value);
+    }
+    Ok(request.run(JOB_LIMIT, |_| Some(()))?)
 }
 
 /// Holds the registration; dropping it deregisters the session.
@@ -105,11 +114,16 @@ pub fn execute(step: &Invocation) -> io::Result<()> {
 pub struct Registration(());
 
 impl Registration {
-    /// Registers the session, passing each failure to `log`; never fails.
-    pub fn start(socket: &OsStr, display: Option<&OsStr>, log: &mut dyn FnMut(&str)) -> Self {
-        for warning in report(&start_plan(socket, display), &mut |step| execute(step)) {
-            log(&warning);
-            crate::outside::notice(warning);
+    #[must_use]
+    pub fn start(socket: &OsStr, display: Option<&OsStr>) -> Self {
+        let mut plan = start_plan(socket, display);
+        let target = plan.split_off(plan.len().saturating_sub(1));
+        warn(&plan);
+        let started = std::thread::Builder::new()
+            .name("session-target".into())
+            .spawn(move || warn(&target));
+        if let Err(error) = started {
+            crate::outside::notice(format!("systemctl: {error}"));
         }
         Self(())
     }

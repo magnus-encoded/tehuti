@@ -1,8 +1,14 @@
 //! Optional X11 satellite discovery and supervision.
 
+use crate::outside::{Failure, Program};
+use core::sync::atomic::{AtomicBool, Ordering};
 use std::{
-    os::unix::process::CommandExt as _,
     path::{Path, PathBuf},
+    process::Stdio,
+    sync::{
+        Arc,
+        mpsc::{Receiver, TryRecvError},
+    },
 };
 
 static SATELLITE_PID: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
@@ -94,8 +100,8 @@ impl Satellite {
         if let Some(running) = self.child.as_mut() {
             match running.try_wait() {
                 Ok(None) => return,
-                Ok(Some(status)) => crate::outside::notice(format!("xwayland-satellite exited: {status}")),
-                Err(error) => crate::outside::notice(format!("xwayland-satellite: {error}")),
+                Ok(Some(status)) => crate::outside::notice(Program::Satellite.ended(&status).to_string()),
+                Err(error) => crate::outside::notice(Program::Satellite.ended(&error).to_string()),
             }
             if let Some(mut child) = self.child.take() {
                 crate::shutdown::terminate(&mut child, true);
@@ -107,22 +113,19 @@ impl Satellite {
         if !self.restart.ready() {
             return;
         }
-        match crate::outside::Program::Satellite
-            .at_path(&self.binary)
-            .command
+        let mut command = Program::Satellite.at_path(&self.binary);
+        let _configured = command
             .arg(&self.display)
             .env("WAYLAND_DISPLAY", &self.socket)
-            .process_group(0)
-            .stdin(std::process::Stdio::null())
-            .spawn()
-        {
+            .own_group();
+        match command.start(Stdio::null(), Stdio::inherit(), Stdio::inherit()) {
             Ok(child) => {
                 tracing::info!(display = %self.display, pid = child.id(), "xwayland-satellite started");
                 SATELLITE_PID.store(child.id(), core::sync::atomic::Ordering::Relaxed);
                 self.child = Some(child);
             }
             Err(error) => {
-                crate::outside::notice(format!("xwayland-satellite: {error}"));
+                crate::outside::notice(error.to_string());
                 self.restart.failed();
             }
         }
@@ -140,28 +143,32 @@ impl Drop for Satellite {
 #[derive(Debug, Default)]
 struct KeymapSync {
     applied: String,
-    pending: Option<(std::process::Child, String)>,
-    elapsed: core::time::Duration,
+    pending: Option<Upload>,
     retry: core::time::Duration,
+}
+
+#[derive(Debug)]
+struct Upload {
+    submitted: String,
+    cancel: Arc<AtomicBool>,
+    result: Receiver<Result<(), Failure>>,
+}
+
+impl Drop for Upload {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+    }
 }
 
 impl KeymapSync {
     fn poll(&mut self, elapsed: core::time::Duration, display: &str, keymap: &str) {
         self.retry = self.retry.saturating_sub(elapsed);
-        if let Some((child, submitted)) = self.pending.as_mut() {
-            self.elapsed = self.elapsed.saturating_add(elapsed);
-            match child.try_wait() {
-                Ok(None) if self.elapsed < core::time::Duration::from_secs(5) => return,
-                Ok(Some(status)) if status.success() => self.applied.clone_from(submitted),
-                result => {
-                    crate::outside::notice(match result {
-                        Ok(None) => "xkbcomp timed out".into(),
-                        Ok(Some(status)) => format!("xkbcomp: {status}"),
-                        Err(error) => format!("xkbcomp: {error}"),
-                    });
-                    crate::shutdown::terminate(child, false);
-                    self.retry = core::time::Duration::from_secs(1);
-                }
+        if let Some(upload) = &self.pending {
+            match upload.result.try_recv() {
+                Err(TryRecvError::Empty) => return,
+                Ok(Ok(())) => self.applied.clone_from(&upload.submitted),
+                Ok(Err(error)) => self.failed(&error),
+                Err(TryRecvError::Disconnected) => self.failed(&Program::Keymap.ended(&"worker stopped")),
             }
             self.pending = None;
         }
@@ -169,29 +176,35 @@ impl KeymapSync {
             return;
         }
         match upload_keymap(display, keymap) {
-            Ok(child) => {
-                self.pending = Some((child, keymap.to_owned()));
-                self.elapsed = core::time::Duration::ZERO;
-            }
-            Err(error) => {
-                crate::outside::notice(format!("xkbcomp: {error}"));
-                self.retry = core::time::Duration::from_secs(5);
-            }
+            Ok(upload) => self.pending = Some(upload),
+            Err(error) => self.failed(&Program::Keymap.ended(&error)),
         }
+    }
+
+    fn failed(&mut self, error: &Failure) {
+        crate::outside::notice(error.to_string());
+        self.retry = core::time::Duration::from_secs(5);
     }
 }
 
-fn upload_keymap(display: &str, keymap: &str) -> std::io::Result<std::process::Child> {
-    use std::os::fd::AsFd as _;
-    let keymap = x11_keymap(keymap)?;
-    let file = smithay::utils::SealedFile::with_data(c"tehuti-x11-keymap", keymap.as_bytes())?;
-    crate::outside::Program::Keymap
-        .invoke()
-        .command
-        .args(["-w", "0", "-", display])
-        .stdin(std::process::Stdio::from(file.as_fd().try_clone_to_owned()?))
-        .stdout(std::process::Stdio::null())
-        .spawn()
+fn upload_keymap(display: &str, keymap: &str) -> std::io::Result<Upload> {
+    let text = x11_keymap(keymap)?;
+    let mut command = Program::Keymap.invoke();
+    let _args = command.args(["-w", "0", "-", display]);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let cancelled = Arc::clone(&cancel);
+    let (sender, result) = std::sync::mpsc::channel();
+    let _worker = std::thread::Builder::new()
+        .name("xkbcomp".into())
+        .spawn(move || {
+            let limit = core::time::Duration::from_secs(5);
+            let _sent = sender.send(command.request(limit, text.as_bytes(), Some(&cancelled), |_| Some(())));
+        })?;
+    Ok(Upload {
+        submitted: keymap.to_owned(),
+        cancel,
+        result,
+    })
 }
 
 fn x11_keymap(keymap: &str) -> std::io::Result<String> {
@@ -228,12 +241,4 @@ fn x11_keymap(keymap: &str) -> std::io::Result<String> {
     result.push_str("\n};");
     result.push_str(suffix);
     Ok(result)
-}
-
-impl Drop for KeymapSync {
-    fn drop(&mut self) {
-        if let Some((mut child, _)) = self.pending.take() {
-            crate::shutdown::terminate(&mut child, false);
-        }
-    }
 }

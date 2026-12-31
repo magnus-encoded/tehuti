@@ -976,7 +976,10 @@ impl Compositor {
         if let Some((result, responders)) = checked {
             match &result {
                 Ok(info) => self.set_release_info(info.clone()),
-                Err(error) => self.show_notice(error),
+                Err(error) if !responders.is_empty() || error.contains("Could not resolve host") => {
+                    tracing::warn!(%error, "release check failed");
+                }
+                Err(error) => crate::outside::notice(error.clone()),
             }
             for sender in responders {
                 let _sent = sender.send(

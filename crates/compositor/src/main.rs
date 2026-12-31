@@ -582,11 +582,7 @@ fn start_session(
 
     // Only the real session registers; nested runs must not touch the host's session target.
     let _registration = driver.is_none().then(|| {
-        tehuti::session_registration::Registration::start(
-            &socket_name,
-            tehuti::child_process::display(),
-            &mut |warning| warn!(%warning, "systemd session registration failed"),
-        )
+        tehuti::session_registration::Registration::start(&socket_name, tehuti::child_process::display())
     });
     let child = program
         .map(|program| {

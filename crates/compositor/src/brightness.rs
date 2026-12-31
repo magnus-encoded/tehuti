@@ -569,8 +569,13 @@ fn run_ddc(args: &[String]) -> Result<String, Error> {
     if !has_i2c {
         return Err(Error::MissingI2cModule);
     }
-    let mut request = Program::Ddc.invoke();
-    let _args = request.command.args(args);
+    let mut request = Program::Ddc.invoke().telling(&[
+        "permission denied",
+        "access denied",
+        "does not have read/write access",
+        "i2c-dev",
+    ]);
+    let _args = request.args(args);
     request
         .run(DDC_TIMEOUT, |text| Some(text.to_owned()))
         .map_err(|error| ddc_error(&error))
@@ -595,9 +600,7 @@ fn ddc_error(failure: &Failure) -> Error {
 
 fn run_brightnessctl(device: &str, percent: u8) -> Result<(), Error> {
     let mut request = Program::Brightness.invoke();
-    let _args = request
-        .command
-        .args(["--device", device, "set", &format!("{percent}%")]);
+    let _args = request.args(["--device", device, "set", &format!("{percent}%")]);
     request
         .run(BRIGHTNESSCTL_TIMEOUT, |_| Some(()))
         .map_err(|error| Error::Program(error.to_string()))

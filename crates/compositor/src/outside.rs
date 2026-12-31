@@ -17,16 +17,21 @@ use std::{
 
 pub(crate) static NOTICES: std::sync::OnceLock<std::sync::mpsc::Sender<String>> = std::sync::OnceLock::new();
 
-static SHOWN: std::sync::Mutex<Shown> = std::sync::Mutex::new(Shown(Vec::new()));
+static SHOWN: std::sync::Mutex<Shown> = std::sync::Mutex::new(Shown::new());
 
 const REPEAT_AFTER: Duration = Duration::from_secs(600);
 
-struct Shown(Vec<(String, Instant)>);
+#[derive(Debug)]
+pub(crate) struct Shown(Vec<(String, Instant)>);
 
 impl Shown {
-    fn admits(&mut self, message: &str, now: Instant) -> bool {
+    pub(crate) const fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    pub(crate) fn admits(&mut self, message: &str, now: Instant) -> bool {
         self.0
-            .retain(|(_, at)| now.saturating_duration_since(*at) < REPEAT_AFTER);
+            .retain(|(_, since)| now.saturating_duration_since(*since) < REPEAT_AFTER);
         if self.0.iter().any(|(shown, _)| shown == message) {
             return false;
         }
@@ -36,11 +41,15 @@ impl Shown {
 }
 
 pub(crate) fn notice(message: String) {
-    let admitted = SHOWN
+    let Some(sender) = NOTICES.get() else {
+        tracing::warn!(%message, "outside program failed before notices were connected");
+        return;
+    };
+    if SHOWN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .admits(&message, Instant::now());
-    if admitted && let Some(sender) = NOTICES.get() {
+        .admits(&message, Instant::now())
+    {
         let _sent = sender.send(message);
     }
 }
@@ -121,6 +130,7 @@ impl Program {
         Invocation {
             name: self.name(),
             command: crate::child_process::command(path),
+            telling: &[],
         }
     }
 
@@ -131,14 +141,68 @@ impl Program {
     pub(crate) const fn unreadable(self) -> Failure {
         Failure::Unreadable(self.name())
     }
+
+    pub(crate) fn ended(self, reason: &impl ToString) -> Failure {
+        Failure::Failed(self.name(), reason.to_string())
+    }
 }
 
 pub(crate) struct Invocation {
     name: &'static str,
-    pub(crate) command: Command,
+    command: Command,
+    telling: &'static [&'static str],
 }
 
 impl Invocation {
+    pub(crate) const fn telling(mut self, phrases: &'static [&'static str]) -> Self {
+        self.telling = phrases;
+        self
+    }
+
+    pub(crate) fn arg(&mut self, value: impl AsRef<OsStr>) -> &mut Self {
+        let _command = self.command.arg(value);
+        self
+    }
+
+    pub(crate) fn args(&mut self, values: impl IntoIterator<Item = impl AsRef<OsStr>>) -> &mut Self {
+        let _command = self.command.args(values);
+        self
+    }
+
+    pub(crate) fn env(&mut self, key: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> &mut Self {
+        let _command = self.command.env(key, value);
+        self
+    }
+
+    pub(crate) fn env_remove(&mut self, key: impl AsRef<OsStr>) -> &mut Self {
+        let _command = self.command.env_remove(key);
+        self
+    }
+
+    pub(crate) fn own_group(&mut self) -> &mut Self {
+        let _command = self.command.process_group(0);
+        self
+    }
+
+    pub(crate) const fn described(&self) -> &Command {
+        &self.command
+    }
+
+    pub(crate) fn start(mut self, stdin: Stdio, stdout: Stdio, stderr: Stdio) -> Result<Child, Failure> {
+        self.command
+            .stdin(stdin)
+            .stdout(stdout)
+            .stderr(stderr)
+            .spawn()
+            .map_err(|error| {
+                if error.kind() == io::ErrorKind::NotFound {
+                    Failure::Missing(self.name)
+                } else {
+                    Failure::Failed(self.name, error.to_string())
+                }
+            })
+    }
+
     pub(crate) fn run<T>(
         self,
         timeout: Duration,
@@ -173,8 +237,9 @@ impl Invocation {
 
     pub(crate) fn sample(self) -> Result<Vec<u8>, Failure> {
         let name = self.name;
-        let audio = self.capture(Duration::from_secs(1), &[], None, true)?.output;
-        if audio.is_empty() || !audio.len().is_multiple_of(2) {
+        let mut audio = self.capture(Duration::from_secs(1), &[], None, true)?.output;
+        audio.truncate(audio.len() & !1);
+        if audio.is_empty() {
             return Err(Failure::Unreadable(name));
         }
         Ok(audio)
@@ -188,25 +253,15 @@ impl Invocation {
         sample: bool,
     ) -> Result<Capture, Failure> {
         let name = self.name;
-        let mut child = self
-            .command
-            .process_group(0)
-            .stdin(if input.is_empty() {
-                Stdio::null()
-            } else {
-                Stdio::piped()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|error| {
-                if error.kind() == io::ErrorKind::NotFound {
-                    Failure::Missing(name)
-                } else {
-                    Failure::Failed(name, error.to_string())
-                }
-            })?;
-        let result = collect(&mut child, name, input, timeout, cancel, sample);
+        let telling = self.telling;
+        let _group = self.own_group();
+        let stdin = if input.is_empty() {
+            Stdio::null()
+        } else {
+            Stdio::piped()
+        };
+        let mut child = self.start(stdin, Stdio::piped(), Stdio::piped())?;
+        let result = collect(&mut child, name, input, timeout, cancel, sample, telling);
         if child.try_wait().ok().flatten().is_none() {
             crate::shutdown::terminate(&mut child, true);
         }
@@ -259,6 +314,23 @@ fn write_input(stdin: &mut Option<std::process::ChildStdin>, input: &mut &[u8]) 
     Ok(())
 }
 
+fn first_line(output: &[u8], errors: &[u8], sample: bool, telling: &[&str]) -> Option<String> {
+    let said = String::from_utf8_lossy(errors);
+    let answered = if sample {
+        std::borrow::Cow::Borrowed("")
+    } else {
+        String::from_utf8_lossy(output)
+    };
+    let mut lines = said.lines().chain(answered.lines()).map(str::trim);
+    let telltale = lines.clone().find(|line| {
+        let lower = line.to_lowercase();
+        telling.iter().any(|phrase| lower.contains(phrase))
+    });
+    telltale
+        .or_else(|| lines.find(|line| !line.is_empty()))
+        .map(str::to_owned)
+}
+
 fn collect(
     child: &mut Child,
     name: &'static str,
@@ -266,6 +338,7 @@ fn collect(
     timeout: Duration,
     cancel: Option<&AtomicBool>,
     sample: bool,
+    telling: &[&str],
 ) -> Result<Capture, Failure> {
     const LIMIT: usize = 4_194_304;
     let start = Instant::now();
@@ -282,12 +355,7 @@ fn collect(
         drain(&mut stderr, &mut errors, LIMIT).map_err(failed)?;
         if let Some(exit) = status {
             if !exit.success() {
-                let message = String::from_utf8_lossy(if errors.is_empty() && !sample {
-                    &output
-                } else {
-                    &errors
-                });
-                let line = message.lines().map(str::trim).find(|line| !line.is_empty());
+                let line = first_line(&output, &errors, sample, telling);
                 let reason = line.map_or_else(|| exit.to_string(), |text| format!("{exit}: {text:.200}"));
                 return Err(Failure::Failed(name, reason));
             }
@@ -318,7 +386,7 @@ mod tests {
 
     #[test]
     fn a_failure_that_keeps_coming_back_is_shown_once_in_ten_minutes() {
-        let mut shown = Shown(Vec::new());
+        let mut shown = Shown::new();
         let start = Instant::now();
         let after = |seconds| start.checked_add(Duration::from_secs(seconds)).unwrap();
         assert!(shown.admits("xkbcomp not found", start));
@@ -326,6 +394,25 @@ mod tests {
         assert!(!shown.admits("xkbcomp not found", after(599)));
         assert!(shown.admits("xkbcomp timed out", after(6)));
         assert!(shown.admits("xkbcomp not found", after(600)));
+    }
+
+    #[test]
+    fn a_telling_line_is_reported_before_the_first_one() {
+        let first = |telling: &[&str]| {
+            first_line(
+                b"later\n",
+                b"\nbanner\n EACCES: Permission denied\n",
+                false,
+                telling,
+            )
+        };
+        assert_eq!(first(&[]).as_deref(), Some("banner"));
+        assert_eq!(
+            first(&["permission denied"]).as_deref(),
+            Some("EACCES: Permission denied")
+        );
+        assert_eq!(first(&["later"]).as_deref(), Some("later"));
+        assert_eq!(first(&["absent"]).as_deref(), Some("banner"));
     }
 
     #[test]
@@ -344,6 +431,14 @@ mod tests {
                 std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
             };
             assert_eq!(run().unwrap_err().to_string(), format!("{name} not found"));
+            let started = program
+                .at_path(&path)
+                .start(Stdio::null(), Stdio::null(), Stdio::null());
+            assert_eq!(started.unwrap_err().to_string(), format!("{name} not found"));
+            assert_eq!(
+                program.ended(&"exit status: 3").to_string(),
+                format!("{name}: exit status: 3")
+            );
             install("echo 42; echo refused >&2; echo second >&2; exit 7");
             assert_eq!(
                 run().unwrap_err().to_string(),

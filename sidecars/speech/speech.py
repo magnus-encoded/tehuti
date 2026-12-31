@@ -856,6 +856,7 @@ class Speech:
                 return text
             except (OSError, ValueError, RuntimeError, TimeoutError) as error:
                 if not final:
+                    log(program_failure("remote recogniser", error), level="WARN")
                     return ""
                 reason = f"{program_failure('remote recogniser', error)}, using the local model"
                 if self.remote_failures.get(take.remote) == reason:

@@ -43,19 +43,25 @@ pub(crate) fn list_remote_hosts() -> std::sync::mpsc::Receiver<io::Result<Vec<St
     receiver
 }
 
+fn peers_or_none(listing: &serde_json::Value) -> Option<Vec<String>> {
+    let peers = listing.as_object()?.get("Peer");
+    peers
+        .is_none_or(|found| found.is_object() || found.is_null())
+        .then(|| tailnet_peers(listing))
+}
+
 fn run_status() -> io::Result<Vec<String>> {
     let mut status = crate::outside::Program::Tailscale.invoke();
-    let _args = status.command.args(["status", "--json"]);
+    let _args = status.args(["status", "--json"]);
     Ok(status.run(Duration::from_secs(3), |text| {
         let listing: serde_json::Value = serde_json::from_str(text).ok()?;
-        let peers = listing.get("Peer")?;
-        (peers.is_object() || peers.is_null()).then(|| tailnet_peers(&listing))
+        peers_or_none(&listing)
     })?)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::tailnet_peers;
+    use super::{peers_or_none, tailnet_peers};
 
     #[test]
     fn only_online_peers_are_suggested_by_magicdns_name() {
@@ -76,5 +82,9 @@ mod tests {
         let stopped = serde_json::json!({"BackendState": "Stopped", "Peer": null});
         assert_eq!(tailnet_peers(&stopped), none);
         assert_eq!(tailnet_peers(&serde_json::json!({})), none);
+        assert_eq!(peers_or_none(&stopped), Some(Vec::new()));
+        assert_eq!(peers_or_none(&serde_json::json!({})), Some(Vec::new()));
+        assert_eq!(peers_or_none(&serde_json::json!({"Peer": 7})), None);
+        assert_eq!(peers_or_none(&serde_json::json!([])), None);
     }
 }

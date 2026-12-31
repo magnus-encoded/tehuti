@@ -308,7 +308,6 @@ impl Transport for CurlTransport {
         let max_time = format_max_time(timeout);
         let mut request = crate::outside::Program::Curl.at_path(&self.program);
         let _args = request
-            .command
             .args([
                 "-q",
                 "--silent",
