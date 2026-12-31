@@ -7,18 +7,18 @@ import unittest
 
 SCRIPT = Path(__file__).resolve().parent / "check-kept-tests"
 RUST = """mod tests {
-    #[test]
+    @[test]
     fn opens() {
         assert_eq!(1, 1);
         assert!(true, "still open");
     }
 
-    #[test]
+    @[test]
     fn closes() {
         assert!(true);
     }
 }
-"""
+""".replace("@", "#")
 PYTHON = """class Speech(TestCase):
     def test_hears(self):
         self.assertTrue(1)
