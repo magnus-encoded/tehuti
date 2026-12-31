@@ -950,19 +950,13 @@ impl State {
         core::mem::take(&mut self.ended)
     }
 
-    /// # Errors
-    /// No such request is pending, so the caller keeps the transcript.
     pub(crate) fn hold_transcript(
         &mut self,
         key: &plugin::RequestKey,
-        transcript: dispatch::transcript::Transcript,
-    ) -> Result<(), dispatch::transcript::Transcript> {
-        match self.pending.iter_mut().find(|pending| pending.holds(key)) {
-            Some(pending) => {
-                pending.transcript = dispatch::transcript::Held::new(transcript);
-                Ok(())
-            }
-            None => Err(transcript),
+        transcript: &mut dispatch::transcript::Held,
+    ) {
+        if let Some(pending) = self.pending.iter_mut().find(|pending| pending.holds(key)) {
+            pending.transcript = core::mem::take(transcript);
         }
     }
 

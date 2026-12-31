@@ -41,10 +41,7 @@ mod modality_log {
             name: ButtonName::South,
             state: ButtonState::Pressed,
         }));
-        compositor.speech_input(tehuti_core::speech::SpeechInput::Transcript {
-            session: 1,
-            text: Text::new(SPOKEN.into())?,
-        });
+        super::say_transcript(compositor, 0, SPOKEN)?;
         tap(compositor, KEY_Q);
         drop(compositor.end_modality_log());
         let text = std::fs::read_to_string(path)?;
@@ -1175,8 +1172,8 @@ fn spoken_once(
     let mut compositor = prepared(&display, phrase, [mapped, columns, keyboard])?;
     let expected = match tehuti_core::preview_speech(&compositor, phrase) {
         SpeechPreview::Types if keyboard => SpeechOutcome::Dictated,
-        SpeechPreview::Runs(_) | SpeechPreview::Plugin(_) | SpeechPreview::Types => SpeechOutcome::Matched,
-        SpeechPreview::Nothing => SpeechOutcome::Unmatched,
+        SpeechPreview::Runs(_) | SpeechPreview::Plugin(_) => SpeechOutcome::Matched,
+        SpeechPreview::Types | SpeechPreview::Nothing => SpeechOutcome::Unmatched,
     };
     compositor.set_modality_log(Recorder::start(
         FileSink::open(path.clone(), FileSink::DEFAULT_CAP_BYTES).map_err(failure)?,
@@ -1185,7 +1182,7 @@ fn spoken_once(
             unix_ms: 1,
         },
     ));
-    say_transcript(&mut compositor, 1, phrase).map_err(failure)?;
+    say_transcript(&mut compositor, u64::from(keyboard), phrase).map_err(failure)?;
     drop(compositor.end_modality_log());
     let logged = read_modality_records(&path)
         .map_err(failure)?

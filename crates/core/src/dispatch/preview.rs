@@ -46,10 +46,11 @@ pub enum SpeechOutcome {
 #[must_use]
 pub fn preview_speech(context: &impl SpeechContext, phrase: &str) -> SpeechPreview {
     match routed(context, phrase) {
-        Ok(effects) => match settled(&effects) {
+        Ok((state, effects)) => match settled(&effects) {
             Some(SpeechOutcome::Ran(command)) => SpeechPreview::Runs(command),
             Some(SpeechOutcome::Typed) => SpeechPreview::Types,
             Some(SpeechOutcome::Plugin { plugin }) => SpeechPreview::Plugin(format!("plugin {plugin}")),
+            Some(SpeechOutcome::Nothing) if default_typing(&state, phrase, &effects) => SpeechPreview::Types,
             Some(SpeechOutcome::Nothing) | None => SpeechPreview::Nothing,
         },
         Err(preview) => preview,
@@ -67,35 +68,25 @@ fn settled(effects: &[Effect]) -> Option<SpeechOutcome> {
 }
 
 pub(super) fn falls_through(state: &State, phrase: &str) -> bool {
-    if phrase.trim().is_empty() {
-        return false;
-    }
-    let Ok(effects) = routed(state, phrase) else {
-        return false;
-    };
-    match settled(&effects) {
-        Some(SpeechOutcome::Nothing) => true,
-        Some(SpeechOutcome::Typed) => {
-            let typed = effects.iter().find_map(|effect| {
-                if let Effect::Apply(action) = effect {
-                    Some(action)
-                } else {
-                    None
-                }
-            });
-            [
-                crate::focused_context(&state.core),
-                crate::global_context(&state.core),
-            ]
-            .into_iter()
-            .flatten()
-            .any(|context| context.unmatched_speech_action(phrase).as_ref() == typed)
-        }
-        Some(SpeechOutcome::Ran(_) | SpeechOutcome::Plugin { .. }) | None => false,
-    }
+    !phrase.trim().is_empty()
+        && routed(state, phrase)
+            .is_ok_and(|(_, effects)| matches!(settled(&effects), Some(SpeechOutcome::Nothing)))
 }
 
-fn routed(context: &impl SpeechContext, phrase: &str) -> Result<Vec<Effect>, SpeechPreview> {
+fn default_typing(state: &State, phrase: &str, effects: &[Effect]) -> bool {
+    let Some(Effect::Apply(action @ Action::Text { .. })) = effects.first() else {
+        return false;
+    };
+    let focused = crate::focused_context(&state.core);
+    let global = crate::global_context(&state.core);
+    crate::mapped_speech_match(focused, global, phrase).is_none()
+        && [focused, global]
+            .into_iter()
+            .flatten()
+            .any(|context| context.unmatched_speech_action(phrase).as_ref() == Some(action))
+}
+
+fn routed(context: &impl SpeechContext, phrase: &str) -> Result<(State, Vec<Effect>), SpeechPreview> {
     let Ok(text) = Text::new(phrase.into()) else {
         return Err(SpeechPreview::Nothing);
     };
@@ -121,9 +112,9 @@ fn routed(context: &impl SpeechContext, phrase: &str) -> Result<Vec<Effect>, Spe
             effects.clear();
             resume(&mut state, Input::PluginRequest(None), &mut effects);
         }
-        effects = run(state, effects).1;
+        (state, effects) = run(state, effects);
     }
-    Ok(effects)
+    Ok((state, effects))
 }
 
 #[must_use]
@@ -164,7 +155,7 @@ pub fn context_phrase_runs(phrase: &str) -> bool {
     );
     core.set_window_focused(true);
     let desktop = State::new(core);
-    routed(&desktop, &spoken).is_ok_and(|effects| effects.contains(&Effect::Apply(action)))
+    routed(&desktop, &spoken).is_ok_and(|(_, effects)| effects.contains(&Effect::Apply(action)))
 }
 
 const TEMPLATES: [(&str, &str, &str); 3] = [
@@ -173,7 +164,12 @@ const TEMPLATES: [(&str, &str, &str); 3] = [
     ("<number>", "{number}", "5"),
 ];
 
-pub(super) fn outcome(state: &State, before: &[Overlay], mut effects: Vec<Effect>) -> SpeechOutcome {
+pub(super) fn outcome(
+    state: &State,
+    before: &[Overlay],
+    phrase: &str,
+    mut effects: Vec<Effect>,
+) -> SpeechOutcome {
     let label = if let Some(request) = &state.core.confirmation {
         effects.push(Effect::Apply(request.action.clone()));
         format!("Confirm {}", request.label)
@@ -201,11 +197,11 @@ pub(super) fn outcome(state: &State, before: &[Overlay], mut effects: Vec<Effect
         gauge.name().into()
     } else if let Some(effect) = effects.first() {
         if matches!(effect, Effect::Apply(Action::Notice { text }) if text.as_str() == crate::NO_MAPPING_NOTICE)
-            || matches!(effect, Effect::PasswordSpeechIgnored)
+            || default_typing(state, phrase, &effects)
         {
             return SpeechOutcome::Nothing;
         }
-        if matches!(effect, Effect::Apply(Action::Text { .. })) {
+        if matches!(effect, Effect::PasswordSpeechIgnored) {
             return SpeechOutcome::Typed;
         }
         effect_label(effect)

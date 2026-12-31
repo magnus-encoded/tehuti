@@ -204,7 +204,7 @@ fn focus_cancels_pending_transcript_before_polling_elapsed_time() {
         session: 0,
         text: Text::new("stale".into()).unwrap(),
         admitted: false,
-        id: None,
+        number: None,
     }));
     assert!(!world.trace.iter().any(|effect| matches!(
         effect,
@@ -2686,7 +2686,7 @@ proptest! {
         let state = world.run(state, Input::Speech(SpeechInput::Transcript { session: 0, text: text.clone() }));
         let expected = Action::Notice { text: Text::new("capture".into()).unwrap() };
         prop_assert!(state.settings().open);
-        prop_assert!(world.trace.iter().any(|effect| matches!(effect, Effect::TranscriptReceived { session: 0, admitted: true, id: Some(_), .. })), "transcript is admitted");
+        prop_assert!(world.trace.iter().any(|effect| matches!(effect, Effect::TranscriptReceived { session: 0, admitted: true, number: Some(_), .. })), "transcript is admitted");
         prop_assert!(world.trace.iter().any(|effect| matches!(effect, Effect::SpeechRouted { text: routed, matched: Some(verb), first: Some(first), fuzzy: None, .. } if *routed == text && verb == "snapshot" && *first == expected)), "transcript is mapped while settings is open");
         prop_assert!(world.trace.contains(&Effect::Apply(expected)));
     }
@@ -8984,9 +8984,12 @@ fn a_single_tap_on_view_as_the_talk_button_shows_how_to_talk_after_the_double_ta
 fn settled(trace: &[Effect]) -> Vec<(u64, preview::SpeechOutcome)> {
     trace
         .iter()
-        .filter_map(|effect| match effect {
-            Effect::SpeechRouted { id, outcome, .. } => Some((*id, outcome.clone())),
-            _ => None,
+        .filter_map(|effect| {
+            if let Effect::SpeechRouted { number, outcome, .. } = effect {
+                Some((*number, outcome.clone()))
+            } else {
+                None
+            }
         })
         .collect()
 }

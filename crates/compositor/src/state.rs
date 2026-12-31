@@ -1514,7 +1514,7 @@ impl Compositor {
 
     fn settle_speech(
         &mut self,
-        id: u64,
+        number: u64,
         text: &tehuti_protocol::Text,
         outcome: &tehuti_core::SpeechOutcome,
         matched: Option<String>,
@@ -1532,7 +1532,7 @@ impl Compositor {
         if let Some(log) = self.modality_log.as_mut() {
             log.speech(logged, self.speech_context.as_deref(), stamp);
         }
-        let Some(index) = self.speech_takes.iter().position(|(taken, _)| *taken == id) else {
+        let Some(index) = self.speech_takes.iter().position(|(taken, _)| *taken == number) else {
             return;
         };
         let (_, mut take) = self.speech_takes.remove(index);
@@ -1557,7 +1557,7 @@ impl Compositor {
     }
 
     fn record_speech_take(&mut self, take: SpeechTake) {
-        use crate::speech_log::{Outcome, Said};
+        use crate::speech_log::Said;
         let outcome = take.outcome;
         self.prune_speech_log_if_due();
         let stamp = self.modality_stamp();
@@ -4221,16 +4221,16 @@ impl Compositor {
                 session,
                 text,
                 admitted,
-                id,
+                number,
             } => {
                 if self.plugins.is_some() {
                     self.sync_adjusters();
                 }
-                if let Some(id) = id
+                if let Some(number) = number
                     && self.speech_log.is_some()
                 {
                     let take = self.speech_take_before(Some(text.as_str()));
-                    self.speech_takes.push((id, take));
+                    self.speech_takes.push((number, take));
                 }
                 log_transcript(session, &text, admitted);
             }
@@ -4241,14 +4241,14 @@ impl Compositor {
                 }
             }
             DispatchEffect::SpeechRouted {
-                id,
+                number,
                 text,
                 outcome,
                 matched,
                 first,
                 fuzzy,
             } => {
-                self.settle_speech(id, &text, &outcome, matched, first.as_ref());
+                self.settle_speech(number, &text, &outcome, matched, first.as_ref());
                 if let Some(fuzzy_match) = fuzzy {
                     tracing::info!(
                         text = text.as_str(),

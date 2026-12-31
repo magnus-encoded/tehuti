@@ -325,10 +325,10 @@ pub enum Effect {
         session: u64,
         text: tehuti_protocol::Text,
         admitted: bool,
-        id: Option<u64>,
+        number: Option<u64>,
     },
     SpeechRouted {
-        id: u64,
+        number: u64,
         text: tehuti_protocol::Text,
         outcome: preview::SpeechOutcome,
         matched: Option<String>,
@@ -1532,8 +1532,7 @@ fn run_tasks(mut state: State, tasks: Vec<Task>, effects: Vec<Effect>) -> (State
                 None
             }
         })
-        .map(transcript::Held::new)
-        .unwrap_or_default();
+        .map_or_else(transcript::Held::default, transcript::Held::new);
     state.frames.push(Frame {
         tasks: tasks.into(),
         awaiting: None,
@@ -1555,10 +1554,17 @@ impl State {
         found.unwrap_or_else(|| self.new_transcript(text.clone()))
     }
 
-    fn new_transcript(&mut self, text: tehuti_protocol::Text) -> transcript::Transcript {
-        let id = self.next_transcript;
+    fn admit(&mut self, text: tehuti_protocol::Text) -> u64 {
+        let held = self.new_transcript(text);
+        let number = held.number();
+        self.admitted.push(transcript::Held::new(held));
+        number
+    }
+
+    const fn new_transcript(&mut self, text: tehuti_protocol::Text) -> transcript::Transcript {
+        let number = self.next_transcript;
         self.next_transcript = self.next_transcript.saturating_add(1);
-        transcript::Transcript::new(id, text)
+        transcript::Transcript::new(number, text)
     }
 
     pub fn replace_core(&mut self, core: crate::State) -> Vec<Effect> {
@@ -1580,6 +1586,7 @@ fn settle_ended(state: &mut State, effects: &mut Vec<Effect>) {
             crate::plugin::Ending::Fell { actions } => preview::outcome(
                 state,
                 &open_overlays(state),
+                held.text().as_str(),
                 actions.into_iter().map(Effect::Apply).collect(),
             ),
         };
@@ -1589,8 +1596,27 @@ fn settle_ended(state: &mut State, effects: &mut Vec<Effect>) {
 
 fn finish_frame(state: &State, mut frame: Frame, effects: &mut Vec<Effect>) {
     if let Some(held) = frame.transcript.take() {
-        let outcome = preview::outcome(state, &frame.before, core::mem::take(&mut frame.spoken));
+        let outcome = preview::outcome(
+            state,
+            &frame.before,
+            held.text().as_str(),
+            core::mem::take(&mut frame.spoken),
+        );
         effects.push(held.settle(outcome));
+    }
+}
+
+fn perform_speaking(state: &mut State, task: Task, effects: &mut Vec<Effect>) {
+    let speaking = matches!(
+        task,
+        Task::Controller(Event::Speech { .. }) | Task::Route(Event::Speech { .. })
+    );
+    let depth = state.frames.len();
+    let mark = effects.len();
+    perform(state, task, effects);
+    if speaking && let Some(added) = effects.get(mark..) {
+        let added = added.to_vec();
+        collect_spoken(state, depth, &added);
     }
 }
 
@@ -2188,10 +2214,8 @@ fn finish_route(
         }
         if let Some(key) = requested
             && let Some(frame) = state.frames.last_mut()
-            && let Some(transcript) = frame.transcript.take()
-            && let Err(refused) = state.core.hold_transcript(&key, transcript)
         {
-            frame.transcript = transcript::Held::new(refused);
+            state.core.hold_transcript(&key, &mut frame.transcript);
         }
     }
     emit_actions(&mut state.quick_info, actions, effects);
@@ -2244,17 +2268,7 @@ fn run(mut state: State, mut effects: Vec<Effect>) -> (State, Vec<Effect>) {
             }
             return (state, effects);
         };
-        let speaking = matches!(
-            task,
-            Task::Controller(Event::Speech { .. }) | Task::Route(Event::Speech { .. })
-        );
-        let depth = state.frames.len();
-        let mark = effects.len();
-        perform(&mut state, task, &mut effects);
-        if speaking && let Some(added) = effects.get(mark..) {
-            let added = added.to_vec();
-            collect_spoken(&mut state, depth, &added);
-        }
+        perform_speaking(&mut state, task, &mut effects);
         release_on_open(&mut state, &mut effects);
         state.settle_test(&mut effects);
     }
@@ -3817,17 +3831,12 @@ fn speech(state: &mut State, input: SpeechInput, effects: &mut Vec<Effect>) {
             && speech
                 .iter()
                 .any(|effect| matches!(effect, SpeechEffect::Speech { .. }));
-        let id = takes_words.then(|| {
-            let held = state.new_transcript(text.clone());
-            let id = held.id();
-            state.admitted.push(transcript::Held::new(held));
-            id
-        });
+        let number = takes_words.then(|| state.admit(text.clone()));
         effects.push(Effect::TranscriptReceived {
             session,
             text,
             admitted: !speech.is_empty(),
-            id,
+            number,
         });
     }
     for effect in speech.into_iter().rev() {
