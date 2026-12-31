@@ -179,3 +179,28 @@ fn status_without_room_on_the_bar_is_reported() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn every_file_that_draws_glyphs_notes_faults() -> TestResult {
+    let sources = ["pictograms.rs", "key_symbols.rs"];
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut silent = Vec::new();
+    for entry in std::fs::read_dir(root)? {
+        let path = entry?.path();
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        if path.extension().is_some_and(|extension| extension == "rs") && !sources.contains(&name) {
+            let code = std::fs::read_to_string(&path)?;
+            if (code.contains("fn glyph(") || code.contains("font8x8")) && !code.contains("text_faults") {
+                silent.push(name.to_owned());
+            }
+        }
+    }
+    assert!(
+        silent.is_empty(),
+        "these files draw glyphs and note no faults: {silent:?}"
+    );
+    Ok(())
+}
