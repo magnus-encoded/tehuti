@@ -180,3 +180,57 @@ fn command_overlay_follows_a_taken_back_pad() {
     let (_, restored) = commands(hold_view(state));
     assert_eq!(restored, original);
 }
+
+fn menu_over_a_game() -> State {
+    let state = focus(passthrough(PadFamily::Letters), "first");
+    let state = button(state, ButtonName::Guide, ButtonState::Pressed);
+    let state = send(
+        state,
+        Event::Tick {
+            elapsed: Duration::from_millis(500),
+        },
+    );
+    button(state, ButtonName::Guide, ButtonState::Released)
+}
+
+#[test]
+fn the_system_menu_takes_the_pad_from_a_game() {
+    let state = menu_over_a_game();
+    assert!(state.core().menu().is_some());
+    assert!(state.overlay_owns_pad(), "the open menu");
+    let state = button(state, ButtonName::East, ButtonState::Pressed);
+    assert!(state.core().menu().is_none());
+    assert!(
+        state.overlay_owns_pad(),
+        "the button that closed the menu is still down"
+    );
+    let state = button(state, ButtonName::East, ButtonState::Released);
+    assert!(!state.overlay_owns_pad(), "the game has the pad again");
+}
+
+#[test]
+fn settings_from_the_system_menu_take_the_pad_from_a_game() {
+    let mut state = menu_over_a_game();
+    let on_settings = |state: &State| {
+        let menu = state.core().menu().unwrap();
+        menu.text()
+            .lines()
+            .any(|line| line.starts_with('>') && line.contains("SETTINGS"))
+    };
+    for _ in 0..20 {
+        if on_settings(&state) {
+            break;
+        }
+        state = button(state, ButtonName::DpadDown, ButtonState::Pressed);
+        state = button(state, ButtonName::DpadDown, ButtonState::Released);
+    }
+    assert!(on_settings(&state), "{}", state.core().menu().unwrap().text());
+    state = button(state, ButtonName::South, ButtonState::Pressed);
+    state = button(state, ButtonName::South, ButtonState::Released);
+    assert!(state.settings().open);
+    assert!(state.overlay_owns_pad(), "the settings have the pad");
+    state = button(state, ButtonName::East, ButtonState::Pressed);
+    state = button(state, ButtonName::East, ButtonState::Released);
+    assert!(!state.settings().open);
+    assert!(!state.overlay_owns_pad(), "the game has the pad again");
+}
