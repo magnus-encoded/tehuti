@@ -385,13 +385,13 @@ fn play(steps: &[Step]) -> Result<Played, String> {
     Ok(played)
 }
 
-fn orders() -> impl Strategy<Value = Vec<Step>> {
+fn orders(length: core::ops::Range<usize>) -> impl Strategy<Value = Vec<Step>> {
     let step = prop_oneof![
-        3 => Just(Step::TalkPressed),
+        4 => Just(Step::TalkPressed),
         1 => Just(Step::ReleasedEarly),
-        3 => Just(Step::Released),
+        5 => Just(Step::Released),
         2 => Just(Step::CommandWritten),
-        4 => Just(Step::WordsWritten),
+        6 => Just(Step::WordsWritten),
         1 => Just(Step::WritingFailed),
         1 => Just(Step::ModelPicked),
         1 => Just(Step::ModelDeclined),
@@ -400,7 +400,7 @@ fn orders() -> impl Strategy<Value = Vec<Step>> {
         1 => Just(Step::NewerPhrase),
         1 => Just(Step::FocusMoved),
     ];
-    prop::collection::vec(step, 1..40)
+    prop::collection::vec(step, length)
 }
 
 fn diagram() -> String {
@@ -429,7 +429,7 @@ fn the_life_of_a_phrase_follows_its_table() {
         failure_persistence: None,
         ..ProptestConfig::default()
     })
-    .run(&orders(), |steps| {
+    .run(&orders(1..40), |steps| {
         play(&steps).map(drop).map_err(TestCaseError::fail)
     })
     .unwrap();
@@ -442,7 +442,7 @@ fn every_counted_phrase_ends_once() {
         failure_persistence: None,
         ..ProptestConfig::default()
     })
-    .run(&orders(), |steps| {
+    .run(&orders(1..40), |steps| {
         let played = play(&steps).map_err(TestCaseError::fail)?;
         prop_assert_eq!(played.lines, played.accepted);
         Ok(())
@@ -455,7 +455,7 @@ fn every_row_of_the_phrase_table_is_reached() {
     let mut runner = TestRunner::deterministic();
     let reached: Vec<usize> = (0..64)
         .flat_map(|_| {
-            let steps = orders().new_tree(&mut runner).unwrap().current();
+            let steps = orders(40..80).new_tree(&mut runner).unwrap().current();
             play(&steps).unwrap().rows
         })
         .collect();
