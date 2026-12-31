@@ -1088,12 +1088,7 @@ fn shipped_phrases() -> Vec<String> {
         .skip(1)
         .filter_map(|line| line.split('\t').nth(1))
         .flat_map(|cell| cell.split(", "))
-        .map(|words| {
-            words
-                .trim_end_matches(" (Norwegian)")
-                .replace("<name>", "notes")
-                .to_owned()
-        })
+        .map(|words| words.trim_end_matches(" (Norwegian)").replace("<name>", "notes"))
         .collect();
     phrases.extend(
         [
@@ -1109,13 +1104,22 @@ fn shipped_phrases() -> Vec<String> {
     phrases
 }
 
-#[test]
-#[expect(
-    clippy::tests_outside_test_module,
-    reason = "the acceptance check runs it by its exact top-level name"
-)]
-fn the_log_records_what_the_dispatcher_did() {
-    use proptest::{prelude::*, test_runner::TestRunner};
+fn failure(error: impl ToString) -> proptest::test_runner::TestCaseError {
+    proptest::test_runner::TestCaseError::fail(error.to_string())
+}
+
+fn spoken_once(
+    phrase: &str,
+    mapped: bool,
+    columns: bool,
+    keyboard: bool,
+) -> Result<
+    (
+        tehuti::modality_log::SpeechOutcome,
+        Vec<tehuti::modality_log::SpeechOutcome>,
+    ),
+    proptest::test_runner::TestCaseError,
+> {
     use smithay::reexports::wayland_server::Display;
     use tehuti::{
         modality_log::{FileSink, Record, Recorder, SpeechOutcome, Stamp},
@@ -1124,75 +1128,77 @@ fn the_log_records_what_the_dispatcher_did() {
     use tehuti_core::SpeechPreview;
     use tehuti_protocol::{ButtonName, ButtonState, Event, parse_context};
 
+    let root = tempfile::tempdir().map_err(failure)?;
+    let path = root.path().join("modality.jsonl");
+    let display = Display::<Compositor>::new().map_err(failure)?;
+    let mut compositor = Compositor::new(&display.handle()).map_err(failure)?;
+    if mapped {
+        let escaped = phrase.replace('\\', "\\\\").replace('"', "\\\"");
+        let context = parse_context(&format!(
+            "app_id = 'editor'\n[buttons]\n[speech]\n\"{escaped}\" = {{ key = 'enter' }}"
+        ))
+        .map_err(failure)?;
+        compositor.set_contexts(vec![context]);
+    }
+    compositor.handle(&Event::Focus {
+        app_id: Some("editor".into()),
+        title: String::new(),
+    });
+    if columns {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            compositor.handle(&Event::Button {
+                name: ButtonName::Guide,
+                state,
+            });
+        }
+    }
+    if keyboard {
+        say_transcript(&mut compositor, 0, "keyboard").map_err(failure)?;
+        if !compositor.on_screen_keyboard().is_open() {
+            return Err(failure("the keyboard did not open"));
+        }
+    }
+    let expected = match tehuti_core::preview_speech(&compositor, phrase) {
+        SpeechPreview::Types if keyboard => SpeechOutcome::Dictated,
+        SpeechPreview::Runs(_) | SpeechPreview::Plugin(_) | SpeechPreview::Types => SpeechOutcome::Matched,
+        SpeechPreview::Nothing => SpeechOutcome::Unmatched,
+    };
+    compositor.set_modality_log(Recorder::start(
+        FileSink::open(path.clone(), FileSink::DEFAULT_CAP_BYTES).map_err(failure)?,
+        Stamp {
+            elapsed: compositor.start_time.elapsed(),
+            unix_ms: 1,
+        },
+    ));
+    say_transcript(&mut compositor, 1, phrase).map_err(failure)?;
+    drop(compositor.end_modality_log());
+    let logged = read_modality_records(&path)
+        .map_err(failure)?
+        .iter()
+        .filter_map(|record| {
+            if let Record::Speech { outcome, .. } = record {
+                Some(*outcome)
+            } else {
+                None
+            }
+        })
+        .collect();
+    Ok((expected, logged))
+}
+
+#[test]
+fn the_log_records_what_the_dispatcher_did() {
+    use proptest::{prelude::*, test_runner::TestRunner};
+
     let phrase = prop_oneof![
         prop::sample::select(shipped_phrases()),
         "[a-z]{1,10}( [a-z]{1,10}){0,3}",
     ];
-    let mut runner = TestRunner::new(ProptestConfig::with_cases(48));
-    runner
+    TestRunner::new(ProptestConfig::with_cases(48))
         .run(
             &(phrase, any::<bool>(), any::<bool>(), any::<bool>()),
             |(phrase, mapped, columns, keyboard)| {
-                let root = tempfile::tempdir().map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let path = root.path().join("modality.jsonl");
-                let display =
-                    Display::<Compositor>::new().map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let mut compositor = Compositor::new(&display.handle())
-                    .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                if mapped {
-                    let escaped = phrase.replace('\\', "\\\\").replace('"', "\\\"");
-                    let context = parse_context(&format!(
-                        "app_id = 'editor'\n[buttons]\n[speech]\n\"{escaped}\" = {{ key = 'enter' }}"
-                    ))
-                    .map_err(TestCaseError::fail)?;
-                    compositor.set_contexts(vec![context]);
-                }
-                compositor.handle(&Event::Focus {
-                    app_id: Some("editor".into()),
-                    title: String::new(),
-                });
-                if columns {
-                    for state in [ButtonState::Pressed, ButtonState::Released] {
-                        compositor.handle(&Event::Button {
-                            name: ButtonName::Guide,
-                            state,
-                        });
-                    }
-                }
-                if keyboard {
-                    say_transcript(&mut compositor, 0, "keyboard")
-                        .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                    prop_assert!(compositor.on_screen_keyboard().is_open());
-                }
-                let expected = match tehuti_core::preview_speech(&compositor, &phrase) {
-                    SpeechPreview::Runs(_) | SpeechPreview::Plugin(_) => SpeechOutcome::Matched,
-                    SpeechPreview::Types if keyboard => SpeechOutcome::Dictated,
-                    SpeechPreview::Types => SpeechOutcome::Matched,
-                    SpeechPreview::Nothing => SpeechOutcome::Unmatched,
-                };
-                compositor.set_modality_log(Recorder::start(
-                    FileSink::open(path.clone(), FileSink::DEFAULT_CAP_BYTES)
-                        .map_err(|error| TestCaseError::fail(error.to_string()))?,
-                    Stamp {
-                        elapsed: compositor.start_time.elapsed(),
-                        unix_ms: 1,
-                    },
-                ));
-                say_transcript(&mut compositor, 1, &phrase)
-                    .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                drop(compositor.end_modality_log());
-                let records =
-                    read_modality_records(&path).map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let logged: Vec<SpeechOutcome> = records
-                    .iter()
-                    .filter_map(|record| {
-                        if let Record::Speech { outcome, .. } = record {
-                            Some(*outcome)
-                        } else {
-                            None
-                        }
-                    })
-                    .collect();
+                let (expected, logged) = spoken_once(&phrase, mapped, columns, keyboard)?;
                 prop_assert_eq!(
                     logged,
                     vec![expected],

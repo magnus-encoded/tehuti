@@ -776,12 +776,7 @@ fn shipped_phrases() -> Vec<String> {
         .skip(1)
         .filter_map(|line| line.split('\t').nth(1))
         .flat_map(|cell| cell.split(", "))
-        .map(|words| {
-            words
-                .trim_end_matches(" (Norwegian)")
-                .replace("<name>", "notes")
-                .to_owned()
-        })
+        .map(|words| words.trim_end_matches(" (Norwegian)").replace("<name>", "notes"))
         .collect();
     phrases.extend(
         [
