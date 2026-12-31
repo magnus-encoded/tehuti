@@ -60,8 +60,7 @@ pub(crate) fn curl_available(path: &std::path::Path) -> bool {
         return true;
     }
     let error = Failure::Missing(Program::Curl.name());
-    tracing::warn!(%error, "install curl to enable this feature");
-    notice(error.to_string());
+    notice(format!("{error}: install curl to enable this feature"));
     false
 }
 
