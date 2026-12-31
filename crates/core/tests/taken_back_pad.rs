@@ -120,6 +120,30 @@ fn disconnect_restores_the_passthrough_ticker() {
     assert_eq!(ticker(&state)[0], "Pad -> app");
 }
 
+fn tap_guide(state: State) -> State {
+    let state = button(state, ButtonName::Guide, ButtonState::Pressed);
+    button(state, ButtonName::Guide, ButtonState::Released)
+}
+
+#[test]
+fn ticker_follows_a_guide_tap_between_the_levels() {
+    for app in ["first", "plain"] {
+        let state = focus(passthrough(PadFamily::Letters), app);
+        let at_app_level = ticker(&state);
+        let state = tap_guide(state);
+        let at_columns_level = ticker(&state);
+        assert_eq!(state.core().level(), tehuti_core::Level::Columns);
+        assert_ne!(at_columns_level, at_app_level, "{app}");
+        assert!(!at_columns_level.iter().any(|entry| entry == "Pad -> app"));
+        assert_eq!(
+            at_columns_level,
+            ticker(&focus(state.clone(), app)),
+            "{app}: the hints of the columns level"
+        );
+        assert_eq!(ticker(&tap_guide(state)), at_app_level, "{app}");
+    }
+}
+
 fn commands(state: State) -> (State, Vec<Group>) {
     let state = send(
         state,

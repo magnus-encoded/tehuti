@@ -994,7 +994,6 @@ pub fn step_with_plugin(mut state: State, event: &Event, plugin_active: bool) ->
         } => state.release_held_button(*name),
         Event::Button { .. } | Event::Focus { .. } | Event::Tick { .. } | Event::Speech { .. } => None,
     };
-    let level = state.level;
     let mut fallen = match event {
         Event::Tick { elapsed } => plugin::expire(&mut state, *elapsed),
         Event::Focus { .. } => plugin::expire(&mut state, core::time::Duration::MAX),
@@ -1003,8 +1002,6 @@ pub fn step_with_plugin(mut state: State, event: &Event, plugin_active: bool) ->
     let (mut next, mut actions, routed) = route(state, event, plugin_active);
     if matches!(event, Event::Focus { .. }) {
         next.sticks.reset();
-    }
-    if matches!(event, Event::Focus { .. }) || next.level != level {
         next.refresh_ticker();
     }
     if let Some(release) = released {
@@ -1870,9 +1867,10 @@ fn guide_dpad(state: &mut State, name: ButtonName, button: ButtonState) -> Vec<A
     }
 }
 
-const fn switch_level(state: &mut State) {
+fn switch_level(state: &mut State) {
     state.level = state.level.toggled();
     state.bar.set_level(state.level);
+    state.refresh_ticker();
 }
 
 /// A face button in a Guide chord: cancels Guide tap/menu, closes the Guide preview and keeps its release in the
