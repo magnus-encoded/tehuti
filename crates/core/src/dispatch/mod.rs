@@ -1145,10 +1145,14 @@ fn routed_step(mut state: State, input: Input) -> (State, Vec<Effect>) {
             | Input::SpeechPolled(_)
             | Input::Resume
     );
+    let is_event = matches!(input, Input::Event { .. });
     let (mut state, mut routed) = step_input(state, input);
     let mut effects = released;
     effects.append(&mut routed);
     settle_ended(&mut state, &mut effects);
+    if is_event && state.frames.len() <= depth {
+        state.drain_admitted(&mut effects);
+    }
     release_on_open(&mut state, &mut effects);
     release_passthrough_overlays(&mut state, &mut effects);
     state.overlay_stack = open_overlays(&state);
@@ -1545,6 +1549,18 @@ fn run_tasks(mut state: State, tasks: Vec<Task>, effects: Vec<Effect>) -> (State
 }
 
 impl State {
+    fn holds_transcript(&self) -> bool {
+        self.frames.last().is_some_and(|frame| frame.transcript.is_held())
+    }
+
+    fn drain_admitted(&mut self, effects: &mut Vec<Effect>) {
+        for mut held in core::mem::take(&mut self.admitted) {
+            if let Some(transcript) = held.take() {
+                effects.push(transcript.settle(preview::SpeechOutcome::Nothing));
+            }
+        }
+    }
+
     fn claim_transcript(&mut self, text: &tehuti_protocol::Text) -> transcript::Transcript {
         let found = self
             .admitted
@@ -1583,9 +1599,8 @@ fn settle_ended(state: &mut State, effects: &mut Vec<Effect>) {
         };
         let outcome = match ended.ending {
             crate::plugin::Ending::Took { plugin } => preview::SpeechOutcome::Plugin { plugin },
-            crate::plugin::Ending::Fell { actions } => preview::outcome(
+            crate::plugin::Ending::Fell { actions } => preview::fallback_outcome(
                 state,
-                &open_overlays(state),
                 held.text().as_str(),
                 actions.into_iter().map(Effect::Apply).collect(),
             ),
@@ -1613,8 +1628,9 @@ fn perform_speaking(state: &mut State, task: Task, effects: &mut Vec<Effect>) {
     );
     let depth = state.frames.len();
     let mark = effects.len();
+    let holding = speaking && state.holds_transcript();
     perform(state, task, effects);
-    if speaking && let Some(added) = effects.get(mark..) {
+    if holding && let Some(added) = effects.get(mark..) {
         let added = added.to_vec();
         collect_spoken(state, depth, &added);
     }
@@ -1975,8 +1991,9 @@ fn release_on_open(state: &mut State, effects: &mut Vec<Effect>) {
 fn resume(state: &mut State, reply: Input, effects: &mut Vec<Effect>) {
     let depth = state.frames.len();
     let mark = effects.len();
+    let holding = state.holds_transcript();
     resume_frame(state, reply, effects);
-    if let Some(added) = effects.get(mark..) {
+    if holding && let Some(added) = effects.get(mark..) {
         let added = added.to_vec();
         collect_spoken(state, depth, &added);
     }
@@ -2146,7 +2163,6 @@ fn queue_batch(frame: &mut Frame, pair: (Await, Input)) {
     }
 }
 
-/// Completes routing once the plugin layer has answered.
 fn routed_note(
     core: &crate::State,
     text: &str,
@@ -2174,6 +2190,7 @@ fn routed_note(
     }
 }
 
+/// Completes routing once the plugin layer has answered.
 fn finish_route(
     state: &mut State,
     event: Event,
@@ -3847,6 +3864,7 @@ fn speech(state: &mut State, input: SpeechInput, effects: &mut Vec<Effect>) {
             && speech
                 .iter()
                 .any(|effect| matches!(effect, SpeechEffect::Speech { .. }));
+        state.drain_admitted(effects);
         let number = takes_words.then(|| state.admit(text.clone()));
         effects.push(Effect::TranscriptReceived {
             session,

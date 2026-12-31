@@ -9087,3 +9087,85 @@ fn a_context_reload_settles_waiting_transcripts_as_nothing() {
     ));
     assert_eq!(state.core().pending_decisions(), 0);
 }
+
+#[derive(Debug, PartialEq, Eq)]
+enum Expected {
+    Ran,
+    Typed,
+    Nothing,
+}
+
+fn kind(outcome: &preview::SpeechOutcome) -> Expected {
+    match outcome {
+        preview::SpeechOutcome::Ran(_) => Expected::Ran,
+        preview::SpeechOutcome::Typed => Expected::Typed,
+        preview::SpeechOutcome::Nothing => Expected::Nothing,
+        preview::SpeechOutcome::Plugin { .. } => panic!("no plugin in this table"),
+    }
+}
+
+#[test]
+fn what_a_phrase_does_by_hand_written_table() {
+    let mapped = "app_id = 'app'\n[buttons]\n[speech]\nhello = { text = 'hi' }";
+    let typing = "app_id = 'app'\nunmatched_speech = 'type'\n[buttons]\n[speech]\nhello = { text = 'hi' }";
+    let fuzzy = "app_id = 'app'\n[buttons]\n[speech]\n'Start Garden.' = { launch = 'garden.desktop' }\n[speech_matching]\nfuzzy = true";
+    let hi = Some(text_action("hi"));
+    let cases: [(&str, bool, &str, Expected, Option<Action>, Option<&str>); 8] = [
+        (mapped, false, "pop the hood", Expected::Ran, None, None),
+        (mapped, false, "hello", Expected::Ran, hi.clone(), Some("hello")),
+        (mapped, false, "zebra quartz", Expected::Nothing, None, None),
+        (mapped, true, "zebra quartz", Expected::Typed, None, None),
+        (
+            typing,
+            false,
+            "zebra quartz",
+            Expected::Nothing,
+            Some(text_action("zebra quartz")),
+            None,
+        ),
+        (typing, false, "hello", Expected::Ran, hi, Some("hello")),
+        (mapped, false, "keyboard", Expected::Ran, None, None),
+        (
+            fuzzy,
+            false,
+            "start garden",
+            Expected::Ran,
+            Some(Action::Launch {
+                desktop_entry: Text::new("garden.desktop".into()).unwrap(),
+            }),
+            Some("start garden"),
+        ),
+    ];
+    for (source, keyboard, phrase, expected, first, matched) in cases {
+        let mut world = World::default();
+        let mut state = configured(vec![tehuti_protocol::parse_context(source).unwrap()], "app");
+        if keyboard {
+            state = with_open_keyboard(&mut world, state);
+        }
+        world.trace.clear();
+        let _state = world.run(state, speech_event(phrase));
+        let routed: Vec<_> = world
+            .trace
+            .iter()
+            .filter_map(|effect| {
+                if let Effect::SpeechRouted {
+                    outcome,
+                    matched,
+                    first,
+                    ..
+                } = effect
+                {
+                    Some((kind(outcome), first.clone(), matched.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(routed.len(), 1, "{phrase}");
+        assert_eq!(routed[0].0, expected, "{phrase}");
+        if let Some(first) = first {
+            assert_eq!(routed[0].1, Some(first), "{phrase} resolved action");
+        }
+        assert_eq!(routed[0].2.as_deref(), matched, "{phrase} verb");
+    }
+}

@@ -263,6 +263,7 @@ pub struct Compositor {
     speech_log_store: Option<SpeechLogStore>,
     speech_log: Option<crate::speech_log::SessionTakeLog>,
     speech_takes: Vec<(u64, SpeechTake)>,
+    secret_numbers: Vec<u64>,
     speech_stop: Option<SpeechStop>,
     held_buttons: Vec<tehuti_protocol::ButtonName>,
     closing: closing::Requests,
@@ -566,6 +567,7 @@ impl Compositor {
             speech_log_store: None,
             speech_log: None,
             speech_takes: Vec::new(),
+            secret_numbers: Vec::new(),
             speech_stop: None,
             held_buttons: Vec::new(),
             closing: closing::Requests::default(),
@@ -1519,6 +1521,7 @@ impl Compositor {
         outcome: &tehuti_core::SpeechOutcome,
         matched: Option<String>,
         first: Option<&Action>,
+        secret: bool,
     ) {
         use crate::modality_log::SpeechOutcome as Logged;
         use crate::speech_log::Outcome;
@@ -1537,6 +1540,8 @@ impl Compositor {
         };
         let (_, mut take) = self.speech_takes.remove(index);
         take.resolved_action = first.cloned();
+        take.secret_field = secret;
+        take.undoes = take.undoes && !secret;
         take.outcome = match outcome {
             SpeechOutcome::Ran(_) => Outcome::Verb {
                 verb: matched.unwrap_or_else(|| crate::speech_log::normalized(text.as_str())),
@@ -1550,6 +1555,16 @@ impl Compositor {
             SpeechOutcome::Nothing => Outcome::Failed,
         };
         self.record_speech_take(take);
+    }
+
+    fn take_secret(&mut self, number: u64) -> bool {
+        let admitted = self
+            .secret_numbers
+            .iter()
+            .position(|secret| *secret == number)
+            .map(|index| self.secret_numbers.remove(index))
+            .is_some();
+        admitted || self.dispatch.keyboard().password_field_active()
     }
 
     fn hints_offered(&mut self) -> u32 {
@@ -4227,10 +4242,17 @@ impl Compositor {
                     self.sync_adjusters();
                 }
                 if let Some(number) = number
+                    && self.dispatch.keyboard().password_field_active()
+                {
+                    self.secret_numbers.push(number);
+                    self.secret_numbers.truncate(64);
+                }
+                if let Some(number) = number
                     && self.speech_log.is_some()
                 {
                     let take = self.speech_take_before(Some(text.as_str()));
                     self.speech_takes.push((number, take));
+                    self.speech_takes.truncate(64);
                 }
                 log_transcript(session, &text, admitted);
             }
@@ -4248,7 +4270,13 @@ impl Compositor {
                 first,
                 fuzzy,
             } => {
-                self.settle_speech(number, &text, &outcome, matched, first.as_ref());
+                let secret = self.take_secret(number);
+                let (outcome, matched, first, fuzzy) = if secret {
+                    (tehuti_core::SpeechOutcome::Typed, None, None, None)
+                } else {
+                    (outcome, matched, first, fuzzy)
+                };
+                self.settle_speech(number, &text, &outcome, matched, first.as_ref(), secret);
                 if let Some(fuzzy_match) = fuzzy {
                     tracing::info!(
                         text = text.as_str(),

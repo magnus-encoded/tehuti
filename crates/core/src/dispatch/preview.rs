@@ -224,6 +224,21 @@ pub(super) fn outcome(
     })
 }
 
+pub(super) fn fallback_outcome(state: &State, phrase: &str, effects: Vec<Effect>) -> SpeechOutcome {
+    let Some(first) = effects.first() else {
+        return SpeechOutcome::Nothing;
+    };
+    if matches!(first, Effect::Apply(Action::Notice { text }) if text.as_str() == crate::NO_MAPPING_NOTICE)
+        || default_typing(state, phrase, &effects)
+    {
+        return SpeechOutcome::Nothing;
+    }
+    SpeechOutcome::Ran(SpeechCommand {
+        label: effect_label(first).chars().take(64).collect(),
+        effects,
+    })
+}
+
 fn effect_label(effect: &Effect) -> String {
     if let Effect::Apply(action) = effect {
         return crate::ticker::action_text(action);

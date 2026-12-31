@@ -75,6 +75,11 @@ impl Eq for Held {}
 
 impl Held {
     #[must_use]
+    pub const fn is_held(&self) -> bool {
+        self.0.is_some()
+    }
+
+    #[must_use]
     pub const fn new(transcript: Transcript) -> Self {
         Self(Some(transcript))
     }

@@ -813,6 +813,36 @@ fn secret_fields_write_a_skip_reason_without_the_transcript() {
     assert!(text.contains("\"transcript_skipped\":\"secret_field\""), "{text}");
 }
 
+#[test]
+fn built_in_and_launcher_phrases_in_a_secret_field_write_no_words() {
+    let Session {
+        root,
+        mut display,
+        mut compositor,
+        mut spoken,
+    } = Session::new();
+    with_window(&mut display, &mut compositor, true, |window| {
+        window.pump_until(|served| served.on_screen_keyboard().password_field_active());
+        for phrase in [
+            "type zebraquartz",
+            "open zebraquartz",
+            "go to zebraquartz",
+            "zebraquartz",
+        ] {
+            say(window.compositor, &mut spoken, phrase);
+        }
+    });
+    let lines = lines(&root.path().join("speech.jsonl"));
+    let text = lines.join("\n");
+    assert!(!text.contains("zebraquartz"), "{text}");
+    let takes = takes(&records(&lines));
+    assert!(!takes.is_empty());
+    assert!(
+        takes.iter().all(|(_, _, outcome)| *outcome == Outcome::Typed),
+        "{text}"
+    );
+}
+
 fn outcome_with_a_plugin_that_answers(method: &str) -> Outcome {
     use std::os::unix::fs::PermissionsExt as _;
     const PLUGIN: &str = r"#!/usr/bin/env python3

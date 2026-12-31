@@ -820,7 +820,7 @@ fn saying_runs_the_context_action(phrase: &str) -> Result<bool, proptest::test_r
 
     let (context, spoken) = probe(phrase)?;
     let Some(action) = context.speech_action(&spoken) else {
-        return Ok(true);
+        return Ok(false);
     };
     let (core, _) = tehuti_core::step(
         tehuti_core::State::with_contexts(vec![context]),
