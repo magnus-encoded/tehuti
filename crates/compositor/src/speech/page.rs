@@ -130,7 +130,7 @@ impl SpeechTrial {
             SpeechPreview::Runs(command) => command.label.clone(),
             SpeechPreview::Plugin(name) => format!("Plugin · {name}"),
             SpeechPreview::Types => "Type text".into(),
-            SpeechPreview::Nothing => "—".into(),
+            SpeechPreview::Nothing => "Nothing".into(),
         }
     }
 
@@ -138,6 +138,6 @@ impl SpeechTrial {
     pub fn time_label(&self) -> String {
         self.run
             .as_ref()
-            .map_or_else(|| "—".into(), |run| format!("{} ms", run.decode_ms))
+            .map_or_else(|| "-".into(), |run| format!("{} ms", run.decode_ms))
     }
 }

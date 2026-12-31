@@ -75,7 +75,7 @@ impl Canvas {
 
     fn speech_line(&mut self, top: usize, icon: &'static str, value: &str, colour: [u8; 4]) {
         self.svg_icon((86, top), 46, icon, colour);
-        let value = if value.is_empty() { "—" } else { value };
+        let value = if value.is_empty() { "-" } else { value };
         self.ellipsized_line((162, top, 870, 48), &[(value, colour)], 32);
     }
 
@@ -97,7 +97,7 @@ impl Canvas {
         self.rounded_rectangle((80, 548, 1120, 78), 14, PANEL);
         self.ellipsized_line((790, 569, 290, 40), &[(&result.time_label(), WHITE)], 28);
         let Some(run) = &result.run else {
-            self.line((163, 569, 260, 40), &[("—", WHITE)], 28);
+            self.line((163, 569, 260, 40), &[("-", WHITE)], 28);
             return;
         };
         self.svg_icon((100, 563), 48, "engine", CYAN);
