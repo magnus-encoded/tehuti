@@ -7246,10 +7246,10 @@ fn a_microphone_that_shares_a_controller_name_is_reachable_by_voice() {
     let state = world.run(state, Input::Controllers(vec!["Atlas".into()]));
     let mut state = world.run(state, Input::Microphones(vec![microphone("node.atlas", "Atlas")]));
     for (phrase, controller_on, microphone_on) in [
-        ("disable Atlas", false, true),
-        ("disable Atlas mic", false, false),
-        ("enable Atlas", true, false),
-        ("enable Atlas mic", true, true),
+        ("Atlas off", false, true),
+        ("Atlas mic off", false, false),
+        ("Atlas on", true, false),
+        ("Atlas mic on", true, true),
     ] {
         state = say(&mut world, state, phrase);
         let input = &state.settings().input;
@@ -7295,7 +7295,9 @@ proptest! {
         }
         for mic in &state.settings().input.microphones.clone() {
             world.trace.clear();
-            state = say(&mut world, state, &format!("{} mic off", mic.spoken_name()));
+            let name = mic.spoken_name();
+            let shared = state.settings().input.controllers.iter().any(|pad| pad.spoken_name() == name);
+            state = say(&mut world, state, &format!("{name}{} off", if shared { " mic" } else { "" }));
             prop_assert!(!input_effects(&world).is_empty());
             prop_assert!(!state.settings().input.microphone_enabled(&mic.name));
         }

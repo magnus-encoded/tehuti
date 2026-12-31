@@ -138,10 +138,8 @@ commands! {
     PASTE: "paste", Whole, Some(Clipboard), CommandOverlay, ["paste"];
     SELECT_ALL: "select_all", Whole, Some(Clipboard), CommandOverlay, ["select all"];
     WALLPAPERS: "birds_of_a_feather", Whole, None, Nowhere, ["birds of a feather"];
-    INPUT_ON: "input_on", Named, None, Settings, ["on"];
-    INPUT_OFF: "input_off", Named, None, Settings, ["off"];
-    ENABLE: "enable_input", Tail, None, Settings, ["enable"];
-    DISABLE: "disable_input", Tail, None, Settings, ["disable"];
+    ENABLE: "input_on", Named, None, Settings, ["on"];
+    DISABLE: "input_off", Named, None, Settings, ["off"];
     INVOKE: "invoke", Tail, Some(Invoke), Nowhere, ["invoke"];
     TYPE: "type", Tail, None, Nowhere, ["type"];
     SAVE: "save_this_as", Tail, None, Nowhere, ["save this as"];

@@ -797,18 +797,13 @@ impl Settings {
         effects.push(Effect::PersistControllerTalk(name, option));
     }
 
+    /// A controller or microphone name followed by "on" or "off", spoken on the Input page.
     /// Voice may disable the pad in use: it is the way back when the pad is the problem.
     fn voice_destination(&mut self, phrase: &str, effects: &mut Vec<Effect>) -> bool {
-        use crate::phrases::{DISABLE, ENABLE, INPUT_OFF, INPUT_ON};
-
         let phrase = tehuti_protocol::normalize_phrase(phrase);
-        let (target, enable) = if let Some(target) = INPUT_ON.argument(&phrase) {
+        let (target, enable) = if let Some(target) = crate::phrases::ENABLE.argument(&phrase) {
             (target, true)
-        } else if let Some(target) = INPUT_OFF.argument(&phrase) {
-            (target, false)
-        } else if let Some(target) = ENABLE.argument(&phrase) {
-            (target, true)
-        } else if let Some(target) = DISABLE.argument(&phrase) {
+        } else if let Some(target) = crate::phrases::DISABLE.argument(&phrase) {
             (target, false)
         } else {
             return false;

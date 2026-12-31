@@ -1371,15 +1371,13 @@ fn by_hand(
     }
 }
 
-const NEEDS_MORE_WORDS: [&str; 17] = [
+const NEEDS_MORE_WORDS: [&str; 15] = [
     "open",
     "åpne",
     "work on",
     "work",
     "notes on",
     "notes off",
-    "enable",
-    "disable",
     "invoke",
     "type",
     "save this as",
